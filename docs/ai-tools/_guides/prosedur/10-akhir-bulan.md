@@ -1,11 +1,11 @@
 # Akhir bulan
 
-Membereskan satu bulan sebelum dikunci: draf, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi.
+Membereskan satu bulan sebelum dikunci: draft, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi.
 
 **Urutan**
 
 1. `fy_month_check` dengan `month` (YYYY-MM). Kerjakan butir `block` dulu, lalu bahas butir `warn` dengan pengguna. Butir yang lebih banyak dari yang tampil: panggil lagi dengan `check`. Tool ini butuh hak `doc.cancel` dan izin lihat Jurnal (bawaannya Admin dan Akuntan). Tanpa itu: kerjakan langkah 2 sampai 5 dan minta pemegang haknya menjalankan ceknya.
-2. Draf bulan itu: posting atau buang menurut prosedurnya masing-masing.
+2. Draft bulan itu: posting atau buang menurut prosedurnya masing-masing.
 3. Penyusutan: `fa_depreciate_bulk` dengan `month` dan `dryRun` true dulu; itu hanya menghitung. Tunjukkan `totalAmount`, asetnya (`items`), dan `skippedItems` beserta alasannya. Sesudah pengguna setuju: panggil lagi tanpa `dryRun` untuk memposting.
 4. Transaksi berulang: `rec_list` menunjukkan yang `overdueCount`-nya lebih dari 0. `rec_execute` memposting satu jatuh tempo satu template; tanyakan dulu yang mana.
 5. STT dan Surat Jalan yang belum ditagih: prosedur beli-barang langkah 4 dan jual-barang langkah 5. Kas dan bank: prosedur rekonsiliasi.

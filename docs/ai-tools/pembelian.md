@@ -1,12 +1,12 @@
 # Toolset: Pembelian (`pembelian`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 39 tool (read 19, write 5, critical 15)
 
 ## Tujuan
 
-Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT/BPB), Invoice Pembelian (PI), Retur Pembelian (RB), dan Uang Muka Vendor. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, dan pembatalan serta pembayaran bertingkat kritis; mana yang menunggu persetujuan bergantung pada level AIRA penggunanya.
+Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT), Invoice Pembelian (PI), Retur Pembelian (RB), dan Uang Muka Supplier. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, dan pembatalan serta pembayaran bertingkat kritis; mana yang menunggu persetujuan bergantung pada level AIRA penggunanya.
 
 ## ALUR BISNIS
 
@@ -17,101 +17,101 @@ Rantai dokumen pembelian (Phase 4+). Setiap langkah **independen**: PO boleh dil
 ```
 PO (perencanaan, tanpa GL/stok)
   -> (opsional, tautan purchaseOrderId)
-STT/BPB (stok masuk + accrual hutang belum tagih)
+STT (stok masuk + accrual utang belum tagih)
   -> (opsional, tautan goodsReceiptItemId pada baris PI)
-PI (harga aktual + selisih harga + hutang usaha riil)
+PI (harga aktual + selisih harga + utang usaha riil)
   -> Pembayaran "Pay" (toolset kas-bank, tool pay_record)
 STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 ```
 
 **Purchase Order (PO)**
-- Status dokumen: `Draft` -> `Submitted` -> (`Cancelled`). PO bisa **Umum** (`partyId` kosong, boleh dipenuhi pemasok mana pun) atau **Khusus** (terikat satu pemasok).
-- `po_create` dengan `saveAs=draft` menyimpan Draft; `saveAs=submit` (default) langsung mengajukan. `po_submit` mengajukan Draft yang sudah ada.
+- Status dokumen: `Draft` -> `Submitted` -> (`Cancelled`). PO bisa **Umum** (`partyId` kosong, boleh dipenuhi Supplier mana pun) atau **Khusus** (terikat satu Supplier).
+- `po_create` dengan `saveAs=draft` menyimpan Draft; `saveAs=submit` (bawaan) langsung mengajukan. `po_submit` mengajukan Draft yang sudah ada.
 - Jika ada `ApprovalRule` aktif untuk dokumen `PurchaseOrder` dan grand total >= `minAmount`, PO **tetap Draft** dengan `approvalStatus=Pending` + `ApprovalRequest`. Setelah disetujui -> `Submitted`; ditolak -> kembali Draft dengan `approvalNote`. Di daftar, kondisi ini tampil sebagai `displayStatus=PendingApproval` (filter `status=PendingApproval`).
 - `po_update` mengganti seluruh item selama PO belum dipakai STT/PI aktif dan tidak menunggu persetujuan. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak.
 - `po_delete` hanya untuk Draft. PO yang sudah dipesan **dibatalkan** (`po_cancel`), bukan dihapus.
 - `po_close` = **short-close**: status tetap `Submitted`, `closedAt` terisi, sisa kuantitas dianggap tidak datang; PO tidak bisa dipakai STT baru. Alasan wajib (min 5 karakter).
 - Status penerimaan turunan (`receiptStatus`): `unreceived`, `partial`, `full`, `closed` (dari `qtyReceived` vs `quantity` item). `isOverdue` = PO terbuka dengan tanggal kirim lewat dan belum lengkap diterima.
 
-**Penerimaan Barang (STT/BPB)**
+**Penerimaan Barang (STT)**
 - Nomor `STT-...`. `gr_create` langsung berstatus `Submitted` (tidak ada draft): memposting stok masuk per gudang dan jurnal accrual.
-- STT terkait PO dicek terhadap baris PO: setiap baris harus terhubung ke baris PO (`purchaseOrderItemId`, atau otomatis bila barangnya tepat satu kali ada di PO; baris PO tanpa barang selalu dipilih eksplisit), selain itu `GR_PO_LINE_REQUIRED` dan barang di luar PO dicatat dengan STT terpisah tanpa PO; barang harus sama (baris PO tanpa barang menerima barang apa pun, tercatat di jejak audit), satuan harus sama (`GR_PO_UNIT_MISMATCH`; tidak ada konversi satuan; PO lama yang bukan dalam satuan stok tidak bisa diterima: ubah PO bila belum punya STT, bila sudah tutup PO lalu buat PO baru dengan satuan stok untuk sisanya), dan qty per baris PO (baris STT ke baris PO yang sama dijumlah) tidak boleh membuat `qtyReceived` melebihi qty PO x (1 + toleransi `RECEIPT_OVER_TOLERANCE_PCT`, default 0%) (`GR_OVER_RECEIPT`, pesan menyebut sisa). Hanya pemegang `approval.bypass` (default Admin) yang boleh meloloskan dengan `overReceiptReason` minimal 10 karakter; role lain yang mengirim alasan ditolak 403 `GR_OVER_RECEIPT_FORBIDDEN`. Staf yang menerima lebih dari PO meminta PO diubah dulu; jangan mengulang `gr_create` dengan alasan atas nama staf.
+- STT terkait PO dicek terhadap baris PO: setiap baris harus terhubung ke baris PO (`purchaseOrderItemId`, atau otomatis bila barangnya tepat satu kali ada di PO; baris PO tanpa barang selalu dipilih eksplisit), selain itu `GR_PO_LINE_REQUIRED` dan barang di luar PO dicatat dengan STT terpisah tanpa PO; barang harus sama (baris PO tanpa barang menerima barang apa pun, tercatat di jejak audit), satuan harus sama (`GR_PO_UNIT_MISMATCH`; tidak ada konversi satuan; PO lama yang bukan dalam satuan stok tidak bisa diterima: ubah PO bila belum punya STT, bila sudah tutup PO lalu buat PO baru dengan satuan stok untuk sisanya), dan qty per baris PO (baris STT ke baris PO yang sama dijumlah) tidak boleh membuat `qtyReceived` melebihi qty PO x (1 + toleransi `RECEIPT_OVER_TOLERANCE_PCT`, bawaan 0%) (`GR_OVER_RECEIPT`, pesan menyebut sisa). Hanya pemegang `approval.bypass` (bawaan Admin) yang boleh meloloskan dengan `overReceiptReason` minimal 10 karakter; peran lain yang mengirim alasan ditolak 403 `GR_OVER_RECEIPT_FORBIDDEN`. Staf yang menerima lebih dari PO meminta PO diubah dulu; jangan mengulang `gr_create` dengan alasan atas nama staf.
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
-- **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
-- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`. Tiap baris juga membawa `poTerms` (nomor PO, harga bersih, PPN %) untuk dicocokkan dengan Invoice Supplier, dan `waitingRequest` bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: jangan ajukan lagi tanpa penegasan pengguna, pengajuan kedua gagal saat disetujui.
+- **Barang titipan Customer** (`isCustomerOwned=true`, jasa repros): nilai dan buku besar nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
+- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu Supplier. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`. Tiap baris juga membawa `poTerms` (nomor PO, harga bersih, PPN %) untuk dicocokkan dengan Invoice Supplier, dan `waitingRequest` bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: jangan ajukan lagi tanpa penegasan pengguna, pengajuan kedua gagal saat disetujui.
 - Filter daftar STT (`status`): `Uninvoiced` (masih ada sisa belum ditagih, termasuk yang ditagih sebagian), `Invoiced` (sudah ditagih, penuh atau sebagian), `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
 
 **Invoice Pembelian (PI)**
-- Status: `Draft`, `Submitted`, `PartiallyPaid`, `Paid`, `Overdue`, `Cancelled`. `outstanding` = sisa hutang ke pemasok.
-- Barang persediaan masuk hanya lewat STT: baris berbarang tanpa `goodsReceiptItemId` ditolak. PI **tertaut STT** (baris dengan `goodsReceiptItemId`): stok **tidak** dibuat ulang; PI hanya memposting hutang riil dan selisih harga; `STT.invoiceId` terisi (Invoice aktif pertama, tampilan saja). PI tanpa STT hanya berisi baris jasa/biaya.
+- Status: `Draft`, `Submitted`, `PartiallyPaid`, `Paid`, `Overdue`, `Cancelled`. `outstanding` = sisa utang ke Supplier.
+- Barang persediaan masuk hanya lewat STT: baris berbarang tanpa `goodsReceiptItemId` ditolak. PI **tertaut STT** (baris dengan `goodsReceiptItemId`): stok **tidak** dibuat ulang; PI hanya memposting utang riil dan selisih harga; `STT.invoiceId` terisi (Invoice aktif pertama, tampilan saja). PI tanpa STT hanya berisi baris jasa/biaya.
 - **Tagihan bertahap** (`billingMode` per baris STT): satu baris STT boleh ditagih beberapa Invoice. `partial` = tagihan bertahap: menagih qty fisik (tanpa refaksi, kalau tidak `PI_PARTIAL_REFAKSI`), baris STT tetap punya sisa (kecuali qty-nya tepat sisa). `final` = tagihan penutup: menutup seluruh sisa baris STT, boleh lebih kecil karena refaksi. Tanpa `billingMode` = penutup (perilaku lama). Selalu tanyakan dan kirim pilihan ini; baris yang sudah tidak punya sisa ditolak `PI_RECEIPT_LINE_BILLED`, STT backfill legacy ditolak `PI_RECEIPT_LEGACY_BACKFILL`. Status tagihan STT: `Unbilled`, `Partial`, `Billed`.
 - Baris **jasa/biaya** (tanpa `inventoryItemId` dan tanpa `goodsReceiptItemId`, termasuk barang bernama bebas) wajib `accountId`: akun beban atau biaya dibayar dimuka yang aktif dan rinci (daftar: `coa_reference` atau `coa_flat` dengan `rule=purchase_line`), atau akun aset tetap bila barisnya membeli aset (`rule=purchase_asset_line`). Uang jaminan, uang muka karyawan, akun pajak, akun kontrol, kelompok Persediaan, akun grup dan nonaktif ditolak (`ACCOUNT_*`, `PURCHASE_LINE_INVENTORY`); tanpa akun ditolak `PI_LINE_ACCOUNT_REQUIRED`. Baris jasa tidak pernah masuk Persediaan.
 - **Beli aset tetap** (mesin, kendaraan): baris tanpa barang dengan `accountId` akun aset tetap (bukan `biayaLain`), tanpa PPN dan PPh (`PI_ASSET_LINE_TAX`), lalu sesudah diposting daftarkan asetnya dengan `fa_create` `acquisitionSource=LINK_PI`. Satu Invoice boleh menjadi beberapa aset; jumlah harganya tidak melebihi nilai yang dibukukan di akun aset itu (`pi_get` `fixedAssets.accounts[].left`). PPN yang tidak dikreditkan dimasukkan ke harga; bila PPN dikreditkan atau PPh dipotong, akuntan mencatat pembeliannya dengan jurnal lalu `LINK_JOURNAL`. Baris pengurang boleh selama jumlah per akun aset tidak negatif (`PI_ASSET_LINE_NEGATIVE`). Selama asetnya terdaftar, Invoice tidak bisa dibatalkan (`PI_LINE_HAS_FIXED_ASSET`): batalkan pendaftarannya dulu (`fa_cancel_registration`). Harga baris aset tidak pernah bisa direvisi (`PI_ASSET_LINE_NOT_REVISABLE`): batalkan Invoice lalu buat ulang; bila periodenya sudah ditutup, kenaikan masuk Invoice baru sebagai aset tambahan dan penurunan ke akun beban. Baris aset tidak bisa diretur.
 - **Biaya perolehan** (mis. ongkos angkut gabah): tandai baris jasa `isLandedCost=true` (tanpa akun). Bersama `biayaLain` yang tidak diberi `biayaLainAccountId`, nilainya disebar ke baris STT Invoice yang sama menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh); sisa pembulatan ke baris STT terakhir. Tanpa baris STT keduanya ditolak (`PI_LANDED_COST_NO_RECEIPT`): pilih akun. `biayaLain` dengan `biayaLainAccountId` diposting ke akun itu dan tidak disebar.
-- **Voucher biaya perolehan lintas Supplier** (mis. Invoice transporter untuk angkut gabah petani): baris `isLandedCost` memilih `landedTargets` (baris STT Supplier mana pun, cari dengan `gr_landed_targets`) dan `landedBasis` (`DPP` = qty x biaya STT, bawaan; `QTY` = qty fisik). Invoice tidak butuh baris STT sendiri. STT tujuan harus `Submitted`, bukan titipan Customer, bukan legacy, diterima pada atau sebelum tanggal Invoice (`PI_LANDED_TARGET_AFTER_INVOICE`), dan bukan baris yang ditagih Invoice itu sendiri (`PI_LANDED_TARGET_INVALID`). Hutang ke Supplier Invoice ini; Hutang Belum Tagih Supplier STT tidak tersentuh. STT tujuan tidak bisa dibatalkan selama voucher aktif (`GR_LANDED_COST_ACTIVE`); voucher tidak bisa direvisi harganya (`PI_REVISE_LANDED_EXTERNAL`): batalkan lalu buat ulang.
-- PPh pada baris jasa mengurangi nilai beban (belum dicatat sebagai hutang PPh).
+- **Voucher biaya perolehan lintas Supplier** (mis. Invoice transporter untuk angkut gabah petani): baris `isLandedCost` memilih `landedTargets` (baris STT Supplier mana pun, cari dengan `gr_landed_targets`) dan `landedBasis` (`DPP` = qty x biaya STT, bawaan; `QTY` = qty fisik). Invoice tidak butuh baris STT sendiri. STT tujuan harus `Submitted`, bukan titipan Customer, bukan legacy, diterima pada atau sebelum tanggal Invoice (`PI_LANDED_TARGET_AFTER_INVOICE`), dan bukan baris yang ditagih Invoice itu sendiri (`PI_LANDED_TARGET_INVALID`). Utang ke Supplier Invoice ini; Utang Belum Tagih Supplier STT tidak tersentuh. STT tujuan tidak bisa dibatalkan selama voucher aktif (`GR_LANDED_COST_ACTIVE`); voucher tidak bisa direvisi harganya (`PI_REVISE_LANDED_EXTERNAL`): batalkan lalu buat ulang.
+- PPh pada baris jasa mengurangi nilai beban (belum dicatat sebagai utang PPh).
 - `pi_update` hanya mengubah `notes` dan `dueDate` (bukan baris/harga). Koreksi harga setelah posting = `pi_revise_price`.
 - Aturan keras baris tertaut STT (dicek saat posting, saat diantrekan untuk persetujuan, dan saat diajukan ulang): barang, gudang dan satuan mengikuti baris STT (boleh dikosongkan; nilai lain ditolak `PI_LINE_STT_MISMATCH`, satuan tidak dikonversi), dan qty (timbanganDiterima bila diisi) tidak boleh melebihi sisa baris STT yang belum ditagih (`PI_QTY_OVER_RECEIPT`). Selisih timbangan Supplier yang lebih besar dicatat lewat STT tambahan.
-- Aturan lunak terhadap PO (dicek saat posting): harga bersih baris di atas harga PO bersih + 2%, atau baris PO yang tertagih melebihi qty PO bersama Invoice aktif lain. Role bypass wajib mengisi `matchOverrideReason` (minimal 10 karakter, kalau tidak `PI_MATCH_OVERRIDE_REQUIRED`); role lain masuk antrean dan penyetuju wajib menulis catatan minimal 10 karakter yang menjadi alasan (`PI_MATCH_APPROVAL_NOTE_REQUIRED`). Alasan, pemberi alasan, dan hasil pencocokan disimpan di Invoice. Harga di bawah PO dan qty di bawah STT hanya ditandai.
-- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk PPN bila `taxPct` diisi (status `tax` = hanya PPN yang beda dari PO; tanyakan ke pengguna, tidak butuh alasan), termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
+- Aturan lunak terhadap PO (dicek saat posting): harga bersih baris di atas harga PO bersih + 2%, atau baris PO yang tertagih melebihi qty PO bersama Invoice aktif lain. Peran bypass wajib mengisi `matchOverrideReason` (minimal 10 karakter, kalau tidak `PI_MATCH_OVERRIDE_REQUIRED`); peran lain masuk antrean dan penyetuju wajib menulis catatan minimal 10 karakter yang menjadi alasan (`PI_MATCH_APPROVAL_NOTE_REQUIRED`). Alasan, pemberi alasan, dan hasil pencocokan disimpan di Invoice. Harga di bawah PO dan qty di bawah STT hanya ditandai.
+- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draft baris yang belum disimpan, termasuk PPN bila `taxPct` diisi (status `tax` = hanya PPN yang beda dari PO; tanyakan ke pengguna, tidak butuh alasan), termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
 **Retur Pembelian (RB)**
 - Satu retur merujuk tepat satu sumber: satu Invoice (barang yang sudah ditagih, `purchaseInvoiceId` + `purchaseInvoiceItemId` per baris) atau satu STT (hanya sisa yang belum ditagih, `goodsReceiptId` + `goodsReceiptItemId`). Barang STT yang sudah ditagih diretur dari Invoice-nya (`PURCHASE_RETURN_OVER_UNBILLED`). Qty dalam satuan stok. Selalu jalankan `pret_eligible` (id Invoice atau STT) dulu: `remaining` per baris, `apUnitValue`, `earliestReturnDate`, dan `blockedCode` per baris/dokumen.
-- Nilai hutang per qty: nilai baris Invoice / qty fisik yang ditutup baris itu (tagihan bertahap dan refaksi dinilai benar), atau biaya STT untuk retur dari STT. Porsi biaya perolehan tidak dikembalikan.
-- Tanggal tidak boleh sebelum Invoice/STT sumbernya (`PURCHASE_RETURN_BEFORE_SOURCE`); barangnya harus ada di gudang (tanpa bypass stok minus). Baris jasa, titipan Customer, dan STT backfill legacy tidak bisa diretur.
-- Kelebihan atas sisa hutang Invoice menjadi kredit Supplier (Payment `VendorDeposit`, nomor `referenceNo` = RB) yang muncul di `vdep_list` dan dipakai lewat `vdep_apply` atau direfund lewat `vdep_refund`. Tidak ada refund kas langsung dari retur; kredit itu tidak bisa dibatalkan lewat `vdep_cancel` (`DEPOSIT_FROM_PURCHASE_RETURN`), batalkan returnya.
+- Nilai utang per qty: nilai baris Invoice / qty fisik yang ditutup baris itu (tagihan bertahap dan refaksi dinilai benar), atau biaya STT untuk retur dari STT. Porsi biaya perolehan tidak dikembalikan.
+- Tanggal tidak boleh sebelum Invoice/STT sumbernya (`PURCHASE_RETURN_BEFORE_SOURCE`); barangnya harus ada di gudang (tanpa izin stok minus). Baris jasa, titipan Customer, dan STT backfill legacy tidak bisa diretur.
+- Kelebihan atas sisa utang Invoice menjadi kredit Supplier (Payment `VendorDeposit`, nomor `referenceNo` = RB) yang muncul di `vdep_list` dan dipakai lewat `vdep_apply` atau direfund lewat `vdep_refund`. Tidak ada refund kas langsung dari retur; kredit itu tidak bisa dibatalkan lewat `vdep_cancel` (`DEPOSIT_FROM_PURCHASE_RETURN`), batalkan returnya.
 - Selama ada retur aktif: `pi_cancel` dan `pi_revise_price` ditolak `PI_HAS_ACTIVE_RETURNS`, dan `gr_cancel` atas STT yang barangnya diretur ditolak dengan pesan yang menyebut nomor RB. `pret_cancel` ditolak bila kreditnya sudah dipakai/direfund (`VENDOR_CREDIT_APPLIED` / `VENDOR_CREDIT_REFUNDED`).
 
-**Uang Muka Vendor**
+**Uang Muka Supplier**
 - Uang muka dibuat lewat `pay_record` dengan `paymentType=VendorDeposit` (toolset kas-bank), bukan lewat toolset ini. Toolset ini melihat saldo, mengaplikasikan, membatalkan, dan menyelesaikan (refund/offset).
-- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa pada tanggal `date` lewat offset ke hutang (ke PI di `allocations`, atau FIFO ke PI terbuka bertanggal sampai `date`, urut jatuh tempo) dan/atau pengembalian kas. PI bertanggal sesudah `date` tidak pernah ikut offset.
+- `vdep_apply` mengaplikasikan sisa uang muka ke PI Supplier yang sama; `vdep_refund` menyelesaikan sisa pada tanggal `date` lewat offset ke utang (ke PI di `allocations`, atau FIFO ke PI terbuka bertanggal sampai `date`, urut jatuh tempo) dan/atau pengembalian kas. PI bertanggal sesudah `date` tidak pernah ikut offset.
 - `vdep_list` punya dua mode: tanpa `page` (semua uang muka, mode legacy) dan dengan `page` (paging + status turunan `Active`/`PartiallyUsed`/`FullyUsed`).
 
 ### Aturan posting
 
 | Langkah | Jurnal / efek |
 |---|---|
-| PO (buat/ubah/ajukan/tutup/batal) | Tidak ada GL, stok, WAC |
-| STT submit (`gr_create`) | DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, `ACCRUED_PAYABLE`) sebesar qty x harga. Stok dan nilai persediaan masuk, rata-rata dari nilai. Bila stok item sedang minus, bagian yang menutupnya dinilai ulang pada harga STT: jurnal otomatis terpisah HPP lawan Persediaan (baris Revaluation "Penyelesaian Stok Minus"); biaya batch STT tetap harga STT. Titipan pelanggan: nilai dan GL nol |
-| STT batal (`gr_cancel`) | Jurnal `JV-{stt}` dibatalkan (void, tanpa `JV-{stt}-CXL`): ledger-nya batal, saldo 1.4.0 dan Hutang Belum Tagih dibalik per baris; stok dan nilainya dibalik sebesar debit Persediaan jurnal STT; `qtyReceived` PO dikurangi. Ditolak selama ada baris STT yang masih ditagih PI aktif (`GR_LINE_INVOICED`) atau masih menerima biaya perolehan dari PI aktif (`GR_LANDED_COST_ACTIVE`, 409); bila barang item itu sudah keluar sejak STT diterima, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS (409 `TRUE_UP_PRE_BASELINE` untuk gerakan dari sebelum nilai awal buku nilai) |
-| PI tanpa STT (`pi_create`, role bypass) | Hanya baris jasa/biaya: DR akun baris (beban atau biaya dibayar dimuka; negatif = CR) dan DR akun `biayaLainAccountId` / CR Hutang Usaha (2.1.1). Baris item inventori wajib tertaut ke baris STT dan ditolak bila tidak; stok (termasuk penyelesaian stok minus, baris "Penyelesaian Stok Minus") masuk lewat STT, bukan invoice |
-| PI dari STT | DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) sebesar akrual yang dibalik / CR Hutang Usaha (2.1.1); stok tidak dibuat ulang. Tagihan bertahap membalik round(qty tagih x biaya STT, 2); tagihan penutup membalik sisa akrual baris STT (akrual penuh − yang dibalik Invoice aktif lain − retur STT), jadi Hutang Belum Tagih baris itu habis tanpa sisa sen. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih harga (nilai baris + porsi biaya perolehan) vs akrual yang dibalik dibagi per item atas semua baris STT item itu sekaligus, dengan qty yang ditutup sebagai dasar dan stok item saat itu sebagai batas: porsi barang yang masih di stok = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai buku: nilai STT + Revaluation-nya) DR/CR Persediaan; porsi barang yang sudah keluar (dan penurunan melebihi nilai stok, atau stok minus) DR/CR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11), tidak pernah ke HPP |
-| Voucher biaya perolehan lintas Supplier (`pi_create`, baris `isLandedCost` + `landedTargets`) | CR Hutang Usaha (Supplier Invoice ini). Per item STT tujuan (semua tujuan item itu sekaligus, dasar qty STT tujuan, batas stok item): porsi barang yang masih di stok = baris Revaluation `PurchaseLandedCost` atas mutasi STT tujuan (mutasi tidak ditimpa; biaya batch = nilai buku) DR Persediaan item; porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP. Hutang Belum Tagih Supplier STT tidak tersentuh. Batal voucher membalik Revaluation-nya (barang yang keluar sesudahnya: true-up ke HPP) |
-| Revisi harga PI (`pi_revise_price`) | Nilai baris yang direvisi dihitung ulang penuh (harga, opsional diskon/PPN %/PPh %/potongan; qty tidak bisa direvisi); delta = nilai baru - nilai lama, dibagi dengan aturan yang sama dengan PI (per item, dasar qty STT yang ditutup baris itu, batas stok item saat ini): porsi masih di stok -> baris Revaluation buku nilai + Persediaan (rata-rata tidak pernah negatif); porsi sudah keluar dan penurunan melebihi nilai stok -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11), tidak pernah ke HPP. Baris aset tetap tidak bisa direvisi. Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan boleh direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi (porsi lama tetap) dan tercatat di alokasi biaya perolehan Invoice per revisi; di Invoice lama yang barangnya tidak semua dari STT ditolak `PI_REVISE_LANDED_NO_RECEIPT`. Revisi baris lain tidak menyebar ulang porsi biaya perolehan. Baris barang Invoice lama tanpa STT menyesuaikan mutasi stok masuk Invoice itu (tanpa mutasi: `PI_REVISE_NO_RECEIPT_MOVEMENT`). Baris yang nilai tersimpannya tidak sama dengan hitungan syaratnya sendiri (sisa revisi versi lama) ditolak `PI_REVISE_AMOUNT_DRIFT`. Lawan selalu Hutang Usaha (akun AP terpetakan, bawaan 2.1.1). Satu jurnal `JV-<noPI>-REV-<n>` bertanggal hari revisi. Revisi turun melebihi sisa hutang: Hutang Usaha didebit sebesar sisa hutang (Invoice menjadi lunas) dan sisanya DR Uang Muka Pembelian (ber-Supplier) di jurnal yang sama sebagai kredit Supplier (Payment `VendorDeposit` tanpa jurnal milik revisi, baris alokasi negatif di Invoice); kredit itu bisa dipakai di Invoice lain atau di-refund, tidak bisa dibatalkan dari menu uang muka (`DEPOSIT_FROM_PURCHASE_REVISION`). Batal Pay atau aplikasi uang muka atas Invoice itu hanya melepas dari kredit yang belum dipakai bagian yang membuat sisa hutang melebihi grand total (sisa hutang + yang dibuka - grand total), yang terkecil dulu, sebagian bila kreditnya lebih besar (jurnal `JV-<noPI>-REV-<n>-REL`, lalu `-REL-2` dst., DR Hutang Usaha / CR Uang Muka Pembelian); pembatalan yang muat dalam grand total tidak menyentuh kredit. Bila kredit yang belum dipakai tidak cukup (sisanya sudah dipakai atau di-refund) pembatalan itu ditolak `PI_REVISION_CREDIT_ACTIVE`, begitu juga batal PI selama kredit aktif; revisi yang membuat kredit di tengah pembatalan menolaknya `PI_REVISION_CREDIT_RACE` (409, ulangi), begitu juga refund Pay (VendorRefund) yang melebihi grand total − sisa hutang Invoice itu. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan |
-| PI batal (`pi_cancel`) | Reverse GL, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status tagihan STT dihitung ulang; `invoiceId` STT pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; alokasi biaya perolehannya ditandai batal). Invoice yang masih punya jurnal revisi harga lama tanpa kunci (dari sebelum buku nilai) ditolak `PI_LEGACY_REVISION_ACTIVE` (409); akuntan membuat jurnal koreksi |
-| Retur Pembelian (`pret_create`, role bypass) | Stok keluar pada rata-rata item (batch = mutasi STT sumber). JV-RB: sumber Invoice DR Hutang Usaha (ber-Supplier) sampai sisa hutang Invoice + DR Uang Muka Pembelian (1.3, kredit Supplier) untuk kelebihannya; sumber STT DR Hutang Belum Ditagih (2.2.3, ber-Supplier). CR Persediaan sebesar nilai keluar; selisih rata-rata vs nilai hutang ke Selisih Harga Pembelian (5.11). Revaluation Invoice tidak dibalik |
-| Batal retur pembelian (`pret_cancel`) | Mutasi keluar dibalik (barang yang keluar lagi sejak retur: true-up ke COGS pada hari pembatalan), JV-RB di-void, sisa hutang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun); retur dari STT mengembalikan qty yang bisa ditagih |
-| Aplikasi uang muka (`vdep_apply`) | DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3); outstanding PI turun |
-| Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: dokumen Pembayaran PAY (`VendorDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR Kas/Bank / CR 1.3; refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (default Admin dan Accountant), offset saja tidak |
-| Batal refund uang muka (`vdep_refund_payment_cancel` per ID dokumen; `vdep_refund_cancel` per ID jurnal untuk refund lama) | Dokumen refund dibatalkan, jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pemasok pulih |
+| PO (buat/ubah/ajukan/tutup/batal) | Tidak ada buku besar, stok, HPP rata-rata |
+| STT submit (`gr_create`) | DR Persediaan (akun item atau 1.4.0) / CR Utang Pembelian Belum Ditagih (2.2.3, `ACCRUED_PAYABLE`) sebesar qty x harga. Stok dan nilai persediaan masuk, rata-rata dari nilai. Bila stok item sedang minus, bagian yang menutupnya dinilai ulang pada harga STT: jurnal otomatis terpisah HPP lawan Persediaan (baris Revaluation "Penyelesaian Stok Minus"); biaya batch STT tetap harga STT. Titipan Customer: nilai dan buku besar nol |
+| STT batal (`gr_cancel`) | Jurnal `JV-{stt}` dibatalkan (void, tanpa `JV-{stt}-CXL`): ledger-nya batal, saldo 1.4.0 dan Utang Belum Tagih dibalik per baris; stok dan nilainya dibalik sebesar debit Persediaan jurnal STT; `qtyReceived` PO dikurangi. Ditolak selama ada baris STT yang masih ditagih PI aktif (`GR_LINE_INVOICED`) atau masih menerima biaya perolehan dari PI aktif (`GR_LANDED_COST_ACTIVE`, 409); bila barang item itu sudah keluar sejak STT diterima, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS (409 `TRUE_UP_PRE_BASELINE` untuk mutasi dari sebelum nilai awal buku nilai) |
+| PI tanpa STT (`pi_create`, peran bypass) | Hanya baris jasa/biaya: DR akun baris (beban atau biaya dibayar dimuka; negatif = CR) dan DR akun `biayaLainAccountId` / CR Utang Usaha (2.1.1). Baris item persediaan wajib tertaut ke baris STT dan ditolak bila tidak; stok (termasuk penyelesaian stok minus, baris "Penyelesaian Stok Minus") masuk lewat STT, bukan invoice |
+| PI dari STT | DR Utang Belum Tagih (`ACCRUED_PAYABLE`) sebesar akrual yang dibalik / CR Utang Usaha (2.1.1); stok tidak dibuat ulang. Tagihan bertahap membalik round(qty tagih x biaya STT, 2); tagihan penutup membalik sisa akrual baris STT (akrual penuh − yang dibalik Invoice aktif lain − retur STT), jadi Utang Belum Tagih baris itu habis tanpa sisa sen. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih harga (nilai baris + porsi biaya perolehan) vs akrual yang dibalik dibagi per item atas semua baris STT item itu sekaligus, dengan qty yang ditutup sebagai dasar dan stok item saat itu sebagai batas: porsi barang yang masih di stok = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai buku: nilai STT + Revaluation-nya) DR/CR Persediaan; porsi barang yang sudah keluar (dan penurunan melebihi nilai stok, atau stok minus) DR/CR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11), tidak pernah ke HPP |
+| Voucher biaya perolehan lintas Supplier (`pi_create`, baris `isLandedCost` + `landedTargets`) | CR Utang Usaha (Supplier Invoice ini). Per item STT tujuan (semua tujuan item itu sekaligus, dasar qty STT tujuan, batas stok item): porsi barang yang masih di stok = baris Revaluation `PurchaseLandedCost` atas mutasi STT tujuan (mutasi tidak ditimpa; biaya batch = nilai buku) DR Persediaan item; porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP. Utang Belum Tagih Supplier STT tidak tersentuh. Batal voucher membalik Revaluation-nya (barang yang keluar sesudahnya: true-up ke HPP) |
+| Revisi harga PI (`pi_revise_price`) | Nilai baris yang direvisi dihitung ulang penuh (harga, opsional diskon/PPN %/PPh %/potongan; qty tidak bisa direvisi); delta = nilai baru - nilai lama, dibagi dengan aturan yang sama dengan PI (per item, dasar qty STT yang ditutup baris itu, batas stok item saat ini): porsi masih di stok -> baris Revaluation buku nilai + Persediaan (rata-rata tidak pernah negatif); porsi sudah keluar dan penurunan melebihi nilai stok -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11), tidak pernah ke HPP. Baris aset tetap tidak bisa direvisi. Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan boleh direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi (porsi lama tetap) dan tercatat di alokasi biaya perolehan Invoice per revisi; di Invoice lama yang barangnya tidak semua dari STT ditolak `PI_REVISE_LANDED_NO_RECEIPT`. Revisi baris lain tidak menyebar ulang porsi biaya perolehan. Baris barang Invoice lama tanpa STT menyesuaikan mutasi stok masuk Invoice itu (tanpa mutasi: `PI_REVISE_NO_RECEIPT_MOVEMENT`). Baris yang nilai tersimpannya tidak sama dengan hitungan syaratnya sendiri (sisa revisi versi lama) ditolak `PI_REVISE_AMOUNT_DRIFT`. Lawan selalu Utang Usaha (akun AP terpetakan, bawaan 2.1.1). Satu jurnal `JV-<noPI>-REV-<n>` bertanggal hari revisi. Revisi turun melebihi sisa utang: Utang Usaha didebit sebesar sisa utang (Invoice menjadi lunas) dan sisanya DR Uang Muka Pembelian (ber-Supplier) di jurnal yang sama sebagai kredit Supplier (Payment `VendorDeposit` tanpa jurnal milik revisi, baris alokasi negatif di Invoice); kredit itu bisa dipakai di Invoice lain atau di-refund, tidak bisa dibatalkan dari menu uang muka (`DEPOSIT_FROM_PURCHASE_REVISION`). Batal Pay atau aplikasi uang muka atas Invoice itu hanya melepas dari kredit yang belum dipakai bagian yang membuat sisa utang melebihi grand total (sisa utang + yang dibuka - grand total), yang terkecil dulu, sebagian bila kreditnya lebih besar (jurnal `JV-<noPI>-REV-<n>-REL`, lalu `-REL-2` dst., DR Utang Usaha / CR Uang Muka Pembelian); pembatalan yang muat dalam grand total tidak menyentuh kredit. Bila kredit yang belum dipakai tidak cukup (sisanya sudah dipakai atau di-refund) pembatalan itu ditolak `PI_REVISION_CREDIT_ACTIVE`, begitu juga batal PI selama kredit aktif; revisi yang membuat kredit di tengah pembatalan menolaknya `PI_REVISION_CREDIT_RACE` (409, ulangi), begitu juga refund Pay (VendorRefund) yang melebihi grand total − sisa utang Invoice itu. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan |
+| PI batal (`pi_cancel`) | Reverse Buku Besar, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status tagihan STT dihitung ulang; `invoiceId` STT pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; alokasi biaya perolehannya ditandai batal). Invoice yang masih punya jurnal revisi harga lama tanpa kunci (dari sebelum buku nilai) ditolak `PI_LEGACY_REVISION_ACTIVE` (409); akuntan membuat jurnal koreksi |
+| Retur Pembelian (`pret_create`, peran bypass) | Stok keluar pada rata-rata item (batch = mutasi STT sumber). JV-RB: sumber Invoice DR Utang Usaha (ber-Supplier) sampai sisa utang Invoice + DR Uang Muka Pembelian (1.3, kredit Supplier) untuk kelebihannya; sumber STT DR Utang Belum Ditagih (2.2.3, ber-Supplier). CR Persediaan sebesar nilai keluar; selisih rata-rata vs nilai utang ke Selisih Harga Pembelian (5.11). Revaluation Invoice tidak dibalik |
+| Batal retur pembelian (`pret_cancel`) | Mutasi keluar dibalik (barang yang keluar lagi sejak retur: true-up ke COGS pada hari pembatalan), JV-RB dibatalkan, sisa utang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun); retur dari STT mengembalikan qty yang bisa ditagih |
+| Aplikasi uang muka (`vdep_apply`) | DR Utang Usaha (2.1.1) / CR Uang Muka Supplier (1.3); outstanding PI turun |
+| Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: dokumen Pembayaran PAY (`VendorDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR Kas/Bank / CR 1.3; refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (bawaan Admin dan Accountant), offset saja tidak |
+| Batal refund uang muka (`vdep_refund_payment_cancel` per ID dokumen; `vdep_refund_cancel` per ID jurnal untuk refund lama) | Dokumen refund dibatalkan, jurnal refund kas dibatalkan; `refundedAmount` turun dan saldo uang muka Supplier pulih |
 | Batal uang muka (`vdep_cancel`) | Soft-cancel jurnal (DR 1.3 / CR Kas-Bank dibalik) |
 
 PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` dan `biayaLain` tanpa akun yang menjadi biaya perolehan barang (disebar menurut DPP, atau ke `landedTargets` menurut DPP/QTY); baris jasa lain ke akunnya sendiri. Total debit selalu sama dengan total kredit.
 
 ### Persetujuan
 
-- **Gate `needsApproval(role)`**: role tanpa capability `approval.bypass` (default hanya Admin yang bypass). Untuk `pi_create` role non-bypass menghasilkan **HTTP 202** `{ pendingApproval: true, request }` dan **tidak ada** dokumen/GL/stok sampai disetujui (`ApprovalRequest` tipe `PurchaseInvoice`; eksekusi memakai pengaju sebagai aktor). Admin langsung memposting.
+- **Gate `needsApproval(role)`**: peran tanpa capability `approval.bypass` (bawaan hanya Admin yang bypass). Untuk `pi_create` peran non-bypass menghasilkan **HTTP 202** `{ pendingApproval: true, request }` dan **tidak ada** dokumen/buku besar/stok sampai disetujui (`ApprovalRequest` tipe `PurchaseInvoice`; eksekusi memakai pengaju sebagai aktor). Admin langsung memposting.
 - `pi_revise_price` non-bypass: antrian `PurchaseInvoiceRevisePrice` (HTTP 202). Satu permintaan Pending per PI (409 bila duplikat). Saat diajukan revisi dihitung sebagai pratinjau (tanpa efek) dan hasilnya disimpan sebagai `previewTotalDelta`, `previewToCredit` (porsi yang menjadi kredit Supplier) dan `previewLines` (syarat lama/baru dan nilai per baris, ditampilkan ke penyetuju) bersama snapshot `_before`; saat disetujui, selisih atau kredit yang beda lebih dari Rp 0,01 (mis. ada pembayaran sesudah pengajuan) ditolak `REVISION_PREVIEW_CHANGED`, dan pengajuan lama tanpa pratinjau ditolak `REVISION_PREVIEW_MISSING` (ajukan ulang).
-- Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
+- Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa utang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
 - `pret_create` non-bypass: antrian `PurchaseReturn` (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; nilai dihitung ulang dari sumbernya saat disetujui (penolakan saat itu membuat pengajuan tetap Pending). Pengajuan yang diminta revisi bisa diajukan ulang dengan payload yang diperbaiki.
-- PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
-- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_cancel`, `vdep_refund_payment_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default Admin dan Accountant).
-- STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
+- PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan peran. Hasil: PO Draft + `approvalStatus=Pending`.
+- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_cancel`, `vdep_refund_payment_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (bawaan Admin dan Accountant).
+- STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian persetujuan: langsung memposting.
 
 ### Jebakan umum
 
 - **STT tidak punya harga wajib.** Jangan menyimpulkan nilai persediaan dari STT; nilai aktual ada di PI. Selisih antara harga provisional STT dan harga PI masuk ke 5.11.
 - **Membatalkan STT yang sudah ditagih** ditolak sampai PI-nya dibatalkan; PI yang sudah punya pembayaran teralokasi atau uang muka aktif juga tidak bisa dibatalkan (batalkan pembayaran/aplikasi dulu). Urutan pembatalan: pembayaran/aplikasi uang muka -> Retur Pembelian -> PI -> STT.
 - `gr_cancel` menolak bila stok tidak cukup untuk dibalikkan (barang sudah dipakai/dijual). Opsi `allowNegativeStock` + `negativeStockReason` (min 10 karakter) hanya untuk override Admin, dan bila barang item itu sudah keluar, selisih nilainya dikoreksi otomatis (true-up) ke COGS pada hari pembatalan.
-- STT titipan pelanggan tidak muncul di `gr_pending` dan tidak bisa ditagih; jangan menaut ke PO.
+- STT titipan Customer tidak muncul di `gr_pending` dan tidak bisa ditagih; jangan menaut ke PO.
 - PO Draft tidak dibatalkan, tetapi dihapus; PO Submitted tidak dihapus, tetapi dibatalkan atau ditutup.
 - `po_close` tidak mengubah `status` (tetap `Submitted`); gunakan `receiptStatus=closed` atau `closedAt` untuk mengenalinya.
 - `pi_create` bisa mengembalikan 202 (antrian) alih-alih dokumen. Jangan menganggap PI sudah ada sebelum disetujui.
-- `vdep_apply` mensyaratkan pemasok uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI. `date` (default hari ini) adalah tanggal akuntansi aplikasi dan jurnalnya: tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini, dan tahun bukunya harus terbuka.
+- `vdep_apply` mensyaratkan Supplier uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI. `date` (bawaan hari ini) adalah tanggal akuntansi aplikasi dan jurnalnya: tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini, dan tahun bukunya harus terbuka.
 - Format tanggal selalu `YYYY-MM-DD`. ID bertipe UUID kecuali dinyatakan lain.
-- Yang **tidak ada** di kode saat ini: tool khusus persetujuan PO tahap lanjut (approval-nya lewat `ApprovalRule` + toolset persetujuan), outstanding PO dan kinerja pemasok ada di toolset **laporan** (`/api/reports/po-outstanding`, `/api/reports/supplier-performance`), bukan di toolset ini.
+- Yang **tidak ada** di kode saat ini: tool khusus persetujuan PO tahap lanjut (approval-nya lewat `ApprovalRule` + toolset persetujuan), outstanding PO dan kinerja Supplier ada di toolset **laporan** (`/api/reports/po-outstanding`, `/api/reports/supplier-performance`), bukan di toolset ini.
 
 ### Peta istilah
 
@@ -120,16 +120,16 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | PO / Pesanan Pembelian | `PurchaseOrder`, nomor `PO-...`, status `Draft/Submitted/Cancelled` |
 | PO Umum / PO Khusus | `partyId` kosong / terisi |
 | Tutup PO (short-close) | `po_close`, `closedAt` |
-| STT / BPB / Penerimaan Barang | `GoodsReceipt`, nomor `STT-...`; STT/BPB = Bukti Penerimaan Barang (dokumen yang sama) |
-| Hutang Belum Tagih / accrual | akun sistem `ACCRUED_PAYABLE` (bawaan 2.2.3), dibentuk saat STT, dibalik saat PI |
-| PI / Faktur Pembelian | `PurchaseInvoice`, nomor `PI-...`, status `Draft/Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
-| Hutang Usaha / AP | akun 2.1.1, `outstanding` pada PI |
+| STT / Penerimaan Barang | `GoodsReceipt`, nomor `STT-...` |
+| Utang Belum Tagih / accrual | akun sistem `ACCRUED_PAYABLE` (bawaan 2.2.3), dibentuk saat STT, dibalik saat PI |
+| PI / Invoice Pembelian | `PurchaseInvoice`, nomor `PI-...`, status `Draft/Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
+| Utang Usaha / AP | akun 2.1.1, `outstanding` pada PI |
 | Selisih Harga Pembelian | akun 5.11 (varian harga STT vs PI, revisi harga) |
 | Persediaan | akun 1.4.0 (atau akun persediaan per item) |
-| WAC / HPP rata-rata | `averageCost` item (weighted average cost) |
+| HPP rata-rata / HPP rata-rata | `averageCost` item (weighted average cost) |
 | Retur Pembelian / RB | `PurchaseReturn`, nomor `RB-...`, jurnal `JV-RB-...`; modul izin `purchase_return` |
 | Kredit Supplier dari retur | `Payment` `VendorDeposit` dengan `referenceNo` = nomor RB (`vendorDepositId` pada retur) |
-| Uang Muka Vendor / DP Vendor | akun 1.3, `Payment` tipe `VendorDeposit` |
+| Uang Muka Supplier / uang muka Supplier | akun 1.3, `Payment` tipe `VendorDeposit` |
 | Offset uang muka | `vdep_refund` bagian `offsetAmount` |
 | Three-way match | pencocokan PO - STT - PI (`pi_match_preview`, `match` pada `pi_get`) |
 | Barang titipan | `isCustomerOwned=true` pada STT |
@@ -189,9 +189,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `goods_receipt` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant). Bypass stok minus (allowNegativeStock) juga butuh capability inventory.negative_stock (default hanya Admin).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant). Izin stok minus (allowNegativeStock) juga butuh capability inventory.negative_stock (bawaan hanya Admin).
 - **Handler:** `POST /api/goods-receipts/:id/cancel` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -199,7 +199,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID STT (UUID). |
 | `allowNegativeStock` | body | `boolean` | tidak | true = abaikan guard stok minus saat membalikkan stok (override Admin). |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
 | `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di STT dan jurnal aslinya. |
 
 **Contoh pemanggilan**
@@ -220,15 +220,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan STT <id>? Stok akan dikembalikan dan accrual hutang dibalik."
+  "confirm": "Batalkan STT <id>. Stok keluar lagi dan utang belum tagihnya dibalik"
 }
 ```
 
 **Isi hasil:** STT dengan status Cancelled.
 
-**Efek pembukuan/stok:** Reverse stok masuk (stok & per-gudang berkurang, nilai persediaan berkurang sebesar nilai baris STT = debit Persediaan jurnal STT). Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal STT JV-{stt} dibatalkan (void): status Cancelled, ledger-nya ditandai batal, saldo Persediaan dan Hutang Belum Tagih dibalik per baris jurnal; tidak ada jurnal JV-{stt}-CXL. STT hilang dari laporan bulan penerimaannya. qtyReceived PO dikurangi.
+**Efek pembukuan/stok:** Reverse stok masuk (stok & per-gudang berkurang, nilai persediaan berkurang sebesar nilai baris STT = debit Persediaan jurnal STT). Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal STT JV-{stt} dibatalkan (void): status Cancelled, ledger-nya ditandai batal, saldo Persediaan dan Utang Belum Tagih dibalik per baris jurnal; tidak ada jurnal JV-{stt}-CXL. STT hilang dari laporan bulan penerimaannya. qtyReceived PO dikurangi.
 
-**Teks konfirmasi:** Batalkan STT {id}? Stok akan dikembalikan dan accrual hutang dibalik.
+**Teks konfirmasi:** Batalkan STT {id}. Stok keluar lagi dan utang belum tagihnya dibalik
 
 **Prasyarat**
 
@@ -246,14 +246,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 409 GR_LANDED_COST_ACTIVE: baris STT masih menerima biaya perolehan dari PI yang belum dibatalkan (pesan menyebut nomor PI-nya); batalkan PI tersebut dulu
 - 400 GR_CANCEL_INSUFFICIENT_STOCK: stok gudang penerimaan tidak cukup untuk dibalikkan (baris item yang sama dijumlah per gudang)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
-- 400: alasan bypass stok minus wajib (min 10 karakter)
+- 400: alasan stok minus wajib (min 10 karakter)
 - 403 NEGATIVE_STOCK_FORBIDDEN: allowNegativeStock tanpa capability inventory.negative_stock (alasan dicek lebih dulu)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
 - 400: alasan pembatalan maksimal 500 karakter
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 - 400: barang STT sudah dipakai dokumen lain (pesan menyebut nomornya, mis. Retur Pembelian RB-...); batalkan dokumen itu dulu (pret_cancel untuk retur)
 
@@ -261,22 +261,22 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_create
 
-**Ringkasan:** Mencatat Penerimaan Barang (STT/BPB) dari pemasok: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, default 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.
+**Ringkasan:** Mencatat Penerimaan Barang (STT) dari Supplier: langsung memposting stok masuk per gudang dan accrual utang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, bawaan 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `goods_receipt` / `edit`)
 - **Handler:** `POST /api/goods-receipts` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal penerimaan (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pemasok (wajib, harus Supplier/Both aktif). |
+| `partyId` | body | `uuid` | ya | ID Supplier (wajib, harus Supplier/Both aktif). |
 | `purchaseOrderId` | body | `uuid` | tidak | ID PO asal (opsional). Tidak boleh untuk barang titipan; PO harus Submitted, belum ditutup/dibatalkan. |
-| `isCustomerOwned` | body | `boolean` | tidak | true = barang titipan pelanggan (jasa repros): GL nol, tidak bisa ditagih PI. |
+| `isCustomerOwned` | body | `boolean` | tidak | true = barang titipan Customer (jasa repros): buku besar nol, tidak bisa ditagih PI. |
 | `nomorMobil` | body | `string` | tidak | Nomor kendaraan pengirim. |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
@@ -290,7 +290,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].lockedUnitCost` | body | `number` | tidak | Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), sebelum PPN; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].purchaseOrderItemId` | body | `uuid` | tidak |  |
-| `overReceiptReason` | body | `string` | tidak | Alasan menerima melebihi sisa PO (minimal 10 karakter). Hanya untuk role dengan approval.bypass (default Admin); role lain ditolak 403. Tercatat di jejak audit per baris PO. Kosongkan bila qty masih dalam sisa PO. |
+| `overReceiptReason` | body | `string` | tidak | Alasan menerima melebihi sisa PO (minimal 10 karakter). Hanya untuk peran dengan approval.bypass (bawaan Admin); peran lain ditolak 403. Tercatat di jejak audit per baris PO. Kosongkan bila qty masih dalam sisa PO. |
 
 **Contoh pemanggilan**
 
@@ -320,26 +320,26 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat penerimaan barang dari pemasok 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31, [...] baris item. Stok dan hutang belum tagih akan dibukukan. Setujui?"
+  "confirm": "Catat STT dari 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026, 1 baris. Stok masuk dan utang belum tagih dicatat"
 }
 ```
 
 **Isi hasil:** STT yang dibuat (id, sttNumber, status Submitted). HTTP 201.
 
-**Efek pembukuan/stok:** Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan GL nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.
+**Efek pembukuan/stok:** Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Utang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan buku besar nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.
 
-**Teks konfirmasi:** Catat penerimaan barang dari pemasok {partyId} tanggal {date}, {items} baris item. Stok dan hutang belum tagih akan dibukukan. Setujui?
+**Teks konfirmasi:** Catat STT dari {partyId}[ tanggal {date}], {items} baris. Stok masuk dan utang belum tagih dicatat
 
 **Prasyarat**
 
 - Periode fiskal terbuka
-- Pemasok & item & gudang aktif
+- Supplier & item & gudang aktif
 - Jika terkait PO: PO Submitted dan belum ditutup
 - Jika terkait PO: tiap baris terhubung ke baris PO, qty tidak melebihi sisa PO, barang dan satuan sama dengan baris PO
 
 **Error umum**
 
-- 400: pemasok tidak aktif/bukan supplier
+- 400: Supplier tidak aktif/bukan supplier
 - 400: PO sudah dibatalkan/belum dipesan/sudah ditutup
 - 400: item atau gudang tidak ditemukan/tidak aktif
 - 400 GR_OVER_RECEIPT: qty STT melebihi sisa baris PO (pesan menyebut dipesan, sudah diterima, dan sisa); kurangi qty, minta PO diubah, atau pemegang approval.bypass mengirim overReceiptReason
@@ -347,7 +347,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan), atau baris PO lama itu sendiri bukan dalam satuan stok sehingga tidak bisa diterima dalam satuan apa pun: bila PO belum punya STT ubah PO (po_update) ke satuan stok, bila sudah tutup PO (po_close) lalu buat PO baru dengan satuan stok untuk sisanya
 - 400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO
 - 400: overReceiptReason kurang dari 10 karakter
-- 403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh role tanpa approval.bypass
+- 403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh peran tanpa approval.bypass
 - 400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -357,12 +357,12 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_get
 
-**Ringkasan:** Detail satu STT/BPB: item (barang, gudang, stock movement, baris PO), pemasok, PO asal, dan invoice (PI) yang menaganinya bila ada.
+**Ringkasan:** Detail satu STT: item (barang, gudang, stock movement, baris PO), Supplier, PO asal, dan invoice (PI) yang menaganinya bila ada.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `goods_receipt` / `view`)
 - **Handler:** `GET /api/goods-receipts/:id` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -407,7 +407,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `goods_receipt` / `view`)
 - **Catatan akses:** Butuh izin lihat modul Penerimaan Barang dan Invoice Pembelian.
 - **Handler:** `GET /api/goods-receipts/landed-targets` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -450,26 +450,26 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_list
 
-**Ringkasan:** Daftar Penerimaan Barang (STT/BPB) dengan paging. Filter status faktur (Uninvoiced, Invoiced, CustomerOwned, Cancelled, Draft, Submitted), pemasok, tanggal, dan pencarian nomor STT/pemasok/no. mobil/PO. STT legacy hasil backfill disembunyikan kecuali includeLegacy=true.
+**Ringkasan:** Daftar Penerimaan Barang (STT) dengan paging. Filter status Invoice (Uninvoiced, Invoiced, CustomerOwned, Cancelled, Draft, Submitted), Supplier, tanggal, dan pencarian nomor STT/Supplier/no. mobil/PO. STT legacy hasil backfill disembunyikan kecuali includeLegacy=true.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `goods_receipt` / `view`)
 - **Handler:** `GET /api/goods-receipts` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
-| `status` | query | enum: `Uninvoiced`, `Invoiced`, `CustomerOwned`, `Cancelled`, `Draft`, `Submitted` | tidak | Uninvoiced = masih punya sisa yang belum ditagih PI (termasuk yang ditagih sebagian); Invoiced = sudah ditagih PI, penuh atau sebagian; Submitted = masih punya sisa (termasuk titipan); CustomerOwned = barang titipan pelanggan. |
-| `partyId` | query | `uuid` | tidak | ID pemasok. |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
+| `status` | query | enum: `Uninvoiced`, `Invoiced`, `CustomerOwned`, `Cancelled`, `Draft`, `Submitted` | tidak | Uninvoiced = masih punya sisa yang belum ditagih PI (termasuk yang ditagih sebagian); Invoiced = sudah ditagih PI, penuh atau sebagian; Submitted = masih punya sisa (termasuk titipan); CustomerOwned = barang titipan Customer. |
+| `partyId` | query | `uuid` | tidak | ID Supplier. |
 | `startDate` | query | `date` | tidak | Tanggal dari (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal sampai (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor STT, pemasok, no. mobil, atau nomor PO. |
+| `search` | query | `string` | tidak | Cari nomor STT, Supplier, no. mobil, atau nomor PO. |
 | `includeLegacy` | query | `boolean` | tidak | true = sertakan STT virtual hasil backfill PI lama. |
-| `sort` | query | `string` | tidak | date, sttNumber, supplier; awalan - = menurun (default -date). |
+| `sort` | query | `string` | tidak | date, sttNumber, supplier; awalan - = menurun (bawaan -date). |
 
 **Contoh pemanggilan**
 
@@ -503,18 +503,18 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_pending
 
-**Ringkasan:** STT milik satu pemasok yang berstatus Submitted dan masih punya sisa yang belum ditagih (status tagihan Unbilled atau Partial; STT yang sudah ditagih sebagian tetap muncul), tidak termasuk STT legacy dan barang titipan pelanggan. Dipakai untuk memilih STT saat membuat PI.
+**Ringkasan:** STT milik satu Supplier yang berstatus Submitted dan masih punya sisa yang belum ditagih (status tagihan Unbilled atau Partial; STT yang sudah ditagih sebagian tetap muncul), tidak termasuk STT legacy dan barang titipan Customer. Dipakai untuk memilih STT saat membuat PI.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `goods_receipt` / `view`)
 - **Handler:** `GET /api/goods-receipts/pending` (src/routes/goodsReceipts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | query | `uuid` | ya | ID pemasok (wajib). |
+| `partyId` | query | `uuid` | ya | ID Supplier (wajib). |
 
 **Contoh pemanggilan**
 
@@ -547,14 +547,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_cancel
 
-**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif, atau punya Retur Pembelian aktif (batalkan returnya dulu), atau asetnya masih terdaftar sebagai aset tetap (batalkan pendaftarannya dulu).
+**Ringkasan:** Membatalkan Invoice Pembelian: jurnal Invoice dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila Invoice sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif, atau punya Retur Pembelian aktif (batalkan returnya dulu), atau asetnya masih terdaftar sebagai aset tetap (batalkan pendaftarannya dulu).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `purchase_invoice` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/purchase/invoices/:id/cancel` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -562,7 +562,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
 | `allowNegativeStock` | body | `boolean` | tidak | true = tetap membatalkan walau stok yang dibuat invoice lama (tanpa STT) sudah keluar dari gudangnya (stok jadi minus); butuh capability inventory.negative_stock. |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
 | `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di jurnal invoice. |
 
 **Contoh pemanggilan**
@@ -583,15 +583,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Invoice Pembelian <id>? Jurnal dan stok terkait akan dibalik."
+  "confirm": "Batalkan Invoice Pembelian <id>. Jurnal dan stoknya dibalik"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Reverse GL faktur (jurnal Cancelled, saldo akun dibalik, outstanding = 0, outstanding pemasok dihitung ulang); stok yang dibuat PI dibalik beserta nilainya, dan baris Revaluation selisih harga milik PI (landed cost/revisi, termasuk voucher biaya perolehan atas STT Supplier lain) dibalik sebesar nilainya sehingga nilai persediaan turun sebesar selisih itu; jurnal revisi harga PI ini (sejak buku nilai) ikut dibatalkan (jurnal revisi lama tanpa kunci yang masih aktif menolak pembatalan), alokasi biaya perolehannya ditandai batal, sehingga akrual Hutang Belum Tagih yang dibalik Invoice ini kembali; qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status STT Unbilled/Partial). Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Reverse Buku Besar Invoice (jurnal Cancelled, saldo akun dibalik, outstanding = 0, outstanding Supplier dihitung ulang); stok yang dibuat PI dibalik beserta nilainya, dan baris Revaluation selisih harga milik PI (landed cost/revisi, termasuk voucher biaya perolehan atas STT Supplier lain) dibalik sebesar nilainya sehingga nilai persediaan turun sebesar selisih itu; jurnal revisi harga PI ini (sejak buku nilai) ikut dibatalkan (jurnal revisi lama tanpa kunci yang masih aktif menolak pembatalan), alokasi biaya perolehannya ditandai batal, sehingga akrual Utang Belum Tagih yang dibalik Invoice ini kembali; qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status STT Unbilled/Partial). Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Batalkan Invoice Pembelian {id}? Jurnal dan stok terkait akan dibalik.
+**Teks konfirmasi:** Batalkan Invoice Pembelian {id}. Jurnal dan stoknya dibalik
 
 **Prasyarat**
 
@@ -608,14 +608,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) invoice ini tidak bisa dibalik karena barang item itu sudah keluar sesudahnya; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)
 - 409 REVERSAL_NEEDS_TRUE_UP: selisih biaya perolehan Invoice tidak didukung baris Revaluation aktif milik Invoice ini (dari sebelum buku nilai, atau alokasi biaya perolehannya menunjuk mutasi yang bukan miliknya); minta akuntan membuat jurnal koreksi
 - 409 PI_LEGACY_REVISION_ACTIVE: Invoice masih punya jurnal revisi harga lama tanpa kunci (dari sebelum buku nilai persediaan) yang belum dibatalkan; tidak dapat dibatalkan otomatis, minta akuntan membuat jurnal koreksi
-- 400: alasan bypass stok minus wajib (min 10 karakter)
+- 400: alasan stok minus wajib (min 10 karakter)
 - 403 NEGATIVE_STOCK_FORBIDDEN: allowNegativeStock tanpa capability inventory.negative_stock (alasan dicek lebih dulu)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
 - 400: alasan pembatalan maksimal 500 karakter
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 - 400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif (pesan menyebut nomor RB); batalkan returnya dulu (pret_cancel)
 - 400 PI_REVISION_CREDIT_ACTIVE: Invoice punya kredit Supplier aktif dari revisi harga turun; batalkan pembayaran dan alokasi uang muka Invoice ini dulu (kredit yang belum dipakai ikut dilepas)
@@ -625,21 +625,21 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_create
 
-**Ringkasan:** Membuat Invoice Pembelian dengan harga aktual. Untuk role tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk role bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), tanpa taxPct dan pphPct (PPN yang tidak dikreditkan masuk ke rate); sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI.
+**Ringkasan:** Membuat Invoice Pembelian dengan harga aktual. Untuk peran tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk peran bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), tanpa taxPct dan pphPct (PPN yang tidak dikreditkan masuk ke rate); sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
 - **Handler:** `POST /api/purchase/invoices` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | body | `date` | ya | Tanggal faktur (YYYY-MM-DD). |
-| `partyId` | body | `string` | ya | ID pemasok. |
+| `date` | body | `date` | ya | Tanggal Invoice (YYYY-MM-DD). |
+| `partyId` | body | `string` | ya | ID Supplier. |
 | `items` | body | `array<object>` | ya | Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg) dan memilih billingMode (partial = tagihan bertahap, final = tagihan penutup; kosong = final). Satu baris STT boleh ditagih beberapa Invoice selama masih punya sisa (lihat gr_pending). Baris tanpa barang dan tanpa STT wajib accountId (akun beban/biaya dibayar dimuka), kecuali ditandai isLandedCost. Baris isLandedCost boleh memilih landedTargets (baris STT Supplier lain, lihat gr_landed_targets) + landedBasis DPP/QTY: biaya itu menambah nilai batch STT tujuan, bukan baris STT Invoice ini. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -655,7 +655,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
 | `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
-| `items[].rate` | body | `number` | ya | (mis. potongan jasa angkutan vendor pakai armada perusahaan). |
+| `items[].rate` | body | `number` | ya | (mis. potongan jasa angkutan Supplier pakai armada perusahaan). |
 | `items[].kualitas` | body | `string` | tidak |  |
 | `items[].refaksi` | body | `number` | tidak |  |
 | `items[].timbanganTruk` | body | `number` | tidak |  |
@@ -674,7 +674,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `biayaLain` | body | `number` | tidak | Biaya lain tingkat header (boleh negatif = potongan tagihan). Tanpa biayaLainAccountId: biaya perolehan yang disebar ke baris STT menurut DPP (butuh baris STT). |
 | `biayaLainAccountId` | body | `uuid` | tidak | Akun beban/biaya dibayar dimuka untuk biayaLain (coa_flat rule=purchase_line). Wajib bila biayaLain diisi dan Invoice tanpa baris STT; bila diisi, biayaLain diposting ke akun ini dan tidak disebar. |
 | `potongan` | body | `number` | tidak | Cache jumlah potonganItem per baris; sebaiknya tidak dikirim. Bila dikirim (> 0) wajib sama dengan jumlah potonganItem (toleransi 0,01), kalau tidak ditolak 400. Tidak pernah dikurangkan lagi dari total. |
-| `matchOverrideReason` | body | `string` | tidak | Alasan (minimal 10 karakter, maks. 500) bila Invoice melanggar aturan lunak pencocokan: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain (lihat pi_match_preview). Wajib untuk role bypass bila ada pelanggaran; disimpan di Invoice dan jejak audit. Untuk role non-bypass diabaikan saat disetujui: catatan penyetuju yang menjadi alasan. |
+| `matchOverrideReason` | body | `string` | tidak | Alasan (minimal 10 karakter, maks. 500) bila Invoice melanggar aturan lunak pencocokan: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain (lihat pi_match_preview). Wajib untuk peran bypass bila ada pelanggaran; disimpan di Invoice dan jejak audit. Untuk peran non-bypass diabaikan saat disetujui: catatan penyetuju yang menjadi alasan. |
 
 **Contoh pemanggilan**
 
@@ -702,35 +702,35 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Invoice Pembelian dari pemasok <id> tanggal 2026-01-31, [...] baris. Role non-Admin akan masuk antrian persetujuan. Setujui?"
+  "confirm": "Buat Invoice Pembelian dari <id> tanggal 31 Jan 2026, 1 baris"
 }
 ```
 
 **Isi hasil:** Bypass: PI yang dibuat (HTTP 201). Non-bypass: { pendingApproval: true, request, message } (HTTP 202).
 
-**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban, biaya dibayar dimuka, atau aset tetap; negatif = CR, kecuali jumlah baris per akun aset tetap), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Hutang Belum Tagih Supplier STT tujuan tidak tersentuh, hutang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai
+**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek jurnal/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Utang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban, biaya dibayar dimuka, atau aset tetap; negatif = CR, kecuali jumlah baris per akun aset tetap), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Utang Belum Tagih Supplier STT tujuan tidak tersentuh, utang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Utang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Utang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item persediaan tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai
 
-**Teks konfirmasi:** Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?
+**Teks konfirmasi:** Buat Invoice Pembelian dari {partyId}[ tanggal {date}], {items} baris
 
 **Prasyarat**
 
-- Pemasok aktif
+- Supplier aktif
 - Periode fiskal terbuka
 - STT yang ditautkan belum dibatalkan, bukan STT backfill legacy, dan baris STT-nya masih punya sisa yang belum ditagih (gr_pending)
 - Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih
 - Baris jasa/biaya tanpa barang dan tanpa STT punya accountId (akun beban atau biaya dibayar dimuka) atau isLandedCost; biayaLain tanpa baris STT punya biayaLainAccountId
-- Harga di atas harga PO bersih + 2% atau qty PO tertagih melebihi pesanan: role bypass mengisi matchOverrideReason; role non-bypass masuk antrean dan penyetuju wajib mengisi catatan (minimal 10 karakter)
+- Harga di atas harga PO bersih + 2% atau qty PO tertagih melebihi pesanan: peran bypass mengisi matchOverrideReason; peran non-bypass masuk antrean dan penyetuju wajib mengisi catatan (minimal 10 karakter)
 - Baris isLandedCost dengan landedTargets: tiap baris STT tujuan Submitted, bukan titipan Customer, bukan STT legacy, diterima pada atau sebelum tanggal Invoice, dan tidak ditagih Invoice ini (gr_landed_targets)
 
 **Error umum**
 
-- 400: STT sudah dibatalkan / barang titipan / pemasok berbeda
+- 400: STT sudah dibatalkan / barang titipan / Supplier berbeda
 - 400 PI_RECEIPT_LINE_BILLED: baris STT sudah tidak punya sisa yang bisa ditagih (sudah ditagih penuh atau ditutup tagihan penutup)
 - 400 PI_PARTIAL_REFAKSI: refaksi pada baris billingMode partial; refaksi hanya pada tagihan penutup
 - 400 PI_RECEIPT_LEGACY_BACKFILL: baris dari STT backfill otomatis Invoice lama; tidak bisa ditagih lagi
 - 400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan
 - 400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang
-- 400 PI_MATCH_OVERRIDE_REQUIRED: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain, tanpa matchOverrideReason minimal 10 karakter (role bypass)
+- 400 PI_MATCH_OVERRIDE_REQUIRED: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain, tanpa matchOverrideReason minimal 10 karakter (peran bypass)
 - 400 PI_MATCH_APPROVAL_NOTE_REQUIRED: saat menyetujui Invoice antrean dengan pelanggaran yang sama, catatan persetujuan kosong atau kurang dari 10 karakter; pengajuan tetap Pending
 - 400 PI_LINE_ACCOUNT_REQUIRED: baris tanpa barang dan tanpa STT tidak punya accountId dan tidak ditandai isLandedCost; juga dicek sebelum diantrekan dan saat diajukan ulang
 - 400 PI_LANDED_COST_NO_RECEIPT: baris isLandedCost tanpa landedTargets, atau biayaLain tanpa biayaLainAccountId, pada Invoice tanpa baris STT
@@ -745,19 +745,19 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)
 - 202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 PARTY_TYPE_MISMATCH: mitra bertipe Customer tidak punya sisi Hutang; Invoice pembelian hanya untuk Supplier atau Both
+- 400 PARTY_TYPE_MISMATCH: mitra bertipe Customer tidak punya sisi Utang; Invoice pembelian hanya untuk Supplier atau Both
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 
 **Tool terkait:** [`gr_pending`](#gr_pending), [`pi_match_preview`](#pi_match_preview), [`pay_record`](kas-bank.md#pay_record), [`pi_cancel`](#pi_cancel), [`gr_landed_targets`](#gr_landed_targets), [`fa_create`](akuntansi.md#fa_create)
 
 ### pi_get
 
-**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, retur, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya. Uang yang dibayar dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur dan pembatalan juga menurunkan outstanding.
+**Ringkasan:** Detail satu Invoice Pembelian: Supplier, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka Supplier, retur, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya. Uang yang dibayar dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur dan pembatalan juga menurunkan outstanding.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
 - **Handler:** `GET /api/purchase/invoices/:id` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -796,24 +796,24 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_list
 
-**Ringkasan:** Daftar Invoice Pembelian (PI) dengan paging. Filter status, pemasok, tanggal, dan pencarian nomor faktur/pemasok. Mengembalikan item per faktur.
+**Ringkasan:** Daftar Invoice Pembelian (PI) dengan paging. Filter status, Supplier, tanggal, dan pencarian nomor Invoice/Supplier. Mengembalikan item per Invoice.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
 - **Handler:** `GET /api/purchase/invoices` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 500). |
-| `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status faktur. |
-| `partyId` | query | `string` | tidak | ID pemasok. |
-| `startDate` | query | `date` | tidak | Tanggal faktur dari (YYYY-MM-DD). |
-| `endDate` | query | `date` | tidak | Tanggal faktur sampai (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor faktur atau nama pemasok. |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 500). |
+| `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status Invoice. |
+| `partyId` | query | `string` | tidak | ID Supplier. |
+| `startDate` | query | `date` | tidak | Tanggal Invoice dari (YYYY-MM-DD). |
+| `endDate` | query | `date` | tidak | Tanggal Invoice sampai (YYYY-MM-DD). |
+| `search` | query | `string` | tidak | Cari nomor Invoice atau nama Supplier. |
 | `sort` | query | `string` | tidak | date, dueDate, invoiceNumber, supplier, grandTotal, outstanding; awalan - = menurun. |
 
 **Contoh pemanggilan**
@@ -842,24 +842,24 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Error umum**
 
-- 400: status faktur/format tanggal tidak dikenal
+- 400: status Invoice/format tanggal tidak dikenal
 
 **Tool terkait:** [`pi_summary`](#pi_summary), [`pi_get`](#pi_get), [`pay_record`](kas-bank.md#pay_record)
 
 ### pi_match_preview
 
-**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah sisa STT hanya ditandai. receiptQty = sisa baris STT yang belum ditagih (qty STT − qty Invoice aktif lain − retur STT), jadi tagihan penutup sebesar sisa itu Sesuai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
+**Ringkasan:** Pratinjau three-way match (PO - STT - Invoice) untuk baris Invoice yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (peran bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah sisa STT hanya ditandai. receiptQty = sisa baris STT yang belum ditagih (qty STT − qty Invoice aktif lain − retur STT), jadi tagihan penutup sebesar sisa itu Sesuai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
 - **Handler:** `POST /api/purchase/invoices/match-preview` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, taxPct (isi supaya PPN dibandingkan dengan PO), potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
+| `items` | body | `array<object>` | ya | Baris Invoice: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, taxPct (isi supaya PPN dibandingkan dengan PO), potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -903,13 +903,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_revise_preview
 
-**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, porsi revisi turun yang akan menjadi kredit Supplier, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. PI_REVISE_LANDED_EXTERNAL, PI_REVISE_AMOUNT_DRIFT).
+**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, porsi revisi turun yang akan menjadi kredit Supplier, grand total dan sisa utang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. PI_REVISE_LANDED_EXTERNAL, PI_REVISE_AMOUNT_DRIFT).
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
-- **Catatan akses:** POST di bawah izin modul purchase_invoice, jadi butuh izin edit walau hanya membaca.
+- **Catatan akses:** POST di bawah izin modul purchase_invoice, jadi butuh izin ubah walau hanya membaca.
 - **Handler:** `POST /api/purchase/invoices/:id/revise-price/preview` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -958,14 +958,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_revise_price
 
-**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.
+**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk peran non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
 - **Handler:** `POST /api/purchase/invoices/:id/revise-price` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -981,7 +981,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `lines[].potonganItem` | body | `number` | tidak |  |
 | `reason` | body | `string` | ya | Alasan revisi, 10-500 karakter. |
 | `previewTotalDelta` | body | `number` | tidak | Opsional: selisih total yang diharapkan (pratinjau). Bila dikirim, revisi ditolak REVISION_PREVIEW_CHANGED kalau hasil hitung beda lebih dari Rp 0,01. Antrean persetujuan mengisinya sendiri. |
-| `previewToCredit` | body | `number` | tidak | Opsional: porsi kredit Supplier yang diharapkan (toCredit pratinjau, >= 0). Bila dikirim, revisi ditolak REVISION_PREVIEW_CHANGED kalau kredit hasil hitung beda lebih dari Rp 0,01 (sisa hutang berubah sejak pratinjau). Antrean persetujuan mengisinya sendiri. |
+| `previewToCredit` | body | `number` | tidak | Opsional: porsi kredit Supplier yang diharapkan (toCredit pratinjau, >= 0). Bila dikirim, revisi ditolak REVISION_PREVIEW_CHANGED kalau kredit hasil hitung beda lebih dari Rp 0,01 (sisa utang berubah sejak pratinjau). Antrean persetujuan mengisinya sendiri. |
 
 **Contoh pemanggilan**
 
@@ -1008,15 +1008,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Revisi harga Invoice Pembelian <id> ([...] baris). Alasan: <reason>. Setujui?"
+  "confirm": "Revisi harga Invoice Pembelian <id>, 1 baris"
 }
 ```
 
 **Isi hasil:** Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, toCredit (porsi revisi turun yang menjadi kredit Supplier, 0.00 bila tidak ada), creditPaymentNumber (nomor PAY kredit itu atau null), grandTotal, outstanding, lines }. Non-bypass: permintaan persetujuan (HTTP 202, amount = total Invoice baru menurut pratinjau; payload menyimpan previewTotalDelta, previewToCredit dan previewLines per baris).
 
-**Efek pembukuan/stok:** Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang: Hutang Usaha didebit sebesar sisa hutang (sisa hutang menjadi 0, Paid) dan sisanya DR Uang Muka Pembelian (akun VENDOR_DEPOSIT terpetakan, ber-Supplier) di jurnal yang sama, menjadi kredit Supplier: Payment VendorDeposit bernomor PAY sendiri tanpa jurnal (saldo uang muka Supplier naik) milik revisi itu, plus baris alokasi negatif kredit itu di Invoice (jumlah alokasi aktif = grand total - sisa hutang). Kredit bisa dipakai di Invoice lain (vdep_apply) atau di-refund; tidak bisa dibatalkan dari menu uang muka. Batal Pay/aplikasi uang muka atas Invoice ini melepas dari kredit yang belum dipakai hanya bagian yang membuat sisa hutang melebihi grand total (jurnal JV-<noPI>-REV-<n>-REL: DR Hutang Usaha / CR Uang Muka Pembelian). Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI); saat diajukan revisi dihitung dalam transaksi yang dibatalkan (pratinjau) dan selisih serta porsi kredit Supplier-nya disimpan, saat disetujui hasil (selisih atau kredit) yang beda lebih dari Rp 0,01 ditolak.
+**Efek pembukuan/stok:** Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Utang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa utang Invoice ikut berubah, status diturunkan dari sisa utang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa utang: Utang Usaha didebit sebesar sisa utang (sisa utang menjadi 0, Paid) dan sisanya DR Uang Muka Pembelian (akun VENDOR_DEPOSIT terpetakan, ber-Supplier) di jurnal yang sama, menjadi kredit Supplier: Payment VendorDeposit bernomor PAY sendiri tanpa jurnal (saldo uang muka Supplier naik) milik revisi itu, plus baris alokasi negatif kredit itu di Invoice (jumlah alokasi aktif = grand total - sisa utang). Kredit bisa dipakai di Invoice lain (vdep_apply) atau di-refund; tidak bisa dibatalkan dari menu uang muka. Batal Pay/aplikasi uang muka atas Invoice ini melepas dari kredit yang belum dipakai hanya bagian yang membuat sisa utang melebihi grand total (jurnal JV-<noPI>-REV-<n>-REL: DR Utang Usaha / CR Uang Muka Pembelian). Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI); saat diajukan revisi dihitung dalam transaksi yang dibatalkan (pratinjau) dan selisih serta porsi kredit Supplier-nya disimpan, saat disetujui hasil (selisih atau kredit) yang beda lebih dari Rp 0,01 ditolak.
 
-**Teks konfirmasi:** Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?
+**Teks konfirmasi:** Revisi harga Invoice Pembelian {id}[, {lines} baris]
 
 **Prasyarat**
 
@@ -1031,16 +1031,16 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 PERIOD_CLOSED: tahun buku tanggal revisi (hari ini) sudah ditutup
 - 400 FISCAL_YEAR_MISSING: tahun buku untuk tanggal revisi belum dibuat
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 ACCOUNT_MAPPING_MISSING: akun sistem Hutang Usaha (AP) atau Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan
+- 400 ACCOUNT_MAPPING_MISSING: akun sistem Utang Usaha (AP) atau Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan
 - 400 ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun terpetakan Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) berupa akun grup atau nonaktif
 - 400 PI_REVISE_LANDED_NO_RECEIPT: baris biaya perolehan (isLandedCost) di Invoice lama yang barangnya tidak semua dari STT (Invoice memasukkan barang sendiri, atau tanpa baris STT); batalkan Invoice lalu buat ulang
 - 400 PI_REVISE_LANDED_EXTERNAL: Invoice membagi biaya perolehan ke STT Supplier lain (voucher lintas Supplier, landedTargets); tidak bisa direvisi, batalkan Invoice lalu buat ulang; juga dicek sebelum diantrekan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PI_REVISE_NO_RECEIPT_MOVEMENT: baris barang Invoice lama tanpa STT yang mutasi stok masuknya tidak ada; minta akuntan membuat jurnal koreksi
 - 400 PI_REVISE_AMOUNT_DRIFT: nilai tersimpan baris yang direvisi tidak sama dengan hitungan syaratnya sendiri (sisa revisi harga versi lama tanpa PPN/PPh/diskon); minta akuntan membuat jurnal koreksi
-- 400 REVISION_PREVIEW_CHANGED: hasil revisi berbeda dari pratinjau (previewTotalDelta, atau porsi kredit Supplier previewToCredit karena sisa hutang berubah) yang dikirim atau yang dilihat penyetuju; ajukan ulang
+- 400 REVISION_PREVIEW_CHANGED: hasil revisi berbeda dari pratinjau (previewTotalDelta, atau porsi kredit Supplier previewToCredit karena sisa utang berubah) yang dikirim atau yang dilihat penyetuju; ajukan ulang
 - 400 REVISION_PREVIEW_MISSING: saat disetujui, pengajuan revisi lama tanpa pratinjau tersimpan; tolak lalu ajukan ulang
-- 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha
+- 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Utang Usaha
 - 400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif; harganya tidak bisa direvisi sebelum returnya dibatalkan (pret_cancel)
 - 400 PI_LINE_HAS_FIXED_ASSET: harga baris aset yang direvisi sudah terdaftar sebagai aset tetap (pesan menyebut nomor FA); batalkan pendaftarannya (fa_cancel_registration), lalu batalkan Invoice (pi_cancel) dan buat ulang
 - 400 PI_ASSET_LINE_NOT_REVISABLE: baris di akun aset tetap tidak bisa direvisi harganya walau asetnya belum didaftarkan; batalkan Invoice lalu buat ulang. Bila periodenya sudah ditutup: kenaikan di Invoice baru pada akun aset (aset tambahan), penurunan di Invoice baru pada akun beban
@@ -1054,17 +1054,17 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
 - **Handler:** `GET /api/purchase/invoices/summary` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status faktur. |
-| `partyId` | query | `string` | tidak | ID pemasok. |
+| `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status Invoice. |
+| `partyId` | query | `string` | tidak | ID Supplier. |
 | `startDate` | query | `date` | tidak | Tanggal dari. |
 | `endDate` | query | `date` | tidak | Tanggal sampai. |
-| `search` | query | `string` | tidak | Cari nomor faktur/pemasok. |
+| `search` | query | `string` | tidak | Cari nomor Invoice/Supplier. |
 
 **Contoh pemanggilan**
 
@@ -1100,14 +1100,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
 - **Handler:** `PUT /api/purchase/invoices/:id` (src/routes/purchase.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
-| `notes` | body | `string` | tidak | Catatan faktur. |
+| `notes` | body | `string` | tidak | Catatan Invoice. |
 | `dueDate` | body | `date` | tidak | Tanggal jatuh tempo baru; sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `terms` | body | `string` | tidak | Termin/syarat pembayaran. |
 
@@ -1131,15 +1131,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah catatan/jatuh tempo/termin Invoice Pembelian <id>. Setujui?"
+  "confirm": "Ubah catatan atau jatuh tempo Invoice Pembelian <id>"
 }
 ```
 
 **Isi hasil:** PI setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (hanya metadata notes/dueDate/terms).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (hanya metadata notes/dueDate/terms).
 
-**Teks konfirmasi:** Ubah catatan/jatuh tempo/termin Invoice Pembelian {id}. Setujui?
+**Teks konfirmasi:** Ubah catatan atau jatuh tempo Invoice Pembelian {id}
 
 **Error umum**
 
@@ -1155,9 +1155,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `purchase_order` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/purchase-orders/:id/cancel` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1183,20 +1183,20 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan PO <id>? PO tidak bisa dipakai lagi untuk penerimaan barang."
+  "confirm": "Batalkan Purchase Order <id>. Sesudah itu tidak bisa dipakai untuk penerimaan barang"
 }
 ```
 
 **Isi hasil:** PO dengan status Cancelled.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. STT terkait tetap valid; PO tidak bisa dipakai STT baru.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. STT terkait tetap valid; PO tidak bisa dipakai STT baru.
 
-**Teks konfirmasi:** Batalkan PO {id}? PO tidak bisa dipakai lagi untuk penerimaan barang.
+**Teks konfirmasi:** Batalkan Purchase Order {id}. Sesudah itu tidak bisa dipakai untuk penerimaan barang
 
 **Error umum**
 
 - 400: PO sudah dibatalkan
-- 400: PO Draf tidak dibatalkan - hapus draf
+- 400: PO Draft tidak dibatalkan - hapus draft
 
 **Tool terkait:** [`po_delete`](#po_delete), [`po_close`](#po_close)
 
@@ -1207,9 +1207,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `purchase_order` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/purchase-orders/:id/close` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1237,15 +1237,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tutup PO <id> (sisa barang tidak akan diterima). Alasan: <reason>. Setujui?"
+  "confirm": "Tutup Purchase Order <id>. Sisa barangnya tidak akan diterima"
 }
 ```
 
 **Isi hasil:** PO dengan closedAt dan alasan penutupan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya menandai PO ditutup (closedAt) dan menyimpan alasan.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya menandai PO ditutup (closedAt) dan menyimpan alasan.
 
-**Teks konfirmasi:** Tutup PO {id} (sisa barang tidak akan diterima). Alasan: {reason}. Setujui?
+**Teks konfirmasi:** Tutup Purchase Order {id}. Sisa barangnya tidak akan diterima
 
 **Prasyarat**
 
@@ -1260,21 +1260,21 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_create
 
-**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (default) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.
+**Ringkasan:** Membuat Purchase Order baru (dokumen perencanaan). saveAs=draft menyimpan PO Draft; saveAs=submit (bawaan) langsung mengajukan: PO menjadi Submitted, atau tetap Draft + permintaan persetujuan bila grand total mencapai batas ApprovalRule PurchaseOrder yang aktif. Nomor PO dibuat otomatis. partyId kosong = PO Umum. expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
-- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
+- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan persetujuan yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `POST /api/purchase-orders` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal PO (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | tidak | ID pemasok; null = PO Umum (boleh dipenuhi pemasok mana pun). |
+| `partyId` | body | `uuid` | tidak | ID Supplier; null = PO Umum (boleh dipenuhi Supplier mana pun). |
 | `expectedDeliveryDate` | body | `date` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `terms` | body | `string` | tidak |  |
@@ -1283,7 +1283,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `supplierQuoteRef` | body | `string` | tidak |  |
 | `otherCosts` | body | `number` | tidak | Biaya lain di luar item (ongkos kirim dll), tidak negatif. |
 | `otherCostsLabel` | body | `string` | tidak |  |
-| `saveAs` | body | enum: `draft`, `submit` | tidak | draft = simpan Draft; submit = ajukan langsung (default). |
+| `saveAs` | body | enum: `draft`, `submit` | tidak | draft = simpan Draft; submit = ajukan langsung (bawaan). |
 | `items` | body | `array<object>` | ya | Baris item: itemName, quantity, unit wajib; estimatedRate (harga perkiraan), discount %, taxPct % opsional; inventoryItemId untuk item stok. |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
@@ -1324,18 +1324,18 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** PO yang dibuat (id, poNumber, status) + approvalRequestId bila diantrekan untuk persetujuan. HTTP 201.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (PO hanya dokumen perencanaan). Hasil: PO Draft, PO Submitted, atau PO Draft dengan ApprovalRequest Pending.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (PO hanya dokumen perencanaan). Hasil: PO Draft, PO Submitted, atau PO Draft dengan ApprovalRequest Pending.
 
-**Teks konfirmasi:** Buat PO untuk pemasok {partyId} dengan {items} baris item, tanggal {date} (simpan sebagai {saveAs}). Setujui?
+**Teks konfirmasi:** Buat Purchase Order untuk {partyId}[, {items} baris][, tanggal {date}][ ({saveAs})]
 
 **Prasyarat**
 
-- Pemasok aktif dan bertipe Supplier/Both (bila partyId diisi)
+- Supplier aktif dan bertipe Supplier/Both (bila partyId diisi)
 - Gudang tujuan aktif (bila diisi)
 
 **Error umum**
 
-- 400: pemasok tidak ditemukan/tidak aktif/bukan supplier
+- 400: Supplier tidak ditemukan/tidak aktif/bukan supplier
 - 400: format tanggal tidak valid
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
@@ -1343,13 +1343,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_delete
 
-**Ringkasan:** Menghapus PO berstatus Draft (draf). PO yang sudah dipesan tidak dihapus tetapi dibatalkan; PO yang menunggu persetujuan tidak bisa dihapus.
+**Ringkasan:** Menghapus PO berstatus Draft (draft). PO yang sudah dipesan tidak dihapus tetapi dibatalkan; PO yang menunggu persetujuan tidak bisa dihapus.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `DELETE /api/purchase-orders/:id` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1374,31 +1374,31 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "status": 200,
-  "data": "<{ success: true, id, ... } PO draf yang dihapus.>"
+  "data": "<{ success: true, id, ... } PO draft yang dihapus.>"
 }
 ```
 
-**Isi hasil:** { success: true, id, ... } PO draf yang dihapus.
+**Isi hasil:** { success: true, id, ... } PO draft yang dihapus.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Menghapus dokumen draf.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Menghapus dokumen draft.
 
-**Teks konfirmasi:** Hapus draf PO {id}? Tindakan ini tidak bisa dibatalkan.
+**Teks konfirmasi:** Hapus permanen draft Purchase Order {id}
 
 **Error umum**
 
-- 400: hanya PO Draf yang bisa dihapus
+- 400: hanya PO Draft yang bisa dihapus
 - 400: PO sedang menunggu persetujuan
 
 **Tool terkait:** [`po_cancel`](#po_cancel), [`po_list`](#po_list)
 
 ### po_get
 
-**Ringkasan:** Detail satu Purchase Order: item, pemasok, gudang tujuan, STT terkait yang belum dibatalkan, total (subtotal, diskon, PPN, biaya lain, grand total), status penerimaan, dan riwayat permintaan persetujuan.
+**Ringkasan:** Detail satu Purchase Order: item, Supplier, gudang tujuan, STT terkait yang belum dibatalkan, total (subtotal, diskon, PPN, biaya lain, grand total), status penerimaan, dan riwayat permintaan persetujuan.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `purchase_order` / `view`)
 - **Handler:** `GET /api/purchase-orders/:id` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1437,28 +1437,28 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_list
 
-**Ringkasan:** Daftar Purchase Order (PO) dengan paging. Filter status (termasuk PendingApproval = Draft yang menunggu persetujuan), pemasok, rentang tanggal, pencarian nomor PO/nama pemasok, status penerimaan barang, PO terbuka, dan PO terlambat. Tiap baris memuat receiptStatus, displayStatus, dan isOverdue turunan.
+**Ringkasan:** Daftar Purchase Order (PO) dengan paging. Filter status (termasuk PendingApproval = Draft yang menunggu persetujuan), Supplier, rentang tanggal, pencarian nomor PO/nama Supplier, status penerimaan barang, PO terbuka, dan PO terlambat. Tiap baris memuat receiptStatus, displayStatus, dan isOverdue turunan.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `purchase_order` / `view`)
 - **Handler:** `GET /api/purchase-orders` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Jumlah per halaman (default 50, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Jumlah per halaman (bawaan 50, maksimum 200). |
 | `status` | query | enum: `Draft`, `Submitted`, `Cancelled`, `PendingApproval` | tidak | Status PO. PendingApproval = Draft yang menunggu persetujuan. |
-| `partyId` | query | `uuid` | tidak | ID pemasok. |
+| `partyId` | query | `uuid` | tidak | ID Supplier. |
 | `startDate` | query | `date` | tidak | Tanggal PO dari (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal PO sampai (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor PO atau nama pemasok. |
+| `search` | query | `string` | tidak | Cari nomor PO atau nama Supplier. |
 | `receipt` | query | enum: `unreceived`, `partial`, `full`, `closed` | tidak | Status penerimaan: belum diterima, sebagian, lengkap, atau sudah ditutup (short-close). |
 | `open` | query | `boolean` | tidak | 1/true = hanya PO Submitted yang belum ditutup (daftar pilihan untuk STT). |
 | `due` | query | enum: `overdue` | tidak | overdue = PO terbuka yang tanggal kirimnya lewat dan belum lengkap diterima. |
-| `sort` | query | `string` | tidak | Urutan: date, poNumber, supplier, expectedDeliveryDate, totalEstimated; awalan - = menurun (default -date). |
+| `sort` | query | `string` | tidak | Urutan: date, poNumber, supplier, expectedDeliveryDate, totalEstimated; awalan - = menurun (bawaan -date). |
 
 **Contoh pemanggilan**
 
@@ -1495,11 +1495,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 **Ringkasan:** Mengajukan PO Draft. Bila grand total mencapai minAmount ApprovalRule PurchaseOrder aktif, PO tetap Draft dengan approvalStatus Pending dan dibuat ApprovalRequest; jika tidak, PO menjadi Submitted (siap dipakai STT).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung, kecuali persetujuan dokumennya (baris berikut)
-- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
+- **Persetujuan dokumen, juga di level Langsung:** bila grand total mencapai ambang aturan persetujuan yang aktif, juga bagi pemegang `approval.bypass`. PO tetap Draft dengan `approvalStatus` Pending sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `POST /api/purchase-orders/:id/submit` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1530,9 +1530,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** PO + approvalRequestId (null bila langsung Submitted).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Mengubah status PO ke Submitted atau mengantrekan persetujuan.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Mengubah status PO ke Submitted atau mengantrekan persetujuan.
 
-**Teks konfirmasi:** Ajukan PO {id}? PO akan dipesan, atau menunggu persetujuan bila melampaui batas.
+**Teks konfirmasi:** Ajukan Purchase Order {id}
 
 **Prasyarat**
 
@@ -1540,7 +1540,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Error umum**
 
-- 400: hanya PO berstatus Draf yang bisa diajukan
+- 400: hanya PO berstatus Draft yang bisa diajukan
 - 400: PO sedang menunggu persetujuan
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
@@ -1548,13 +1548,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### po_update
 
-**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/faktur aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.
+**Ringkasan:** Mengubah PO (header dan seluruh item diganti) selama belum ada STT/Invoice aktif yang merujuknya dan tidak sedang menunggu persetujuan. Nomor PO dan status tetap. Pada PO Submitted, kenaikan grand total yang melampaui batas ApprovalRule ditolak (harus lewat persetujuan). expectedDeliveryDate sebelum tanggal PO ditolak.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_order` / `edit`)
 - **Handler:** `PUT /api/purchase-orders/:id` (src/routes/purchaseOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1613,9 +1613,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** PO setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya mengganti data PO (item diganti seluruhnya).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya mengganti data PO (item diganti seluruhnya).
 
-**Teks konfirmasi:** Ubah PO {id}: {items} baris item, tanggal {date}. Setujui?
+**Teks konfirmasi:** Ubah Purchase Order {id}[: {items} baris][, tanggal {date}]
 
 **Prasyarat**
 
@@ -1624,7 +1624,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 **Error umum**
 
 - 400: PO sedang menunggu persetujuan
-- 400: PO sudah dipakai STT/faktur
+- 400: PO sudah dipakai STT/Invoice
 - 400: kenaikan total melampaui batas persetujuan
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
@@ -1632,14 +1632,14 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pret_cancel
 
-**Ringkasan:** Membatalkan Retur Pembelian: stok yang keluar dikembalikan, jurnal JV-<RB> di-void, sisa hutang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun), retur dari STT mengembalikan qty yang bisa ditagih. Ditolak bila kredit Supplier dari retur sudah dipakai atau di-refund.
+**Ringkasan:** Membatalkan Retur Pembelian: stok yang keluar dikembalikan, jurnal JV-<RB> dibatalkan, sisa utang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun), retur dari STT mengembalikan qty yang bisa ditagih. Ditolak bila kredit Supplier dari retur sudah dipakai atau di-refund.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `purchase_return` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/purchase/returns/:id/cancel` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1666,15 +1666,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Retur Pembelian <id>? Stok, jurnal dan kredit Supplier dibalik."
+  "confirm": "Batalkan Retur Pembelian <id>. Stok, jurnal, dan kredit Suppliernya dibalik"
 }
 ```
 
 **Isi hasil:** { id, returnNumber, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Mutasi keluar retur dibalik lewat buku nilai (stok dan nilai persediaan masuk lagi sebesar nilai keluarnya); bila barang item itu sudah keluar lagi sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal JV-YYYYMM-NNNN per gerakan, bertanggal hari pembatalan, Persediaan item lawan akun terpetakan COGS. JV-<RB> di-void (ledger batal, saldo akun dibalik). Sumber Invoice: sisa hutang naik sebesar bagian Hutang Usaha, Payment kredit Supplier dibatalkan dan depositBalance turun; sumber STT: qty_returned_unbilled dan accrual_returned turun, status tagihan STT dihitung ulang.
+**Efek pembukuan/stok:** Mutasi keluar retur dibalik lewat buku nilai (stok dan nilai persediaan masuk lagi sebesar nilai keluarnya); bila barang item itu sudah keluar lagi sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal JV-YYYYMM-NNNN per mutasi, bertanggal hari pembatalan, Persediaan item lawan akun terpetakan COGS. JV-<RB> dibatalkan (ledger batal, saldo akun dibalik). Sumber Invoice: sisa utang naik sebesar bagian Utang Usaha, Payment kredit Supplier dibatalkan dan depositBalance turun; sumber STT: qty_returned_unbilled dan accrual_returned turun, status tagihan STT dihitung ulang.
 
-**Teks konfirmasi:** Batalkan Retur Pembelian {id}? Stok, jurnal dan kredit Supplier dibalik.
+**Teks konfirmasi:** Batalkan Retur Pembelian {id}. Stok, jurnal, dan kredit Suppliernya dibalik
 
 **Prasyarat**
 
@@ -1692,23 +1692,23 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400: alasan pembatalan maksimal 500 karakter
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 403: tanpa capability doc.cancel
 
 **Tool terkait:** [`pret_get`](#pret_get), [`vdep_apply_cancel`](#vdep_apply_cancel)
 
 ### pret_create
 
-**Ringkasan:** Membuat Retur Pembelian (nomor RB otomatis) dari tepat satu sumber: satu Invoice Pembelian (barang yang sudah ditagih) atau satu STT (barang yang belum ditagih). Qty dalam satuan stok. Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; dokumen dibuat saat disetujui. Role bypass langsung memposting.
+**Ringkasan:** Membuat Retur Pembelian (nomor RB otomatis) dari tepat satu sumber: satu Invoice Pembelian (barang yang sudah ditagih) atau satu STT (barang yang belum ditagih). Qty dalam satuan stok. Peran tanpa capability approval.bypass hanya mengajukan persetujuan (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; dokumen dibuat saat disetujui. Peran bypass langsung memposting.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `edit`)
-- **Catatan akses:** Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh pemegang approval.decide. Modul izin purchase_return (bawaan mengikuti izin Invoice pembelian).
+- **Catatan akses:** Peran tanpa approval.bypass hanya mengantrikan persetujuan; keputusan oleh pemegang approval.decide. Modul izin purchase_return (bawaan mengikuti izin Invoice pembelian).
 - **Handler:** `POST /api/purchase/returns` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1747,15 +1747,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Retur Pembelian tanggal 2026-01-31 dari Invoice {purchaseInvoiceId} / STT {goodsReceiptId}?"
+  "confirm": "Buat Retur Pembelian tanggal 31 Jan 2026"
 }
 ```
 
-**Isi hasil:** 201: PurchaseReturn terposting (apReducedAmount, creditCreatedAmount, accrualReducedAmount, inventoryCredit, varianceAmount, vendorDepositId). 202: { pendingApproval, request } bila perlu persetujuan (amount = nilai hutang yang dikembalikan).
+**Isi hasil:** 201: PurchaseReturn terposting (apReducedAmount, creditCreatedAmount, accrualReducedAmount, inventoryCredit, varianceAmount, vendorDepositId). 202: { pendingApproval, request } bila perlu persetujuan (amount = nilai utang yang dikembalikan).
 
-**Efek pembukuan/stok:** Cabang langsung (role bypass): stok keluar lewat buku nilai persediaan pada rata-rata item (batch = mutasi STT sumber, atau mutasi masuk Invoice lama tanpa STT); tanpa bypass stok minus. Satu jurnal JV-<RB>: sumber Invoice: DR Hutang Usaha (akun terpetakan AP, ber-Supplier) sebesar nilai hutang baris (nilai baris Invoice / qty fisik yang ditutup baris itu x qty retur) sampai sisa hutang Invoice, kelebihannya DR Uang Muka Pembelian (VENDOR_DEPOSIT, bawaan 1.3) sebagai kredit Supplier (Payment VendorDeposit, depositBalance Supplier naik, bisa dipakai lewat vdep_apply atau direfund); sumber STT: DR Hutang Pembelian Belum Ditagih (ACCRUED_PAYABLE, bawaan 2.2.3, ber-Supplier) @ biaya STT, qty itu tidak bisa ditagih lagi. CR Persediaan (akun item) sebesar nilai keluar rata-rata; selisih rata-rata vs nilai hutang ke Selisih Harga Pembelian (bawaan 5.11). Sisa hutang Invoice turun; porsi biaya perolehan dan Revaluation Invoice tidak dibalik. Cabang non-bypass: hanya ApprovalRequest PurchaseReturn (belum ada efek GL/stok).
+**Efek pembukuan/stok:** Cabang langsung (peran bypass): stok keluar lewat buku nilai persediaan pada rata-rata item (batch = mutasi STT sumber, atau mutasi masuk Invoice lama tanpa STT); tanpa izin stok minus. Satu jurnal JV-<RB>: sumber Invoice: DR Utang Usaha (akun terpetakan AP, ber-Supplier) sebesar nilai utang baris (nilai baris Invoice / qty fisik yang ditutup baris itu x qty retur) sampai sisa utang Invoice, kelebihannya DR Uang Muka Pembelian (VENDOR_DEPOSIT, bawaan 1.3) sebagai kredit Supplier (Payment VendorDeposit, depositBalance Supplier naik, bisa dipakai lewat vdep_apply atau direfund); sumber STT: DR Utang Pembelian Belum Ditagih (ACCRUED_PAYABLE, bawaan 2.2.3, ber-Supplier) @ biaya STT, qty itu tidak bisa ditagih lagi. CR Persediaan (akun item) sebesar nilai keluar rata-rata; selisih rata-rata vs nilai utang ke Selisih Harga Pembelian (bawaan 5.11). Sisa utang Invoice turun; porsi biaya perolehan dan Revaluation Invoice tidak dibalik. Cabang non-bypass: hanya ApprovalRequest PurchaseReturn (belum ada efek jurnal/stok).
 
-**Teks konfirmasi:** Buat Retur Pembelian tanggal {date} dari Invoice {purchaseInvoiceId} / STT {goodsReceiptId}?
+**Teks konfirmasi:** Buat Retur Pembelian[ tanggal {date}][ dari Invoice {purchaseInvoiceId}][ dari STT {goodsReceiptId}]
 
 **Prasyarat**
 
@@ -1778,7 +1778,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 PURCHASE_RETURN_OVER_UNBILLED: qty melebihi sisa STT yang belum ditagih; barang yang sudah ditagih diretur dari Invoice-nya
 - 400 PURCHASE_RETURN_CUSTOMER_OWNED: STT barang titipan Customer
 - 400 PURCHASE_RETURN_LEGACY_RECEIPT: STT backfill legacy; retur dari Invoice lamanya
-- 400 STOCK_INSUFFICIENT: stok gudang tidak cukup (tanpa bypass stok minus)
+- 400 STOCK_INSUFFICIENT: stok gudang tidak cukup (tanpa izin stok minus)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 ACCOUNT_MAPPING_MISSING: peran AP, VENDOR_DEPOSIT, ACCRUED_PAYABLE atau PURCHASE_PRICE_VARIANCE belum dipetakan
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
@@ -1788,12 +1788,12 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pret_eligible
 
-**Ringkasan:** Baris yang masih bisa diretur dari satu Invoice Pembelian atau satu STT (id salah satunya): qty yang ditutup/diterima, sudah diretur, sisa, nilai hutang per unit, gudang, dan kode penolakan per baris atau per dokumen. Dari STT hanya sisa yang belum ditagih; yang sudah ditagih diretur dari Invoice-nya (daftar per baris). Dipakai sebelum pret_create.
+**Ringkasan:** Baris yang masih bisa diretur dari satu Invoice Pembelian atau satu STT (id salah satunya): qty yang ditutup/diterima, sudah diretur, sisa, nilai utang per unit, gudang, dan kode penolakan per baris atau per dokumen. Dari STT hanya sisa yang belum ditagih; yang sudah ditagih diretur dari Invoice-nya (daftar per baris). Dipakai sebelum pret_create.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
 - **Handler:** `GET /api/purchase/returns/eligible/:sourceId` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1832,12 +1832,12 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pret_get
 
-**Ringkasan:** Detail satu Retur Pembelian: baris (qty, nilai hutang per unit, nilai keluar persediaan), Invoice atau STT sumber, kredit Supplier (Uang Muka Pembelian) bila ada, dan jurnal JV-<nomor RB> (akun debit/kredit).
+**Ringkasan:** Detail satu Retur Pembelian: baris (qty, nilai utang per unit, nilai keluar persediaan), Invoice atau STT sumber, kredit Supplier (Uang Muka Pembelian) bila ada, dan jurnal JV-<nomor RB> (akun debit/kredit).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
 - **Handler:** `GET /api/purchase/returns/:id` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1879,7 +1879,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
 - **Handler:** `GET /api/purchase/returns` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1929,16 +1929,16 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
 - **Handler:** `GET /api/purchase/returns/sources` (src/routes/purchaseReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `kind` | query | enum: `invoice`, `receipt` | tidak | invoice (default) = Invoice Pembelian; receipt = STT. |
+| `kind` | query | enum: `invoice`, `receipt` | tidak | invoice (bawaan) = Invoice Pembelian; receipt = STT. |
 | `search` | query | `string` | tidak | Cari nomor dokumen / nama Supplier; untuk STT juga nomor mobil dan nomor PO. |
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
 
 **Contoh pemanggilan**
 
@@ -1972,21 +1972,21 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_apply
 
-**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, wajib diisi). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
+**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka Supplier untuk melunasi Invoice Pembelian Supplier yang sama pada tanggal tertentu (tanggal akuntansi, wajib diisi). Mengurangi outstanding Invoice (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`)
 - **Handler:** `POST /api/vendor-deposits/apply` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka vendor (status Submitted). |
-| `purchaseInvoiceId` | body | `uuid` | ya | ID invoice pembelian tujuan (belum Paid/Cancelled, pemasok sama). |
-| `amount` | body | `number` | ya | Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding faktur. |
+| `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka Supplier (status Submitted). |
+| `purchaseInvoiceId` | body | `uuid` | ya | ID invoice pembelian tujuan (belum Paid/Cancelled, Supplier sama). |
+| `amount` | body | `number` | ya | Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding Invoice. |
 | `date` | body | `date` | ya | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
 
 **Contoh pemanggilan**
@@ -2010,42 +2010,42 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada tanggal 2026-01-31. Setujui?"
+  "confirm": "Pakai uang muka Supplier 00000000-0000-0000-0000-000000000000 sebesar Rp 1 untuk Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** VendorDepositApplication yang dibuat (id, appliedAmount, journalEntryId). HTTP 201.
 
-**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount, keduanya ber-Supplier. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat dengan appliedAt = date.
+**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR Utang Usaha (2.1.1) / CR Uang Muka Supplier (1.3) sebesar amount, keduanya ber-Supplier. outstanding PI turun (status PartiallyPaid/Paid), depositBalance Supplier turun, VendorDepositApplication dibuat dengan appliedAt = date.
 
-**Teks konfirmasi:** Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId} pada tanggal {date}. Setujui?
+**Teks konfirmasi:** Pakai uang muka Supplier {depositPaymentId}[ sebesar Rp {amount}] untuk Invoice Pembelian {purchaseInvoiceId}[ pada {date}]
 
 **Error umum**
 
-- 400: Deposit dan invoice harus dari supplier yang sama
-- 400: Sisa deposit tidak cukup
-- 400: Sisa outstanding invoice kurang
+- 400: Uang muka dan invoice harus dari supplier yang sama
+- 400: Sisa uang muka tidak cukup
+- 400: sisa tagihan Invoice kurang
 - 400: Invoice sudah lunas/dibatalkan
 - 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka
 - 400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice
 - 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini
-- 400 INVOICE_OUTSTANDING_RANGE: Invoice Draft/Cancelled atau sisa hutangnya akan keluar dari rentang 0 sampai grand total
+- 400 INVOICE_OUTSTANDING_RANGE: Invoice Draft/Cancelled atau sisa utangnya akan keluar dari rentang 0 sampai grand total
 - 400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup
-- 400 PARTY_TYPE_MISMATCH: pemasok uang muka tidak bertipe Supplier
+- 400 PARTY_TYPE_MISMATCH: Supplier uang muka tidak bertipe Supplier
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply_cancel`](#vdep_apply_cancel), [`pi_get`](#pi_get)
 
 ### vdep_apply_cancel
 
-**Ringkasan:** Membatalkan satu aplikasi uang muka vendor ke invoice: jurnal aplikasi dibalik, outstanding faktur dan saldo uang muka dipulihkan.
+**Ringkasan:** Membatalkan satu aplikasi uang muka Supplier ke invoice: jurnal aplikasi dibalik, outstanding Invoice dan saldo uang muka dipulihkan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/vendor-deposits/apply/:id/cancel` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2072,15 +2072,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan aplikasi uang muka <id>? Hutang faktur akan dipulihkan."
+  "confirm": "Batalkan pemakaian uang muka Supplier (<id>). Utang Invoice-nya kembali"
 }
 ```
 
 **Isi hasil:** Aplikasi uang muka yang dibatalkan.
 
-**Efek pembukuan/stok:** Reverse jurnal aplikasi (DR Hutang Usaha 2.1.1 / CR Uang Muka Vendor 1.3 dibalik): outstanding PI naik kembali, depositBalance pemasok naik, aplikasi ditandai isCancelled. Bila Invoice yang dibuka kembali punya kredit Supplier dari revisi harga turun dan sisa hutangnya akan melebihi grand total, kelebihan itu (sisa hutang + yang dibuka - grand total) saja yang diambil dari kredit yang belum dipakai, terkecil dulu, sebagian bila kreditnya lebih besar (nilai Payment kredit turun), dalam transaksi yang sama: jurnal JV-<noPI>-REV-<n>-REL (lalu -REL-2 dst.) DR Hutang Usaha / CR Uang Muka Pembelian (ber-Supplier, bertanggal hari ini), baris alokasi negatifnya dibatalkan (sebagian: baris positif sebesar yang dilepas), saldo uang muka Supplier turun, dan sisa hutang Invoice naik sebesar yang dibuka dikurangi yang dilepas. Pembatalan yang tidak membuka Invoice melebihi grand total tidak menyentuh kredit.
+**Efek pembukuan/stok:** Reverse jurnal aplikasi (DR Utang Usaha 2.1.1 / CR Uang Muka Supplier 1.3 dibalik): outstanding PI naik kembali, depositBalance Supplier naik, aplikasi ditandai isCancelled. Bila Invoice yang dibuka kembali punya kredit Supplier dari revisi harga turun dan sisa utangnya akan melebihi grand total, kelebihan itu (sisa utang + yang dibuka - grand total) saja yang diambil dari kredit yang belum dipakai, terkecil dulu, sebagian bila kreditnya lebih besar (nilai Payment kredit turun), dalam transaksi yang sama: jurnal JV-<noPI>-REV-<n>-REL (lalu -REL-2 dst.) DR Utang Usaha / CR Uang Muka Pembelian (ber-Supplier, bertanggal hari ini), baris alokasi negatifnya dibatalkan (sebagian: baris positif sebesar yang dilepas), saldo uang muka Supplier turun, dan sisa utang Invoice naik sebesar yang dibuka dikurangi yang dilepas. Pembatalan yang tidak membuka Invoice melebihi grand total tidak menyentuh kredit.
 
-**Teks konfirmasi:** Batalkan aplikasi uang muka {id}? Hutang faktur akan dipulihkan.
+**Teks konfirmasi:** Batalkan pemakaian uang muka Supplier[ ({id})]. Utang Invoice-nya kembali
 
 **Prasyarat**
 
@@ -2091,9 +2091,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: Aplikasi uang muka tidak ditemukan
 - 400: Aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
-- 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice
+- 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi sisa tagihan Invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi sisa tagihan Invoice
 - 400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama
-- 400 INVOICE_OUTSTANDING_RANGE: sisa hutang Invoice akan melebihi grand total (data Invoice perlu dicek)
+- 400 INVOICE_OUTSTANDING_RANGE: sisa utang Invoice akan melebihi grand total (data Invoice perlu dicek)
 - 400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 403: tanpa capability doc.cancel
@@ -2105,18 +2105,18 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_balance
 
-**Ringkasan:** Saldo uang muka satu vendor: daftar uang muka aktif beserta sisa yang masih bisa diaplikasikan ke invoice pembelian.
+**Ringkasan:** Saldo uang muka satu Supplier: daftar uang muka aktif beserta sisa yang masih bisa diaplikasikan ke invoice pembelian.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `vendor_deposit` / `view`)
 - **Handler:** `GET /api/vendor-deposits/balance/:partyId` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | path | `string` | ya | ID pemasok (UUID). |
+| `partyId` | path | `string` | ya | ID Supplier (UUID). |
 
 **Contoh pemanggilan**
 
@@ -2145,19 +2145,19 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_cancel
 
-**Ringkasan:** Membatalkan uang muka vendor: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Kredit Supplier dari Retur Pembelian tidak bisa dibatalkan di sini (batalkan returnya). Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan uang muka Supplier: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Kredit Supplier dari Retur Pembelian tidak bisa dibatalkan di sini (batalkan returnya). Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/vendor-deposits/:id/cancel` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID pembayaran uang muka vendor (UUID). |
+| `id` | path | `string` | ya | ID pembayaran uang muka Supplier (UUID). |
 | `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di uang muka dan jurnalnya. |
 
 **Contoh pemanggilan**
@@ -2178,28 +2178,28 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan uang muka vendor <id>? Jurnal kas/bank terkait akan dibalik."
+  "confirm": "Batalkan uang muka Supplier <id>. Jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** Uang muka dengan status Cancelled.
 
-**Efek pembukuan/stok:** Reverse jurnal uang muka (asal: DR Uang Muka Vendor 1.3 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dan depositBalance pemasok dibalik.
+**Efek pembukuan/stok:** Reverse jurnal uang muka (asal: DR Uang Muka Supplier 1.3 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dan depositBalance Supplier dibalik.
 
-**Teks konfirmasi:** Batalkan uang muka vendor {id}? Jurnal kas/bank terkait akan dibalik.
+**Teks konfirmasi:** Batalkan uang muka Supplier {id}. Jurnalnya dibalik
 
 **Prasyarat**
 
 - Tahun buku dokumen dan jurnalnya masih terbuka.
 - Belum ada refund (refundedAmount = 0).
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Bukan uang muka dari kelebihan bayar Pay (yang itu dilepas lewat pembatalan pembayaran asalnya).
 
 **Error umum**
 
-- 400: Deposit sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
-- 400: Deposit sudah digunakan untuk faktur - batalkan penggunaan dulu
-- 400: Bukan tipe uang muka vendor
+- 400: Uang muka sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
+- 400: Uang muka sudah digunakan untuk Invoice - batalkan penggunaan dulu
+- 400: Bukan tipe uang muka Supplier
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DEPOSIT_REFUNDED: uang muka sudah di-refund sebagian; tidak bisa dibatalkan, sisanya tetap bisa dipakai atau di-refund (atau batalkan refundnya dulu lewat vdep_refund_cancel)
@@ -2213,20 +2213,20 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_list
 
-**Ringkasan:** Daftar uang muka vendor (Payment tipe VendorDeposit). Tanpa page: semua uang muka (filter partyId dan status dokumen). Dengan page: paging, status turunan (Active/PartiallyUsed/FullyUsed) atau status dokumen, rentang tanggal, pencarian, dan sort; baris memuat state dan sisa.
+**Ringkasan:** Daftar uang muka Supplier (Payment tipe VendorDeposit). Tanpa page: semua uang muka (filter partyId dan status dokumen). Dengan page: paging, status turunan (Active/PartiallyUsed/FullyUsed) atau status dokumen, rentang tanggal, pencarian, dan sort; baris memuat state dan sisa.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `vendor_deposit` / `view`)
 - **Handler:** `GET /api/vendor-deposits` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | query | `string` | tidak | ID pemasok. |
+| `partyId` | query | `string` | tidak | ID Supplier. |
 | `status` | query | enum: `Active`, `PartiallyUsed`, `FullyUsed`, `Draft`, `Submitted`, `Cancelled` | tidak | Status turunan atau status dokumen (mode paging); mode tanpa page hanya status dokumen. |
-| `page` | query | `number` | tidak | Bila diisi aktifkan mode paging (limit default 25, maksimum 200). |
+| `page` | query | `number` | tidak | Bila diisi aktifkan mode paging (limit bawaan 25, maksimum 200). |
 | `limit` | query | `number` | tidak | Per halaman (mode paging). |
 | `startDate` | query | `date` | tidak | Tanggal dari (mode paging). |
 | `endDate` | query | `date` | tidak | Tanggal sampai (mode paging). |
@@ -2261,25 +2261,25 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_refund
 
-**Ringkasan:** Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_payment_cancel (refund lama tanpa dokumen: vdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe VendorDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.
+**Ringkasan:** Menyelesaikan sisa uang muka Supplier pada tanggal tertentu lewat offset ke utang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka Supplier bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari Supplier ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_payment_cancel (refund lama tanpa dokumen: vdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe VendorDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`)
 - **Handler:** `POST /api/vendor-deposits/:id/refund` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID pembayaran uang muka vendor. |
+| `id` | path | `string` | ya | ID pembayaran uang muka Supplier. |
 | `date` | body | `date` | ya | Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini. |
-| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke hutang usaha (Rp, default 0; ke allocations bila dikirim, selain itu FIFO). |
+| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke utang usaha (Rp, bawaan 0; ke allocations bila dikirim, selain itu FIFO). |
 | `allocations` | body | `array<object>` | tidak | Offset ke Invoice pembelian tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor. |
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
 | `allocations[].amount` | body | `number` | ya |  |
-| `cashAmount` | body | `number` | tidak | Bagian yang dikembalikan vendor sebagai kas (Rp, default 0). |
+| `cashAmount` | body | `number` | tidak | Bagian yang dikembalikan Supplier sebagai kas (Rp, bawaan 0). |
 | `cashAccountId` | body | `uuid` | tidak | Akun kas/bank penerima; wajib bila cashAmount > 0. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
@@ -2302,22 +2302,22 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan sisa uang muka vendor <id> pada tanggal 2026-01-31: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?"
+  "confirm": "Selesaikan uang muka Supplier <id> pada 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).
 
-**Efek pembukuan/stok:** Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (VendorDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR Kas/Bank / CR 1.3 Uang Muka Pembelian (ber-Supplier); refundedAmount uang muka naik dan party.depositBalance turun.
+**Efek pembukuan/stok:** Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Utang Usaha (2.1.1) / CR Uang Muka Supplier (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (VendorDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR Kas/Bank / CR 1.3 Uang Muka Pembelian (ber-Supplier); refundedAmount uang muka naik dan party.depositBalance turun.
 
-**Teks konfirmasi:** Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?
+**Teks konfirmasi:** Selesaikan uang muka Supplier {id}[ pada {date}][, dipotongkan ke utang Rp {offsetAmount}][, diterima kembali Rp {cashAmount}][ di {cashAccountId}]
 
 **Error umum**
 
 - 400: Total melebihi sisa uang muka
 - 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 400: Uang muka sudah dibatalkan
-- 400 DEPOSIT_OFFSET_SHORT: hutang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.
+- 400 DEPOSIT_OFFSET_SHORT: utang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.
 - 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka
 - 400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset
 - 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini
@@ -2335,13 +2335,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_refund_cancel
 
-**Ringkasan:** Membatalkan satu refund kas uang muka supplier lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu refund kas uang muka supplier lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund dibatalkan, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/vendor-deposits/:id/refunds/:journalId/cancel` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2370,20 +2370,20 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan refund <id> dari uang muka supplier <id>? Jurnal refund di-void dan saldo uang muka dipulihkan."
+  "confirm": "Batalkan refund uang muka Supplier <id>. Jurnalnya dibatalkan dan saldo uang mukanya kembali"
 }
 ```
 
 **Isi hasil:** { message: 'Refund uang muka dibatalkan.', journalEntryId, entryNumber, amount, refundedAmount }.
 
-**Efek pembukuan/stok:** Void jurnal refund (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.
+**Efek pembukuan/stok:** Batalkan jurnal refund (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.
 
-**Teks konfirmasi:** Batalkan refund {journalId} dari uang muka supplier {id}? Jurnal refund di-void dan saldo uang muka dipulihkan.
+**Teks konfirmasi:** Batalkan refund uang muka Supplier {id}. Jurnalnya dibatalkan dan saldo uang mukanya kembali
 
 **Prasyarat**
 
 - Jurnal refund belum dibatalkan dan tahun bukunya masih terbuka.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
@@ -2406,7 +2406,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `vendor_deposit` / `view`)
 - **Handler:** `GET /api/vendor-deposits/:id/refunds` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2445,13 +2445,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_refund_payment_cancel
 
-**Ringkasan:** Membatalkan satu dokumen refund kas uang muka supplier (Pembayaran PAY tipe VendorDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai refundPaymentId dari vdep_refund_list (refund lama tanpa dokumen: vdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu dokumen refund kas uang muka supplier (Pembayaran PAY tipe VendorDepositRefund): dokumen Cancelled, jurnal JV-<PAY> dibatalkan, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai refundPaymentId dari vdep_refund_list (refund lama tanpa dokumen: vdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/vendor-deposits/refunds/:id/cancel` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2478,20 +2478,20 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan dokumen refund <id> uang muka supplier? Jurnal refund di-void dan saldo uang muka dipulihkan."
+  "confirm": "Batalkan refund uang muka Supplier <id>. Jurnalnya dibatalkan dan saldo uang mukanya kembali"
 }
 ```
 
 **Isi hasil:** { message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.
 
-**Efek pembukuan/stok:** Dokumen refund Cancelled; void jurnal JV-<PAY> (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.
+**Efek pembukuan/stok:** Dokumen refund Cancelled; batalkan jurnal JV-<PAY> (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.
 
-**Teks konfirmasi:** Batalkan dokumen refund {id} uang muka supplier? Jurnal refund di-void dan saldo uang muka dipulihkan.
+**Teks konfirmasi:** Batalkan refund uang muka Supplier {id}. Jurnalnya dibatalkan dan saldo uang mukanya kembali
 
 **Prasyarat**
 
 - Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
@@ -2507,19 +2507,19 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_summary
 
-**Ringkasan:** Ringkasan KPI uang muka vendor (total, terpakai, sisa) untuk filter yang sama dengan daftar ber-paging.
+**Ringkasan:** Ringkasan KPI uang muka Supplier (total, terpakai, sisa) untuk filter yang sama dengan daftar ber-paging.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `vendor_deposit` / `view`)
 - **Handler:** `GET /api/vendor-deposits/summary` (src/routes/vendorDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `status` | query | `string` | tidak | Active \| PartiallyUsed \| FullyUsed \| Draft \| Submitted \| Cancelled. |
-| `partyId` | query | `string` | tidak | ID pemasok. |
+| `partyId` | query | `string` | tidak | ID Supplier. |
 | `startDate` | query | `date` | tidak | Tanggal dari. |
 | `endDate` | query | `date` | tidak | Tanggal sampai. |
 | `search` | query | `string` | tidak | Pencarian. |

@@ -10,7 +10,7 @@ Status: **tahap 3 diimplementasikan**. Panel chat (`/aira`) tidak lagi memakai l
 
 ## Konfigurasi (ENV server; bukan di UI Pengaturan)
 
-| Variabel | Arti | Default |
+| Variabel | Arti | Bawaan |
 |---|---|---|
 | `AIRA_ENGINE_URL` | basis URL engine (tanpa `/v1`) | kosong = engine dianggap offline |
 | `AIRA_ENGINE_KEY` | Bearer key engine | kosong = offline |
@@ -55,11 +55,11 @@ tiket = base64url(JSON {"v":1,"uid":"<id user>","ref":"<sessionId>:<turnId>","ex
         + "." + hex(HMAC-SHA256(AIRA_ENGINE_TURN_SECRET, <string base64url persis>))
 ```
 
-Tiket dibawa di: header `X-Entaris-Turn`, `metadata.turn`, dan (default) sebagai baris pertama pesan pengguna terakhir `[[entaris-turn:<tiket>]]` untuk engine yang tidak meneruskan header/metadata ke hook-nya. TTL 30 menit.
+Tiket dibawa di: header `X-Entaris-Turn`, `metadata.turn`, dan (bawaan) sebagai baris pertama pesan pengguna terakhir `[[entaris-turn:<tiket>]]` untuk engine yang tidak meneruskan header/metadata ke hook-nya. TTL 30 menit.
 
 Kewajiban sisi engine: (1) verifikasi HMAC tiket dengan rahasia bersama dan tolak yang tidak valid/kedaluwarsa; (2) per panggilan tool buat assertion `{uid, ch:"panel", ref}` dengan nonce baru dan tanda tangan secret token; (3) jangan pernah mengambil `uid` dari teks percakapan. Teks pengguna yang menyerupai penanda tiket/blok identitas dinetralkan server sebelum dikirim, dan tiket tidak berguna tanpa rahasia bersama.
 
-`ref` (`<sessionId>:<turnId>`) dicatat di `mcp_call_logs.ref`; Entaris memakainya untuk menampilkan progres tool dan kartu hasil pada giliran itu. Bila engine tidak dapat meneruskan metadata sama sekali, alternatif aman terdekat: engine memakai satu token MCP per pengguna dengan aktor default, atau menandatangani assertion dari tiket di pesan pengguna (jalur default di atas).
+`ref` (`<sessionId>:<turnId>`) dicatat di `mcp_call_logs.ref`; Entaris memakainya untuk menampilkan progres tool dan kartu hasil pada giliran itu. Bila engine tidak dapat meneruskan metadata sama sekali, alternatif aman terdekat: engine memakai satu token MCP per pengguna dengan aktor bawaan, atau menandatangani assertion dari tiket di pesan pengguna (jalur bawaan di atas).
 
 ## Blok identitas tepercaya (versi 1)
 
@@ -74,7 +74,7 @@ batas pengetahuan peran, tolak sopan bila melebihi peran, angka dari tool, tulis
 <<<END_ENTARIS_IDENTITY>>>
 ```
 
-- Pesan `system` kedua = catatan konteks (ringkasan bagian lama sesi + petunjuk bahwa detail lama dapat dicari dengan `chat_cari_riwayat` / `chat_ambil_sesi`). Setelahnya pesan terbaru (user/assistant), lalu pesan pengguna saat ini.
+- Pesan `system` kedua = catatan konteks (ringkasan bagian lama sesi + petunjuk bahwa detail lama dapat dicari dengan `chat_cari_riwayat` / `chat_ambil_sesi`). Setelahnya pesan terbaru (pengguna/assistant), lalu pesan pengguna saat ini.
 - Tidak pernah disimpan sebagai pesan chat dan tidak pernah ditampilkan di UI. Sebagai bukti otoritas, tiap pesan pengguna menyimpan `actorSnapshot` JSON ringkas: `{uid, role, airaTier, airaJabatan, toolsetHash, blockVersion}`.
 - Pengguna nonaktif atau tanpa Akses AIRA ditolak `403` (pesan Indonesia) di awal giliran; perubahan peran/level terlihat pada giliran berikutnya.
 - Teks pengguna yang meniru pembatas blok atau tiket dinetralkan (giliran tidak digagalkan).
@@ -85,7 +85,7 @@ batas pengetahuan peran, tolak sopan bila melebihi peran, angka dari tool, tulis
 - Jendela = pesan terbaru (terbaru dulu) dalam anggaran token + ringkasan bergulir bagian lama. Ringkasan diperbarui **inkremental** (`summaryUpToMessageId`) lewat satu panggilan non-streaming; **tidak pernah membuang isi diam-diam**: bila peringkasan gagal, pesan mentah tetap dikirim sampai batas keras dan dicoba lagi pada giliran berikutnya (dicatat sekali); hanya sebagai langkah terakhir dipotong dengan catatan terlihat ("... gunakan chat_cari_riwayat untuk detail").
 - Pesan pengguna **disimpan sebelum agen dipanggil**; teks asisten dikirim bertahap (flush berkala) dan difinalkan `ok` / `aborted` (teks parsial dipertahankan) / `error` (tetap tampil dengan "Coba lagi"). Giliran yang terputus (proses mati) ditandai `error` saat sesi dibuka lagi.
 - Satu giliran berjalan per sesi (lease di DB); giliran kedua dari tab/perangkat lain mendapat `409 turn_in_progress`.
-- Sesi disimpan selamanya secara default. Retensi opsional hanya menghapus sesi **arsip**; penghapusan oleh pengguna (diaudit) adalah satu-satunya jalur lain.
+- Sesi disimpan selamanya secara bawaan. Retensi opsional hanya menghapus sesi **arsip**; penghapusan oleh pengguna (diaudit) adalah satu-satunya jalur lain.
 - Sesi terakhir dibuka disimpan di server (`last_opened_at`): panel membuka sesi itu di perangkat/peramban mana pun.
 - **Backup**: tabel `chat_sessions`, `chat_messages`, `chat_attachments` ikut `pg_dump` penuh (`scripts/backup.sh`, `--clean --if-exists`) dan berkas lampiran ikut arsip volume `uploads`; tidak perlu perubahan skrip.
 
@@ -149,7 +149,7 @@ Entaris. Admin (`rbac.manage`) membukanya lewat **Pengaturan → AIRA (MCP) → 
    K     = HMAC-SHA256(AIRA_ENGINE_TURN_SECRET, "aira-console-ticket-v1")
    ```
    Kunci turunan dan `v`/`aud` yang berbeda membuat tiket konsol dan tiket giliran tidak bisa saling dipakai.
-2. Tiket dikembalikan di field `token` (disamarkan oleh audit trail) bersama `consoleUrl`; klien membuka
+2. Tiket dikembalikan di field `token` (disamarkan oleh jejak audit) bersama `consoleUrl`; klien membuka
    `{consoleUrl}/sso#t=<tiket>`. Tiket ada di fragmen URL sehingga tidak tercatat di log server mana pun.
 3. Engine memverifikasi tiket (sekali pakai per `jti`) lalu membuat sesinya sendiri atas nama pengguna itu.
 

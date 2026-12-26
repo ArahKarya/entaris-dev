@@ -45,7 +45,7 @@ beforeEach(() => {
   m.can.mockResolvedValue(true);
   m.hasCap.mockResolvedValue(true);
   m.callHandler.mockResolvedValue(json({ ok: 1 }));
-  m.queueToolCall.mockResolvedValue({ approvalId: 'apr-1', confirm: 'Buat pelanggan X. Setujui?' });
+  m.queueToolCall.mockResolvedValue({ approvalId: 'apr-1', confirm: 'Buat pelanggan X.' });
 });
 
 describe('handleToolCall: tier policy', () => {
@@ -68,7 +68,7 @@ describe('handleToolCall: tier policy', () => {
   it('non-draft write is QUEUED, not executed: pending_approval + id + confirm text', async () => {
     const r = await handleToolCall(ctx(), 'wh_create', WAREHOUSE);
     expect(m.callHandler).not.toHaveBeenCalled();
-    expect(sc(r)).toMatchObject({ ok: true, status: 'pending_approval', approvalId: 'apr-1', confirm: expect.stringContaining('Setujui') });
+    expect(sc(r)).toMatchObject({ ok: true, status: 'pending_approval', approvalId: 'apr-1', confirm: expect.stringContaining('pelanggan X') });
     expect(m.queueToolCall.mock.calls[0][0]).toMatchObject({ tokenName: 'aira-dev', channel: 'whatsapp', actor: { id: 'u1' } });
     expect(logged()[0]).toMatchObject({ decision: 'queued', approvalId: 'apr-1' });
   });

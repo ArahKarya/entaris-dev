@@ -1,12 +1,12 @@
 # Toolset: Dashboard (`dashboard`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 17 tool (read 17, write 0, critical 0)
 
 ## Tujuan
 
-Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan grafik di halaman Dashboard Entaris: posisi kas, piutang/hutang, tren laba, faktur jatuh tempo, peringatan stok, dan pemeliharaan. Semua tool read-only dan murah dijalankan (tanpa parameter atau dengan `startDate`/`endDate`). Gunakan untuk "gambaran singkat sekarang"; untuk angka resmi per periode gunakan toolset **laporan**.
+Toolset **dasbor** adalah ringkasan angka cepat yang sama dengan kartu dan grafik di halaman Dasbor Entaris: posisi kas, piutang/utang, tren laba, Invoice jatuh tempo, peringatan stok, dan pemeliharaan. Semua tool read-only dan murah dijalankan (tanpa parameter atau dengan `startDate`/`endDate`). Gunakan untuk "gambaran singkat sekarang"; untuk angka resmi per periode gunakan toolset **laporan**.
 
 ## ALUR BISNIS
 
@@ -14,18 +14,18 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 | Kebutuhan | Tool | Catatan |
 |---|---|---|
-| Kas, piutang, hutang, persediaan, laba periode | `rpt_dashboard` | periode default bulan berjalan; saldo per akhir `endDate`, paling lambat hari ini |
-| Pendapatan vs beban per bulan | `rpt_dash_charts` | default 6 bulan terakhir |
-| Laba per bulan | `rpt_dash_monthly_profit` | default 12 bulan terakhir |
-| Rincian beban per akun | `rpt_dash_expense_breakdown` | default bulan berjalan |
+| Kas, piutang, utang, persediaan, laba periode | `rpt_dashboard` | periode bawaan bulan berjalan; saldo per akhir `endDate`, paling lambat hari ini |
+| Pendapatan vs beban per bulan | `rpt_dash_charts` | bawaan 6 bulan terakhir |
+| Laba per bulan | `rpt_dash_monthly_profit` | bawaan 12 bulan terakhir |
+| Rincian beban per akun | `rpt_dash_expense_breakdown` | bawaan bulan berjalan |
 | Kas masuk/keluar harian | `rpt_dash_cash_flow` | dari jurnal akun kas/bank |
-| Saldo tiap akun kas/bank | `get_cash_position` | saldo buku besar per tanggal (default hari ini) |
-| Umur piutang & hutang (5 bucket) | `rpt_dash_aging_summary` | per akhir tanggal `asOf` (default hari ini) |
-| Faktur lewat jatuh tempo | `rpt_dash_overdue` | gabungan jual+beli, 10 teratas |
-| Faktur akan jatuh tempo 14 hari | `rpt_dash_upcoming_due` | gabungan, 8 teratas |
-| Pelanggan/pemasok teratas | `rpt_dash_top_customers`, `rpt_dash_top_vendors` | 5 teratas per periode (default bulan berjalan), dikurangi retur |
-| Rasio keuangan | `rpt_dash_financial_ratios` | current ratio, DER, DAR per `date` (default hari ini) |
-| Surat Jalan belum di-invoice | `rpt_dash_pending_do` | status Submitted, invoiceId kosong |
+| Saldo tiap akun kas/bank | `get_cash_position` | saldo buku besar per tanggal (bawaan hari ini) |
+| Umur piutang & utang (5 bucket) | `rpt_dash_aging_summary` | per akhir tanggal `asOf` (bawaan hari ini) |
+| Invoice lewat jatuh tempo | `rpt_dash_overdue` | gabungan jual+beli, 10 teratas |
+| Invoice akan jatuh tempo 14 hari | `rpt_dash_upcoming_due` | gabungan, 8 teratas |
+| Customer/Supplier teratas | `rpt_dash_top_customers`, `rpt_dash_top_vendors` | 5 teratas per periode (bawaan bulan berjalan), dikurangi retur |
+| Rasio keuangan | `rpt_dash_financial_ratios` | current ratio, DER, DAR per `date` (bawaan hari ini) |
+| Surat Jalan belum ditagih | `rpt_dash_pending_do` | status Submitted, invoiceId kosong |
 | Item stok di bawah minimum | `rpt_dash_stock_alerts` | maks. 20 |
 | Item stok minus | `rpt_dash_negative_stock` | maks. 50, + gerak terakhir |
 | Aset tetap (KPI, kategori, penyusutan jatuh tempo) | `rpt_fa_dashboard` | - |
@@ -34,12 +34,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ### Aturan data
 
 - **Parameter periode**: `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit`, `rpt_dash_top_customers`, `rpt_dash_top_vendors` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
-- **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. Saldo `rpt_dashboard` dibaca paling lambat hari ini (`asOf` di respons): baris bertanggal sesudah hari ini belum menjadi saldo, walau `endDate` (mis. akhir bulan berjalan) lebih jauh; laba periode tetap menghitung seluruh periode. `get_cash_position` dihitung dengan cara yang sama pada akhir tanggal `date` (default hari ini); totalnya sama dengan kas di Neraca tanggal itu.
-- `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; hutang = peran Hutang Usaha **saja** (PPN Keluaran, uang muka Customer, hutang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs GL). Piutang, hutang, dan uang muka Supplier termasuk akun yang memegang peran itu sebelum dipindah, jadi periode sebelum pemindahan tetap benar. Tidak ada batas bawah 0: kelebihan bayar membuat hutang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, sama dengan `rpt_profit_loss` untuk rentang itu.
+- **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. Saldo `rpt_dashboard` dibaca paling lambat hari ini (`asOf` di respons): baris bertanggal sesudah hari ini belum menjadi saldo, walau `endDate` (mis. akhir bulan berjalan) lebih jauh; laba periode tetap menghitung seluruh periode. `get_cash_position` dihitung dengan cara yang sama pada akhir tanggal `date` (bawaan hari ini); totalnya sama dengan kas di Neraca tanggal itu.
+- `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; utang = peran Utang Usaha **saja** (PPN Keluaran, uang muka Customer, utang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs buku besar). Piutang, utang, dan uang muka Supplier termasuk akun yang memegang peran itu sebelum dipindah, jadi periode sebelum pemindahan tetap benar. Tidak ada batas bawah 0: kelebihan bayar membuat utang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, sama dengan `rpt_profit_loss` untuk rentang itu.
 - `rpt_dash_charts`, `rpt_dash_monthly_profit`, `rpt_dash_expense_breakdown`: nilai bersih dari buku besar, tidak dipotong ke 0; bulan rugi dan akun beban bersaldo kredit tampil negatif.
-- `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode; Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya, sehingga retur penuh = 0. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) pada akhir periode (revisi harga bertanggal sesudahnya tidak ikut), ditambah selisih revisi harga bertanggal di periode atas Invoice periode sebelumnya, dikurangi nilai hutang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
+- `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode; Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya, sehingga retur penuh = 0. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) pada akhir periode (revisi harga bertanggal sesudahnya tidak ikut), ditambah selisih revisi harga bertanggal di periode atas Invoice periode sebelumnya, dikurangi nilai utang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
 - `rpt_dash_cash_flow` membaca jurnal akun yang dipetakan ke peran CASH, dari modul mana pun (Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual). Per dokumen per hari: bersih positif = masuk, negatif = keluar. Transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung.
-- `rpt_dash_aging_summary` memakai rekonstruksi yang sama dengan `rpt_aging` (laporan) per akhir tanggal `asOf`: Invoice bersisa dan saldo awal pihak pada tanggal itu. Umur = hari kalender WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Bucket: Belum JT, 1-30, 31-60, 61-90, >90 hari, ditambah "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih. `totalReceivable`/`totalPayable` = saldo buku besar Piutang/Hutang pada tanggal itu.
+- `rpt_dash_aging_summary` memakai rekonstruksi yang sama dengan `rpt_aging` (laporan) per akhir tanggal `asOf`: Invoice bersisa dan saldo awal pihak pada tanggal itu. Umur = hari kalender WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Bucket: Belum JT, 1-30, 31-60, 61-90, >90 hari, ditambah "Penyesuaian & selisih buku besar" bila ada penyesuaian manual atau selisih. `totalReceivable`/`totalPayable` = saldo buku besar Piutang/Utang pada tanggal itu.
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
 - `rpt_dash_stock_alerts`: item aktif dengan `minimumStock > 0` dan stok <= minimum. `rpt_dash_negative_stock`: stok item atau stok gudang < 0 (hasil bypass stok negatif oleh admin; lihat capability `inventory.negative_stock`).
 - `rpt_dash_pending_do`: DO Submitted tanpa invoice; `ageDays` = umur sejak tanggal DO. DO lama yang belum ditagih berarti pendapatan belum tercatat.
@@ -48,16 +48,16 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### Hak akses
 
-- Default: modul `reports` view (Admin, Accountant, Viewer). Kartu stok di aplikasi (`rpt_dash_stock_alerts`, `rpt_dash_negative_stock`) cukup izin `reports` ATAU `inventory`; lewat AIRA keduanya butuh `reports`, jadi StaffProduksi memakai `inv_items_list`.
-- `rpt_dash_maintenance`: lihat di atas (izin GA per sumber; default hanya Admin karena modul `ga_*` tidak ada di matriks bawaan role lain).
+- Bawaan: modul `reports` view (Admin, Accountant, Viewer). Kartu stok di aplikasi (`rpt_dash_stock_alerts`, `rpt_dash_negative_stock`) cukup izin `reports` ATAU `inventory`; lewat AIRA keduanya butuh `reports`, jadi StaffProduksi memakai `inv_items_list`.
+- `rpt_dash_maintenance`: lihat di atas (izin GA per sumber; bawaan hanya Admin karena modul `ga_*` tidak ada di matriks bawaan peran lain).
 
 ### Jebakan umum
 
-- Dashboard bukan laporan resmi: tidak ada filter perusahaan/gudang. Piutang dan hutang di `rpt_dashboard` = saldo buku besar per akhir `endDate` (paling lambat hari ini), sama dengan total `rpt_dash_aging_summary` untuk `asOf` tanggal yang sama.
+- Dasbor bukan laporan resmi: tidak ada filter perusahaan/gudang. Piutang dan utang di `rpt_dashboard` = saldo buku besar per akhir `endDate` (paling lambat hari ini), sama dengan total `rpt_dash_aging_summary` untuk `asOf` tanggal yang sama.
 - `rpt_dash_financial_ratios` membaca Neraca per `date`: aset/liabilitas lancar menurut kelompok laporan efektif akun (atribut COA), ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk angka lancar (`unclassifiedAccounts` > 0 = perlu diklasifikasi di Daftar Akun). Rasio dikembalikan 0 bila penyebut <= 0.
-- `rpt_dash_top_*` default bulan berjalan, bukan seluruh riwayat.
-- `net` `rpt_dash_cash_flow` = `netChange` `rpt_cash_flow` untuk periode yang sama. `totalIn`/`totalOut` dashboard dihitung per dokumen kas, sedangkan laporan memecah per akun lawan dan kategori (operasi/investasi/pendanaan), jadi rinciannya tidak sama.
-- Untuk daftar lengkap faktur jatuh tempo (bukan 8-10 teratas) gunakan `get_receivable_schedule`/`get_payable_schedule` di toolset laporan.
+- `rpt_dash_top_*` bawaan bulan berjalan, bukan seluruh riwayat.
+- `net` `rpt_dash_cash_flow` = `netChange` `rpt_cash_flow` untuk periode yang sama. `totalIn`/`totalOut` dasbor dihitung per dokumen kas, sedangkan laporan memecah per akun lawan dan kategori (operasi/investasi/pendanaan), jadi rinciannya tidak sama.
+- Untuk daftar lengkap Invoice jatuh tempo (bukan 8-10 teratas) gunakan `get_receivable_schedule`/`get_payable_schedule` di toolset laporan.
 
 ### Peta istilah
 
@@ -96,18 +96,18 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### get_cash_position
 
-**Ringkasan:** Saldo buku besar per akun kas/bank (akun yang dipetakan ke peran CASH) pada akhir tanggal date (default hari ini) beserta total; total = kas di Neraca dan saldo kas akhir rpt_cash_flow pada tanggal itu. Akun nonaktif atau grup hanya tampil bila masih bersaldo.
+**Ringkasan:** Saldo buku besar per akun kas/bank (akun yang dipetakan ke peran CASH) pada akhir tanggal date (bawaan hari ini) beserta total; total = kas di Neraca dan saldo kas akhir rpt_cash_flow pada tanggal itu. Akun nonaktif atau grup hanya tampil bila masih bersaldo.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/cash-position` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | query | `date` | tidak | Tanggal posisi kas (default hari ini) (format YYYY-MM-DD) |
+| `date` | query | `date` | tidak | Tanggal posisi kas (bawaan hari ini) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
@@ -136,18 +136,18 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_aging_summary
 
-**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL (juga bila selisih antarpihak saling meniadakan). totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember). differenceReceivable/differencePayable = selisih GL saja (neto, tanpa penyesuaian manual); partiesWithDifferenceReceivable/partiesWithDifferencePayable = jumlah pihak yang selisihnya bukan 0 (perlu diperiksa walau netonya 0).
+**Ringkasan:** Ringkasan umur piutang dan utang per akhir tanggal asOf (bawaan hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih buku besar" bila ada penyesuaian manual atau selisih terhadap buku besar (juga bila selisih antarpihak saling meniadakan). totalReceivable/totalPayable = saldo buku besar akun Piutang/Utang (= jumlah ember). differenceReceivable/differencePayable = selisih buku besar saja (neto, tanpa penyesuaian manual); partiesWithDifferenceReceivable/partiesWithDifferencePayable = jumlah pihak yang selisihnya bukan 0 (perlu diperiksa walau netonya 0).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/aging-summary` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `asOf` | query | `date` | tidak | Posisi akhir hari (default hari ini) (format YYYY-MM-DD) |
+| `asOf` | query | `date` | tidak | Posisi akhir hari (bawaan hari ini) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
@@ -180,12 +180,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_cash_flow
 
-**Ringkasan:** Kas masuk dan keluar harian dari jurnal akun kas/bank (akun yang dipetakan ke peran CASH) pada periode (default bulan berjalan; startDate/endDate opsional), dari modul mana pun: Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual. Per dokumen per hari: bersih positif = kas masuk, negatif = kas keluar; transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung. net = netChange rpt_cash_flow untuk periode yang sama.
+**Ringkasan:** Kas masuk dan keluar harian dari jurnal akun kas/bank (akun yang dipetakan ke peran CASH) pada periode (bawaan bulan berjalan; startDate/endDate opsional), dari modul mana pun: Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual. Per dokumen per hari: bersih positif = kas masuk, negatif = kas keluar; transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung. net = netChange rpt_cash_flow untuk periode yang sama.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/cash-flow` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -222,12 +222,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_charts
 
-**Ringkasan:** Deret bulanan pendapatan vs beban dari buku besar aktif untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional; bulan pertama/terakhir dipotong ke periode). Nilai bersih per bulan, bisa negatif (mis. retur atau koreksi melebihi pendapatan).
+**Ringkasan:** Deret bulanan pendapatan vs beban dari buku besar aktif untuk grafik dasbor (bawaan 6 bulan terakhir; startDate/endDate opsional; bulan pertama/terakhir dipotong ke periode). Nilai bersih per bulan, bisa negatif (mis. retur atau koreksi melebihi pendapatan).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/charts` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -262,12 +262,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_expense_breakdown
 
-**Ringkasan:** Rincian beban per akun beban pada periode (default bulan berjalan; startDate/endDate opsional) dari buku besar.
+**Ringkasan:** Rincian beban per akun beban pada periode (bawaan bulan berjalan; startDate/endDate opsional) dari buku besar.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/expense-breakdown` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -302,18 +302,18 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_financial_ratios
 
-**Ringkasan:** Rasio keuangan per akhir hari date (default hari ini) dari Neraca (buku besar aktif): current ratio = aset lancar / liabilitas jangka pendek menurut kelompok laporan efektif akun (atribut COA, bukan nomor akun), debt-to-equity, debt-to-asset; ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk aset/liabilitas lancar (jumlahnya di unclassifiedAccounts).
+**Ringkasan:** Rasio keuangan per akhir hari date (bawaan hari ini) dari Neraca (buku besar aktif): current ratio = aset lancar / liabilitas jangka pendek menurut kelompok laporan efektif akun (atribut COA, bukan nomor akun), debt-to-equity, debt-to-asset; ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk aset/liabilitas lancar (jumlahnya di unclassifiedAccounts).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/financial-ratios` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | query | `date` | tidak | Tanggal posisi (default hari ini) (format YYYY-MM-DD) |
+| `date` | query | `date` | tidak | Tanggal posisi (bawaan hari ini) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
@@ -340,13 +340,13 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_maintenance
 
-**Ringkasan:** Dashboard pemeliharaan: jadwal PM, work order terbuka, pajak/asuransi kendaraan, dan dokumen legal yang akan/ sudah jatuh tempo (overdue/today/soon/scheduled). Hanya sumber yang boleh dilihat peminta yang dimuat.
+**Ringkasan:** Dasbor pemeliharaan: jadwal PM, work order terbuka, pajak/asuransi kendaraan, dan dokumen legal yang akan/ sudah jatuh tempo (overdue/today/soon/scheduled). Hanya sumber yang boleh dilihat peminta yang dimuat.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Catatan akses:** Tanpa guard mount: izin dicek per sumber di handler — ga_maintenance, ga_vehicle, ga_documents (view). Cukup salah satu; sumber tanpa izin tidak dimuat. 403 bila ketiganya tidak ada.
 - **Handler:** `GET /api/dashboard/maintenance` (src/routes/dashboardMaintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -377,12 +377,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_monthly_profit
 
-**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif, sama dengan Laba Rugi per bulan; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
+**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif, sama dengan Laba Rugi per bulan; bawaan 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/monthly-profit` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -417,13 +417,13 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_negative_stock
 
-**Ringkasan:** Item dengan stok minus (level item atau per gudang) beserta pergerakan terakhir sebagai konteks (siapa/kapan/kenapa) — monitor bypass stok negatif. Tanpa parameter.
+**Ringkasan:** Item dengan stok minus (level item atau per gudang) beserta mutasi terakhir sebagai konteks (siapa/kapan/kenapa) — monitor bypass stok negatif. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Catatan akses:** Cukup izin modul reports ATAU inventory (view). Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.
 - **Handler:** `GET /api/dashboard/negative-stock` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -452,12 +452,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_overdue
 
-**Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa sekarang (sisa tersimpan; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.
+**Ringkasan:** Invoice Penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa sekarang (sisa tersimpan; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/overdue` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -486,12 +486,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_pending_do
 
-**Ringkasan:** Surat Jalan berstatus Submitted yang belum di-invoice (invoiceId kosong), maks. 50, supaya DO lama tidak terlupa ditagihkan. Tanpa parameter.
+**Ringkasan:** Surat Jalan berstatus Submitted yang belum ditagih (invoiceId kosong), maks. 50, supaya DO lama tidak terlupa ditagihkan. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/pending-do` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -522,9 +522,9 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
-- **Catatan akses:** Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua role gudang. Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.
+- **Catatan akses:** Cukup izin modul reports ATAU inventory (view) — dipakai kartu stok semua peran gudang. Lewat AIRA butuh izin lihat modul reports: tool ini dikelompokkan sebagai laporan. Untuk stok per item pakai inv_items_list.
 - **Handler:** `GET /api/dashboard/stock-alerts` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -553,12 +553,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_top_customers
 
-**Ringkasan:** 5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.
+**Ringkasan:** 5 Customer teratas per periode (bawaan bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-customers` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -593,12 +593,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_top_vendors
 
-**Ringkasan:** 5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.
+**Ringkasan:** 5 Supplier teratas per periode (bawaan bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai utang retur pembelian atas Invoice yang bertanggal di periode.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-vendors` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -633,12 +633,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_upcoming_due
 
-**Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa sekarang (sisa tersimpan, termasuk Invoice bertanggal sesudah hari ini; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.
+**Ringkasan:** Invoice Penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa sekarang (sisa tersimpan, termasuk Invoice bertanggal sesudah hari ini; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/upcoming-due` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -667,12 +667,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dashboard
 
-**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate (piutang, hutang, dan uang muka termasuk akun yang memegang peran itu sebelum dipindah, sama dengan rpt_aging), paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
+**Ringkasan:** Metrik ringkas dasbor dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), utang usaha (peran Utang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs buku besar) per akhir hari endDate (piutang, utang, dan uang muka termasuk akun yang memegang peran itu sebelum dipindah, sama dengan rpt_aging), paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Bawaan bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/metrics` (src/routes/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -709,12 +709,12 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_fa_dashboard
 
-**Ringkasan:** Dashboard aset tetap aktif: KPI (total biaya perolehan, akumulasi penyusutan, nilai buku, penyusutan bulan ini dan YTD), per kategori, aset teratas, dan penyusutan jatuh tempo. Tanpa parameter.
+**Ringkasan:** Dasbor aset tetap aktif: KPI (total biaya perolehan, akumulasi penyusutan, nilai buku, penyusutan bulan ini dan YTD), per kategori, aset teratas, dan penyusutan jatuh tempo. Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/fixed-assets` (src/routes/dashboard/fixedAssets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 

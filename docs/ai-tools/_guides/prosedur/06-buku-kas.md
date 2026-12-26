@@ -1,6 +1,6 @@
 # Buku kas dari foto nota
 
-Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draf, ditinjau orang, lalu diposting menjadi jurnal.
+Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draft, ditinjau orang, lalu diposting menjadi jurnal.
 
 **Urutan**
 
@@ -13,15 +13,15 @@ Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimp
 
 **Persetujuan**
 
-- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draf. `kas_draft_konfirmasi_duplikat` juga menunggu satu persetujuan per baris; ajukan postingnya sesudah itu disetujui.
-- Level Langsung: tidak ada, jadi jangan memposting sebelum pengguna meninjau drafnya.
-- Draf yang diubah selagi permintaannya menunggu membuat persetujuannya ditolak (`REQUEST_CONTENT_CHANGED`): ajukan lagi.
+- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draft. `kas_draft_konfirmasi_duplikat` juga menunggu satu persetujuan per baris; ajukan postingnya sesudah itu disetujui.
+- Level Langsung: tidak ada, jadi jangan memposting sebelum pengguna meninjau draftnya.
+- Draft yang diubah selagi permintaannya menunggu membuat persetujuannya ditolak (`REQUEST_CONTENT_CHANGED`): ajukan lagi.
 
 **Cara lanjut**
 
-- `kas_draft_list` memuat draf yang belum selesai. `CASH_BOOK_LEDGER_DUPLICATE`: transaksinya mungkin sudah tercatat; tanyakan, lalu lewati barisnya (`skip`) atau tegaskan dengan `kas_draft_konfirmasi_duplikat`.
-- `partial` true memposting baris yang benar dan membiarkan sisanya di draf.
+- `kas_draft_list` memuat draft yang belum selesai. `CASH_BOOK_LEDGER_DUPLICATE`: transaksinya mungkin sudah tercatat; tanyakan, lalu lewati barisnya (`skip`) atau tegaskan dengan `kas_draft_konfirmasi_duplikat`.
+- `partial` true memposting baris yang benar dan membiarkan sisanya di draft.
 
 **Membatalkan**
 
-Belum diposting: `kas_draft_buang`; fotonya tetap tersimpan di draf itu. Sudah diposting: `je_cancel` atas jurnal barisnya (butuh `doc.cancel`).
+Belum diposting: `kas_draft_buang`; fotonya tetap tersimpan di draft itu. Sudah diposting: `je_cancel` atas jurnal barisnya (butuh `doc.cancel`).

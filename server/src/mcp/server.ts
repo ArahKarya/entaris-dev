@@ -14,7 +14,7 @@ import type { ActorContext } from './context';
 export const MCP_SERVER_VERSION = '1.0.0';
 
 const INSTRUCTIONS = [
-  'Entaris ERP (AIRA). Anda bertindak atas nama satu user Entaris; izin efektif = RBAC user tersebut ∩ level akses AIRA-nya.',
+  'Entaris ERP (AIRA). Anda bertindak atas nama satu pengguna Entaris; izin efektif = RBAC pengguna tersebut ∩ level akses AIRA-nya.',
   'Mulai dengan whoami. Bila belum tahu nama tool, pakai cari_tool lalu dokumen_tool.',
   'Untuk pekerjaan berlangkah (membeli sampai membayar, menjual sampai uang diterima, akhir bulan, dan lainnya), baca urutannya lebih dulu dengan dokumen_tool dan argumen prosedur.',
   'Tool baca dijalankan langsung. Tool tulis mengikuti level akses di whoami: level direct menjalankannya saat itu juga; level standard hanya draft dan langkah ringan. Yang lain, dan apa pun yang ditahan Admin, TIDAK dijalankan: hasilnya status "pending_approval" dan harus disetujui manusia di Entaris. Sampaikan hal itu apa adanya kepada pengguna.',

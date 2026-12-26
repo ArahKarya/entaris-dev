@@ -70,8 +70,8 @@ const postCashBook = submit('kas_draft_posting', 'Memposting draft ini, sesudah 
 const postProduction = submit('prod_draft_post', 'Memposting draft produksi ini bila pengguna sudah setuju.');
 
 const postCount: Flow = (d) => [
-  step('opn_draft_get', { id: d.id, page: 1 }, 'Semua baris draf ini, dan apakah masih ada yang `berubah` (jumlahBerubah).'),
-  step('opn_draft_post', { id: d.id, versi: d.versi }, 'Memposting draf ini bila semua barang sudah dihitung, tidak ada baris yang berubah, dan pengguna sudah setuju.'),
+  step('opn_draft_get', { id: d.id, page: 1 }, 'Semua baris draft ini, dan apakah masih ada yang `berubah` (jumlahBerubah).'),
+  step('opn_draft_post', { id: d.id, versi: d.versi }, 'Memposting draft ini bila semua barang sudah dihitung, tidak ada baris yang berubah, dan pengguna sudah setuju.'),
 ];
 
 /** What usually follows a tool that made or moved a document. */
@@ -103,8 +103,8 @@ export const FLOWS: Readonly<Record<string, Flow>> = {
   kas_buat_draft_dari_baris: postCashBook,
   kas_draft_tambah_baris: postCashBook,
   kas_draft_ubah_baris: postCashBook,
-  payreq_create: submit('payreq_submit', 'Mengajukan pengajuan dana ini bila isinya sudah disetujui pengguna.'),
-  payreq_submit: submit('payreq_get', 'Menunggu persetujuan pengajuan dana. Cek hasilnya nanti atau saat pengguna bertanya.'),
+  payreq_create: submit('payreq_submit', 'Mengajukan Pengajuan Pembayaran ini bila isinya sudah disetujui pengguna.'),
+  payreq_submit: submit('payreq_get', 'Menunggu persetujuan Pengajuan Pembayaran. Cek hasilnya nanti atau saat pengguna bertanya.'),
   payreq_settlement_save: submit('payreq_settlement_submit', 'Mengajukan pertanggungjawaban ini bila realisasinya sudah lengkap.'),
   gmr_create: submit('gmr_submit', 'Mengajukan permintaan material ini bila isinya sudah disetujui pengguna.'),
 };

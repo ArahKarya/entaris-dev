@@ -1,25 +1,25 @@
 # Indeks Katalog Tool AIRA/MCP
 
-> Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
+> Dibangkitkan otomatis — jangan ubah manual (`npm run ai-tools:docs`).
 
-Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
+Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secara bawaan (override per tool di Pengaturan → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
-| [Penjualan](penjualan.md) | 99 | 43 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
-| [Pembelian](pembelian.md) | 39 | 19 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
+| [Penjualan](penjualan.md) | 99 | 43 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Customer. |
+| [Pembelian](pembelian.md) | 39 | 19 | 5 | 15 | PO, Penerimaan Barang (STT), Invoice Pembelian, Uang Muka Supplier. |
 | [Persediaan](persediaan.md) | 43 | 23 | 10 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 46 | 20 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 44 | 18 | 16 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
-| [Aset & Umum (EAM)](aset-umum.md) | 142 | 49 | 69 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
+| [Aset & Umum (EAM)](aset-umum.md) | 142 | 49 | 69 | 24 | Aset, kendaraan, gedung, peralatan, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
-| [Persetujuan](persetujuan.md) | 15 | 6 | 3 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
+| [Persetujuan](persetujuan.md) | 15 | 6 | 3 | 6 | Antrian persetujuan, keputusan setuju/tolak/revisi, aturan persetujuan. |
 | [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
-| [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dashboard. |
-| [Master Data](master-data.md) | 12 | 6 | 5 | 1 | Pelanggan & vendor (Party). |
+| [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dasbor. |
+| [Master Data](master-data.md) | 12 | 6 | 5 | 1 | Customer & Supplier (Party). |
 | [Sistem](sistem.md) | 20 | 15 | 4 | 1 | Jejak audit, notifikasi, pencarian, profil perusahaan, kesehatan sistem. |
 | [Obrolan (memori percakapan)](obrolan.md) | 2 | 2 | 0 | 0 | Pencarian dan pembacaan riwayat percakapan panel chat milik pemanggil sendiri. |
 

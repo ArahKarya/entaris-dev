@@ -1,12 +1,12 @@
 # Toolset: Master Data (`master-data`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 12 tool (read 6, write 5, critical 1)
 
 ## Tujuan
 
-Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor** (entitas `Party`). Mitra dipakai di hampir semua dokumen: penawaran, SO, DO, faktur penjualan (pelanggan), PO, STT/BPB, faktur pembelian (pemasok), pembayaran, uang muka. Satu mitra bisa berperan ganda (`partyType = Both`). Akun COA, gudang, dan item stok adalah master lain yang berada di toolset akuntansi dan persediaan; toolset ini khusus mitra. Daftar dan pencarian bisa dipakai siapa saja yang login; membuat/mengubah mitra butuh izin modul `parties` edit; menghapus butuh capability `doc.cancel`.
+Toolset **master-data** mengelola data induk mitra bisnis: **Customer & Supplier** (entitas `Party`). Mitra dipakai di hampir semua dokumen: penawaran, SO, DO, Invoice Penjualan (Customer), PO, STT, Invoice Pembelian (Supplier), pembayaran, uang muka. Satu mitra bisa berperan ganda (`partyType = Both`). Akun COA, gudang, dan item stok adalah master lain yang berada di toolset akuntansi dan persediaan; toolset ini khusus mitra. Daftar dan pencarian bisa dipakai siapa saja yang login; membuat/mengubah mitra butuh izin modul `parties` ubah; menghapus butuh capability `doc.cancel`.
 
 ## ALUR BISNIS
 
@@ -15,7 +15,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 1. **Cari dulu, jangan buat duplikat.** Gunakan `party_search` (filter `search`, `type`, `isActive`, `hasOutstanding`) atau `party_similar` (deteksi nama mirip, skor Levenshtein >= 0.6, maks. 5 hasil).
 2. **Buat** dengan `party_create` (hanya `name` dan `partyType` wajib). Mitra langsung aktif dengan saldo 0; tidak ada status draft dan tidak ada jurnal.
 3. **Ubah** dengan `party_update` (parsial). `isActive=false` menyembunyikan mitra dari pilihan transaksi baru tanpa menghapus riwayat.
-4. **Hapus** dengan `party_delete`: bila mitra sudah punya faktur penjualan, faktur pembelian, atau pembayaran, sistem TIDAK menghapus melainkan menonaktifkan (respons `deactivated: true`); hanya mitra tanpa transaksi yang benar-benar dihapus (`deleted: true`).
+4. **Hapus** dengan `party_delete`: bila mitra sudah punya Invoice Penjualan, Invoice Pembelian, atau pembayaran, sistem TIDAK menghapus melainkan menonaktifkan (respons `deactivated: true`); hanya mitra tanpa transaksi yang benar-benar dihapus (`deleted: true`).
 5. **Pantau** dengan `party_summary` (KPI daftar yang difilter), `party_dashboard` (ringkasan: total dan daftar teratas dari semua mitra bersaldo, termasuk nonaktif dan demo; jumlah mitra hanya yang aktif), dan `party_get` (satu mitra lengkap dengan saldo).
 
 ### Peta tool
@@ -25,54 +25,54 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 | `party_search` | Daftar/cari mitra (mode daftar atau picker) | read |
 | `party_get` | Detail satu mitra + saldo tersimpan | read |
 | `party_summary` | KPI agregat dengan filter yang sama seperti daftar | read |
-| `party_dashboard` | Total piutang, hutang, uang muka, mitra teratas | read |
+| `party_dashboard` | Total piutang, utang, uang muka, mitra teratas | read |
 | `party_similar` | Cek duplikat berdasar nama | read |
 | `party_create` | Mitra baru | write |
 | `party_update` | Ubah data/status mitra | write |
 | `party_delete` | Hapus atau nonaktifkan | critical (cap `doc.cancel`) |
 
-Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `svc_update`, dan `svc_delete` (hanya menonaktifkan; butuh `doc.cancel`), dengan izin edit modul `sales_invoice`. Akun pendapatan di item jasa dipakai semua Invoice berikutnya yang memuatnya.
+Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `svc_update`, dan `svc_delete` (hanya menonaktifkan; butuh `doc.cancel`), dengan izin ubah modul `sales_invoice`. Akun pendapatan di item jasa dipakai semua Invoice berikutnya yang memuatnya.
 
 ### Aturan data
 
-- **Jenis mitra** (`partyType`): `Customer` (pelanggan), `Supplier` (pemasok), `Both`. Filter `type=Customer` atau `Supplier` ikut menyertakan mitra bertipe `Both`; `type=Both` hanya yang bertipe `Both`.
+- **Jenis mitra** (`partyType`): `Customer`, `Supplier`, `Both`. Filter `type=Customer` atau `Supplier` ikut menyertakan mitra bertipe `Both`; `type=Both` hanya yang bertipe `Both`.
 - **Saldo tersimpan** (cache di record mitra, diperbarui saat transaksi diposting, bukan dihitung ulang tiap query):
-  - `outstandingAmount`: sisa piutang (pelanggan) atau sisa hutang (pemasok) dari faktur belum lunas.
-  - `depositBalance`: saldo uang muka yang kita bayarkan ke vendor (Uang Muka Pembelian, akun 1.3).
-  - `customerDepositBalance`: saldo uang muka yang diterima dari pelanggan.
+  - `outstandingAmount`: sisa piutang (Customer) atau sisa utang (Supplier) dari Invoice belum lunas.
+  - `depositBalance`: saldo uang muka yang kita bayarkan ke Supplier (Uang Muka Pembelian, akun 1.3).
+  - `customerDepositBalance`: saldo uang muka yang diterima dari Customer.
   - `openingOutstanding`: saldo awal hasil impor/setup.
   Jika saldo tampak tidak cocok dengan buku besar, jalankan `hc_run` (toolset sistem) untuk diagnostik integritas.
-- **`isWapu`**: menandai mitra sebagai Wajib Pungut (WAPU). Memengaruhi perlakuan pajak pada faktur BARU yang melibatkan mitra tersebut; perubahan tidak mengubah faktur lama.
+- **`isWapu`**: menandai mitra sebagai Wajib Pungut (WAPU). Memengaruhi perlakuan pajak pada Invoice BARU yang melibatkan mitra tersebut; perubahan tidak mengubah Invoice lama.
 - **`taxId`** menyimpan NPWP. Pencarian `search` mencocokkan nama, email, telepon, dan NPWP (tidak peka huruf besar).
-- **Mode daftar vs picker**: `party_search` masuk mode daftar bila ada salah satu `search`, `sort`, `isActive`, atau `hasOutstanding` (paging default 25, maks. 500; `sort` field `name`, `outstanding`, `deposit`). Selain itu mode picker (default 100, maks. 200, urut nama). Keduanya mengembalikan `{ data, total, page, limit }`.
+- **Mode daftar vs picker**: `party_search` masuk mode daftar bila ada salah satu `search`, `sort`, `isActive`, atau `hasOutstanding` (paging bawaan 25, maks. 500; `sort` field `name`, `outstanding`, `deposit`). Selain itu mode picker (bawaan 100, maks. 200, urut nama). Keduanya mengembalikan `{ data, total, page, limit }`.
 - Mitra dummy (`isDummy`) dikecualikan dari `party_dashboard`.
 - Audit: semua perubahan lewat `PUT/POST/DELETE /api/parties` tercatat di Jejak Audit (lihat toolset sistem, `audit_list`).
 
 ### Hak akses
 
-- GET (daftar, detail, summary, dashboard, similar): terbuka untuk semua user login karena dipakai untuk mengisi form di seluruh aplikasi (guard `requireWrite('parties')`).
-- POST/PUT: izin modul `parties` edit (default Admin, Accountant, StaffProduksi).
-- DELETE: tambahan capability `doc.cancel` (default Admin dan Accountant).
+- GET (daftar, detail, summary, dasbor, similar): terbuka untuk semua pengguna login karena dipakai untuk mengisi form di seluruh aplikasi (guard `requireWrite('parties')`).
+- POST/PUT: izin modul `parties` ubah (bawaan Admin, Accountant, StaffProduksi).
+- DELETE: tambahan capability `doc.cancel` (bawaan Admin dan Accountant).
 
 ### Jebakan umum
 
 - Membuat mitra dengan nama yang hampir sama (mis. "PT Maju" vs "PT. Maju") menimbulkan dua saldo terpisah. Selalu panggil `party_similar` sebelum `party_create`.
 - `party_update` mengirim hanya field yang diubah. Mengosongkan kolom hanya lewat `kosongkan` (mis. `["email"]`); `email: ""` dianggap tidak dikirim. `isActive=false` bukan penghapusan.
 - `party_delete` pada mitra bertransaksi hanya menonaktifkan; jangan menyimpulkan data hilang. Mitra yang dinonaktifkan masih tampil dengan filter `isActive=false`.
-- `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total hutang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
+- `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total utang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
 - Format email harus valid (kosong diperbolehkan); selain itu respons 400 dengan pesan validasi.
 
 ### Peta istilah
 
 | Istilah Indonesia | Istilah kode/sistem |
 |---|---|
-| Pelanggan | Customer (`partyType`) |
-| Vendor / Pemasok | Supplier |
-| Pelanggan & Vendor | Both |
+| Customer | Customer (`partyType`) |
+| Supplier / Supplier | Supplier |
+| Customer & Supplier | Both |
 | Mitra / Pihak | Party |
-| Saldo piutang/hutang | `outstandingAmount` |
-| Uang muka vendor | `depositBalance` (Vendor Deposit) |
-| Uang muka pelanggan | `customerDepositBalance` (Customer Deposit) |
+| Saldo piutang/utang | `outstandingAmount` |
+| Uang muka Supplier | `depositBalance` (Supplier Uang muka) |
+| Uang muka Customer | `customerDepositBalance` (Customer Uang muka) |
 | WAPU | Wajib Pungut (`isWapu`) |
 | NPWP | `taxId` |
 
@@ -97,20 +97,20 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_create
 
-**Ringkasan:** Buat pelanggan/pemasok baru (name dan partyType wajib). Langsung aktif; tidak ada draft. Cek duplikat dulu dengan party_similar.
+**Ringkasan:** Buat Customer/Supplier baru (name dan partyType wajib). Langsung aktif; tidak ada draft. Cek duplikat dulu dengan party_similar.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `edit`)
 - **Handler:** `POST /api/parties` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `name` | body | `string` | ya | Nama mitra |
-| `partyType` | body | enum: `Customer`, `Supplier`, `Both` | ya | Customer = pelanggan, Supplier = pemasok, Both = keduanya |
+| `partyType` | body | enum: `Customer`, `Supplier`, `Both` | ya | Customer, Supplier, Both = keduanya |
 | `phone` | body | `string` | tidak |  |
 | `email` | body | `email` | tidak |  |
 | `address` | body | `string` | tidak |  |
@@ -141,9 +141,9 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 **Isi hasil:** Record mitra baru (201).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya membuat master mitra aktif (saldo awal 0).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya membuat master mitra aktif (saldo awal 0).
 
-**Teks konfirmasi:** Buat mitra baru "{name}" bertipe {partyType}. Setujui?
+**Teks konfirmasi:** Daftarkan mitra baru[ sebagai {partyType}]
 
 **Prasyarat**
 
@@ -153,13 +153,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_dashboard
 
-**Ringkasan:** Dashboard mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
+**Ringkasan:** Dasbor mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total utang (sisi utang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (utang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/dashboard` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -182,17 +182,17 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 }
 ```
 
-**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
+**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi utang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
 
 ### party_delete
 
-**Ringkasan:** Hapus mitra. Bila sudah punya faktur penjualan/pembelian/pembayaran, mitra TIDAK dihapus melainkan dinonaktifkan; hanya mitra tanpa transaksi yang benar-benar dihapus. Butuh capability doc.cancel.
+**Ringkasan:** Hapus mitra. Bila sudah punya Invoice Penjualan/pembelian/pembayaran, mitra TIDAK dihapus melainkan dinonaktifkan; hanya mitra tanpa transaksi yang benar-benar dihapus. Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `parties` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/parties/:id` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -218,7 +218,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus/nonaktifkan mitra <id>? Mitra dengan transaksi hanya dinonaktifkan. Setujui?"
+  "confirm": "Hapus <id>. Bila sudah punya transaksi, hanya dinonaktifkan"
 }
 ```
 
@@ -226,7 +226,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 **Efek pembukuan/stok:** Tidak ada jurnal. Menghapus master permanen (tanpa transaksi) atau menonaktifkan (ada transaksi).
 
-**Teks konfirmasi:** Hapus/nonaktifkan mitra {id}? Mitra dengan transaksi hanya dinonaktifkan. Setujui?
+**Teks konfirmasi:** Hapus {id}. Bila sudah punya transaksi, hanya dinonaktifkan
 
 **Error umum**
 
@@ -234,13 +234,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_get
 
-**Ringkasan:** Detail satu pelanggan/pemasok termasuk saldo terutang tersimpan (outstandingAmount) dan saldo uang muka vendor/pelanggan.
+**Ringkasan:** Detail satu Customer/Supplier termasuk saldo terutang tersimpan (outstandingAmount) dan saldo uang muka Supplier/Customer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/:id` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -279,13 +279,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_search
 
-**Ringkasan:** Daftar/cari pelanggan & pemasok. Mode daftar (aktif bila ada search/sort/isActive/hasOutstanding): filter + sort + paging maks. 500; mode picker (type/page/limit saja): maks. 200 urut nama. type=Customer/Supplier ikut menyertakan pihak bertipe Both.
+**Ringkasan:** Daftar/cari Customer & Supplier. Mode daftar (aktif bila ada search/sort/isActive/hasOutstanding): filter + sort + paging maks. 500; mode picker (type/page/limit saja): maks. 200 urut nama. type=Customer/Supplier ikut menyertakan pihak bertipe Both.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
-- **Catatan akses:** GET master referensi terbuka untuk semua user login (requireWrite: hanya tulis butuh izin parties edit). Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
+- **Catatan akses:** GET master referensi terbuka untuk semua pengguna login (requireWrite: hanya tulis butuh izin parties edit). Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -293,7 +293,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 |---|---|---|---|---|
 | `type` | query | enum: `Customer`, `Supplier`, `Both` | tidak | Jenis mitra |
 | `page` | query | `number` | tidak | Halaman (mulai 1) |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 25 mode daftar / 100 mode picker) |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 25 mode daftar / 100 mode picker) |
 | `search` | query | `string` | tidak | Cari di nama, email, telepon, NPWP |
 | `isActive` | query | enum: `true`, `false` | tidak | Filter status aktif |
 | `hasOutstanding` | query | enum: `true`, `false` | tidak | true = hanya yang punya saldo terutang >0; false = tanpa |
@@ -335,9 +335,9 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/similar` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -373,13 +373,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_summary
 
-**Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/hutang, total uang muka.
+**Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/utang, total uang muka.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul parties: jawabannya memuat kontak, NPWP, atau sisa tagihan pihak.
 - **Handler:** `GET /api/parties/summary` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -412,7 +412,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 }
 ```
 
-**Isi hasil:** Agregat KPI mitra (jumlah per tipe, totalReceivable dari sisi piutang, totalPayable dari sisi hutang, total uang muka, jumlah mitra bersaldo).
+**Isi hasil:** Agregat KPI mitra (jumlah per tipe, totalReceivable dari sisi piutang, totalPayable dari sisi utang, total uang muka, jumlah mitra bersaldo).
 
 **Error umum**
 
@@ -420,13 +420,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_update
 
-**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak faktur berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
+**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak Invoice berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau utang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `edit`)
 - **Handler:** `PUT /api/parties/:id` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -462,32 +462,32 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah mitra <id>. Setujui?"
+  "confirm": "Ubah data <id>"
 }
 ```
 
 **Isi hasil:** Record mitra terbaru.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung; memengaruhi faktur BARU (pajak WAPU, status aktif). Faktur lama tidak diubah. Ganti tipe yang menambah sisi menghitung ulang saldo piutang/hutang pihak (receivableOutstanding, payableOutstanding) dari dokumen sisi itu.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung; memengaruhi Invoice BARU (pajak WAPU, status aktif). Invoice lama tidak diubah. Ganti tipe yang menambah sisi menghitung ulang saldo piutang/utang pihak (receivableOutstanding, payableOutstanding) dari dokumen sisi itu.
 
-**Teks konfirmasi:** Ubah mitra {id}. Setujui?
+**Teks konfirmasi:** Ubah data {id}
 
 **Error umum**
 
 - 404: data pihak tidak ditemukan
-- 400 PARTY_TYPE_HAS_BALANCE: ganti tipe melepas sisi (piutang atau hutang) yang masih punya saldo, saldo awal, uang muka, invoice yang belum dibatalkan, atau baris Buku Besar; atau memindahkan saldo awal yang belum diarahkan
+- 400 PARTY_TYPE_HAS_BALANCE: ganti tipe melepas sisi (piutang atau utang) yang masih punya saldo, saldo awal, uang muka, invoice yang belum dibatalkan, atau baris Buku Besar; atau memindahkan saldo awal yang belum diarahkan
 
 **Tool terkait:** [`party_get`](#party_get)
 
 ### svc_create
 
-**Ringkasan:** Membuat master item jasa baru (kode unik, nama, satuan, tarif default, akun pendapatan). Dipakai pada baris invoice jenis jasa.
+**Ringkasan:** Membuat master item jasa baru (kode unik, nama, satuan, tarif bawaan, akun pendapatan). Dipakai pada baris invoice jenis jasa.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `POST /api/service-items` (src/routes/serviceItems.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -496,7 +496,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 | `code` | body | `string` | ya | Kode. |
 | `name` | body | `string` | ya | Nama. |
 | `unit` | body | `string` | tidak | Satuan. |
-| `defaultRate` | body | `number` | tidak | Tarif default per satuan. |
+| `defaultRate` | body | `number` | tidak | Tarif bawaan per satuan. |
 | `accountId` | body | `uuid` | ya | Akun pendapatan (COA) tempat invoice jasa ini dikreditkan. |
 | `description` | body | `string` | tidak | Keterangan. |
 
@@ -520,15 +520,15 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat item jasa <code> - <name>?"
+  "confirm": "Buat jasa baru <code>"
 }
 ```
 
 **Isi hasil:** ServiceItem yang dibuat (dengan account).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya master data.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya master data.
 
-**Teks konfirmasi:** Buat item jasa {code} - {name}?
+**Teks konfirmasi:** Buat jasa baru[ {code}]
 
 **Error umum**
 
@@ -543,7 +543,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/service-items/:id` (src/routes/serviceItems.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -569,27 +569,27 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Nonaktifkan item jasa <id>?"
+  "confirm": "Nonaktifkan jasa <id>"
 }
 ```
 
 **Isi hasil:** { success: true }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Item jasa dinonaktifkan; dokumen lama tidak terpengaruh.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Item jasa dinonaktifkan; dokumen lama tidak terpengaruh.
 
-**Teks konfirmasi:** Nonaktifkan item jasa {id}?
+**Teks konfirmasi:** Nonaktifkan jasa {id}
 
 **Tool terkait:** [`svc_update`](#svc_update)
 
 ### svc_list
 
-**Ringkasan:** Daftar item jasa (master layanan untuk invoice: kode, nama, satuan, tarif default, akun pendapatan). Tanpa page: semua baris; dengan page: paging.
+**Ringkasan:** Daftar item jasa (master layanan untuk invoice: kode, nama, satuan, tarif bawaan, akun pendapatan). Tanpa page: semua baris; dengan page: paging.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login (data referensi); hanya tulis butuh izin edit modul sales_invoice. Lewat AIRA butuh izin lihat modul sales_invoice: jawabannya memuat harga jasa.
+- **Catatan akses:** GET terbuka untuk semua pengguna login (data referensi); hanya tulis butuh izin ubah modul sales_invoice. Lewat AIRA butuh izin lihat modul sales_invoice: jawabannya memuat harga jasa.
 - **Handler:** `GET /api/service-items` (src/routes/serviceItems.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -627,13 +627,13 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### svc_update
 
-**Ringkasan:** Mengubah sebagian field master item jasa (kode, nama, satuan, tarif default, akun, deskripsi, status aktif).
+**Ringkasan:** Mengubah sebagian field master item jasa (kode, nama, satuan, tarif bawaan, akun, deskripsi, status aktif).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `PATCH /api/service-items/:id` (src/routes/serviceItems.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -668,15 +668,15 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah item jasa <id>?"
+  "confirm": "Ubah jasa <id>"
 }
 ```
 
 **Isi hasil:** ServiceItem setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Invoice lama tidak berubah; perubahan akun hanya berlaku untuk invoice berikutnya.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Invoice lama tidak berubah; perubahan akun hanya berlaku untuk invoice berikutnya.
 
-**Teks konfirmasi:** Ubah item jasa {id}?
+**Teks konfirmasi:** Ubah jasa {id}
 
 **Error umum**
 

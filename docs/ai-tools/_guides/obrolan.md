@@ -4,8 +4,8 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 | Kebutuhan | Tool | Risiko | Izin |
 |---|---|---|---|
-| Mencari topik/angka/dokumen yang pernah dibahas | `chat_cari_riwayat` | read | semua user login (milik sendiri) |
-| Membaca percakapan lama secara lengkap | `chat_ambil_sesi` | read | semua user login (milik sendiri) |
+| Mencari topik/angka/dokumen yang pernah dibahas | `chat_cari_riwayat` | read | semua pengguna login (milik sendiri) |
+| Membaca percakapan lama secara lengkap | `chat_ambil_sesi` | read | semua pengguna login (milik sendiri) |
 
 ### Alur memanggil kembali ingatan
 

@@ -1,6 +1,6 @@
 # Toolset: Obrolan (memori percakapan) (`obrolan`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 2 tool (read 2, write 0, critical 0)
 
@@ -14,8 +14,8 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 | Kebutuhan | Tool | Risiko | Izin |
 |---|---|---|---|
-| Mencari topik/angka/dokumen yang pernah dibahas | `chat_cari_riwayat` | read | semua user login (milik sendiri) |
-| Membaca percakapan lama secara lengkap | `chat_ambil_sesi` | read | semua user login (milik sendiri) |
+| Mencari topik/angka/dokumen yang pernah dibahas | `chat_cari_riwayat` | read | semua pengguna login (milik sendiri) |
+| Membaca percakapan lama secara lengkap | `chat_ambil_sesi` | read | semua pengguna login (milik sendiri) |
 
 ### Alur memanggil kembali ingatan
 
@@ -45,17 +45,17 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `chat_history` / `view`)
-- **Catatan akses:** Semua user login; hanya sesi chat MILIK pemanggil (sesi lain = 404). Isi pesan dipotong 4.000 karakter per pesan.
+- **Catatan akses:** Semua pengguna login; hanya sesi chat MILIK pemanggil (sesi lain = 404). Isi pesan dipotong 4.000 karakter per pesan.
 - **Handler:** `GET /api/chat-history/sessions/:id` (src/routes/chatHistory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi (dari chat_cari_riwayat). |
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Pesan per halaman (default 30, maks. 100). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Pesan per halaman (bawaan 30, maks. 100). |
 
 **Contoh pemanggilan**
 
@@ -88,16 +88,16 @@ Toolset **obrolan** memberi agen (AIRA) memori percakapan: mencari dan membaca r
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `chat_history` / `view`)
-- **Catatan akses:** Semua user login; hanya sesi chat MILIK pemanggil (ditegakkan di server berdasarkan uid aktor). Modul "chat_history" bukan modul RBAC (tanpa matriks izin).
+- **Catatan akses:** Semua pengguna login; hanya sesi chat MILIK pemanggil (ditegakkan di server berdasarkan uid aktor). Modul "chat_history" bukan modul RBAC (tanpa matriks izin).
 - **Handler:** `GET /api/chat-history/search` (src/routes/chatHistory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `q` | query | `string` | ya | Kata kunci (min. 2 karakter), mis. nama pelanggan, nomor dokumen, atau topik yang pernah dibahas. |
-| `limit` | query | `number` | tidak | Maks. hasil (default 10, maks. 50). |
+| `q` | query | `string` | ya | Kata kunci (min. 2 karakter), mis. nama Customer, nomor dokumen, atau topik yang pernah dibahas. |
+| `limit` | query | `number` | tidak | Maks. hasil (bawaan 10, maks. 50). |
 
 **Contoh pemanggilan**
 

@@ -62,7 +62,10 @@ export interface ToolDef {
   requiresCapability?: string;
   /** Only a super-admin role may call it, whatever module rights a role has. */
   requiresSuperAdmin?: boolean;
-  confirm_template?: string; // wajib utk write/critical
+  /** Title of the request, wajib utk write/critical. `[...]` is left out when a value in it is missing (mcp/requestTitle.ts). */
+  confirm_template?: string;
+  /** The same in English, with the same placeholders. */
+  confirm_template_en?: string;
 
   // Full-catalog fields, all optional for backward compatibility.
   /** Pengelompokan fungsional katalog (lihat TOOLSETS). */

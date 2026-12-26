@@ -75,17 +75,19 @@ function buildIndex(dictionaries: readonly MessageDictionary[]) {
   return { exact, patterns };
 }
 
+type Index = ReturnType<typeof buildIndex>;
+
 const INDEX = buildIndex(MESSAGE_DICTIONARIES);
 
-function toEnglish(text: string, depth: number): string {
-  const exact = INDEX.exact.get(text);
+function toEnglish(text: string, depth: number, index: Index): string {
+  const exact = index.exact.get(text);
   if (exact !== undefined) return exact;
   if (depth >= MAX_DEPTH) return text;
-  for (const p of INDEX.patterns) {
+  for (const p of index.patterns) {
     const m = p.regex.exec(text);
     if (!m) continue;
     const values = new Map<number, string>();
-    p.slots.forEach((slot, i) => values.set(slot, toEnglish(m[i + 1] ?? '', depth + 1)));
+    p.slots.forEach((slot, i) => values.set(slot, toEnglish(m[i + 1] ?? '', depth + 1, index)));
     return p.english.replace(PLACEHOLDER, (whole, n: string) => values.get(Number(n)) ?? whole);
   }
   return text;
@@ -93,7 +95,15 @@ function toEnglish(text: string, depth: number): string {
 
 export function translateMessage(text: string, lang: Language): string {
   if (lang !== 'en' || !text) return text;
-  return toEnglish(text, 0);
+  return toEnglish(text, 0, INDEX);
+}
+
+export type Translator = (text: string) => string;
+
+/** A translator that also knows `extra`, for texts whose short patterns must not touch the messages of answers. */
+export function translatorWith(extra: MessageDictionary): Translator {
+  const index = buildIndex([...MESSAGE_DICTIONARIES, extra]);
+  return (text) => toEnglish(text, 0, index);
 }
 
 /** True when the dictionary has an exact or pattern entry that matches `text` (used by the coverage test). */

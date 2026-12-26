@@ -1,12 +1,12 @@
 # Toolset: Penjualan (`penjualan`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 99 tool (read 43, write 36, critical 20)
 
 ## Tujuan
 
-Toolset **penjualan** memungkinkan AIRA membaca dan mengoperasikan siklus penjualan Entaris: Inquiry (permintaan prospek), Penawaran (Quotation), Pesanan Penjualan (Sales Order/SO), Surat Jalan (Delivery Order/DO) termasuk Surat Jalan Sementara (SJS), Invoice Penjualan, Retur Penjualan, dan Uang Muka Pelanggan. Hampir semua tool baca (daftar, detail, ringkasan) aman dipanggil otomatis; tool tulis dipisah menurut dampaknya: dokumen non-posting (draft/status) versus tool yang memposting stok atau jurnal (invoice, DO, retur, uang muka), yang berisiko `critical` (menunggu persetujuan di level Standar, langsung di level Langsung). Master item jasa (`svc_*`) tercatat di toolset master-data tetapi dipakai pada baris invoice.
+Toolset **penjualan** memungkinkan AIRA membaca dan mengoperasikan siklus penjualan Entaris: Pertanyaan Customer (permintaan prospek), Penawaran, Pesanan Penjualan (Sales Order/SO), Surat Jalan (Delivery Order/DO) termasuk Surat Jalan Sementara (SJS), Invoice Penjualan, Retur Penjualan, dan Uang Muka Customer. Hampir semua tool baca (daftar, detail, ringkasan) aman dipanggil otomatis; tool tulis dipisah menurut dampaknya: dokumen non-posting (draft/status) versus tool yang memposting stok atau jurnal (invoice, DO, retur, uang muka), yang berisiko `critical` (menunggu persetujuan di level Standar, langsung di level Langsung). Master item jasa (`svc_*`) tercatat di toolset master-data tetapi dipakai pada baris invoice.
 
 ## ALUR BISNIS
 
@@ -17,57 +17,57 @@ Rantai dokumen (setiap langkah boleh dilewati; Invoice bisa dibuat langsung tanp
 ```
 Inquiry (INQ) -> Penawaran (QO) -> [Sales Order (PSN)] -> Surat Jalan (DO) -> Invoice Penjualan (SI) -> Pembayaran (modul Bank & Kas)
                                         \-> SJS (Surat Jalan Sementara) -> ditautkan ke DO resmi
-Invoice -> Retur Penjualan (RN)          Uang Muka Pelanggan -> dipakai/di-offset/di-refund ke Invoice
+Invoice -> Retur Penjualan (RN)          Uang Muka Customer -> dipakai/di-offset/di-refund ke Invoice
 ```
 
 Status per dokumen:
 
-- **Inquiry**: `Baru`, `Diproses`, `Dikonversi` (terkunci, hanya lewat `inq_link`), `Hilang` (wajib alasan >= 5 karakter), `Ditutup`. Hanya inquiry yang belum Dikonversi boleh dihapus.
-- **Penawaran**: `Draft` -> `Sent` (`quot_send`, butuh minimal 1 item dan `validUntil` belum lewat) -> `Accepted` (`quot_accept`) atau `Rejected` (`quot_reject`, alasan wajib). Penawaran `Sent` yang melewati `validUntil` otomatis menjadi `Expired` (job harian). `Cancelled` lewat `quot_cancel` (capability `doc.cancel`; tidak bisa bila sudah dikonversi ke invoice). Hanya `Draft` yang bisa diedit/dihapus. Konversi: `quot_convert_payload` (hanya Accepted) -> `si_create` -> `quot_link`. Catatan: konversi penawaran menuju INVOICE, bukan SO (SO hanya menyimpan `quotationId` sebagai rujukan).
-- **Sales Order**: `Draft` -> `Submitted` (`so_submit`) -> `PartiallyDelivered` -> `FullyDelivered` (dihitung otomatis dari baris DO yang tertaut) atau `Cancelled`. SO hanya boleh diedit saat Draft. Over-delivery (kirim melebihi sisa) diperbolehkan dan hanya dicatat log.
+- **Pertanyaan Customer**: `Baru`, `Diproses`, `Dikonversi` (terkunci, hanya lewat `inq_link`), `Hilang` (wajib alasan >= 5 karakter), `Ditutup`. Hanya pertanyaan Customer yang belum Dikonversi boleh dihapus.
+- **Penawaran**: `Draft` -> `Sent` (`quot_send`, butuh minimal 1 item dan `validUntil` belum lewat) -> `Accepted` (`quot_accept`) atau `Rejected` (`quot_reject`, alasan wajib). Penawaran `Sent` yang melewati `validUntil` otomatis menjadi `Expired` (job harian). `Cancelled` lewat `quot_cancel` (capability `doc.cancel`; tidak bisa bila sudah dikonversi ke invoice). Hanya `Draft` yang bisa diubah/dihapus. Konversi: `quot_convert_payload` (hanya Accepted) -> `si_create` -> `quot_link`. Catatan: konversi penawaran menuju INVOICE, bukan SO (SO hanya menyimpan `quotationId` sebagai rujukan).
+- **Sales Order**: `Draft` -> `Submitted` (`so_submit`) -> `PartiallyDelivered` -> `FullyDelivered` (dihitung otomatis dari baris DO yang tertaut) atau `Cancelled`. SO hanya boleh diubah saat Draft. Over-delivery (kirim melebihi sisa) diperbolehkan dan hanya dicatat log.
 - **Surat Jalan (DO)**: dibuat `Submitted` dan langsung memotong stok. "Belum ditagih" = `Submitted` dengan `invoiceId` kosong; "Invoiced" = `Submitted` dengan `invoiceId` terisi; `Cancelled`. Filter status `Invoiced` pada `do_list` hanyalah turunan, bukan nilai kolom.
-- **SJS**: `Open` (Terbuka) -> `Linked` (ditautkan ke DO resmi) atau `Cancelled`. Hanya dokumen kirim sementara; tidak menyentuh stok/GL/WAC dan tidak bisa di-invoice.
+- **SJS**: `Open` (Terbuka) -> `Linked` (ditautkan ke DO resmi) atau `Cancelled`. Hanya dokumen kirim sementara; tidak menyentuh stok/jurnal/HPP rata-rata dan tidak bisa ditagih.
 - **Invoice Penjualan**: tidak ada draft pada alur API — `si_create` langsung memposting; status awal `Submitted` (`Paid` bila total Rp 0), lalu `PartiallyPaid`/`Paid`/`Overdue` mengikuti pembayaran, atau `Cancelled`.
 - **Retur**: `Submitted` atau `Cancelled` (Draft ada di enum tetapi tidak dipakai alur normal).
-- **Uang muka pelanggan**: dicatat sebagai Payment bertipe `CustomerDeposit` (dibuat lewat modul Pembayaran, bukan toolset ini). Status turunan `Active`, `PartiallyUsed`, `FullyUsed` dihitung dari jumlah terpakai/refund; status dokumen `Submitted`/`Cancelled`.
+- **Uang muka Customer**: dicatat sebagai Payment bertipe `CustomerDeposit` (dibuat lewat modul Pembayaran, bukan toolset ini). Status turunan `Active`, `PartiallyUsed`, `FullyUsed` dihitung dari jumlah terpakai/refund; status dokumen `Submitted`/`Cancelled`.
 
 ### Aturan posting
 
-Hanya langkah berikut yang menyentuh stok/GL; semuanya dikerjakan dalam satu transaksi database dan harus seimbang:
+Hanya langkah berikut yang menyentuh stok/jurnal; semuanya dikerjakan dalam satu transaksi database dan harus seimbang:
 
-| Aksi | Stok | Jurnal GL |
+| Aksi | Stok | Jurnal Buku Besar |
 |---|---|---|
-| Inquiry, Penawaran, SO (semua status), SJS | Tidak ada | Tidak ada |
+| Pertanyaan Customer, Penawaran, SO (semua status), SJS | Tidak ada | Tidak ada |
 | `do_create`, `so_generate_do` | Keluar per item/gudang, unitCost = WAC saat kirim (dikunci) | Tidak ada (HPP menunggu invoice) |
 | `do_update` | Hanya selisih qty: baris yang tidak berubah tetap, qty turun kembali pada biaya asli, tambahan dan baris baru pada rata-rata saat ini (tambahan qty di baris yang sama ditolak bila sudah ada barang masuk sesudahnya: pakai baris baru) | Tidak ada; bila barang sudah keluar sesudah SJ, qty yang dikembalikan dikoreksi nilainya seperti `do_cancel` (DR/CR Persediaan lawan COGS) |
 | `do_patch` | Tidak ada (header saja: sopir, no. mobil, penerima, catatan) | Tidak ada |
 | `do_cancel` | Stok dikembalikan | Tidak ada |
 | `do_from_invoice` | Tidak ada (stok sudah dipotong invoice) | Tidak ada |
-| `si_create` | Keluar untuk baris inventori (kecuali baris dari DO: HPP-nya seluruh nilai mutasi Keluar SJ) | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran; lalu JV-COGS: DR 5.1 HPP (fallback 5) / CR Persediaan |
+| `si_create` | Keluar untuk baris persediaan (kecuali baris dari DO: HPP-nya seluruh nilai mutasi Keluar SJ) | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran; lalu JV-COGS: DR 5.1 HPP (fallback 5) / CR Persediaan |
 | `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
 | `si_close_remainder` | Tidak ada | JV-ARJ: DR Pembulatan (peran `ROUNDING_ACCOUNT`) / CR Piutang (Customer) sebesar seluruh sisa tagihan; Invoice Paid |
-| `si_close_remainder_cancel` | Tidak ada | Jurnal JV-ARJ di-void; sisa tagihan Invoice dibuka lagi |
-| `sret_create` | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
-| `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
-| `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: dokumen Pembayaran PAY (`CustomerDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR 2.1.2 / CR Kas/Bank (akun CASH); refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (default Admin dan Accountant), offset saja tidak |
+| `si_close_remainder_cancel` | Tidak ada | Jurnal JV-ARJ dibatalkan; sisa tagihan Invoice dibuka lagi |
+| `sret_create` | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Customer (kelebihan, jadi kredit Customer, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
+| `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Customer / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
+| `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: dokumen Pembayaran PAY (`CustomerDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR 2.1.2 / CR Kas/Bank (akun CASH); refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (bawaan Admin dan Accountant), offset saja tidak |
 | `cdep_cancel`, `cdep_apply_cancel` | Tidak ada | Jurnal asal dibalik (soft-cancel ledger, bukan jurnal pembalik) |
-| `cdep_refund_payment_cancel`, `cdep_refund_cancel` | Tidak ada | Dokumen refund (per ID dokumen) atau refund lama yang hanya berupa jurnal (per ID jurnal) dibatalkan, jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pelanggan pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
+| `cdep_refund_payment_cancel`, `cdep_refund_cancel` | Tidak ada | Dokumen refund (per ID dokumen) atau refund lama yang hanya berupa jurnal (per ID jurnal) dibatalkan, jurnal refund kas dibatalkan; `refundedAmount` turun dan saldo uang muka Customer pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
 
-Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty invoice-nya, juga untuk item nonaktif); baris lain: `unitCostLoaded` baris invoice -> `averageCost` item (WAC). Pembayaran invoice ada di toolset kas-bank (`pay_record`: DR Kas/Bank / CR Piutang).
+Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty invoice-nya, juga untuk item nonaktif); baris lain: `unitCostLoaded` baris invoice -> `averageCost` item (HPP rata-rata). Pembayaran invoice ada di toolset kas-bank (`pay_record`: DR Kas/Bank / CR Piutang).
 
 ### Persetujuan
 
-- **Retur Penjualan** (`sret_create`): bila role pemanggil tidak punya capability `approval.bypass` (default hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/role bypass langsung memposting (201).
-- **Surat Jalan** (`do_create`): antrian approval tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan approval — keduanya menolak dengan 403 bila bypass stok minus diminta tanpa capability.
-- **Pembatalan** memakai capability `doc.cancel` (default Admin dan Accountant): `quot_cancel`, `proforma_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. `do_update` juga membutuhkannya. `so_cancel` tidak: cukup izin edit modulnya.
-- Keputusan approval dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
+- **Retur Penjualan** (`sret_create`): bila peran pemanggil tidak punya capability `approval.bypass` (bawaan hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/peran bypass langsung memposting (201).
+- **Surat Jalan** (`do_create`): antrian persetujuan tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan persetujuan — keduanya menolak dengan 403 bila izin stok minus diminta tanpa capability.
+- **Pembatalan** memakai capability `doc.cancel` (bawaan Admin dan Accountant): `quot_cancel`, `proforma_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. `do_update` juga membutuhkannya. `so_cancel` tidak: cukup izin ubah modulnya.
+- Keputusan persetujuan dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
 ### Proforma Invoice (tagihan uang muka)
 
 Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka atau seluruh nilai sebelum barang dikirim. Tidak ada efek stok, jurnal, atau piutang; uangnya baru tercatat saat diterima.
 
 1. `proforma_create`: `validUntil` wajib; `requestedAmount` = uang muka yang ditagih (kosong = seluruh total). Tautkan ke `salesOrderId` atau `quotationId` milik Customer yang sama. Selama Draft: `proforma_update` (isi penuh, baris diganti seluruhnya) atau `proforma_delete`.
-2. `proforma_send` menandainya terkirim (Draft -> Sent); sesudah itu tidak bisa diedit. Entaris tidak mengirim apa pun ke Customer: ambil PDF-nya dengan `doc_pdf_get` (`docType` proforma_invoice).
+2. `proforma_send` menandainya terkirim (Draft -> Sent); sesudah itu tidak bisa diubah. Entaris tidak mengirim apa pun ke Customer: ambil PDF-nya dengan `doc_pdf_get` (`docType` proforma_invoice).
 3. Uang masuk: `pay_record` jenis `CustomerDeposit` (toolset kas-bank). Status `Paid`, `PartiallyPaid`, dan `Expired` dihitung dari uang muka yang tertaut dan `validUntil`, bukan disimpan. Tautkan dengan `proformaInvoiceId` (Customer-nya harus sama). Tanpa itu uang mukanya tercatat, tetapi proformanya tetap tampil belum dibayar: jangan mencatatnya lagi.
 4. Barang ditagih: `proforma_convert_payload` (hanya Sent) memberi isi untuk `si_create`; baris barang tetap harus dari Surat Jalan. Sesudah Invoice jadi, `proforma_link` (`salesInvoiceId`) mengubahnya menjadi Converted. Uang mukanya **tidak** otomatis dipakai: `cdep_apply`.
 5. `proforma_cancel` ditolak bila sudah Converted atau masih ada uang muka aktif yang tertaut. Uang muka yang dicatat tanpa `proformaInvoiceId` tidak ikut diperiksa: lihat `cdep_list` dulu.
@@ -75,7 +75,7 @@ Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka a
 ### Tool pencatatan lain
 
 - Penawaran: `quot_create`, `quot_update` (isi penuh), `quot_delete`, hanya selama Draft. Pesanan Penjualan: `so_create`, `so_update`, hanya selama Draft.
-- Inquiry: `inq_update` (isi penuh, baris diganti), `inq_set_status` (`Hilang` wajib alasan), `inq_delete` (permanen, tidak untuk yang sudah Dikonversi).
+- Pertanyaan Customer: `inq_update` (isi penuh, baris diganti), `inq_set_status` (`Hilang` wajib alasan), `inq_delete` (permanen, tidak untuk yang sudah Dikonversi).
 - SJS: `tdn_create`, `tdn_update` (hanya Open), `tdn_link` menautkannya ke Surat Jalan resmi yang sudah ada.
 - CRM: `crm_activity_delete` hanya untuk pencatatnya atau pemegang `doc.cancel`. `crm_party_bulk_owner` mengganti PIC sales paling banyak 500 Customer. `crm_settings_update` mengubah pengingat dan radar pesan ulang untuk semua orang (izin Pengaturan).
 
@@ -83,27 +83,27 @@ Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka a
 
 Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau Customer yang terlewat.
 
-- **"Apa yang harus saya follow-up hari ini?"** -> `crm_followup_list` dengan `ownerId=me`. Hasil berisi empat jenis: `inquiry` (follow-up Inquiry jatuh tempo), `party` (follow-up Customer dari aktivitas), `quotation` (Quotation `Sent` tanpa jawaban setelah N hari dan tanpa kontak N hari terakhir), `reorder` (Customer langganan telat order). Item tanpa PIC ikut tampil untuk semua sales.
+- **"Apa yang harus saya follow-up hari ini?"** -> `crm_followup_list` dengan `ownerId=me`. Hasil berisi empat jenis: `inquiry` (follow-up Pertanyaan Customer jatuh tempo), `party` (follow-up Customer dari aktivitas), `quotation` (Penawaran `Sent` tanpa jawaban setelah N hari dan tanpa kontak N hari terakhir), `reorder` (Customer langganan terlambat order). Item tanpa PIC ikut tampil untuk semua sales.
 - **Catat dari satu kalimat** (mis. "tadi CV Lumbung telepon minta harga 5 ton, follow-up Kamis"):
   1. Cari Customer dengan `party_search` (parameter `search`). Bila lebih dari satu nama mirip, tanyakan pilihannya; jangan menebak dan jangan membuat Customer baru tanpa diminta.
-  2. Ada permintaan barang/harga baru -> `inq_create` (channel sesuai kanal, `followUpDate` dari kalimat). Hanya kabar atau obrolan -> `crm_activity_create` dengan `partyId` (dan `inquiryId` bila menyangkut Inquiry yang sudah ada), `type` sesuai kanal, `nextFollowUpDate` bila disebut, `source=aira`.
+  2. Ada permintaan barang/harga baru -> `inq_create` (channel sesuai kanal, `followUpDate` dari kalimat). Hanya kabar atau obrolan -> `crm_activity_create` dengan `partyId` (dan `inquiryId` bila menyangkut Pertanyaan Customer yang sudah ada), `type` sesuai kanal, `nextFollowUpDate` bila disebut, `source=aira`.
   3. Ubah hari relatif ("Kamis", "besok", "minggu depan") menjadi tanggal YYYY-MM-DD berdasarkan tanggal hari ini di zona waktu bisnis, lalu sebutkan tanggalnya di konfirmasi.
-- **Efek mencatat aktivitas**: pada Inquiry, `nextFollowUpDate` menjadi tanggal follow-up Inquiry; tanpa tanggal, follow-up Inquiry dianggap selesai; Inquiry `Baru` menjadi `Diproses`. Pada Customer, follow-up Customer sebelumnya dianggap selesai.
-- **Selesai tanpa catatan / tunda**: `crm_followup_settle` (`kind=inquiry` id Inquiry, `kind=party` id aktivitas; `snoozeTo` untuk menunda). Item `reorder` ditangani dengan mencatat aktivitas, atau menjeda radar lewat `crm_party_profile_update.reorderSnoozedUntil`.
-- **Radar pesan ulang** (`crm_reorder_radar`): siklus = `reorderCycleDays` manual per Customer, atau rata-rata jarak invoice bila invoice minimal `reorderMinInvoices`. Telat bila hari sejak order terakhir melewati siklus x `reorderToleranceFactor`.
+- **Efek mencatat aktivitas**: pada Pertanyaan Customer, `nextFollowUpDate` menjadi tanggal follow-up Pertanyaan Customer; tanpa tanggal, follow-up Pertanyaan Customer dianggap selesai; Pertanyaan Customer `Baru` menjadi `Diproses`. Pada Customer, follow-up Customer sebelumnya dianggap selesai.
+- **Selesai tanpa catatan / tunda**: `crm_followup_settle` (`kind=inquiry` id Pertanyaan Customer, `kind=party` id aktivitas; `snoozeTo` untuk menunda). Item `reorder` ditangani dengan mencatat aktivitas, atau menjeda radar lewat `crm_party_profile_update.reorderSnoozedUntil`.
+- **Radar pesan ulang** (`crm_reorder_radar`): siklus = `reorderCycleDays` manual per Customer, atau rata-rata jarak invoice bila invoice minimal `reorderMinInvoices`. Terlambat bila hari sejak order terakhir melewati siklus x `reorderToleranceFactor`.
 - **Kontak**: `crm_contact_*`; nomor disimpan 62xxx. Tautan WhatsApp = `https://wa.me/<nomor>`.
-- **Ringkasan Customer**: `crm_party_overview` (kontak, aktivitas, Inquiry/Quotation terbuka, pembelian 12 bulan, radar). Nilai piutang dan pembelian `null` bila aktor tidak boleh melihat invoice penjualan.
+- **Ringkasan Customer**: `crm_party_overview` (kontak, aktivitas, Pertanyaan Customer/Penawaran terbuka, pembelian 12 bulan, radar). Nilai piutang dan pembelian `null` bila aktor tidak boleh melihat invoice penjualan.
 - AIRA tidak mengirim pesan ke Customer. Semua tindakan CRM hanya mencatat di Entaris.
 
 ### Jebakan umum
 
-1. **`inq_convert_payload` bermutasi walau GET**: bila inquiry berupa prospek tanpa pelanggan, endpoint membuat master Pelanggan baru dan mengisi `partyId` inquiry. Diklasifikasikan `write`. Sebaliknya `quot_convert_payload` murni baca.
-2. **Invoice tidak punya draft**: `si_create` = posting langsung (jurnal + stok + HPP). Jangan dipanggil untuk "simpan dulu". `si_update` hanya mengubah catatan/jatuh tempo/syarat; nilai tidak bisa diedit — koreksi = `si_cancel` lalu buat ulang.
+1. **`inq_convert_payload` bermutasi walau GET**: bila pertanyaan Customer berupa prospek tanpa Customer, endpoint membuat master Customer baru dan mengisi `partyId` pertanyaan Customer. Diklasifikasikan `write`. Sebaliknya `quot_convert_payload` murni baca.
+2. **Invoice tidak punya draft**: `si_create` = posting langsung (jurnal + stok + HPP). Jangan dipanggil untuk "simpan dulu". `si_update` hanya mengubah catatan/jatuh tempo/syarat; nilai tidak bisa diubah — koreksi = `si_cancel` lalu buat ulang.
 3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`), atau penyesuaian piutang aktif (`INVOICE_HAS_AR_ADJUSTMENT`; batalkan dulu dengan `si_close_remainder_cancel`); `do_cancel` ditolak bila DO sudah masuk invoice; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
-4. **Stok minus**: `allowNegativeStock` tidak otomatis diizinkan; butuh capability `inventory.negative_stock`. Pada `do_create` tanpa capability hasilnya 202 (antrian approval), pada `so_generate_do`/`do_update`/invoice hasilnya error. Barang yang keluar melewati 0 dinilai rata-rata saat itu; item yang belum pernah punya harga (rata-rata 0) ditolak 400 `NEGATIVE_STOCK_NO_COST` walau punya capability (catat dulu barang masuk beserta harganya). Saat barang masuk lagi (STT, mutasi masuk, retur, opname, hasil produksi), bagian yang menutup stok minus dinilai ulang pada harga masuk: satu jurnal otomatis HPP lawan Persediaan bertanggal barang masuk dan satu baris Revaluation "Penyelesaian Stok Minus". Membatalkan SJ minus atau barang masuk penyelesai mengembalikan selisih itu lewat koreksi nilai (true-up).
+4. **Stok minus**: `allowNegativeStock` tidak otomatis diizinkan; butuh capability `inventory.negative_stock`. Pada `do_create` tanpa capability hasilnya 202 (antrian persetujuan), pada `so_generate_do`/`do_update`/invoice hasilnya error. Barang yang keluar melewati 0 dinilai rata-rata saat itu; item yang belum pernah punya harga (rata-rata 0) ditolak 400 `NEGATIVE_STOCK_NO_COST` walau punya capability (catat dulu barang masuk beserta harganya). Saat barang masuk lagi (STT, mutasi masuk, retur, opname, hasil produksi), bagian yang menutup stok minus dinilai ulang pada harga masuk: satu jurnal otomatis HPP lawan Persediaan bertanggal barang masuk dan satu baris Revaluation "Penyelesaian Stok Minus". Membatalkan SJ minus atau barang masuk penyelesai mengembalikan selisih itu lewat koreksi nilai (true-up).
 5. **Status invoice mengikuti sisa tagihan**: Paid bila sisa <= Rp 0,01, Submitted bila belum ada yang dilunasi, selain itu PartiallyPaid. Invoice yang diretur penuh berstatus Paid dan tidak menerima alokasi pembayaran. Status `Overdue` tidak pernah disimpan; jatuh tempo dibaca dari `dueDate`.
-6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit pelanggan (deposit), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat gerakan stok item tidak menjelaskan stoknya, atau bila tanpa gerakan itu barang akan keluar melewati 0 pada rata-rata 0.
-7. **Baris invoice dari DO**: baris dengan `deliveryOrderItemId` tidak memotong stok lagi dan HPP-nya seluruh nilai mutasi Keluar SJ; DO yang sudah Cancelled atau sudah di invoice lain ditolak. `si_create`, `do_update` dan `do_cancel` atas DO yang sama berjalan berurutan: yang menunggu melihat hasil yang lain (dua invoice atas satu DO: yang kedua ditolak; DO yang sudah diedit: baris lamanya "tidak ditemukan", ambil ulang barisnya). `do_create`/`do_update` menjumlah baris item yang sama per gudang dan menjawab `STOCK_INSUFFICIENT`; `STOCK_BUSY` (409) berarti stok sedang diproses transaksi lain, ulangi sebentar lagi.
+6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit Customer (uang muka), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat mutasi stok item tidak menjelaskan stoknya, atau bila tanpa mutasi itu barang akan keluar melewati 0 pada rata-rata 0.
+7. **Baris invoice dari DO**: baris dengan `deliveryOrderItemId` tidak memotong stok lagi dan HPP-nya seluruh nilai mutasi Keluar SJ; DO yang sudah Cancelled atau sudah di invoice lain ditolak. `si_create`, `do_update` dan `do_cancel` atas DO yang sama berjalan berurutan: yang menunggu melihat hasil yang lain (dua invoice atas satu DO: yang kedua ditolak; DO yang sudah diubah: baris lamanya "tidak ditemukan", ambil ulang barisnya). `do_create`/`do_update` menjumlah baris item yang sama per gudang dan menjawab `STOCK_INSUFFICIENT`; `STOCK_BUSY` (409) berarti stok sedang diproses transaksi lain, ulangi sebentar lagi.
 8. **`do_list` status**: gunakan `Submitted` untuk "belum ditagih", `Invoiced` untuk "sudah ditagih". `do_pending` mewajibkan `partyId`.
 9. **Paging opsional**: `cdep_list` dan `svc_list` berperilaku berbeda dengan/tanpa `page` (tanpa page = semua baris `{data}` tanpa total).
 10. **Tahun fiskal**: pembuatan dokumen bernomor (QO, PSN, INQ, DO, SI, RN, JV) butuh tahun fiskal terbuka pada tanggal dokumen.
@@ -115,26 +115,26 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Istilah bisnis | Kode / field / status |
 |---|---|
 | Tindak lanjut, follow-up hari ini | `crm_followup_list` (kind `inquiry/party/quotation/reorder`) |
-| Customer telat order, radar pesan ulang | `crm_reorder_radar`, `Party.reorderCycleDays`, `reorderSnoozedUntil` |
+| Customer terlambat order, radar pesan ulang | `crm_reorder_radar`, `Party.reorderCycleDays`, `reorderSnoozedUntil` |
 | Catatan telepon/WA/kunjungan | `CrmActivity` (`crm_activity_create`), `nextFollowUpDate` |
-| PIC sales | `salesOwnerId` pada Customer dan Inquiry |
+| PIC sales | `salesOwnerId` pada Customer dan Pertanyaan Customer |
 | Kontak PIC Customer | `PartyContact` (`crm_contact_*`), `isPrimary` |
-| Inquiry, permintaan harga, prospek | `Inquiry`, `inquiryNumber` (INQ), `prospectName`, status `Baru/Diproses/Dikonversi/Hilang/Ditutup` |
-| Penawaran, Quotation (QO) | `Quotation`, `quotationNumber`, `validUntil`, `Draft/Sent/Accepted/Rejected/Expired/Cancelled` |
-| Pesanan Penjualan, SO (PSN) | `SalesOrder`, `soNumber`, `deliveredQty`, `customerRefNo` (No. PO pelanggan) |
+| Pertanyaan Customer, permintaan harga, prospek | `Inquiry`, `inquiryNumber` (INQ), `prospectName`, status `Baru/Diproses/Dikonversi/Hilang/Ditutup` |
+| Penawaran, Penawaran (QO) | `Quotation`, `quotationNumber`, `validUntil`, `Draft/Sent/Accepted/Rejected/Expired/Cancelled` |
+| Pesanan Penjualan, SO (PSN) | `SalesOrder`, `soNumber`, `deliveredQty`, `customerRefNo` (No. PO Customer) |
 | Surat Jalan, SJ, DO | `DeliveryOrder`, `doNumber`, `invoiceId` (terisi = sudah ditagih), `nomorMobil`, `driverName` |
 | Surat Jalan Sementara, SJS | `TemporaryDeliveryNote`, `Open/Linked/Cancelled` |
-| Invoice Penjualan, faktur (SI) | `SalesInvoice`, `invoiceNumber`, `outstanding`, `grandTotal`, `Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
+| Invoice Penjualan, Invoice (SI) | `SalesInvoice`, `invoiceNumber`, `outstanding`, `grandTotal`, `Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
 | Retur Penjualan, RN | `SalesReturn`, `returnNumber`, `restock`, jurnal `JV-RN-...` |
 | Tutup sisa, Penyesuaian Piutang, ARJ | `ArAdjustment` (`arAdjustments` di `si_get`), `adjustmentNumber`, kind `SmallBalance`, jurnal `JV-ARJ-...` |
-| Uang muka pelanggan, DP | Payment `paymentType=CustomerDeposit`, akun 2.1.2, `refundedAmount`, `CustomerDepositApplication` |
+| Uang muka Customer, uang muka | Payment `paymentType=CustomerDeposit`, akun 2.1.2, `refundedAmount`, `CustomerDepositApplication` |
 | Piutang usaha | akun 1.2.1 (`AR`) |
 | Penjualan / Pendapatan jasa | akun 4.1 / 4.2 |
-| HPP, COGS | akun 5.1 (fallback 5); biaya dari WAC/nilai mutasi SJ |
+| HPP, COGS | akun 5.1 (fallback 5); biaya dari HPP rata-rata/nilai mutasi SJ |
 | Retur Penjualan (akun) | akun 4.3 |
 | PPN Keluaran / PPh dibayar dimuka | `TAX_OUTPUT` / akun 1.5.4 |
-| WAC | rata-rata tertimbang biaya item (`averageCost`) |
-| Item jasa | `ServiceItem` (kode, tarif default, akun pendapatan) |
+| HPP rata-rata | rata-rata tertimbang biaya item (`averageCost`) |
+| Item jasa | `ServiceItem` (kode, tarif bawaan, akun pendapatan) |
 | Stok minus | capability `inventory.negative_stock`, flag `allowNegativeStock` |
 
 ## Daftar tool
@@ -245,22 +245,22 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_apply
 
-**Ringkasan:** Memakai uang muka pelanggan untuk melunasi (sebagian) Invoice Penjualan pada tanggal tertentu (tanggal akuntansi, wajib diisi). Memposting jurnal; outstanding & status invoice diperbarui.
+**Ringkasan:** Memakai uang muka Customer untuk melunasi (sebagian) Invoice Penjualan pada tanggal tertentu (tanggal akuntansi, wajib diisi). Memposting jurnal; outstanding & status invoice diperbarui.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write: memposting jurnal.
 - **Handler:** `POST /api/customer-deposits/apply` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka pelanggan yang dipakai. |
+| `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka Customer yang dipakai. |
 | `salesInvoiceId` | body | `uuid` | ya | ID invoice penjualan tujuan. |
-| `amount` | body | `number` | ya | Nominal (Rupiah) > 0, tidak melebihi sisa uang muka (jumlah dikurangi aplikasi aktif dan refund) maupun outstanding Invoice. |
+| `amount` | body | `number` | ya | Nominal (Rupiah) > 0, tidak melebihi sisa uang muka (jumlah dikurangi aplikasi aktif dan refund) maupun sisa tagihan Invoice. |
 | `date` | body | `date` | ya | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
 
 **Contoh pemanggilan**
@@ -284,32 +284,32 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Pakai uang muka 00000000-0000-0000-0000-000000000000 Rp 1 untuk invoice 00000000-0000-0000-0000-000000000000 pada tanggal 2026-01-31?"
+  "confirm": "Pakai uang muka Customer 00000000-0000-0000-0000-000000000000 sebesar Rp 1 untuk Invoice 00000000-0000-0000-0000-000000000000 pada 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** 201: CustomerDepositApplication yang dibuat (jurnal, jumlah).
 
-**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha sebesar amount, keduanya ber-Customer. Invoice.outstanding berkurang (status PartiallyPaid/Paid), customerDepositBalance pelanggan turun, dan dibuat CustomerDepositApplication dengan appliedAt = date.
+**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Customer / CR 1.2.1 Piutang Usaha sebesar amount, keduanya ber-Customer. Invoice.outstanding berkurang (status PartiallyPaid/Paid), customerDepositBalance Customer turun, dan dibuat CustomerDepositApplication dengan appliedAt = date.
 
-**Teks konfirmasi:** Pakai uang muka {depositPaymentId} Rp {amount} untuk invoice {salesInvoiceId} pada tanggal {date}?
+**Teks konfirmasi:** Pakai uang muka Customer {depositPaymentId}[ sebesar Rp {amount}] untuk Invoice {salesInvoiceId}[ pada {date}]
 
 **Prasyarat**
 
-- Deposit Submitted dan pelanggan sama dengan invoice.
+- Uang Muka Submitted dan Customer sama dengan invoice.
 - Invoice belum Cancelled/Paid.
 
 **Error umum**
 
-- 400: sisa deposit tidak cukup (bagian yang sudah direfund tidak bisa dipakai lagi).
-- 400: melebihi outstanding invoice.
-- 400: deposit dan invoice harus dari pelanggan yang sama.
+- 400: sisa uang muka tidak cukup (bagian yang sudah direfund tidak bisa dipakai lagi).
+- 400: melebihi sisa tagihan Invoice.
+- 400: uang muka dan invoice harus dari Customer yang sama.
 - 400: invoice sudah lunas/dibatalkan.
 - 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka
 - 400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice
 - 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini
 - 400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup
-- 400 PARTY_TYPE_MISMATCH: pelanggan uang muka tidak bertipe Customer
+- 400 PARTY_TYPE_MISMATCH: Customer uang muka tidak bertipe Customer
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 
@@ -317,13 +317,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_apply_cancel
 
-**Ringkasan:** Membatalkan pemakaian uang muka pada invoice: jurnal aplikasi dibalik, outstanding invoice dipulihkan.
+**Ringkasan:** Membatalkan pemakaian uang muka pada invoice: jurnal aplikasi dibalik, sisa tagihan Invoice dipulihkan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/apply/:id/cancel` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -350,7 +350,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan pemakaian uang muka (aplikasi <id>)?"
+  "confirm": "Batalkan pemakaian uang muka Customer (<id>)"
 }
 ```
 
@@ -358,7 +358,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Efek pembukuan/stok:** Membalik JV aplikasi (DR Uang Muka / CR Piutang dibalik), outstanding & status invoice dipulihkan, aplikasi ditandai batal.
 
-**Teks konfirmasi:** Batalkan pemakaian uang muka (aplikasi {id})?
+**Teks konfirmasi:** Batalkan pemakaian uang muka Customer[ ({id})]
 
 **Prasyarat**
 
@@ -369,7 +369,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: aplikasi tidak ditemukan.
 - 400: aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
-- 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice
+- 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi sisa tagihan Invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi sisa tagihan Invoice
 - 400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama
 - 400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -379,18 +379,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_balance
 
-**Ringkasan:** Saldo uang muka satu pelanggan: daftar uang muka Submitted yang masih bersisa (>0) dengan jumlah terpakai/sisa, dan total saldo.
+**Ringkasan:** Saldo uang muka satu Customer: daftar uang muka Submitted yang masih bersisa (>0) dengan jumlah terpakai/sisa, dan total saldo.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/balance/:partyId` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | path | `string` | ya | ID pelanggan. |
+| `partyId` | path | `string` | ya | ID Customer. |
 
 **Contoh pemanggilan**
 
@@ -419,13 +419,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_cancel
 
-**Ringkasan:** Membatalkan uang muka pelanggan: jurnal penerimaan dibalik, saldo uang muka pelanggan berkurang, status Cancelled. Ditolak bila sudah dipakai pada Invoice atau sudah pernah di-refund. Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan uang muka Customer: jurnal penerimaan dibalik, saldo uang muka Customer berkurang, status Cancelled. Ditolak bila sudah dipakai pada Invoice atau sudah pernah di-refund. Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/customer-deposits/:id/cancel` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -452,28 +452,28 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan uang muka pelanggan <id> (jurnal dibalik)?"
+  "confirm": "Batalkan uang muka Customer <id>. Jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** { message: 'Uang muka pelanggan berhasil dibatalkan.' }.
 
-**Efek pembukuan/stok:** Membalik jurnal penerimaan uang muka (DR Kas/Bank / CR 2.1.2 Uang Muka Pelanggan dibalik), ledger dibatalkan, party.customerDepositBalance dikurangi.
+**Efek pembukuan/stok:** Membalik jurnal penerimaan uang muka (DR Kas/Bank / CR 2.1.2 Uang Muka Customer dibalik), ledger dibatalkan, party.customerDepositBalance dikurangi.
 
-**Teks konfirmasi:** Batalkan uang muka pelanggan {id} (jurnal dibalik)?
+**Teks konfirmasi:** Batalkan uang muka Customer {id}. Jurnalnya dibalik
 
 **Prasyarat**
 
 - Tahun buku dokumen dan jurnalnya masih terbuka.
 - Belum ada refund (refundedAmount = 0).
 - Bukan uang muka hasil Retur Penjualan (yang itu dibatalkan lewat retur).
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Bukan uang muka dari kelebihan bayar Receive (yang itu dilepas lewat pembatalan pembayaran asalnya).
 
 **Error umum**
 
-- 400: deposit sudah digunakan untuk faktur — batalkan penggunaan dulu.
-- 400: bukan tipe uang muka pelanggan.
+- 400: uang muka sudah digunakan untuk Invoice — batalkan penggunaan dulu.
+- 400: bukan tipe uang muka Customer.
 - 400: sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -485,24 +485,24 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_list
 
-**Ringkasan:** Daftar uang muka pelanggan (Payment tipe CustomerDeposit) beserta angka terpakai/refund/sisa. Tanpa page: semua baris { data }; dengan page: paging + status turunan (Active/PartiallyUsed/FullyUsed).
+**Ringkasan:** Daftar uang muka Customer (Payment tipe CustomerDeposit) beserta angka terpakai/refund/sisa. Tanpa page: semua baris { data }; dengan page: paging + status turunan (Active/PartiallyUsed/FullyUsed).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `status` | query | enum: `Active`, `PartiallyUsed`, `FullyUsed`, `Draft`, `Submitted`, `Cancelled` | tidak | Status turunan atau status dokumen. |
 | `page` | query | `number` | tidak | Aktifkan mode paging bila diisi. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200; mode paging). |
 | `startDate` | query | `date` | tidak | Tanggal awal (mode paging). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (mode paging). |
-| `search` | query | `string` | tidak | Cari nomor/pelanggan (mode paging). |
+| `search` | query | `string` | tidak | Cari nomor/Customer (mode paging). |
 | `sort` | query | `string` | tidak | date \| paymentNumber \| customer \| amount \| totalApplied \| remaining; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -539,7 +539,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`)
 - **Handler:** `POST /api/customer-deposits/:id/refund` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -574,20 +574,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan uang muka <id> pada tanggal 2026-01-31: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?"
+  "confirm": "Selesaikan uang muka Customer <id> pada 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).
 
-**Efek pembukuan/stok:** Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (CustomerDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR 2.1.2 Uang Muka Pelanggan (ber-Customer) / CR Kas/Bank; refundedAmount uang muka naik dan party.customerDepositBalance turun.
+**Efek pembukuan/stok:** Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Customer / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; sisa tagihan Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (CustomerDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR 2.1.2 Uang Muka Customer (ber-Customer) / CR Kas/Bank; refundedAmount uang muka naik dan party.customerDepositBalance turun.
 
-**Teks konfirmasi:** Selesaikan uang muka {id} pada tanggal {date}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?
+**Teks konfirmasi:** Selesaikan uang muka Customer {id}[ pada {date}][, dipotongkan ke piutang Rp {offsetAmount}][, dikembalikan tunai Rp {cashAmount}]
 
 **Prasyarat**
 
 - Uang muka Submitted dan masih ada sisa.
-- Piutang pelanggan cukup untuk offset.
+- Piutang Customer cukup untuk offset.
 
 **Error umum**
 
@@ -612,13 +612,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_refund_cancel
 
-**Ringkasan:** Membatalkan satu refund kas uang muka pelanggan lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu refund kas uang muka Customer lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund dibatalkan, refundedAmount uang muka turun sebesar refund, saldo uang muka Customer dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/:id/refunds/:journalId/cancel` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -647,20 +647,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan refund <id> dari uang muka pelanggan <id>? Jurnal refund di-void dan saldo uang muka dipulihkan."
+  "confirm": "Batalkan refund uang muka Customer <id>. Jurnalnya dibatalkan dan saldo uang mukanya kembali"
 }
 ```
 
 **Isi hasil:** { message: 'Refund uang muka dibatalkan.', journalEntryId, entryNumber, amount, refundedAmount }.
 
-**Efek pembukuan/stok:** Void jurnal refund (DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.
+**Efek pembukuan/stok:** Batalkan jurnal refund (DR 2.1.2 Uang Muka Customer / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.
 
-**Teks konfirmasi:** Batalkan refund {journalId} dari uang muka pelanggan {id}? Jurnal refund di-void dan saldo uang muka dipulihkan.
+**Teks konfirmasi:** Batalkan refund uang muka Customer {id}. Jurnalnya dibatalkan dan saldo uang mukanya kembali
 
 **Prasyarat**
 
 - Jurnal refund belum dibatalkan dan tahun bukunya masih terbuka.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
@@ -669,7 +669,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual
-- 400: uang muka tidak ditemukan atau bukan tipe uang muka pelanggan (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)
+- 400: uang muka tidak ditemukan atau bukan tipe uang muka Customer (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain
@@ -679,12 +679,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_refund_list
 
-**Ringkasan:** Daftar refund kas satu uang muka pelanggan (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
+**Ringkasan:** Daftar refund kas satu uang muka Customer (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/:id/refunds` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -717,19 +717,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Error umum**
 
-- 404: uang muka pelanggan tidak ditemukan
+- 404: uang muka Customer tidak ditemukan
 
 **Tool terkait:** [`cdep_refund`](#cdep_refund), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
 
 ### cdep_refund_payment_cancel
 
-**Ringkasan:** Membatalkan satu dokumen refund kas uang muka pelanggan (Pembayaran PAY tipe CustomerDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai refundPaymentId dari cdep_refund_list (refund lama tanpa dokumen: cdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu dokumen refund kas uang muka Customer (Pembayaran PAY tipe CustomerDepositRefund): dokumen Cancelled, jurnal JV-<PAY> dibatalkan, refundedAmount uang muka turun sebesar refund, saldo uang muka Customer dipulihkan. Pakai refundPaymentId dari cdep_refund_list (refund lama tanpa dokumen: cdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/customer-deposits/refunds/:id/cancel` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -756,24 +756,24 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan dokumen refund <id> uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan."
+  "confirm": "Batalkan refund uang muka Customer <id>. Jurnalnya dibatalkan dan saldo uang mukanya kembali"
 }
 ```
 
 **Isi hasil:** { message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.
 
-**Efek pembukuan/stok:** Dokumen refund Cancelled; void jurnal JV-<PAY> (DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.
+**Efek pembukuan/stok:** Dokumen refund Cancelled; batalkan jurnal JV-<PAY> (DR 2.1.2 Uang Muka Customer / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.
 
-**Teks konfirmasi:** Batalkan dokumen refund {id} uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan.
+**Teks konfirmasi:** Batalkan refund uang muka Customer {id}. Jurnalnya dibatalkan dan saldo uang mukanya kembali
 
 **Prasyarat**
 
 - Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
-- 400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka pelanggan dengan ID itu
+- 400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka Customer dengan ID itu
 - 400 STALE_STATUS: refund sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -786,22 +786,22 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_summary
 
-**Ringkasan:** Ringkasan KPI uang muka pelanggan (total, terpakai, sisa, jumlah per status turunan) untuk filter yang sama dengan mode paging cdep_list.
+**Ringkasan:** Ringkasan KPI uang muka Customer (total, terpakai, sisa, jumlah per status turunan) untuk filter yang sama dengan mode paging cdep_list.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
 - **Handler:** `GET /api/customer-deposits/summary` (src/routes/customerDeposits.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `status` | query | enum: `Active`, `PartiallyUsed`, `FullyUsed`, `Draft`, `Submitted`, `Cancelled` | tidak | Status turunan atau status dokumen. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor/pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor/Customer. |
 
 **Contoh pemanggilan**
 
@@ -831,20 +831,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_activity_create
 
-**Ringkasan:** Mencatat aktivitas sales (telepon, WA, kunjungan, email, catatan) pada Customer dan/atau Inquiry, opsional dengan tanggal follow-up berikutnya. Pada Inquiry: tanggal berikutnya menjadi follow-up Inquiry; tanpa tanggal, follow-up Inquiry dianggap selesai; Inquiry Baru menjadi Diproses. Pada Customer: follow-up Customer sebelumnya dianggap selesai.
+**Ringkasan:** Mencatat aktivitas sales (telepon, WA, kunjungan, email, catatan) pada Customer dan/atau Pertanyaan Customer, opsional dengan tanggal follow-up berikutnya. Pada Pertanyaan Customer: tanggal berikutnya menjadi follow-up Pertanyaan Customer; tanpa tanggal, follow-up Pertanyaan Customer dianggap selesai; Pertanyaan Customer Baru menjadi Diproses. Pada Customer: follow-up Customer sebelumnya dianggap selesai.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/activities` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `partyId` | body | `uuid` | tidak | Id Customer. Wajib bila inquiryId kosong. |
-| `inquiryId` | body | `uuid` | tidak | Id Inquiry terkait. |
+| `inquiryId` | body | `uuid` | tidak | Id Pertanyaan Customer terkait. |
 | `contactId` | body | `uuid` | tidak | Id kontak PIC yang dihubungi. |
 | `type` | body | enum: `Telepon`, `WhatsApp`, `Kunjungan`, `Email`, `Catatan` | ya | Jenis aktivitas. |
 | `summary` | body | `string` | ya | Ringkasan percakapan (mis. minta harga 5 ton, kirim minggu depan). |
@@ -877,13 +877,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** Aktivitas yang dibuat (id, type, summary, nextFollowUpDate, party, inquiry, contact).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Catat aktivitas {type}: {summary} (follow-up berikutnya: {nextFollowUpDate})?
+**Teks konfirmasi:** Catat aktivitas Customer[: {type}][, tindak lanjut berikutnya {nextFollowUpDate}]
 
 **Error umum**
 
-- 400: aktivitas harus tertaut ke Customer atau Inquiry.
+- 400: aktivitas harus tertaut ke Customer atau Pertanyaan Customer.
 - 400: kontak bukan milik Customer ini.
 
 **Tool terkait:** [`crm_followup_list`](#crm_followup_list), [`crm_party_overview`](#crm_party_overview), [`inq_create`](#inq_create)
@@ -896,7 +896,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `DELETE /api/crm/activities/:id` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -922,24 +922,24 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus aktivitas 00000000-0000-0000-0000-000000000000?"
+  "confirm": "Hapus aktivitas Customer 00000000-0000-0000-0000-000000000000"
 }
 ```
 
 **Isi hasil:** { success: true }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Hapus aktivitas {id}?
+**Teks konfirmasi:** Hapus aktivitas Customer[ {id}]
 
 ### crm_activity_get
 
-**Ringkasan:** Detail satu aktivitas sales: jenis, ringkasan, hasil, tanggal follow-up, Customer, Inquiry, kontak, dan pencatat.
+**Ringkasan:** Detail satu aktivitas sales: jenis, ringkasan, hasil, tanggal follow-up, Customer, Pertanyaan Customer, kontak, dan pencatat.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/activities/:id` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -972,19 +972,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_activity_list
 
-**Ringkasan:** Riwayat aktivitas sales (telepon, WA, kunjungan, email, catatan) untuk satu Customer atau satu Inquiry, terbaru di atas.
+**Ringkasan:** Riwayat aktivitas sales (telepon, WA, kunjungan, email, catatan) untuk satu Customer atau satu Pertanyaan Customer, terbaru di atas.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/activities` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `partyId` | query | `uuid` | tidak | Id Customer (wajib salah satu dengan inquiryId). |
-| `inquiryId` | query | `uuid` | tidak | Id Inquiry. |
+| `inquiryId` | query | `uuid` | tidak | Id Pertanyaan Customer. |
 | `page` | query | `number` | tidak | Nomor halaman (mulai 1). |
 | `limit` | query | `number` | tidak | Jumlah per halaman (maks 100). |
 
@@ -1022,7 +1022,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/parties/:id/contacts` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1060,9 +1060,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** { contact, warning{ phoneUsedBy[] } }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Tambah kontak {name} ({phone}) ke Customer {id}?
+**Teks konfirmasi:** Tambah kontak ke Customer {id}
 
 **Tool terkait:** [`crm_contact_list`](#crm_contact_list)
 
@@ -1074,7 +1074,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `DELETE /api/crm/contacts/:id` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1100,15 +1100,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus kontak 00000000-0000-0000-0000-000000000000?"
+  "confirm": "Hapus kontak Customer 00000000-0000-0000-0000-000000000000"
 }
 ```
 
 **Isi hasil:** { success: true }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Hapus kontak {id}?
+**Teks konfirmasi:** Hapus kontak Customer[ {id}]
 
 ### crm_contact_list
 
@@ -1117,7 +1117,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/parties/:id/contacts` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1158,7 +1158,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/contacts/:id` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1196,26 +1196,26 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** { contact, warning{ phoneUsedBy[] } }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Ubah kontak {id} menjadi {name} ({phone})?
+**Teks konfirmasi:** Ubah kontak Customer[ {id}]
 
 **Tool terkait:** [`crm_contact_list`](#crm_contact_list)
 
 ### crm_followup_list
 
-**Ringkasan:** Daftar yang perlu ditindaklanjuti hari ini: inquiry jatuh tempo follow-up, follow-up Customer, Quotation terkirim tanpa jawaban, dan Customer langganan yang telat order.
+**Ringkasan:** Daftar yang perlu ditindaklanjuti hari ini: pertanyaan Customer jatuh tempo follow-up, follow-up Customer, Penawaran terkirim tanpa jawaban, dan Customer langganan yang terlambat order.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/followups` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `ownerId` | query | `string` | tidak | PIC sales: 'me' (aktor), UUID user, atau 'unassigned'. Tanpa filter = semua. Dengan UUID/me, item tanpa PIC ikut tampil. |
+| `ownerId` | query | `string` | tidak | PIC sales: 'me' (aktor), UUID pengguna, atau 'unassigned'. Tanpa filter = semua. Dengan UUID/me, item tanpa PIC ikut tampil. |
 | `kinds` | query | `string` | tidak | Daftar jenis dipisah koma: inquiry, party, quotation, reorder. Kosong = semua. |
 
 **Contoh pemanggilan**
@@ -1240,26 +1240,26 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { today, items: [{kind, id, partyId, partyName, title, documentNumber, dueOn, overdueDays, ownerId, ownerName, phone, note}], counts{inquiry,party,quotation,reorder} }. kind=inquiry -> id Inquiry; party -> id aktivitas; quotation -> id Quotation; reorder -> id Customer.
+**Isi hasil:** { today, items: [{kind, id, partyId, partyName, title, documentNumber, dueOn, overdueDays, ownerId, ownerName, phone, note}], counts{inquiry,party,quotation,reorder} }. kind=inquiry -> id Pertanyaan Customer; party -> id aktivitas; quotation -> id Penawaran; reorder -> id Customer.
 
 **Tool terkait:** [`crm_followup_settle`](#crm_followup_settle), [`crm_activity_create`](#crm_activity_create), [`crm_reorder_radar`](#crm_reorder_radar)
 
 ### crm_followup_settle
 
-**Ringkasan:** Menandai follow-up selesai atau menundanya ke tanggal lain. kind=inquiry untuk follow-up Inquiry, kind=party untuk follow-up Customer (id aktivitas dari crm_followup_list).
+**Ringkasan:** Menandai follow-up selesai atau menundanya ke tanggal lain. kind=inquiry untuk follow-up Pertanyaan Customer, kind=party untuk follow-up Customer (id aktivitas dari crm_followup_list).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/followups/settle` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `kind` | body | enum: `inquiry`, `party` | ya | inquiry atau party. |
-| `id` | body | `uuid` | ya | Id Inquiry (kind=inquiry) atau id aktivitas (kind=party). |
+| `id` | body | `uuid` | ya | Id Pertanyaan Customer (kind=inquiry) atau id aktivitas (kind=party). |
 | `snoozeTo` | body | `date` | tidak | Isi untuk menunda ke tanggal ini (YYYY-MM-DD); kosong = tandai selesai. |
 
 **Contoh pemanggilan**
@@ -1286,9 +1286,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** { success: true }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Perbarui follow-up {kind} {id} (tunda ke: {snoozeTo})?
+**Teks konfirmasi:** Perbarui tindak lanjut[ {kind}][ ({id})][, tunda sampai {snoozeTo}]
 
 **Tool terkait:** [`crm_followup_list`](#crm_followup_list)
 
@@ -1300,14 +1300,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `POST /api/crm/parties/bulk-owner` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `partyIds` | body | `array<uuid>` | ya | Daftar id Customer. |
-| `salesOwnerId` | body | `uuid` | ya | Id user PIC sales baru; untuk melepas PIC: kosongkan: ["salesOwnerId"]. |
+| `salesOwnerId` | body | `uuid` | ya | Id pengguna PIC sales baru; untuk melepas PIC: kosongkan: ["salesOwnerId"]. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["salesOwnerId"]`): `salesOwnerId`
 
@@ -1330,24 +1330,24 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ganti PIC sales untuk Customer terpilih menjadi 00000000-0000-0000-0000-000000000000?"
+  "confirm": "Ganti PIC penjualan beberapa Customer menjadi 00000000-0000-0000-0000-000000000000"
 }
 ```
 
 **Isi hasil:** { updated: jumlah Customer diubah }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Ganti PIC sales untuk Customer terpilih menjadi {salesOwnerId}?
+**Teks konfirmasi:** Ganti PIC penjualan beberapa Customer[ menjadi {salesOwnerId}]
 
 ### crm_party_overview
 
-**Ringkasan:** Ringkasan 360 derajat satu Customer: kontak, 10 aktivitas terakhir, Inquiry dan Quotation terbuka, pembelian 12 bulan, invoice terakhir, piutang (bila boleh melihat invoice), dan status radar pesan ulang.
+**Ringkasan:** Ringkasan 360 derajat satu Customer: kontak, 10 aktivitas terakhir, Pertanyaan Customer dan Penawaran terbuka, pembelian 12 bulan, invoice terakhir, piutang (bila boleh melihat invoice), dan status radar pesan ulang.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/parties/:id/overview` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1388,14 +1388,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/parties/:id/profile` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `uuid` | ya | Id Customer (Party). |
-| `salesOwnerId` | body | `uuid` | tidak | Id user PIC sales (lihat crm_sales_users); dikosongkan = tanpa PIC. |
+| `salesOwnerId` | body | `uuid` | tidak | Id pengguna PIC sales (lihat crm_sales_users); dikosongkan = tanpa PIC. |
 | `reorderCycleDays` | body | `number` | tidak | Siklus order dalam hari; dikosongkan = pakai rata-rata riwayat invoice. |
 | `reorderSnoozedUntil` | body | `date` | tidak | Sembunyikan dari radar sampai tanggal ini; dikosongkan = aktif lagi. |
 
@@ -1424,26 +1424,26 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** { id, salesOwnerId, reorderCycleDays, reorderSnoozedUntil }
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya data CRM (kontak, aktivitas, tindak lanjut).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya data CRM (kontak, aktivitas, tindak lanjut).
 
-**Teks konfirmasi:** Perbarui profil sales Customer {id}?
+**Teks konfirmasi:** Ubah profil penjualan Customer {id}
 
 **Tool terkait:** [`crm_party_overview`](#crm_party_overview), [`crm_reorder_radar`](#crm_reorder_radar)
 
 ### crm_reorder_radar
 
-**Ringkasan:** Radar pesan ulang: Customer langganan dengan siklus order (manual per Customer atau rata-rata jarak invoice) beserta status telat, tanggal order terakhir, dan nilai order rata-rata.
+**Ringkasan:** Radar pesan ulang: Customer langganan dengan siklus order (manual per Customer atau rata-rata jarak invoice) beserta status terlambat, tanggal order terakhir, dan nilai order rata-rata.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/reorder-radar` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `ownerId` | query | `string` | tidak | PIC sales: 'me' (aktor), UUID user, atau 'unassigned'. Tanpa filter = semua. Dengan UUID/me, item tanpa PIC ikut tampil. |
+| `ownerId` | query | `string` | tidak | PIC sales: 'me' (aktor), UUID pengguna, atau 'unassigned'. Tanpa filter = semua. Dengan UUID/me, item tanpa PIC ikut tampil. |
 | `state` | query | enum: `late`, `ok`, `snoozed`, `insufficient` | tidak | Saring status radar. |
 
 **Contoh pemanggilan**
@@ -1474,12 +1474,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_sales_users
 
-**Ringkasan:** Daftar user aktif (id dan nama) untuk memilih PIC sales Customer atau Inquiry.
+**Ringkasan:** Daftar pengguna aktif (id dan nama) untuk memilih PIC sales Customer atau Pertanyaan Customer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/sales-users` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -1506,12 +1506,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_settings_get
 
-**Ringkasan:** Pengaturan CRM: jam dan hari pengingat pagi, batas hari Quotation tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang.
+**Ringkasan:** Pengaturan CRM: jam dan hari pengingat pagi, batas hari Penawaran tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `crm` / `view`)
 - **Handler:** `GET /api/crm/settings` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -1538,13 +1538,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### crm_settings_update
 
-**Ringkasan:** Mengubah pengaturan CRM: jam dan hari pengingat pagi, batas hari Quotation tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang. Butuh izin edit Pengaturan.
+**Ringkasan:** Mengubah pengaturan CRM: jam dan hari pengingat pagi, batas hari Penawaran tanpa jawaban, faktor toleransi dan minimal invoice radar pesan ulang. Butuh izin ubah Pengaturan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `crm` / `edit`)
 - **Handler:** `PUT /api/crm/settings` (src/routes/crm.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1553,7 +1553,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `reminderEnabled` | body | `boolean` | ya | Aktifkan pengingat pagi. |
 | `reminderTime` | body | `string` | ya | Jam kirim HH:MM (zona waktu bisnis). |
 | `reminderDays` | body | `array<number>` | ya | Hari kirim, 1 = Senin sampai 7 = Minggu. |
-| `quotationNoReplyDays` | body | `number` | ya | Quotation terkirim dianggap tanpa jawaban setelah sekian hari. |
+| `quotationNoReplyDays` | body | `number` | ya | Penawaran terkirim dianggap tanpa jawaban setelah sekian hari. |
 | `reorderToleranceFactor` | body | `number` | ya | Faktor toleransi siklus order (mis. 1.5). |
 | `reorderMinInvoices` | body | `number` | ya | Minimal invoice agar rata-rata siklus dihitung. |
 
@@ -1580,27 +1580,27 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah pengaturan CRM (pengingat <reminderTime>, aktif true)?"
+  "confirm": "Ubah pengaturan CRM (pengingat pagi aktif: ya)"
 }
 ```
 
 **Isi hasil:** Pengaturan CRM setelah disimpan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Mengubah jadwal pengingat dan ambang daftar tindak lanjut untuk semua user.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Mengubah jadwal pengingat dan ambang daftar tindak lanjut untuk semua pengguna.
 
-**Teks konfirmasi:** Ubah pengaturan CRM (pengingat {reminderTime}, aktif {reminderEnabled})?
+**Teks konfirmasi:** Ubah pengaturan CRM[ (pengingat pagi aktif: {reminderEnabled})]
 
 **Tool terkait:** [`crm_settings_get`](#crm_settings_get)
 
 ### do_cancel
 
-**Ringkasan:** Membatalkan Surat Jalan: stok dikembalikan (per gudang), pergerakan stok ditandai batal, status Cancelled. Ditolak bila DO sudah masuk invoice.
+**Ringkasan:** Membatalkan Surat Jalan: stok dikembalikan (per gudang), mutasi stok ditandai batal, status Cancelled. Ditolak bila DO sudah masuk invoice.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/delivery-orders/:id/cancel` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1626,15 +1626,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Surat Jalan <id> (stok dikembalikan)?"
+  "confirm": "Batalkan Surat Jalan <id>. Stok kembali"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Stok: mengembalikan stok & pergerakan keluar dibatalkan (nilai persediaan kembali sebesar nilai keluarnya). Tidak ada jurnal GL dokumen. Bila barang item itu sudah keluar sesudah surat jalan ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Stok: mengembalikan stok & mutasi keluar dibatalkan (nilai persediaan kembali sebesar nilai keluarnya). Tidak ada jurnal buku besar dokumen. Bila barang item itu sudah keluar sesudah surat jalan ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Batalkan Surat Jalan {id} (stok dikembalikan)?
+**Teks konfirmasi:** Batalkan Surat Jalan {id}. Stok kembali
 
 **Prasyarat**
 
@@ -1648,13 +1648,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 
 ### do_create
 
-**Ringkasan:** Membuat Surat Jalan standalone: stok barang langsung keluar. Bila allowNegativeStock=true tanpa capability inventory.negative_stock, SJ tidak dibuat tetapi masuk antrian approval (HTTP 202).
+**Ringkasan:** Membuat Surat Jalan standalone: stok barang langsung keluar. Bila allowNegativeStock=true tanpa capability inventory.negative_stock, SJ tidak dibuat tetapi masuk antrian persetujuan (HTTP 202).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
@@ -1662,14 +1662,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write (menggerakkan stok).
 - **Handler:** `POST /api/delivery-orders` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `uuid` | ya | ID Customer/Supplier (Party). |
 | `nomorMobil` | body | `string` | tidak |  |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
@@ -1682,9 +1682,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].salesOrderItemId` | body | `uuid` | tidak |  |
-| `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus (diantrikan approval bila tanpa capability). |
-| `negativeStockReason` | body | `string` | tidak | Alasan stok minus (ikut ke notifikasi approval). |
-| `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara (Open) pelanggan yang ditautkan. |
+| `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus (diantrikan persetujuan bila tanpa capability). |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus (ikut ke notifikasi persetujuan). |
+| `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara (Open) Customer yang ditautkan. |
 
 **Contoh pemanggilan**
 
@@ -1712,20 +1712,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan untuk pelanggan 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31 (stok akan keluar)?"
+  "confirm": "Buat Surat Jalan untuk 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026. Stok keluar"
 }
 ```
 
 **Isi hasil:** 201: DeliveryOrder Submitted (items, stockMovement). 202: { pendingApproval, request } untuk cabang stok minus.
 
-**Efek pembukuan/stok:** Stok: pergerakan Keluar per item (stok turun, per gudang) dengan unitCost WAC terkunci saat kirim. TIDAK ada jurnal GL (HPP diposting invoice). Cabang stok minus tanpa capability: hanya ApprovalRequest DeliveryOrder (belum ada efek stok sampai disetujui).
+**Efek pembukuan/stok:** Stok: mutasi Keluar per item (stok turun, per gudang) dengan unitCost HPP rata-rata terkunci saat kirim. TIDAK ada jurnal buku besar (HPP diposting invoice). Cabang stok minus tanpa capability: hanya ApprovalRequest DeliveryOrder (belum ada efek stok sampai disetujui).
 
-**Teks konfirmasi:** Buat Surat Jalan untuk pelanggan {partyId} tanggal {date} (stok akan keluar)?
+**Teks konfirmasi:** Buat Surat Jalan untuk {partyId}[ tanggal {date}]. Stok keluar
 
 **Prasyarat**
 
 - Tahun fiskal terbuka.
-- Pelanggan aktif bertipe Customer.
+- Customer aktif bertipe Customer.
 - Stok cukup di gudang sumber.
 
 **Error umum**
@@ -1733,7 +1733,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup (baris item yang sama dijumlah per gudang; pesan menyebut tersedia dan dibutuhkan)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400: item perlu gudang sumber.
-- 400: pelanggan tidak aktif.
+- 400: Customer tidak aktif.
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
@@ -1748,7 +1748,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/delivery-orders/from-invoice/:invoiceId` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1780,15 +1780,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan retroaktif dari invoice <id> tanggal 2026-01-31?"
+  "confirm": "Buat Surat Jalan susulan dari Invoice <id> tanggal 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** DeliveryOrder yang dibuat (tertaut invoice).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (stok & HPP sudah dipotong oleh invoice). Hanya membuat dokumen SJ Submitted tertaut invoice.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (stok & HPP sudah dipotong oleh invoice). Hanya membuat dokumen SJ Submitted tertaut invoice.
 
-**Teks konfirmasi:** Buat Surat Jalan retroaktif dari invoice {invoiceId} tanggal {date}?
+**Teks konfirmasi:** Buat Surat Jalan susulan dari Invoice[ {invoiceId}][ tanggal {date}]
 
 **Prasyarat**
 
@@ -1806,12 +1806,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_get
 
-**Ringkasan:** Detail satu Surat Jalan: baris, gudang, pergerakan stok, pelanggan, dan invoice terkait.
+**Ringkasan:** Detail satu Surat Jalan: baris, gudang, mutasi stok, Customer, dan invoice terkait.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders/:id` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1848,12 +1848,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_list
 
-**Ringkasan:** Daftar Surat Jalan (Delivery Order/pengiriman) dengan paging. Filter: status (Submitted=belum di-invoice, Invoiced=sudah di-invoice, Cancelled, Draft), pelanggan, rentang tanggal, pencarian nomor DO / nama pelanggan / no. mobil.
+**Ringkasan:** Daftar Surat Jalan (Delivery Order/pengiriman) dengan paging. Filter: status (Submitted=belum ditagih, Invoiced=sudah ditagih, Cancelled, Draft), Customer, rentang tanggal, pencarian nomor DO / nama Customer / no. mobil.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1861,11 +1861,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
-| `status` | query | enum: `Submitted`, `Invoiced`, `Cancelled`, `Draft` | tidak | Submitted = terbit & belum di-invoice; Invoiced = sudah masuk invoice. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `status` | query | enum: `Submitted`, `Invoiced`, `Cancelled`, `Draft` | tidak | Submitted = terbit & belum ditagih; Invoiced = sudah masuk invoice. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor DO / nama pelanggan / no. mobil. |
+| `search` | query | `string` | tidak | Cari nomor DO / nama Customer / no. mobil. |
 | `sort` | query | `string` | tidak | date \| doNumber \| customer; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -1886,23 +1886,23 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: DeliveryOrder[], total, page, limit } — doNumber, pelanggan, tanggal, invoice terk>"
+  "data": "<{ data: DeliveryOrder[], total, page, limit } — doNumber, Customer, tanggal, invoice terka>"
 }
 ```
 
-**Isi hasil:** { data: DeliveryOrder[], total, page, limit } — doNumber, pelanggan, tanggal, invoice terkait, jumlah item.
+**Isi hasil:** { data: DeliveryOrder[], total, page, limit } — doNumber, Customer, tanggal, invoice terkait, jumlah item.
 
 **Tool terkait:** [`do_get`](#do_get), [`do_pending`](#do_pending)
 
 ### do_patch
 
-**Ringkasan:** Mengubah field header Surat Jalan saja (catatan, no. mobil, driver, penerima). Tidak mengubah item/qty, pergerakan stok, maupun biayanya. Hanya SJ berstatus Submitted di periode terbuka.
+**Ringkasan:** Mengubah field header Surat Jalan saja (catatan, no. mobil, sopir, penerima). Tidak mengubah item/qty, mutasi stok, maupun biayanya. Hanya SJ berstatus Submitted di periode terbuka.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `PATCH /api/delivery-orders/:id` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1911,7 +1911,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `id` | path | `string` | ya | ID Surat Jalan. |
 | `notes` | body | `string` | tidak | Catatan. |
 | `nomorMobil` | body | `string` | tidak | Nomor kendaraan. |
-| `driverName` | body | `string` | tidak | Nama supir. |
+| `driverName` | body | `string` | tidak | Nama sopir. |
 | `recipientName` | body | `string` | tidak | Nama penerima. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`, `nomorMobil`, `driverName`, `recipientName`
@@ -1934,20 +1934,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah data header Surat Jalan <id>?"
+  "confirm": "Ubah data pengiriman Surat Jalan <id>"
 }
 ```
 
 **Isi hasil:** DeliveryOrder setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah data header Surat Jalan {id}?
+**Teks konfirmasi:** Ubah data pengiriman Surat Jalan {id}
 
 **Error umum**
 
 - 404: SJ tidak ditemukan.
-- 400: hanya SJ Submitted yang bisa diedit.
+- 400: hanya SJ Submitted yang bisa diubah.
 - 400 STALE_STATUS: SJ dibatalkan atau ditagih oleh permintaan lain saat diubah; muat ulang lalu periksa statusnya
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -1956,18 +1956,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_pending
 
-**Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk pelanggan WAPU), potongan dan biayaLain ke header invoice.
+**Ringkasan:** Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/delivery-orders/pending` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | query | `uuid` | ya | ID pelanggan (wajib). |
+| `partyId` | query | `uuid` | ya | ID Customer (wajib). |
 
 **Contoh pemanggilan**
 
@@ -2000,14 +2000,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_update
 
-**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
+**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai mutasi stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Risiko direklasifikasi dari write (membalik dan menerapkan ulang pergerakan stok).
+- **Catatan akses:** Risiko direklasifikasi dari write (membalik dan menerapkan ulang mutasi stok).
 - **Handler:** `PUT /api/delivery-orders/:id` (src/routes/deliveryOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2015,7 +2015,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID Surat Jalan. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `uuid` | ya | ID Customer/Supplier (Party). |
 | `nomorMobil` | body | `string` | tidak |  |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
@@ -2059,31 +2059,31 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Edit penuh Surat Jalan <id> (baris yang tidak berubah tetap memakai biaya lama)?"
+  "confirm": "Ubah isi Surat Jalan <id>. Stoknya ikut berubah"
 }
 ```
 
-**Isi hasil:** DeliveryOrder setelah diedit.
+**Isi hasil:** DeliveryOrder setelah diubah.
 
-**Efek pembukuan/stok:** Stok: hanya selisih qty yang bergerak; pergerakan baris yang qty-nya berubah (atau tanggalnya pindah dalam bulan yang sama) dibatalkan dan diganti satu pergerakan baru bernilai biaya asli + tambahan pada rata-rata saat ini (nilai persediaan dan rata-rata hanya berubah sebesar selisih itu). Tidak ada jurnal GL dokumen; HPP saat ditagih = nilai pergerakan baris SJ. Bila barang item itu sudah keluar sesudah SJ ini, qty yang dikembalikan (baris dihapus atau qty turun) dikoreksi nilainya seperti do_cancel (true-up): satu jurnal JV-YYYYMM-NNNN per baris, bertanggal hari edit, Persediaan lawan COGS, plus baris Revaluation di SJ ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Bypass stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).
+**Efek pembukuan/stok:** Stok: hanya selisih qty yang bergerak; mutasi baris yang qty-nya berubah (atau tanggalnya pindah dalam bulan yang sama) dibatalkan dan diganti satu mutasi baru bernilai biaya asli + tambahan pada rata-rata saat ini (nilai persediaan dan rata-rata hanya berubah sebesar selisih itu). Tidak ada jurnal buku besar dokumen; HPP saat ditagih = nilai mutasi baris SJ. Bila barang item itu sudah keluar sesudah SJ ini, qty yang dikembalikan (baris dihapus atau qty turun) dikoreksi nilainya seperti do_cancel (true-up): satu jurnal JV-YYYYMM-NNNN per baris, bertanggal hari perubahan, Persediaan lawan COGS, plus baris Revaluation di SJ ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Izin stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).
 
-**Teks konfirmasi:** Edit penuh Surat Jalan {id} (baris yang tidak berubah tetap memakai biaya lama)?
+**Teks konfirmasi:** Ubah isi Surat Jalan {id}. Stoknya ikut berubah
 
 **Prasyarat**
 
 - Tahun buku tanggal lama dan tanggal baru masih terbuka.
 - Tanggal baru di bulan yang sama dengan tanggal lama.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
 - 400: SJ sudah masuk invoice — batalkan invoice dulu.
 - 400: SJ sudah dibatalkan.
-- 403: bypass stok minus butuh capability.
-- 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup untuk tambahan qty dan baris baru, sesudah qty yang dikembalikan edit ini (dijumlah per item per gudang; pesan menghitung qty SJ ini di kedua sisi)
+- 403: izin stok minus butuh capability.
+- 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup untuk tambahan qty dan baris baru, sesudah qty yang dikembalikan perubahan ini (dijumlah per item per gudang; pesan menghitung qty SJ ini di kedua sisi)
 - 409 OUTBOUND_INCREASE_AFTER_INBOUND: qty baris dinaikkan padahal sudah ada barang masuk atau koreksi nilai item itu sesudah baris dicatat; biarkan qty baris itu dan tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini)
 - 409 TRUE_UP_PRE_BASELINE: baris yang dikembalikan dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 FISCAL_YEAR_MISSING: tanggal baru tidak punya tahun buku
@@ -2100,13 +2100,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### doc_pdf_get
 
-**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.
+**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan template yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)
 - **Catatan akses:** Mengikuti hak atas dokumennya: izin lihat modul dokumen itu (laporan: modul Laporan). Pengajuan pembayaran juga bagi pengaju, atasannya, dan penyetujunya. Dicek ulang atas nama pengguna saat PDF dirender.
 - **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2143,21 +2143,21 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### inq_convert_payload
 
-**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.
+**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari pertanyaan Customer. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila pertanyaan Customer berupa prospek tanpa partyId, otomatis dibuat master Customer baru (Party Customer) dan pertanyaan Customer ditautkan ke Customer itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Catatan akses:** Risiko direklasifikasi dari read (GET yang bermutasi).
 - **Handler:** `GET /api/inquiries/:id/convert-payload` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
-| `createCustomer` | query | enum: `true`, `false` | tidak | 'false' = hanya membaca, tanpa membuat pelanggan. Bawaan: pelanggan dibuat bila prospek belum terdaftar. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
+| `createCustomer` | query | enum: `true`, `false` | tidak | 'false' = hanya membaca, tanpa membuat Customer. Bawaan: Customer dibuat bila prospek belum terdaftar. |
 
 **Contoh pemanggilan**
 
@@ -2177,32 +2177,32 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Siapkan konversi inquiry <id> ke penawaran (dapat membuat pelanggan baru dari prospek)?"
+  "confirm": "Siapkan Penawaran dari pertanyaan Customer <id>. Customer baru dapat dibuat dari calon Customer"
 }
 ```
 
 **Isi hasil:** { inquiryId, inquiryNumber, partyId, partyName, items[] (mode structured), itemsText, notes } untuk diisi ke quot_create.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Efek samping: membuat master Pelanggan baru dan mengisi inquiry.partyId bila prospek belum terdaftar.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Efek samping: membuat master Customer baru dan mengisi inquiry.partyId bila prospek belum terdaftar.
 
-**Teks konfirmasi:** Siapkan konversi inquiry {id} ke penawaran (dapat membuat pelanggan baru dari prospek)?
+**Teks konfirmasi:** Siapkan Penawaran dari pertanyaan Customer {id}. Customer baru dapat dibuat dari calon Customer
 
 **Error umum**
 
-- 400: inquiry sudah dikonversi.
-- 400: inquiry berstatus Hilang/Ditutup tidak bisa dikonversi.
+- 400: pertanyaan Customer sudah dikonversi.
+- 400: pertanyaan Customer berstatus Hilang/Ditutup tidak bisa dikonversi.
 
 **Tool terkait:** [`quot_create`](#quot_create), [`inq_link`](#inq_link)
 
 ### inq_create
 
-**Ringkasan:** Mencatat inquiry baru dari calon/pelanggan (nomor INQ otomatis, status awal Baru). Barang minat boleh teks bebas (itemsMode=freetext) atau terstruktur (items[]).
+**Ringkasan:** Mencatat pertanyaan Customer baru dari calon Customer atau Customer (nomor INQ otomatis, status awal Baru). Barang minat boleh teks bebas (itemsMode=freetext) atau terstruktur (items[]).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/inquiries` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2210,8 +2210,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `channel` | body | enum: `WhatsApp`, `Telepon`, `Email`, `WalkIn`, `Referral`, `Lainnya` | tidak |  |
-| `partyId` | body | `string` | tidak | ID pelanggan terdaftar bila sudah ada; kosongkan untuk prospek baru. |
-| `prospectName` | body | `string` | ya | Nama calon pelanggan / kontak (wajib walau partyId diisi). |
+| `partyId` | body | `string` | tidak | ID Customer terdaftar bila sudah ada; kosongkan untuk prospek baru. |
+| `prospectName` | body | `string` | ya | Nama calon Customer / kontak (wajib walau partyId diisi). |
 | `prospectPhone` | body | `string` | tidak |  |
 | `prospectEmail` | body | `email` | tidak |  |
 | `itemsMode` | body | enum: `freetext`, `structured` | tidak | freetext = isi itemsText; structured = isi items[]. |
@@ -2244,19 +2244,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek Inquiry yang dibuat (id, inquiryNumber, status Baru, items).>"
+  "data": "<Objek Pertanyaan Customer yang dibuat (id, inquiryNumber, status Baru, items).>"
 }
 ```
 
-**Isi hasil:** Objek Inquiry yang dibuat (id, inquiryNumber, status Baru, items).
+**Isi hasil:** Objek Pertanyaan Customer yang dibuat (id, inquiryNumber, status Baru, items).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya membuat dokumen Inquiry (status Baru).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya membuat dokumen Pertanyaan Customer (status Baru).
 
-**Teks konfirmasi:** Catat inquiry baru dari {prospectName} (channel {channel}) tanggal {date}?
+**Teks konfirmasi:** Catat pertanyaan Customer baru[ lewat {channel}][ tanggal {date}]
 
 **Prasyarat**
 
-- Tahun fiskal terbuka pada tanggal inquiry.
+- Tahun fiskal terbuka pada tanggal pertanyaan Customer.
 
 **Error umum**
 
@@ -2266,19 +2266,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### inq_delete
 
-**Ringkasan:** Menghapus permanen sebuah inquiry (hard delete) yang belum dikonversi menjadi penawaran. Inquiry berstatus Dikonversi tidak dapat dihapus.
+**Ringkasan:** Menghapus permanen sebuah pertanyaan Customer (hard delete) yang belum dikonversi menjadi penawaran. Pertanyaan Customer berstatus Dikonversi tidak dapat dihapus.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `DELETE /api/inquiries/:id` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
 
 **Contoh pemanggilan**
 
@@ -2298,35 +2298,35 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus permanen inquiry <id>?"
+  "confirm": "Hapus permanen pertanyaan Customer <id>"
 }
 ```
 
 **Isi hasil:** { success: true }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Data inquiry dihapus permanen (tidak ada undo).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Data pertanyaan Customer dihapus permanen (tidak ada undo).
 
-**Teks konfirmasi:** Hapus permanen inquiry {id}?
+**Teks konfirmasi:** Hapus permanen pertanyaan Customer {id}
 
 **Error umum**
 
-- 404: inquiry tidak ditemukan.
-- 400: inquiry sudah dikonversi.
+- 404: pertanyaan Customer tidak ditemukan.
+- 400: pertanyaan Customer sudah dikonversi.
 
 ### inq_get
 
-**Ringkasan:** Detail satu inquiry beserta baris barang, pelanggan, dan tautan penawaran bila sudah dikonversi.
+**Ringkasan:** Detail satu pertanyaan Customer beserta baris barang, Customer, dan tautan penawaran bila sudah dikonversi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/:id` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
 
 **Contoh pemanggilan**
 
@@ -2345,34 +2345,34 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek Inquiry lengkap (items, party, quotation).>"
+  "data": "<Objek Pertanyaan Customer lengkap (items, party, quotation).>"
 }
 ```
 
-**Isi hasil:** Objek Inquiry lengkap (items, party, quotation).
+**Isi hasil:** Objek Pertanyaan Customer lengkap (items, party, quotation).
 
 **Error umum**
 
-- 404: inquiry tidak ditemukan.
+- 404: pertanyaan Customer tidak ditemukan.
 
 **Tool terkait:** [`inq_list`](#inq_list)
 
 ### inq_link
 
-**Ringkasan:** Menautkan inquiry ke penawaran yang baru dibuat; status inquiry otomatis menjadi Dikonversi dan terkunci.
+**Ringkasan:** Menautkan pertanyaan Customer ke penawaran yang baru dibuat; status pertanyaan Customer otomatis menjadi Dikonversi dan terkunci.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/inquiries/:id/link` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
-| `quotationId` | body | `uuid` | ya | ID penawaran yang baru dibuat dari inquiry ini. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
+| `quotationId` | body | `uuid` | ya | ID penawaran yang baru dibuat dari pertanyaan Customer ini. |
 
 **Contoh pemanggilan**
 
@@ -2393,15 +2393,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tautkan inquiry <id> ke penawaran 00000000-0000-0000-0000-000000000000 (status menjadi Dikonversi)?"
+  "confirm": "Tautkan pertanyaan Customer <id> ke Penawaran 00000000-0000-0000-0000-000000000000"
 }
 ```
 
-**Isi hasil:** Inquiry dengan quotation {id, quotationNumber}.
+**Isi hasil:** Pertanyaan Customer dengan quotation {id, quotationNumber}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Inquiry.status=Dikonversi, convertedAt terisi.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Inquiry.status=Dikonversi, convertedAt terisi.
 
-**Teks konfirmasi:** Tautkan inquiry {id} ke penawaran {quotationId} (status menjadi Dikonversi)?
+**Teks konfirmasi:** Tautkan pertanyaan Customer {id} ke Penawaran {quotationId}
 
 **Prasyarat**
 
@@ -2410,19 +2410,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: quotationId wajib.
-- Inquiry sudah ter-link ke penawaran lain.
+- Pertanyaan Customer sudah tertaut ke penawaran lain.
 - Penawaran tidak ditemukan.
 
 **Tool terkait:** [`inq_convert_payload`](#inq_convert_payload), [`quot_create`](#quot_create)
 
 ### inq_list
 
-**Ringkasan:** Daftar inquiry (permintaan harga/prospek masuk) dengan paging. Filter: status, channel, pelanggan, rentang tanggal, dan pencarian nomor/prospek/pelanggan.
+**Ringkasan:** Daftar pertanyaan Customer (permintaan harga/prospek masuk) dengan paging. Filter: status, channel, Customer, rentang tanggal, dan pencarian nomor/prospek/Customer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2430,13 +2430,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Nomor halaman (mulai 1). |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 500). |
-| `status` | query | enum: `Baru`, `Diproses`, `Dikonversi`, `Hilang`, `Ditutup` | tidak | Status inquiry. |
-| `channel` | query | enum: `WhatsApp`, `Telepon`, `Email`, `WalkIn`, `Referral`, `Lainnya` | tidak | Saluran masuknya inquiry. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `status` | query | enum: `Baru`, `Diproses`, `Dikonversi`, `Hilang`, `Ditutup` | tidak | Status pertanyaan Customer. |
+| `channel` | query | enum: `WhatsApp`, `Telepon`, `Email`, `WalkIn`, `Referral`, `Lainnya` | tidak | Saluran masuknya pertanyaan Customer. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor inquiry / nama prospek / nama pelanggan. |
-| `sort` | query | `string` | tidak | Kolom urut: date \| inquiryNumber \| prospectName; awalan '-' = menurun (default -date). |
+| `search` | query | `string` | tidak | Cari nomor pertanyaan Customer / nama prospek / nama Customer. |
+| `sort` | query | `string` | tidak | Kolom urut: date \| inquiryNumber \| prospectName; awalan '-' = menurun (bawaan -date). |
 
 **Contoh pemanggilan**
 
@@ -2456,29 +2456,29 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: Inquiry[], total, page, limit } — tiap baris memuat nomor INQ, prospek/pelanggan, >"
+  "data": "<{ data: Inquiry[], total, page, limit } — tiap baris memuat nomor INQ, prospek/Customer, c>"
 }
 ```
 
-**Isi hasil:** { data: Inquiry[], total, page, limit } — tiap baris memuat nomor INQ, prospek/pelanggan, channel, status, tanggal follow-up.
+**Isi hasil:** { data: Inquiry[], total, page, limit } — tiap baris memuat nomor INQ, prospek/Customer, channel, status, tanggal follow-up.
 
 **Tool terkait:** [`inq_get`](#inq_get), [`inq_summary`](#inq_summary), [`inq_stats`](#inq_stats)
 
 ### inq_set_status
 
-**Ringkasan:** Mengubah status inquiry (Baru, Diproses, Hilang, Ditutup). Status Dikonversi tidak bisa diset di sini (hanya lewat inq_link) dan Hilang wajib alasan minimal 5 karakter.
+**Ringkasan:** Mengubah status pertanyaan Customer (Baru, Diproses, Hilang, Ditutup). Status Dikonversi tidak bisa diset di sini (hanya lewat inq_link) dan Hilang wajib alasan minimal 5 karakter.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/inquiries/:id/status` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
 | `status` | body | enum: `Baru`, `Diproses`, `Dikonversi`, `Hilang`, `Ditutup` | ya | Filter status dokumen. |
 | `lossReason` | body | `string` | tidak | Wajib (min 5 karakter) bila status=Hilang. |
 
@@ -2501,30 +2501,30 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah status inquiry <id> menjadi Baru?"
+  "confirm": "Ubah status pertanyaan Customer <id> menjadi Baru"
 }
 ```
 
-**Isi hasil:** Inquiry dengan status baru.
+**Isi hasil:** Pertanyaan Customer dengan status baru.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah status inquiry {id} menjadi {status}?
+**Teks konfirmasi:** Ubah status pertanyaan Customer {id}[ menjadi {status}]
 
 **Error umum**
 
 - 400: status Dikonversi harus lewat konversi.
-- 400: inquiry sudah Dikonversi, status terkunci.
+- 400: pertanyaan Customer sudah Dikonversi, status terkunci.
 - 400: alasan hilang minimal 5 karakter.
 
 ### inq_stats
 
-**Ringkasan:** Statistik inquiry per status dan tingkat konversi (%) pada rentang tanggal opsional.
+**Ringkasan:** Statistik pertanyaan Customer per status dan tingkat konversi (%) pada rentang tanggal opsional.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/stats` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2561,23 +2561,23 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### inq_summary
 
-**Ringkasan:** Ringkasan KPI inquiry (jumlah per status) dengan filter yang sama seperti inq_list.
+**Ringkasan:** Ringkasan KPI pertanyaan Customer (jumlah per status) dengan filter yang sama seperti inq_list.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/inquiries/summary` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | enum: `Baru`, `Diproses`, `Dikonversi`, `Hilang`, `Ditutup` | tidak | Status inquiry. |
-| `channel` | query | `string` | tidak | Saluran inquiry. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `status` | query | enum: `Baru`, `Diproses`, `Dikonversi`, `Hilang`, `Ditutup` | tidak | Status pertanyaan Customer. |
+| `channel` | query | `string` | tidak | Saluran pertanyaan Customer. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor/prospek/pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor/prospek/Customer. |
 
 **Contoh pemanggilan**
 
@@ -2607,23 +2607,23 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### inq_update
 
-**Ringkasan:** Mengubah isi inquiry (penuh, bukan parsial): tanggal, kontak, channel, barang minat, catatan, follow-up. Baris items diganti seluruhnya.
+**Ringkasan:** Mengubah isi pertanyaan Customer (penuh, bukan parsial): tanggal, kontak, channel, barang minat, catatan, follow-up. Baris items diganti seluruhnya.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PUT /api/inquiries/:id` (src/routes/inquiries.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID inquiry. |
+| `id` | path | `string` | ya | ID pertanyaan Customer. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `channel` | body | enum: `WhatsApp`, `Telepon`, `Email`, `WalkIn`, `Referral`, `Lainnya` | tidak |  |
-| `partyId` | body | `string` | tidak | ID pelanggan/vendor (Party). |
-| `prospectName` | body | `string` | ya | Nama calon pelanggan (prospek). |
+| `partyId` | body | `string` | tidak | ID Customer/Supplier (Party). |
+| `prospectName` | body | `string` | ya | Nama calon Customer (prospek). |
 | `prospectPhone` | body | `string` | tidak |  |
 | `prospectEmail` | body | `email` | tidak |  |
 | `itemsMode` | body | enum: `freetext`, `structured` | tidak |  |
@@ -2659,19 +2659,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek Inquiry setelah diubah.>"
+  "data": "<Objek Pertanyaan Customer setelah diubah.>"
 }
 ```
 
-**Isi hasil:** Objek Inquiry setelah diubah.
+**Isi hasil:** Objek Pertanyaan Customer setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah inquiry {id} (prospek {prospectName})?
+**Teks konfirmasi:** Ubah pertanyaan Customer {id}
 
 **Error umum**
 
-- 404: inquiry tidak ditemukan.
+- 404: pertanyaan Customer tidak ditemukan.
 - 400: validasi body.
 
 **Tool terkait:** [`inq_get`](#inq_get), [`inq_set_status`](#inq_set_status)
@@ -2684,7 +2684,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/proforma-invoices/:id/cancel` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2710,15 +2710,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan proforma <id>?"
+  "confirm": "Batalkan Proforma Invoice <id>"
 }
 ```
 
 **Isi hasil:** Proforma berstatus Cancelled.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status menjadi Cancelled (tidak bisa diaktifkan lagi).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status menjadi Cancelled (tidak bisa diaktifkan lagi).
 
-**Teks konfirmasi:** Batalkan proforma {id}?
+**Teks konfirmasi:** Batalkan Proforma Invoice {id}
 
 **Error umum**
 
@@ -2727,12 +2727,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_convert_payload
 
-**Ringkasan:** Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan DP yang sudah dibayar; DP TIDAK otomatis diterapkan, pakai cdep_apply setelah Invoice terbit.
+**Ringkasan:** Data prefill untuk membuat Sales Invoice dari proforma (hanya status Sent). Menyertakan Uang Muka yang sudah dibayar; Uang muka TIDAK otomatis diterapkan, pakai cdep_apply setelah Invoice terbit.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices/:id/convert-payload` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2771,13 +2771,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_create
 
-**Ringkasan:** Membuat Proforma Invoice (nomor PRO otomatis, status Draft): tagihan awal / permintaan DP kepada pelanggan, bisa tertaut penawaran (quotationId) atau Sales Order (salesOrderId). TIDAK ada efek stok/GL/piutang.
+**Ringkasan:** Membuat Proforma Invoice (nomor PRO otomatis, status Draft): tagihan awal / permintaan uang muka kepada Customer, bisa tertaut penawaran (quotationId) atau Sales Order (salesOrderId). TIDAK ada efek stok/jurnal/piutang.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `POST /api/proforma-invoices` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2785,7 +2785,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); proforma Sent yang lewat tanggal ini tampil sebagai Expired. |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
 | `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -2808,10 +2808,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `labelPotongan` | body | `string` | tidak |  |
 | `labelBiaya` | body | `string` | tidak |  |
 | `terms` | body | `string` | tidak |  |
-| `customerRefNo` | body | `string` | tidak | No. PO / referensi pelanggan. |
+| `customerRefNo` | body | `string` | tidak | No. PO / referensi Customer. |
 | `quotationId` | body | `uuid` | tidak | Penawaran asal (opsional). Customer harus sama. |
 | `salesOrderId` | body | `uuid` | tidak | Sales Order asal (opsional). Customer harus sama. |
-| `requestedAmount` | body | `number` | tidak | Jumlah DP yang ditagih. Kosong = tagih penuh total proforma. Tidak boleh melebihi total. |
+| `requestedAmount` | body | `number` | tidak | Jumlah Uang Muka yang ditagih. Kosong = tagih penuh total proforma. Tidak boleh melebihi total. |
 
 **Contoh pemanggilan**
 
@@ -2845,14 +2845,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** Proforma yang dibuat (id, proformaNumber, status Draft, items, subtotal, grandTotal, requestedAmount).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Hanya dokumen Proforma Invoice berstatus Draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/piutang. Hanya dokumen Proforma Invoice berstatus Draft.
 
-**Teks konfirmasi:** Buat proforma invoice untuk pelanggan {partyId}, berlaku sampai {validUntil}? Tidak ada efek GL/stok/piutang. Hanya dokumen berstatus Draft.
+**Teks konfirmasi:** Buat draft Proforma Invoice[ untuk {partyId}][, berlaku sampai {validUntil}]
 
 **Prasyarat**
 
 - Tahun buku terbuka pada tanggal proforma (kunci periode bulanan tidak berlaku).
-- Pelanggan terdaftar; sama dengan pelanggan penawaran atau Sales Order asalnya.
+- Customer terdaftar; sama dengan Customer penawaran atau Sales Order asalnya.
 
 **Error umum**
 
@@ -2872,7 +2872,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `DELETE /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2898,15 +2898,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus permanen draft proforma <id>?"
+  "confirm": "Hapus permanen draft Proforma Invoice <id>"
 }
 ```
 
 **Isi hasil:** { success: true }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Draft dihapus permanen.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Draft dihapus permanen.
 
-**Teks konfirmasi:** Hapus permanen draft proforma {id}?
+**Teks konfirmasi:** Hapus permanen draft Proforma Invoice {id}
 
 **Error umum**
 
@@ -2917,12 +2917,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_get
 
-**Ringkasan:** Detail proforma invoice: baris, pelanggan, penawaran/SO asal, DP tertaut, status tampilan (Paid/PartiallyPaid/Expired dihitung) dan ringkasan pembayaran (DP dihitung neto refund-nya; DP yang sudah dipakai di Invoice tetap terhitung).
+**Ringkasan:** Detail proforma invoice: baris, Customer, penawaran/SO asal, uang muka tertaut, status tampilan (Paid/PartiallyPaid/Expired dihitung) dan ringkasan pembayaran (uang muka dihitung neto refund-nya; Uang muka yang sudah dipakai di Invoice tetap terhitung).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2965,7 +2965,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `POST /api/proforma-invoices/:id/link` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2993,35 +2993,35 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tautkan invoice 00000000-0000-0000-0000-000000000000 ke proforma <id>?"
+  "confirm": "Tautkan Invoice 00000000-0000-0000-0000-000000000000 ke Proforma Invoice <id>"
 }
 ```
 
 **Isi hasil:** Proforma berstatus Converted dengan salesInvoice {id, invoiceNumber}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt dan status Converted pada proforma.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt dan status Converted pada proforma.
 
-**Teks konfirmasi:** Tautkan invoice {salesInvoiceId} ke proforma {id}?
+**Teks konfirmasi:** Tautkan Invoice {salesInvoiceId} ke Proforma Invoice {id}
 
 **Prasyarat**
 
 - Proforma berstatus Sent.
-- Invoice sudah dibuat (si_create) untuk pelanggan yang sama dan tidak dibatalkan.
+- Invoice sudah dibuat (si_create) untuk Customer yang sama dan tidak dibatalkan.
 
 **Error umum**
 
 - 400: hanya proforma Sent yang bisa ditautkan.
 - 400: proforma sudah tertaut ke invoice lain, atau invoice sudah tertaut ke proforma lain.
-- 400: pelanggan invoice tidak sama dengan proforma.
+- 400: Customer invoice tidak sama dengan proforma.
 
 ### proforma_list
 
-**Ringkasan:** Daftar proforma invoice dengan paging. Filter: status (Draft/Sent/Converted/Cancelled atau turunan Paid/PartiallyPaid/Expired), pelanggan, pencarian nomor/pelanggan.
+**Ringkasan:** Daftar proforma invoice dengan paging. Filter: status (Draft/Sent/Converted/Cancelled atau turunan Paid/PartiallyPaid/Expired), Customer, pencarian nomor/Customer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
 - **Handler:** `GET /api/proforma-invoices` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3030,8 +3030,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 500). |
 | `status` | query | enum: `Draft`, `Sent`, `Converted`, `Cancelled`, `PartiallyPaid`, `Paid`, `Expired` | tidak | Filter status. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
-| `search` | query | `string` | tidak | Cari nomor proforma / nama pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
+| `search` | query | `string` | tidak | Cari nomor proforma / nama Customer. |
 
 **Contoh pemanggilan**
 
@@ -3061,13 +3061,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_send
 
-**Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
+**Ringkasan:** Menandai proforma invoice terkirim ke Customer (Draft -> Sent). Setelah itu tidak bisa diubah. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `PATCH /api/proforma-invoices/:id/send` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3098,9 +3098,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** Proforma berstatus Sent.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/piutang. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diubah.
 
-**Teks konfirmasi:** Tandai proforma {id} sebagai terkirim ke pelanggan?
+**Teks konfirmasi:** Tandai Proforma Invoice {id} sudah terkirim ke Customer
 
 **Error umum**
 
@@ -3116,7 +3116,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)
 - **Handler:** `PUT /api/proforma-invoices/:id` (src/routes/proformaInvoices.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3125,7 +3125,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `id` | path | `string` | ya | ID proforma. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Berlaku sampai (YYYY-MM-DD). |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
 | `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -3148,8 +3148,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `labelPotongan` | body | `string` | tidak |  |
 | `labelBiaya` | body | `string` | tidak |  |
 | `terms` | body | `string` | tidak |  |
-| `customerRefNo` | body | `string` | tidak | No. PO / referensi pelanggan. |
-| `requestedAmount` | body | `number` | tidak | Jumlah DP yang ditagih. Kosong = tagih penuh. |
+| `customerRefNo` | body | `string` | tidak | No. PO / referensi Customer. |
+| `requestedAmount` | body | `number` | tidak | Jumlah Uang Muka yang ditagih. Kosong = tagih penuh. |
 
 **Contoh pemanggilan**
 
@@ -3184,15 +3184,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** Proforma setelah diubah (total dihitung ulang).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah proforma {id} untuk pelanggan {partyId}?
+**Teks konfirmasi:** Ubah Proforma Invoice {id}[ untuk {partyId}]
 
 **Error umum**
 
-- 400: hanya Draft yang dapat diedit.
+- 400: hanya Draft yang dapat diubah.
 - 400: proforma invoice tidak ditemukan.
-- 400: pelanggan proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.
+- 400: Customer proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
@@ -3200,13 +3200,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_accept
 
-**Ringkasan:** Menandai penawaran Sent sebagai Accepted (disetujui pelanggan). Gagal bila sudah lewat validUntil.
+**Ringkasan:** Menandai penawaran Sent sebagai Accepted (disetujui Customer). Gagal bila sudah lewat validUntil.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/accept` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3231,32 +3231,32 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Quotation berstatus Accepted.>"
+  "data": "<Penawaran berstatus Accepted.>"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Accepted.
+**Isi hasil:** Penawaran berstatus Accepted.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status Sent -> Accepted (acceptedAt terisi); syarat untuk konversi ke invoice.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status Sent -> Accepted (acceptedAt terisi); syarat untuk konversi ke invoice.
 
-**Teks konfirmasi:** Tandai penawaran {id} diterima pelanggan?
+**Teks konfirmasi:** Tandai Penawaran {id} diterima Customer
 
 **Error umum**
 
 - 400: hanya status Sent yang bisa di-Accept.
-- 400: penawaran sudah kadaluarsa.
+- 400: penawaran sudah kedaluwarsa.
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_convert_payload`](#quot_convert_payload)
 
 ### quot_cancel
 
-**Ringkasan:** Membatalkan penawaran dari status apa pun (kecuali sudah dikonversi ke invoice). Butuh capability doc.cancel (default Admin dan Accountant).
+**Ringkasan:** Membatalkan penawaran dari status apa pun (kecuali sudah dikonversi ke invoice). Butuh capability doc.cancel (bawaan Admin dan Accountant).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/quotations/:id/cancel` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3282,15 +3282,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan penawaran <id>?"
+  "confirm": "Batalkan Penawaran <id>"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Cancelled.
+**Isi hasil:** Penawaran berstatus Cancelled.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status menjadi Cancelled (tidak bisa diaktifkan lagi).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status menjadi Cancelled (tidak bisa diaktifkan lagi).
 
-**Teks konfirmasi:** Batalkan penawaran {id}?
+**Teks konfirmasi:** Batalkan Penawaran {id}
 
 **Error umum**
 
@@ -3299,12 +3299,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_convert_payload
 
-**Ringkasan:** Mengambil data awal untuk membuat Invoice Penjualan dari penawaran (pelanggan, baris, potongan, syarat). Murni baca; hanya penawaran Accepted yang belum dikonversi.
+**Ringkasan:** Mengambil data awal untuk membuat Invoice Penjualan dari penawaran (Customer, baris, potongan, syarat). Murni baca; hanya penawaran Accepted yang belum dikonversi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/:id/convert-payload` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3344,13 +3344,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_create
 
-**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari inquiry: isi inquiryId; inquiry langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi pelanggan saat penawaran disimpan.
+**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari pertanyaan Customer: isi inquiryId; pertanyaan Customer langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi Customer saat penawaran disimpan.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/quotations` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3358,8 +3358,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD), hari itu masih berlaku; penawaran Sent otomatis Expired sejak hari berikutnya. |
-| `partyId` | body | `string` | tidak | ID pelanggan (Party). Wajib, kecuali inquiryId diisi: kosong = pelanggan inquiry itu, atau pelanggan baru dari data prospeknya. |
-| `inquiryId` | body | `string` | tidak | ID inquiry yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya. |
+| `partyId` | body | `string` | tidak | ID Customer (Party). Wajib, kecuali inquiryId diisi: kosong = Customer pertanyaan Customer itu, atau Customer baru dari data prospeknya. |
+| `inquiryId` | body | `string` | tidak | ID pertanyaan Customer yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya. |
 | `items` | body | `array<object>` | ya | Baris penawaran: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -3408,20 +3408,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).>"
+  "data": "<Penawaran yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).>"
 }
 ```
 
-**Isi hasil:** Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).
+**Isi hasil:** Penawaran yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft; dengan inquiryId juga tautan inquiry dan, bila perlu, master Pelanggan baru.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya dokumen Penawaran berstatus Draft; dengan inquiryId juga tautan pertanyaan Customer dan, bila perlu, master Customer baru.
 
-**Teks konfirmasi:** Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?
+**Teks konfirmasi:** Buat Penawaran[ untuk {partyId}][, berlaku sampai {validUntil}]
 
 **Prasyarat**
 
 - Tahun fiskal terbuka pada tanggal penawaran.
-- Pelanggan terdaftar, atau inquiryId diisi.
+- Customer terdaftar, atau inquiryId diisi.
 
 **Error umum**
 
@@ -3429,7 +3429,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: validasi body (minimal satu item).
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
-- 400 INQUIRY_NOT_CONVERTIBLE: inquiry sudah dikonversi, Hilang atau Ditutup; muat ulang inquiry itu.
+- 400 INQUIRY_NOT_CONVERTIBLE: pertanyaan Customer sudah dikonversi, Hilang atau Ditutup; muat ulang pertanyaan Customer itu.
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)
 
@@ -3441,7 +3441,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `DELETE /api/quotations/:id` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3467,15 +3467,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus permanen draft penawaran <id>?"
+  "confirm": "Hapus permanen draft Penawaran <id>"
 }
 ```
 
 **Isi hasil:** { success: true }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Draft dihapus permanen.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Draft dihapus permanen.
 
-**Teks konfirmasi:** Hapus permanen draft penawaran {id}?
+**Teks konfirmasi:** Hapus permanen draft Penawaran {id}
 
 **Error umum**
 
@@ -3486,12 +3486,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_get
 
-**Ringkasan:** Detail satu penawaran: baris barang/jasa, pelanggan, total, status siklus (Draft/Sent/Accepted/...), dan tautan invoice bila sudah dikonversi.
+**Ringkasan:** Detail satu penawaran: baris barang/jasa, Customer, total, status siklus (Draft/Sent/Accepted/...), dan tautan invoice bila sudah dikonversi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/:id` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3516,11 +3516,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek Quotation lengkap.>"
+  "data": "<Objek Penawaran lengkap.>"
 }
 ```
 
-**Isi hasil:** Objek Quotation lengkap.
+**Isi hasil:** Objek Penawaran lengkap.
 
 **Error umum**
 
@@ -3534,7 +3534,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `POST /api/quotations/:id/link` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3562,15 +3562,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tautkan penawaran <id> ke invoice 00000000-0000-0000-0000-000000000000?"
+  "confirm": "Tautkan Penawaran <id> ke Invoice 00000000-0000-0000-0000-000000000000"
 }
 ```
 
-**Isi hasil:** Quotation dengan salesInvoice {id, invoiceNumber}.
+**Isi hasil:** Penawaran dengan salesInvoice {id, invoiceNumber}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt pada penawaran.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok baru (invoice sudah diposting oleh si_create). Hanya mengisi salesInvoiceId/convertedAt pada penawaran.
 
-**Teks konfirmasi:** Tautkan penawaran {id} ke invoice {salesInvoiceId}?
+**Teks konfirmasi:** Tautkan Penawaran {id} ke Invoice {salesInvoiceId}
 
 **Prasyarat**
 
@@ -3580,17 +3580,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: hanya Accepted yang bisa di-link.
-- 400: sudah ter-link ke invoice lain.
+- 400: sudah tertaut ke invoice lain.
 - 400: customer invoice tidak sama dengan penawaran.
 
 ### quot_list
 
-**Ringkasan:** Daftar penawaran (quotation) dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor/pelanggan, urutan.
+**Ringkasan:** Daftar penawaran (penawaran) dengan paging. Filter: status, Customer, rentang tanggal, pencarian nomor/Customer, urutan.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3599,10 +3599,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 500). |
 | `status` | query | enum: `Draft`, `Sent`, `Accepted`, `Rejected`, `Expired`, `Cancelled` | tidak | Status penawaran. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor penawaran / nama pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor penawaran / nama Customer. |
 | `sort` | query | `string` | tidak | date \| quotationNumber \| customer \| validUntil \| grandTotal; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -3623,30 +3623,30 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grand>"
+  "data": "<{ data: Quotation[], total, page, limit } — nomor QO, Customer, status, validUntil, grandT>"
 }
 ```
 
-**Isi hasil:** { data: Quotation[], total, page, limit } — nomor QO, pelanggan, status, validUntil, grandTotal.
+**Isi hasil:** { data: Quotation[], total, page, limit } — nomor QO, Customer, status, validUntil, grandTotal.
 
 **Tool terkait:** [`quot_get`](#quot_get), [`quot_summary`](#quot_summary), [`quot_stats`](#quot_stats)
 
 ### quot_reject
 
-**Ringkasan:** Menandai penawaran Sent sebagai Rejected (ditolak pelanggan) dengan alasan wajib.
+**Ringkasan:** Menandai penawaran Sent sebagai Rejected (ditolak Customer) dengan alasan wajib.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/reject` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID penawaran. |
-| `reason` | body | `string` | ya | Alasan penolakan oleh pelanggan. |
+| `reason` | body | `string` | ya | Alasan penolakan oleh Customer. |
 
 **Contoh pemanggilan**
 
@@ -3666,15 +3666,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Quotation berstatus Rejected.>"
+  "data": "<Penawaran berstatus Rejected.>"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Rejected.
+**Isi hasil:** Penawaran berstatus Rejected.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status Sent -> Rejected, rejectReason tersimpan.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status Sent -> Rejected, rejectReason tersimpan.
 
-**Teks konfirmasi:** Tandai penawaran {id} ditolak pelanggan dengan alasan: {reason}?
+**Teks konfirmasi:** Tandai Penawaran {id} ditolak Customer
 
 **Error umum**
 
@@ -3682,13 +3682,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_send
 
-**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
+**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke Customer). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PATCH /api/quotations/:id/send` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3713,15 +3713,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Quotation berstatus Sent.>"
+  "data": "<Penawaran berstatus Sent.>"
 }
 ```
 
-**Isi hasil:** Quotation berstatus Sent.
+**Isi hasil:** Penawaran berstatus Sent.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diubah.
 
-**Teks konfirmasi:** Tandai penawaran {id} sebagai terkirim ke pelanggan?
+**Teks konfirmasi:** Tandai Penawaran {id} sudah terkirim ke Customer
 
 **Error umum**
 
@@ -3736,7 +3736,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/stats` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3778,17 +3778,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)
 - **Handler:** `GET /api/quotations/summary` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `status` | query | enum: `Draft`, `Sent`, `Accepted`, `Rejected`, `Expired`, `Cancelled` | tidak | Status penawaran. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor/pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor/Customer. |
 
 **Contoh pemanggilan**
 
@@ -3818,13 +3818,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### quot_update
 
-**Ringkasan:** Mengubah penawaran (penuh; baris items diganti seluruhnya). Hanya penawaran berstatus Draft yang boleh diedit.
+**Ringkasan:** Mengubah penawaran (penuh; baris items diganti seluruhnya). Hanya penawaran berstatus Draft yang boleh diubah.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)
 - **Handler:** `PUT /api/quotations/:id` (src/routes/quotations.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3833,7 +3833,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `id` | path | `string` | ya | ID penawaran. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Berlaku sampai (YYYY-MM-DD). |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
 | `items` | body | `array<object>` | ya | Baris dokumen (item). |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -3884,19 +3884,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Quotation setelah diubah (total dihitung ulang).>"
+  "data": "<Penawaran setelah diubah (total dihitung ulang).>"
 }
 ```
 
-**Isi hasil:** Quotation setelah diubah (total dihitung ulang).
+**Isi hasil:** Penawaran setelah diubah (total dihitung ulang).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah penawaran {id} untuk pelanggan {partyId}?
+**Teks konfirmasi:** Ubah Penawaran {id}[ untuk {partyId}]
 
 **Error umum**
 
-- 400: hanya Draft yang dapat diedit.
+- 400: hanya Draft yang dapat diubah.
 - 404: tidak ditemukan.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
@@ -3911,7 +3911,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales/invoices/:id/cancel` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3938,15 +3938,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Invoice Penjualan <id> (jurnal & stok dibalik)?"
+  "confirm": "Batalkan Invoice Penjualan <id>. Jurnal dan stoknya dibalik"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Membalik semua jurnal invoice (piutang/pendapatan/PPN/PPh dan HPP) dan stok keluar (stok & pergerakan dikembalikan beserta nilainya; Bila barang item itu sudah keluar sesudah invoice ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama); outstanding=0, status Cancelled. Antrian COGS backfill terkait dibalik.
+**Efek pembukuan/stok:** Membalik semua jurnal invoice (piutang/pendapatan/PPN/PPh dan HPP) dan stok keluar (stok & mutasi dikembalikan beserta nilainya; Bila barang item itu sudah keluar sesudah invoice ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama); outstanding=0, status Cancelled. Antrian COGS backfill terkait dibalik.
 
-**Teks konfirmasi:** Batalkan Invoice Penjualan {id} (jurnal & stok dibalik)?
+**Teks konfirmasi:** Batalkan Invoice Penjualan {id}. Jurnal dan stoknya dibalik
 
 **Prasyarat**
 
@@ -3965,20 +3965,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: alasan pembatalan maksimal 500 karakter
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) invoice ini tidak bisa dibalik karena barang item itu sudah keluar sesudahnya; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 
 ### si_close_remainder
 
-**Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Role tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.
+**Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Peran tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `POST /api/sales/invoices/:id/close-remainder` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4007,15 +4007,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tutup sisa tagihan Invoice Penjualan <id> sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?"
+  "confirm": "Tutup sisa tagihan Invoice Penjualan <id>. Sisanya dicatat ke akun Pembulatan"
 }
 ```
 
-**Isi hasil:** 201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, invoiceNumber, outstanding: '0.00', status: 'Paid'} }. 202 (role tanpa approval.bypass): { pendingApproval: true, request, message }.
+**Isi hasil:** 201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, invoiceNumber, outstanding: '0.00', status: 'Paid'} }. 202 (peran tanpa approval.bypass): { pendingApproval: true, request, message }.
 
-**Efek pembukuan/stok:** Jurnal JV-ARJ-YYYYMM-NNNN (SYSTEM_DOC) sebesar seluruh sisa tagihan: DR akun terpetakan ROUNDING_ACCOUNT (Pembulatan) / CR Piutang (peran AR, dengan Customer). Outstanding Invoice menjadi 0 dan status Paid; saldo piutang Customer dihitung ulang.
+**Efek pembukuan/stok:** Jurnal JV-ARJ-YYYYMM-NNNN (SYSTEM_DOC) sebesar seluruh sisa tagihan: DR akun terpetakan ROUNDING_ACCOUNT (Pembulatan) / CR Piutang (peran AR, dengan Customer). sisa tagihan Invoice menjadi 0 dan status Paid; saldo piutang Customer dihitung ulang.
 
-**Teks konfirmasi:** Tutup sisa tagihan Invoice Penjualan {id} sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?
+**Teks konfirmasi:** Tutup sisa tagihan Invoice Penjualan {id}. Sisanya dicatat ke akun Pembulatan
 
 **Prasyarat**
 
@@ -4037,13 +4037,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_close_remainder_cancel
 
-**Ringkasan:** Membatalkan Penyesuaian Piutang (tutup sisa) sebuah Invoice Penjualan: jurnalnya di-void dan sisa tagihan Invoice naik lagi sebesar jumlahnya. Dipakai sebelum membatalkan atau meretur Invoice itu.
+**Ringkasan:** Membatalkan Penyesuaian Piutang (tutup sisa) sebuah Invoice Penjualan: jurnalnya dibatalkan dan sisa tagihan Invoice naik lagi sebesar jumlahnya. Dipakai sebelum membatalkan atau meretur Invoice itu.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4072,15 +4072,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan penyesuaian piutang <id> pada Invoice Penjualan <id> (sisa tagihan dibuka lagi)?"
+  "confirm": "Batalkan penutupan sisa tagihan Invoice Penjualan <id>. Sisa tagihannya terbuka lagi"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled', invoice {id, outstanding, status} }.
 
-**Efek pembukuan/stok:** Jurnal JV-ARJ penyesuaian di-void (status Cancelled, baris buku besar dibatalkan, saldo akun Pembulatan dan Piutang dibalik). Outstanding Invoice naik sebesar jumlah penyesuaian dan statusnya diturunkan dari outstanding (PartiallyPaid/Submitted).
+**Efek pembukuan/stok:** Jurnal JV-ARJ penyesuaian dibatalkan (status Cancelled, baris buku besar dibatalkan, saldo akun Pembulatan dan Piutang dibalik). sisa tagihan Invoice naik sebesar jumlah penyesuaian dan statusnya diturunkan dari outstanding (PartiallyPaid/Submitted).
 
-**Teks konfirmasi:** Batalkan penyesuaian piutang {adjustmentId} pada Invoice Penjualan {id} (sisa tagihan dibuka lagi)?
+**Teks konfirmasi:** Batalkan penutupan sisa tagihan Invoice Penjualan {id}. Sisa tagihannya terbuka lagi
 
 **Prasyarat**
 
@@ -4102,16 +4102,16 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
-- **Catatan akses:** Risiko direklasifikasi dari write: endpoint ini memposting GL, stok, dan HPP sekaligus.
+- **Catatan akses:** Risiko direklasifikasi dari write: endpoint ini memposting buku besar, stok, dan HPP sekaligus.
 - **Handler:** `POST /api/sales/invoices` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
 | `items` | body | `array<object>` | ya | Baris invoice: itemType product\|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch). |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
@@ -4130,7 +4130,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
 | `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `customerRefNo` | body | `string` | tidak | No. PO / Penawaran pelanggan |
+| `customerRefNo` | body | `string` | tidak | No. PO / Penawaran Customer |
 | `taxPct` | body | `number` | tidak | PPN % tingkat dokumen. |
 | `potongan` | body | `number` | tidak | Potongan nominal dokumen. Dari SJ ber-SO: billingShare.potongan di do_pending. Beberapa SJ dari satu SO dalam satu invoice: jumlah bagiannya; bila SO habis ditagih, sisanya (salesOrder.potongan - billedPotongan). |
 | `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif = potongan). Dari SJ ber-SO: billingShare.biayaLain di do_pending, dengan aturan yang sama seperti potongan. |
@@ -4165,35 +4165,35 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Terbitkan Invoice Penjualan untuk pelanggan <id> tanggal 2026-01-31 (jurnal & stok langsung diposting)?"
+  "confirm": "Terbitkan Invoice Penjualan untuk <id> tanggal 31 Jan 2026. Jurnal dan stok langsung diposting"
 }
 ```
 
 **Isi hasil:** SalesInvoice yang dibuat (invoiceNumber, status, items, customer, grandTotal).
 
-**Efek pembukuan/stok:** GL: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom; setiap akun baris, termasuk akun item jasa, dicek aturan sales_line saat invoice dibuat) + CR PPN Keluaran. HPP: DR akun terpetakan COGS / CR Persediaan sebesar nilai mutasi Keluar Surat Jalan per baris (juga untuk item nonaktif); unitCostLoaded baris = HPP / qty. Tidak ada stok keluar di invoice (barang keluar lewat Surat Jalan). Status Submitted (Paid bila grand total 0). Surat Jalan yang ditagih ditandai Invoiced.
+**Efek pembukuan/stok:** Buku besar: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom; setiap akun baris, termasuk akun item jasa, dicek aturan sales_line saat invoice dibuat) + CR PPN Keluaran. HPP: DR akun terpetakan COGS / CR Persediaan sebesar nilai mutasi Keluar Surat Jalan per baris (juga untuk item nonaktif); unitCostLoaded baris = HPP / qty. Tidak ada stok keluar di invoice (barang keluar lewat Surat Jalan). Status Submitted (Paid bila grand total 0). Surat Jalan yang ditagih ditandai Invoiced.
 
-**Teks konfirmasi:** Terbitkan Invoice Penjualan untuk pelanggan {partyId} tanggal {date} (jurnal & stok langsung diposting)?
+**Teks konfirmasi:** Terbitkan Invoice Penjualan untuk {partyId}[ tanggal {date}]. Jurnal dan stok langsung diposting
 
 **Prasyarat**
 
 - Tahun fiskal terbuka.
-- Pelanggan aktif.
+- Customer aktif.
 - Setiap Surat Jalan yang ditagih dimuat utuh: semua barisnya (termasuk baris non-persediaan seperti karung, harga boleh 0) dengan barang, qty, gudang, dan satuan yang sama. Untuk menagih sebagian, ubah Surat Jalan dulu (do_update) selama belum ditagih.
 - Surat Jalan milik Customer invoice dan bertanggal <= tanggal invoice.
 
 **Error umum**
 
-- 400: pelanggan tidak ditemukan/tidak aktif.
+- 400: Customer tidak ditemukan/tidak aktif.
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa
 - 400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan, atau layanan sudah dihapus/nonaktif (juga dari payload konversi Proforma/Penawaran); aktifkan lagi layanan atau ganti baris
-- 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
+- 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti lewat perubahan SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
 - 400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu
 - 400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali
 - 400 DELIVERY_BILLING_CUSTOMER_MISMATCH: Surat Jalan milik Customer lain
 - 400 DELIVERY_BILLING_DATE_BEFORE_NOTE: tanggal invoice sebelum tanggal Surat Jalan
-- 400 DELIVERY_BILLING_NO_MOVEMENT: baris persediaan Surat Jalan tanpa pergerakan stok keluar aktif dari Surat Jalan itu (HPP tidak diketahui); hubungi akuntan
-- 409 STOCK_BUSY: surat jalan yang ditagih sedang dikunci transaksi lain (batal/edit SJ atau invoice lain) dan terjadi deadlock; coba lagi sebentar lagi
+- 400 DELIVERY_BILLING_NO_MOVEMENT: baris persediaan Surat Jalan tanpa mutasi stok keluar aktif dari Surat Jalan itu (HPP tidak diketahui); hubungi akuntan
+- 409 STOCK_BUSY: surat jalan yang ditagih sedang dikunci transaksi lain (batal/ubah SJ atau invoice lain) dan terjadi deadlock; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem (juga untuk invoice tanpa HPP); akun 1.5.4 hilang bila pphPct>0 juga ditolak
 - 400 PARTY_TYPE_MISMATCH: mitra bertipe Supplier tidak punya sisi Piutang; Invoice penjualan hanya untuk Customer atau Both
@@ -4203,12 +4203,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_get
 
-**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), retur, dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa. Uang yang diterima dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur, tutup sisa, dan pembatalan juga menurunkan outstanding.
+**Ringkasan:** Detail satu Invoice Penjualan: baris (item, HPP rata-rata, batch sumber, DO asal), Customer, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), retur, dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa. Uang yang diterima dihitung dari alokasi pembayaran dan uang muka, bukan dari grandTotal - outstanding: retur, tutup sisa, dan pembatalan juga menurunkan outstanding.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices/:id` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4247,12 +4247,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_list
 
-**Ringkasan:** Daftar Invoice Penjualan dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor/pelanggan, urutan (termasuk outstanding).
+**Ringkasan:** Daftar Invoice Penjualan dengan paging. Filter: status, Customer, rentang tanggal, pencarian nomor/Customer, urutan (termasuk outstanding).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4261,10 +4261,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 500). |
 | `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status invoice. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor invoice / nama pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor invoice / nama Customer. |
 | `sort` | query | `string` | tidak | date \| dueDate \| invoiceNumber \| customer \| grandTotal \| outstanding; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -4285,11 +4285,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate,>"
+  "data": "<{ data: SalesInvoice[], total, page, limit } — invoiceNumber, Customer, tanggal, dueDate, >"
 }
 ```
 
-**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, pelanggan, tanggal, dueDate, grandTotal, outstanding, returnedAmount dan adjustedAmount (bagian yang selesai lewat retur atau tutup sisa, bukan dibayar), status.
+**Isi hasil:** { data: SalesInvoice[], total, page, limit } — invoiceNumber, Customer, tanggal, dueDate, grandTotal, outstanding, returnedAmount dan adjustedAmount (bagian yang selesai lewat retur atau tutup sisa, bukan dibayar), status.
 
 **Tool terkait:** [`si_get`](#si_get), [`si_summary`](#si_summary)
 
@@ -4300,17 +4300,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
 - **Handler:** `GET /api/sales/invoices/summary` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `status` | query | enum: `Draft`, `Submitted`, `Paid`, `PartiallyPaid`, `Overdue`, `Cancelled` | tidak | Status invoice. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor/pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor/Customer. |
 
 **Contoh pemanggilan**
 
@@ -4346,7 +4346,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
 - **Handler:** `PUT /api/sales/invoices/:id` (src/routes/sales.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4377,15 +4377,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah catatan/jatuh tempo/syarat invoice <id>?"
+  "confirm": "Ubah catatan, jatuh tempo, atau syarat Invoice Penjualan <id>"
 }
 ```
 
 **Isi hasil:** SalesInvoice setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah catatan/jatuh tempo/syarat invoice {id}?
+**Teks konfirmasi:** Ubah catatan, jatuh tempo, atau syarat Invoice Penjualan {id}
 
 **Error umum**
 
@@ -4395,13 +4395,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### so_cancel
 
-**Ringkasan:** Membatalkan Sales Order. Ditolak bila masih ada Surat Jalan aktif; batalkan SJ terlebih dahulu. Tidak butuh capability doc.cancel (hanya izin edit modul).
+**Ringkasan:** Membatalkan Sales Order. Ditolak bila masih ada Surat Jalan aktif; batalkan SJ terlebih dahulu. Tidak butuh capability doc.cancel (hanya izin ubah modul).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders/:id/cancel` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4427,15 +4427,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Sales Order <id>?"
+  "confirm": "Batalkan Sales Order <id>"
 }
 ```
 
 **Isi hasil:** SalesOrder berstatus Cancelled.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung. Status SO menjadi Cancelled.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung. Status SO menjadi Cancelled.
 
-**Teks konfirmasi:** Batalkan Sales Order {id}?
+**Teks konfirmasi:** Batalkan Sales Order {id}
 
 **Error umum**
 
@@ -4452,7 +4452,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4460,8 +4460,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `expectedDelivery` | body | `string` | tidak | Tanggal rencana kirim; sebelum tanggal Sales Order ditolak. |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
-| `customerRefNo` | body | `string` | tidak | No. PO / referensi pelanggan. |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
+| `customerRefNo` | body | `string` | tidak | No. PO / referensi Customer. |
 | `quotationId` | body | `string` | tidak | ID penawaran asal (opsional). |
 | `items` | body | `array<object>` | ya | Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount (amount dihitung server). |
 | `items[].inventoryItemId` | body | `string` | tidak |  |
@@ -4509,9 +4509,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SalesOrder yang dibuat (id, soNumber, status Draft, items, subtotal, grandTotal).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen SO Draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Hanya dokumen SO Draft.
 
-**Teks konfirmasi:** Buat Sales Order untuk pelanggan {partyId} tanggal {date}?
+**Teks konfirmasi:** Buat Sales Order untuk {partyId}[ tanggal {date}]
 
 **Prasyarat**
 
@@ -4528,14 +4528,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### so_generate_do
 
-**Ringkasan:** Membuat Surat Jalan (DO) dari Sales Order: stok barang langsung keluar (WAC dikunci di pergerakan stok), DO ditautkan ke SO, qty terkirim & status SO (PartiallyDelivered/FullyDelivered) dihitung ulang. Over-delivery diperbolehkan. Hanya SO Submitted/PartiallyDelivered.
+**Ringkasan:** Membuat Surat Jalan (DO) dari Sales Order: stok barang langsung keluar (HPP rata-rata dikunci di mutasi stok), DO ditautkan ke SO, qty terkirim & status SO (PartiallyDelivered/FullyDelivered) dihitung ulang. Over-delivery diperbolehkan. Hanya SO Submitted/PartiallyDelivered.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write (menggerakkan stok).
 - **Handler:** `POST /api/sales-orders/:id/generate-do` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4547,9 +4547,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus; hanya bila punya capability inventory.negative_stock (jika tidak: 403, TIDAK diantrikan approval di endpoint ini). |
+| `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus; hanya bila punya capability inventory.negative_stock (jika tidak: 403, TIDAK diantrikan persetujuan di endpoint ini). |
 | `negativeStockReason` | body | `string` | tidak |  |
-| `temporaryNoteIds` | body | `array<string>` | tidak | ID Surat Jalan Sementara (Open) milik pelanggan yang ditautkan ke DO ini. |
+| `temporaryNoteIds` | body | `array<string>` | tidak | ID Surat Jalan Sementara (Open) milik Customer yang ditautkan ke DO ini. |
 | `items` | body | `array<object>` | ya | Baris kiriman: salesOrderItemId, quantity, warehouseId (gudang sumber), description. |
 | `items[].salesOrderItemId` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -4581,15 +4581,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan dari SO <id> tanggal 2026-01-31 (stok akan keluar)?"
+  "confirm": "Buat Surat Jalan dari Sales Order <id> tanggal 31 Jan 2026. Stok keluar"
 }
 ```
 
 **Isi hasil:** DeliveryOrder (items, customer, salesOrder) — status Submitted.
 
-**Efek pembukuan/stok:** Stok: pergerakan Keluar per item inventori (stok turun, per gudang), unitCost = WAC saat kirim. TIDAK ada jurnal GL (HPP baru diposting saat invoice). SO.deliveredQty dan status diperbarui.
+**Efek pembukuan/stok:** Stok: mutasi Keluar per item persediaan (stok turun, per gudang), unitCost = WAC saat kirim. TIDAK ada jurnal buku besar (HPP baru diposting saat invoice). SO.deliveredQty dan status diperbarui.
 
-**Teks konfirmasi:** Buat Surat Jalan dari SO {id} tanggal {date} (stok akan keluar)?
+**Teks konfirmasi:** Buat Surat Jalan dari Sales Order {id}[ tanggal {date}]. Stok keluar
 
 **Prasyarat**
 
@@ -4598,7 +4598,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Error umum**
 
-- 403: bypass stok minus butuh capability.
+- 403: izin stok minus butuh capability.
 - 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup (baris item yang sama dijumlah per gudang; pesan menyebut tersedia dan dibutuhkan)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400: SO bukan Submitted/PartiallyDelivered.
@@ -4613,7 +4613,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders/:id` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4650,12 +4650,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### so_list
 
-**Ringkasan:** Daftar Sales Order (SO/Pesanan Penjualan) dengan paging. Filter: status, pelanggan, rentang tanggal, pencarian nomor SO/pelanggan/No. PO pelanggan.
+**Ringkasan:** Daftar Sales Order (SO/Pesanan Penjualan) dengan paging. Filter: status, Customer, rentang tanggal, pencarian nomor SO/Customer/No. PO Customer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4664,10 +4664,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
 | `status` | query | enum: `Draft`, `Submitted`, `PartiallyDelivered`, `FullyDelivered`, `Cancelled` | tidak | Status SO. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor SO / nama pelanggan / No. PO pelanggan. |
+| `search` | query | `string` | tidak | Cari nomor SO / nama Customer / No. PO Customer. |
 | `sort` | query | `string` | tidak | date \| soNumber \| customer \| expectedDelivery \| grandTotal; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -4688,11 +4688,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: SalesOrder[], total, page, limit } — nomor PSN, pelanggan, status, expectedDeliver>"
+  "data": "<{ data: SalesOrder[], total, page, limit } — nomor PSN, Customer, status, expectedDelivery>"
 }
 ```
 
-**Isi hasil:** { data: SalesOrder[], total, page, limit } — nomor PSN, pelanggan, status, expectedDelivery, grandTotal, jumlah item & DO.
+**Isi hasil:** { data: SalesOrder[], total, page, limit } — nomor PSN, Customer, status, expectedDelivery, grandTotal, jumlah item & DO.
 
 **Tool terkait:** [`so_get`](#so_get), [`so_summary`](#so_summary)
 
@@ -4704,7 +4704,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `POST /api/sales-orders/:id/submit` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4735,13 +4735,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SalesOrder berstatus Submitted.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Status Draft -> Submitted (submittedAt terisi).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata. Status Draft -> Submitted (submittedAt terisi).
 
-**Teks konfirmasi:** Submit Sales Order {id} (SO akan dikunci dan siap dibuat Surat Jalan)?
+**Teks konfirmasi:** Konfirmasi Sales Order {id}. Sesudah itu tidak bisa diubah
 
 **Error umum**
 
-- 400: hanya SO Draft yang bisa di-submit.
+- 400: hanya SO Draft yang bisa diposting.
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`so_generate_do`](#so_generate_do)
@@ -4753,17 +4753,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
 - **Handler:** `GET /api/sales-orders/summary` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `status` | query | enum: `Draft`, `Submitted`, `PartiallyDelivered`, `FullyDelivered`, `Cancelled` | tidak | Status SO. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor/pelanggan/No. PO. |
+| `search` | query | `string` | tidak | Cari nomor/Customer/No. PO. |
 
 **Contoh pemanggilan**
 
@@ -4799,7 +4799,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_order` / `edit`)
 - **Handler:** `PUT /api/sales-orders/:id` (src/routes/salesOrders.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4808,8 +4808,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `id` | path | `string` | ya | ID Sales Order. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `expectedDelivery` | body | `string` | tidak |  |
-| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
-| `customerRefNo` | body | `string` | tidak | No. PO/penawaran pelanggan (referensi). |
+| `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
+| `customerRefNo` | body | `string` | tidak | No. PO/penawaran Customer (referensi). |
 | `quotationId` | body | `string` | tidak |  |
 | `items` | body | `array<object>` | ya | Baris dokumen (item). |
 | `items[].inventoryItemId` | body | `string` | tidak |  |
@@ -4858,25 +4858,25 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SalesOrder setelah diubah (total dihitung ulang).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah Sales Order {id}?
+**Teks konfirmasi:** Ubah Sales Order {id}
 
 **Error umum**
 
-- 400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu.
+- 400: SO yang sudah Submitted tidak bisa diubah — batalkan dulu bila perlu.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 ### sret_cancel
 
-**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
+**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit Customer hasil retur dibalik. Ditolak bila kredit sudah dipakai di Invoice lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_return` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/sales-returns/:id/cancel` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4884,7 +4884,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID retur. |
 | `allowNegativeStock` | body | `boolean` | tidak | true = tetap membatalkan walau barang retur sudah keluar lagi dari gudangnya (stok jadi minus); butuh capability inventory.negative_stock. |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus; wajib minimal 10 karakter bila allowNegativeStock=true. |
 | `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di jurnal retur dan uang muka kreditnya. |
 
 **Contoh pemanggilan**
@@ -4905,15 +4905,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Retur Penjualan <id> (jurnal & stok dibalik)?"
+  "confirm": "Batalkan Retur Penjualan <id>. Jurnal dan stoknya dibalik"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Membalik JV-RN dan JV-COGS-RN (saldo akun dikembalikan, ledger dibatalkan), membatalkan pergerakan stok masuk retur (stok turun, nilai persediaan turun persis sebesar nilai masuknya = debit Persediaan JV-COGS-RN), dan membatalkan deposit kredit pelanggan terkait. Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Membalik JV-RN dan JV-COGS-RN (saldo akun dikembalikan, ledger dibatalkan), membatalkan mutasi stok masuk retur (stok turun, nilai persediaan turun persis sebesar nilai masuknya = debit Persediaan JV-COGS-RN), dan membatalkan uang muka kredit Customer terkait. Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Batalkan Retur Penjualan {id} (jurnal & stok dibalik)?
+**Teks konfirmasi:** Batalkan Retur Penjualan {id}. Jurnal dan stoknya dibalik
 
 **Prasyarat**
 
@@ -4921,31 +4921,31 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Error umum**
 
-- 400: kredit pelanggan dari retur sudah dipakai — batalkan penggunaannya dulu.
+- 400: kredit Customer dari retur sudah dipakai — batalkan penggunaannya dulu.
 - 400: retur sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 STOCK_INSUFFICIENT: barang retur sudah keluar lagi; stok gudang retur tidak cukup untuk dibalik (dicek per gudang)
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
-- 400: alasan bypass stok minus wajib (min 10 karakter)
+- 400: alasan stok minus wajib (min 10 karakter)
 - 403 NEGATIVE_STOCK_FORBIDDEN: allowNegativeStock tanpa capability inventory.negative_stock (alasan dicek lebih dulu)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400: alasan pembatalan maksimal 500 karakter
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 
 ### sret_create
 
-**Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; role bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
+**Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Peran tanpa capability approval.bypass hanya mengajukan persetujuan (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; peran bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
-- **Catatan akses:** Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh Admin/pemegang approval.decide.
+- **Catatan akses:** Peran tanpa approval.bypass hanya mengantrikan persetujuan; keputusan oleh Admin/pemegang approval.decide.
 - **Handler:** `POST /api/sales-returns` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4953,11 +4953,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `salesInvoiceId` | body | `string` | ya | ID Invoice Penjualan yang diretur. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (default true; true = stok masuk lagi), warehouseId. |
+| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
 | `items[].salesInvoiceItemId` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].restock` | body | `boolean` | tidak |  |
-| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
+| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; bawaan = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
 | `reason` | body | `string` | tidak | Alasan retur. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
@@ -4986,15 +4986,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Retur Penjualan untuk invoice <id> tanggal 2026-01-31?"
+  "confirm": "Buat Retur Penjualan untuk Invoice <id> tanggal 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** 201: SalesReturn terposting. 202: { pendingApproval, request } bila perlu persetujuan.
 
-**Efek pembukuan/stok:** Cabang langsung (role bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Pelanggan 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit pelanggan). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek GL/stok).
+**Efek pembukuan/stok:** Cabang langsung (peran bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Customer 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit Customer). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek jurnal/stok).
 
-**Teks konfirmasi:** Buat Retur Penjualan untuk invoice {salesInvoiceId} tanggal {date}?
+**Teks konfirmasi:** Buat Retur Penjualan untuk Invoice {salesInvoiceId}[ tanggal {date}]
 
 **Prasyarat**
 
@@ -5021,12 +5021,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_eligible
 
-**Ringkasan:** Baris invoice yang masih dapat diretur: qty asal, sudah diretur, sisa, apakah barang inventori, gudang, tarif/diskon/PPN. Dipakai sebelum membuat retur.
+**Ringkasan:** Baris invoice yang masih dapat diretur: qty asal, sudah diretur, sisa, apakah barang persediaan, gudang, tarif/diskon/PPN. Dipakai sebelum membuat retur.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns/eligible/:invoiceId` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5070,7 +5070,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns/:id` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5112,15 +5112,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns/invoices` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `search` | query | `string` | tidak | Cari nomor Invoice / nama Customer. |
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
 
 **Contoh pemanggilan**
 
@@ -5150,12 +5150,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_list
 
-**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.
+**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, Customer, invoice asal, rentang tanggal, pencarian nomor retur/Customer/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
 - **Handler:** `GET /api/sales-returns` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5164,11 +5164,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
 | `status` | query | enum: `Draft`, `Submitted`, `Cancelled`, `PendingApproval` | tidak | Status retur; PendingApproval = pengajuan retur yang belum diputuskan. |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `salesInvoiceId` | query | `uuid` | tidak | ID invoice asal retur. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor retur / pelanggan / nomor invoice. |
+| `search` | query | `string` | tidak | Cari nomor retur / Customer / nomor invoice. |
 | `sort` | query | `string` | tidak | date \| returnNumber \| customer \| totalReturn; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -5199,13 +5199,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_preview
 
-**Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan default = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.
+**Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan bawaan = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
-- **Catatan akses:** POST di bawah izin modul sales_return, jadi butuh izin edit walau hanya membaca.
+- **Catatan akses:** POST di bawah izin modul sales_return, jadi butuh izin ubah walau hanya membaca.
 - **Handler:** `POST /api/sales-returns/preview` (src/routes/salesReturns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5213,11 +5213,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `salesInvoiceId` | body | `string` | ya | ID Invoice Penjualan yang diretur. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (default true; true = stok masuk lagi), warehouseId. |
+| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
 | `items[].salesInvoiceItemId` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].restock` | body | `boolean` | tidak |  |
-| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
+| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; bawaan = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
 | `reason` | body | `string` | tidak | Alasan retur (tidak mengubah angka). |
 | `notes` | body | `string` | tidak | Catatan bebas (tidak mengubah angka). |
 
@@ -5269,7 +5269,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `delivery_order` / `edit`, capability `doc.cancel`)
 - **Handler:** `POST /api/temporary-delivery-notes/:id/cancel` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5295,15 +5295,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Surat Jalan Sementara <id>?"
+  "confirm": "Batalkan Surat Jalan Sementara (<id>)"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status SJS menjadi Cancelled.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Status SJS menjadi Cancelled.
 
-**Teks konfirmasi:** Batalkan Surat Jalan Sementara {id}?
+**Teks konfirmasi:** Batalkan Surat Jalan Sementara[ ({id})]
 
 **Error umum**
 
@@ -5318,14 +5318,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/temporary-delivery-notes` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `uuid` | ya | ID Customer/Supplier (Party). |
 | `nomorMobil` | body | `string` | tidak |  |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
@@ -5368,14 +5368,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SJS yang dibuat (number, status Open, items).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC/COGS. Hanya dokumen SJS Open; tidak bisa di-invoice.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata/COGS. Hanya dokumen SJS Open; tidak bisa ditagih.
 
-**Teks konfirmasi:** Buat Surat Jalan Sementara untuk pelanggan {partyId} tanggal {date}?
+**Teks konfirmasi:** Buat Surat Jalan Sementara untuk {partyId}[ tanggal {date}]
 
 **Error umum**
 
 - 400: minimal satu item / barang wajib dari master / qty > 0.
-- 400: pelanggan tidak aktif atau bukan Customer.
+- 400: Customer tidak aktif atau bukan Customer.
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 
 **Tool terkait:** [`tdn_link`](#tdn_link), [`do_create`](#do_create)
@@ -5387,7 +5387,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/:id` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5430,14 +5430,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `POST /api/temporary-delivery-notes/:id/link` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID SJS. |
-| `deliveryOrderId` | body | `uuid` | ya | ID Surat Jalan resmi (Submitted, pelanggan sama). |
+| `deliveryOrderId` | body | `uuid` | ya | ID Surat Jalan resmi (Submitted, Customer sama). |
 
 **Contoh pemanggilan**
 
@@ -5458,38 +5458,38 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tautkan SJS <id> ke Surat Jalan resmi 00000000-0000-0000-0000-000000000000?"
+  "confirm": "Tautkan Surat Jalan Sementara (<id>) ke Surat Jalan 00000000-0000-0000-0000-000000000000"
 }
 ```
 
 **Isi hasil:** SJS dengan status Linked.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/DO. SJS.status=Linked, deliveryOrderId & linkedAt terisi.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/DO. SJS.status=Linked, deliveryOrderId & linkedAt terisi.
 
-**Teks konfirmasi:** Tautkan SJS {id} ke Surat Jalan resmi {deliveryOrderId}?
+**Teks konfirmasi:** Tautkan Surat Jalan Sementara[ ({id})] ke Surat Jalan {deliveryOrderId}
 
 **Error umum**
 
 - 400: SJS bukan Open.
-- 400: DO bukan milik pelanggan yang sama / sudah dibatalkan.
+- 400: DO bukan milik Customer yang sama / sudah dibatalkan.
 - 400: DO tidak ditemukan.
 
 **Tool terkait:** [`do_get`](#do_get)
 
 ### tdn_linkable
 
-**Ringkasan:** Daftar SJS berstatus Open milik satu pelanggan yang siap ditautkan ke DO resmi (dipakai di form DO). Mengembalikan array kosong bila partyId kosong.
+**Ringkasan:** Daftar SJS berstatus Open milik satu Customer yang siap ditautkan ke DO resmi (dipakai di form DO). Mengembalikan array kosong bila partyId kosong.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/linkable` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `partyId` | query | `uuid` | ya | ID pelanggan. |
+| `partyId` | query | `uuid` | ya | ID Customer. |
 
 **Contoh pemanggilan**
 
@@ -5518,12 +5518,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### tdn_list
 
-**Ringkasan:** Daftar Surat Jalan Sementara (SJS) dengan paging. SJS adalah dokumen kirim sementara sebelum produksi diinput: tidak menyentuh stok/GL dan nanti ditautkan ke DO resmi.
+**Ringkasan:** Daftar Surat Jalan Sementara (SJS) dengan paging. SJS adalah dokumen kirim sementara sebelum produksi diinput: tidak menyentuh stok/jurnal dan nanti ditautkan ke DO resmi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5532,10 +5532,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
 | `status` | query | enum: `Open`, `Linked`, `Cancelled` | tidak | Open = Terbuka (belum ditautkan DO). |
-| `partyId` | query | `uuid` | tidak | ID pelanggan. |
+| `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor / pelanggan / no. mobil. |
+| `search` | query | `string` | tidak | Cari nomor / Customer / no. mobil. |
 | `sort` | query | `string` | tidak | date \| number \| customer; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -5556,28 +5556,28 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: SJS[], total, page, limit } — number, pelanggan, tanggal, status Open/Linked/Cance>"
+  "data": "<{ data: SJS[], total, page, limit } — number, Customer, tanggal, status Open/Linked/Cancel>"
 }
 ```
 
-**Isi hasil:** { data: SJS[], total, page, limit } — number, pelanggan, tanggal, status Open/Linked/Cancelled.
+**Isi hasil:** { data: SJS[], total, page, limit } — number, Customer, tanggal, status Open/Linked/Cancelled.
 
 **Tool terkait:** [`tdn_summary`](#tdn_summary), [`tdn_linkable`](#tdn_linkable)
 
 ### tdn_summary
 
-**Ringkasan:** Ringkasan pengingat SJS: jumlah SJS Open dan yang umurnya melewati batas hari (default 7).
+**Ringkasan:** Ringkasan pengingat SJS: jumlah SJS Open dan yang umurnya melewati batas hari (bawaan 7).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
 - **Handler:** `GET /api/temporary-delivery-notes/summary` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `days` | query | `number` | tidak | Batas umur (hari) untuk dianggap terlambat; default 7. |
+| `days` | query | `number` | tidak | Batas umur (hari) untuk dianggap terlambat; bawaan 7. |
 
 **Contoh pemanggilan**
 
@@ -5612,7 +5612,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Handler:** `PUT /api/temporary-delivery-notes/:id` (src/routes/temporaryDeliveryNotes.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5620,7 +5620,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID SJS. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pelanggan/vendor (Party). |
+| `partyId` | body | `uuid` | ya | ID Customer/Supplier (Party). |
 | `nomorMobil` | body | `string` | tidak |  |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
@@ -5664,9 +5664,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SJS setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
 
-**Teks konfirmasi:** Ubah Surat Jalan Sementara {id}?
+**Teks konfirmasi:** Ubah Surat Jalan Sementara[ ({id})]
 
 **Error umum**
 

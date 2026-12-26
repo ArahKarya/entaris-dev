@@ -23,14 +23,14 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const CAPABILITY_LABELS: Record<string, string> = {
-  'approval.bypass': 'dokumen tertentu (produksi, faktur pembelian, dll.) langsung diposting tanpa antrian persetujuan',
+  'approval.bypass': 'dokumen tertentu (produksi, Invoice Pembelian, dll.) langsung diposting tanpa antrian persetujuan',
   'approval.decide': 'dapat memutuskan (setuju/tolak) permintaan persetujuan orang lain',
-  'approval.manage_rules': 'dapat mengelola aturan approval (tipe dokumen, nilai minimum, peran penyetuju)',
+  'approval.manage_rules': 'dapat mengelola aturan persetujuan (tipe dokumen, nilai minimum, peran penyetuju)',
   'approval.view_all': 'dapat melihat seluruh antrian persetujuan',
   'deposit.refund': 'boleh me-refund uang muka Customer atau Supplier secara tunai (bersama izin modul Pembayaran)',
   'doc.cancel': 'dapat membatalkan dokumen yang sudah diposting',
   'inventory.negative_stock': 'boleh membuat stok bernilai negatif',
-  'journal.control': 'boleh membuat jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih, aset tetap, akumulasi penyusutan)',
+  'journal.control': 'boleh membuat jurnal manual ke akun kontrol (piutang, utang, persediaan, PPN, utang belum ditagih, aset tetap, akumulasi penyusutan)',
   'period.lock': 'dapat mengunci atau membuka kunci periode bulanan',
   'production.cost_adhoc': 'boleh menambah baris biaya produksi tanpa standar biaya (ad-hoc) dan membuat/mengubah standar biaya',
   'production.hpp_override': 'boleh menetapkan HPP produksi manual atau mengetik harga hasil produksi (paling tinggi sebesar hitungan sistem, wajib alasan)',

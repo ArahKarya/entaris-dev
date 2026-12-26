@@ -22,6 +22,7 @@ import { findHeldRequests, findTwinInTx, runOfWaiting, waitsUntil } from './requ
 import { documentRequestOf, formatHandlerResult, type AgentResult } from './resultFormat';
 import type { PostedFacts } from './postedFacts';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType, approvalIdempotencyKey, CONFIRM_SELF, CONFIRM_SELF_HOURS } from './constants';
+import type { TitleData } from './requestTitle';
 import {
   contentChanged, describeRequest, messageLines, OWN_REQUEST_CONTENT_CHANGED_MESSAGE, REQUEST_CONTENT_CHANGED, REQUEST_CONTENT_CHANGED_MESSAGE, sameContent, type RequestDigest, type RequestSummary,
 } from './requestSummary';
@@ -33,8 +34,10 @@ export interface QueuedToolPayload {
   args: Record<string, unknown>;
   handler: string;
   risk: string;
-  /** Title for people: no word of the agent, no bare id (requestSummary.titleOf). */
+  /** Title for people: no word of the agent, no bare id (requestTitle.ts), in Indonesian. */
   confirm: string;
+  /** What `confirm` is composed of, to say it in the language of the reader; absent on older requests. */
+  title?: TitleData;
   /** What was asked, as the server read it then; absent on requests from before 13.A1a. */
   summary?: RequestSummary;
   /** requestSummary.RequestDigest.fixedContent */
@@ -55,18 +58,8 @@ export interface QueuedToolPayload {
   [HUMAN_ONLY_FIELD]?: AiraSwitchKey;
 }
 
-/** Render confirm_template dengan args (`{id}` → nilai; yang tak ada dibiarkan). */
-export function renderConfirm(tpl: string | undefined, args: Record<string, unknown>): string {
-  if (!tpl) return '';
-  return tpl.replace(/\{(\w+)\}/g, (_m, k: string) => {
-    const v = args[k];
-    if (Array.isArray(v)) return String(v.length);
-    return v === undefined || v === null || typeof v === 'object' ? `{${k}}` : String(v);
-  });
-}
-
 export interface QueueInput {
-  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'confirm_template' | 'params'>;
+  tool: Pick<ToolDef, 'name' | 'handler' | 'risk' | 'confirm_template' | 'confirm_template_en' | 'params'>;
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
@@ -125,7 +118,7 @@ export interface QueuedCall {
 export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
   const now = input.now ?? new Date();
   const digest = await describeRequest(input.tool, input.args, input.actor);
-  const { amount, amountState, contentHash, fixedContent, summary } = digest;
+  const { amount, amountState, contentHash, fixedContent, summary, title } = digest;
   const confirm = summary.judul;
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   // A rule leaves it to a role the requester does not have: their own press would be refused, so that role decides.
@@ -139,6 +132,7 @@ export async function queueToolCall(input: QueueInput): Promise<QueuedCall> {
     toolShape: toolShape(input.tool),
     risk: input.tool.risk,
     confirm,
+    title,
     summary,
     ...(fixedContent ? { fixedContent } : {}),
     actor: { userId: input.actor.id, name: input.actor.fullName, role: input.actor.role, jabatan: input.actor.airaJabatan },

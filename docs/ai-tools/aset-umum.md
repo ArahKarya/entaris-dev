@@ -1,14 +1,14 @@
 # Toolset: Aset & Umum (EAM) (`aset-umum`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 142 tool (read 49, write 69, critical 24)
 
 ## Tujuan
 
-Toolset **aset-umum** mengelola modul EAM (Enterprise Asset Management) / General Affairs (GA): master data EAM (cabang, cost center, kategori aset, tipe dokumen legal, kategori inventaris, lokasi), register aset fisik (kendaraan, gedung, peralatan, dan aset lain), dokumen legal & sertifikat beserta masa berlaku, inventaris sparepart/ATK milik GA, dan Permintaan Barang (MR) sparepart yang lahir dari work order atau berdiri sendiri. Seluruh data EAM terpisah dari modul akuntansi (Persediaan, Aset Tetap, Buku Besar): stok GA tidak menghasilkan jurnal dan tidak memengaruhi HPP/WAC. Bagian kendaraan, gedung & sewa, peralatan & kalibrasi, serta maintenance & work order dijelaskan pada bagian kedua panduan ini.
+Toolset **aset-umum** mengelola modul EAM (Enterprise Asset Management) / General Affairs (GA): master data EAM (cabang, cost center, kategori aset, tipe dokumen legal, kategori inventaris, lokasi), register aset fisik (kendaraan, gedung, peralatan, dan aset lain), dokumen legal & sertifikat beserta masa berlaku, inventaris sparepart/ATK milik GA, dan Permintaan Barang (MR) sparepart yang lahir dari work order atau berdiri sendiri. Seluruh data EAM terpisah dari modul akuntansi (Persediaan, Aset Tetap, Buku Besar): stok GA tidak menghasilkan jurnal dan tidak memengaruhi HPP/HPP rata-rata. Bagian kendaraan, gedung & sewa, peralatan & kalibrasi, serta maintenance & work order dijelaskan pada bagian kedua panduan ini.
 
-Semua tool bergrup `EAM` dan memakai modul RBAC `ga_master`, `ga_assets`, `ga_documents`, `ga_inventory`, dan `ga_material_request` (GET = izin `view`, selain GET = izin `edit`). Modul `ga_*` tidak ada di matriks izin bawaan (`DEFAULT_MATRIX`), sehingga secara bawaan hanya Admin (super-admin) yang lolos sampai Admin memberi izin lewat Pengaturan > Role.
+Semua tool bergrup `EAM` dan memakai modul RBAC `ga_master`, `ga_assets`, `ga_documents`, `ga_inventory`, dan `ga_material_request` (GET = izin `view`, selain GET = izin `edit`). Modul `ga_*` tidak ada di matriks izin bawaan (`DEFAULT_MATRIX`), sehingga secara bawaan hanya Admin (super-admin) yang lolos sampai Admin memberi izin lewat Pengaturan > Peran.
 
 ## ALUR BISNIS
 
@@ -51,14 +51,14 @@ DRAFT/SUBMITTED/APPROVED --cancel--> CANCELLED (final)
 APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 ```
 
-- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
-- Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): vendor, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
+- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diubah (`gmr_update` mengganti seluruh daftar item).
+- Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): Supplier, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
 - `gmr_receive_item` menerima barang: stok GA bertambah di lokasi tujuan (mutasi `IN` referensi `MR_<kode>`), item menjadi `RECEIVED`, dan bila semua item `RECEIVED/CANCELLED` MR otomatis `FULFILLED`. Item MR yang belum tertaut ke item inventaris wajib diberi `inventoryItemId` atau `newItem {sku, categoryId}` (nama & satuan diambil dari MR).
 
 ### Aturan posting / efek
 
-- **Tidak ada jurnal GL** pada seluruh tool bagian ini. Stok GA hidup di tabel sendiri; Persediaan ERP (akun 1.4.0), HPP, dan WAC tidak tersentuh.
-- Satu-satunya jembatan ke keuangan: MR berstatus APPROVED atau FULFILLED yang belum dijurnal muncul di antrian **Tagihan EAM** (jenis `MATERIAL_REQUEST`; nilai = jumlah harga satuan x qty item) pada modul Pengajuan Pembayaran (`/payment-requests/eam`); setelah dibayar/dibukukan status MR menjadi `PAID`. Karena itu isi harga satuan (`gmr_procurement_update`) sebelum MR ditagihkan. Pembukuannya (JOURNAL: DR akun beban / CR Kas-Bank; atau PURCHASE_INVOICE: DR akun beban / CR Hutang Usaha akun AP terpetakan) dikerjakan di sana lewat `services/gaFinance.ts`, bukan di tool-tool ini. Lihat toolset **pengajuan-pembayaran**.
+- **Tidak ada jurnal buku besar** pada seluruh tool bagian ini. Stok GA hidup di tabel sendiri; Persediaan ERP (akun 1.4.0), HPP, dan HPP rata-rata tidak tersentuh.
+- Satu-satunya jembatan ke keuangan: MR berstatus APPROVED atau FULFILLED yang belum dijurnal muncul di antrian **Tagihan EAM** (jenis `MATERIAL_REQUEST`; nilai = jumlah harga satuan x qty item) pada modul Pengajuan Pembayaran (`/payment-requests/eam`); setelah dibayar/dibukukan status MR menjadi `PAID`. Karena itu isi harga satuan (`gmr_procurement_update`) sebelum MR ditagihkan. Pembukuannya (JOURNAL: DR akun beban / CR Kas-Bank; atau PURCHASE_INVOICE: DR akun beban / CR Utang Usaha akun AP terpetakan) dikerjakan di sana lewat `services/gaFinance.ts`, bukan di tool-tool ini. Lihat toolset **pengajuan-pembayaran**.
 - Profil keuangan/penyusutan aset (relasi `fixedAsset` pada aset) dikelola di modul Aset Tetap (toolset **akuntansi**); mendaftarkan aset EAM tidak membuat aset tetap maupun jurnal. `acquisitionCost` pada aset EAM hanya informasi.
 - Mutasi stok GA (`gi_movement_create`, `gi_stock_set`, `gmr_receive_item`) dinaikkan ke risiko `critical` karena memindahkan/menimpa stok fisik dan tidak punya pembatalan (koreksi = mutasi lain).
 
@@ -66,7 +66,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 - Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Keduanya `critical`: lewat AIRA menunggu di Persetujuan pada level Standar, dan langsung dijalankan pada level Langsung.
 - Tidak ada capability `doc.cancel` pada tool bagian ini; `gmr_cancel` dan penghapusan cukup izin `edit` modulnya.
-- Tool tulis lain di toolset ini: di level Standar draf dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
+- Tool tulis lain di toolset ini: di level Standar draft dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
 
 ### Jebakan umum
 
@@ -122,7 +122,7 @@ OPEN ──assign──▶ ASSIGNED ──start──▶ IN_PROGRESS ──compl
 
 | Langkah | Tool | Syarat & efek |
 |---|---|---|
-| Buat | `gm_wo_create` | Status OPEN; pelapor = pemanggil. Tidak ada GL/stok. |
+| Buat | `gm_wo_create` | Status OPEN; pelapor = pemanggil. Tidak ada buku besar/stok. |
 | Tugaskan | `gm_wo_assign` | Dari OPEN/ASSIGNED; mengisi teknisi, prioritas boleh diubah. |
 | Mulai | `gm_wo_start` | Dari ASSIGNED. **Hanya teknisi yang ditugaskan** (Admin pun ditolak 403). |
 | Pakai sparepart | `gm_wo_add_parts` | Selama WO belum CLOSED/CANCELLED. Stok **inventaris GA** berkurang (movement OUT) bila `fromLocationId` diisi. |
@@ -131,17 +131,17 @@ OPEN ──assign──▶ ASSIGNED ──start──▶ IN_PROGRESS ──compl
 | Batal | `gm_wo_cancel` | Hanya sebelum DONE. Part yang sudah dipakai **tidak** dikembalikan ke stok. |
 
 **Efek keuangan/stok**
-- WO tidak pernah membuat jurnal GL. Biaya WO = biaya tenaga kerja + vendor luar + (qty × harga satuan part).
+- WO tidak pernah membuat jurnal buku besar. Biaya WO = biaya tenaga kerja + Supplier luar + (qty × harga satuan part).
 - `gm_wo_add_parts` adalah satu-satunya langkah yang menggerakkan stok (stok GA, bukan stok ERP/Persediaan). Stok boleh menjadi **negatif** — hanya muncul `warning` pada hasil. Modul maintenance tidak punya endpoint untuk mengembalikan part; koreksi stok dilakukan di modul Inventaris GA.
 - Log servis hasil `gm_wo_close` bersumber `WORK_ORDER`: **tidak** masuk antrian Tagihan EAM dan **tidak** bisa dijurnal (mencegah dobel-beban).
 - Pengajuan servis kendaraan yang disetujui (`ga_veh_approve_service`) membuat WO OPEN otomatis (PREVENTIVE untuk oli/tune up/servis berkala, selain itu CORRECTIVE).
 
 **Jadwal preventif** (`gm_schedules`, `gm_schedule_create`, `gm_schedule_update`): interval hari / jam / km + `nextDueAt`. Jadwal tidak membuat WO sendiri di endpoint ini; WO dibuat manual lewat `gm_wo_create` (isi `scheduleId` agar jadwal dimajukan saat WO selesai).
 
-**Daftar WO** (`gm_wo_list`) punya dua mode: tanpa `page` = array polos semua WO (mode lama, dipakai dashboard); dengan `page` = `{data,total,page,limit}` + filter `due`, tanggal lapor, `search`, `sort`. `gm_wo_summary` memberi KPI untuk filter yang sama.
+**Daftar WO** (`gm_wo_list`) punya dua mode: tanpa `page` = array polos semua WO (mode lama, dipakai dasbor); dengan `page` = `{data,total,page,limit}` + filter `due`, tanggal lapor, `search`, `sort`. `gm_wo_summary` memberi KPI untuk filter yang sama.
 
 **Jebakan umum**
-- `start` dan `complete` terikat ke user yang ditugaskan; agen yang bertindak atas nama user lain akan kena 403.
+- `start` dan `complete` terikat ke pengguna yang ditugaskan; agen yang bertindak atas nama pengguna lain akan kena 403.
 - Foto WO (`POST .../photos`) adalah unggahan multipart → masuk denylist; tool hanya menampilkan jumlah foto.
 - `cancel` bukan rollback: biaya part tetap tercatat.
 
@@ -149,9 +149,9 @@ OPEN ──assign──▶ ASSIGNED ──start──▶ IN_PROGRESS ──compl
 
 Modul `ga_vehicle` menyimpan **data teknis (1-1 per aset)** dan banyak **log per kendaraan**: servis, BBM, oli, ban, inspeksi, insiden, pajak/STNK/KIR, asuransi. Semua endpoint per kendaraan memakai `:id` = ID aset kendaraan (`GaAsset.id`), bukan nomor plat.
 
-**Data & driver**
+**Data & sopir**
 - `ga_veh_get` / `ga_veh_update` (upsert; field yang tidak dikirim dikosongkan — kirim data lengkap).
-- `ga_veh_assign_driver` mengisi `GaAsset.picUserId`; `kosongkan: ["picUserId"]` melepas driver.
+- `ga_veh_assign_driver` mengisi `GaAsset.picUserId`; `kosongkan: ["picUserId"]` melepas sopir.
 - Odometer terakhir dimajukan otomatis oleh servis, BBM, dan oli bila nilainya lebih besar.
 
 **Alur servis**
@@ -164,10 +164,10 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 ```
 
 - `ga_veh_add_service` membuat log servis `source=EAM`. **Tanpa** `postJournal` tidak ada jurnal; log berbiaya > 0 muncul di *Pengajuan Pembayaran → Tagihan EAM* (jenis `SERVICE_LOG`) dan hanya Keuangan yang memposting/membayar lewat modul `payment_request`.
-- `postJournal=true` (atau `ga_veh_post_service_journal` belakangan) memposting langsung: **DR 6.7 Beban Pemeliharaan Kendaraan / CR akun Kas terpetakan di Akun Sistem** (akun bisa dipilih; tanpa pemetaan CASH ditolak ACCOUNT_MAPPING_MISSING). Satu log = maksimal satu jurnal. Pembatalan: `ga_veh_cancel_service_journal` (void jurnal).
-- Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` edit (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
+- `postJournal=true` (atau `ga_veh_post_service_journal` belakangan) memposting langsung: **DR 6.7 Beban Pemeliharaan Kendaraan / CR akun Kas terpetakan di Akun Sistem** (akun bisa dipilih; tanpa pemetaan CASH ditolak ACCOUNT_MAPPING_MISSING). Satu log = maksimal satu jurnal. Pembatalan: `ga_veh_cancel_service_journal` (batalkan jurnal).
+- Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` ubah (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
 - Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
-- Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
+- Log `source=IMPORT` (data historis, sudah di buku besar) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
 - Pengajuannya: `ga_veh_create_service_request`, diputus `ga_veh_approve_service` / `ga_veh_reject_service` (alasan wajib), ditarik pengajunya dengan `ga_veh_cancel_service_req`. Log servisnya: `ga_veh_update_service`, `ga_veh_delete_service` (permanen; tagihan EAM yang belum dibayar ikut hilang).
 - Log yang sudah terjurnal/berfaktur tidak bisa dihapus, dan tanggal, biaya, serta deskripsinya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya lewat `eambill_cancel`.
 
@@ -175,20 +175,20 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 
 ```
 Pengajuan pajak (SUBMITTED) ──approve──▶ GaVehicleTax IN_PROCESS ──▶ antrian Tagihan EAM (VEHICLE_TAX)
-                                          └─ dibayar Keuangan: DR 6.41 Beban Pajak & Perizinan Kendaraan / CR Kas-Bank (atau Hutang Usaha, akun AP terpetakan)
+                                          └─ dibayar Keuangan: DR 6.41 Beban Pajak & Perizinan Kendaraan / CR Kas-Bank (atau Utang Usaha, akun AP terpetakan)
 ```
 
 - `ga_veh_create_tax_request` → `ga_veh_approve_tax_request` / `ga_veh_reject_tax_request` / `ga_veh_cancel_tax_request` (cancel hanya oleh pengaju).
 - `ga_veh_add_tax` mencatat langsung record pajak; status `IN_PROCESS` akan masuk antrian Tagihan. Status `PAID` = sudah dibayar & dicatat manual di luar antrian (tidak diposting lagi).
-- `ga_veh_update_tax` mengubah record pajak. Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Pajak `PAID` tanpa jurnal/faktur (dicatat manual di keuangan) dijaga sama, tetapi dikoreksi di keuangan (409 `GA_TAX_PAID_MANUALLY`). Status `IN_PROCESS` juga tidak bisa diubah (409).
+- `ga_veh_update_tax` mengubah record pajak. Record yang sudah terjurnal/berfaktur tidak bisa dihapus (`ga_veh_delete_tax`) dan jenis, tahun, nominal, tanggal bayar, serta statusnya tidak bisa diubah (409 `GA_BILL_POSTED`): batalkan dulu tagihannya di Pengajuan Pembayaran > Tagihan EAM. Pajak `PAID` tanpa jurnal/Invoice (dicatat manual di keuangan) dijaga sama, tetapi dikoreksi di keuangan (409 `GA_TAX_PAID_MANUALLY`). Status `IN_PROCESS` juga tidak bisa diubah (409).
 
-**Log operasional lain** (tanpa efek GL): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, default 30 hari; `ga_veh_delete_inspection` ikut menghapus fotonya). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
+**Log operasional lain** (tanpa efek jurnal): BBM (`ga_veh_*_fuel_log`), oli (`ga_veh_*_oil_log`), ban per posisi (`ga_veh_*_tire`; satu ban ACTIVE per posisi), insiden (`ga_veh_*_incident`), asuransi (`ga_veh_*_insurance`), inspeksi berkala (`ga_veh_add_inspection`; `nextDueDate` otomatis = tanggal + `intervalDays`, bawaan 30 hari; `ga_veh_delete_inspection` ikut menghapus fotonya). Foto inspeksi diunggah/diunduh lewat endpoint biner (denylist); hanya hapus foto (`ga_veh_delete_inspection_photo`) yang tersedia sebagai tool.
 
-**Armada & laporan** (read-only): `ga_veh_fleet` (daftar berhalaman dengan status jatuh tempo per dokumen: `tax`, `stnk`, `kir`, `insurance`, `inspection`), `ga_veh_fleet_summary` (KPI), `ga_veh_fleet_report` & `ga_veh_report` (laporan biaya periode; default 12 bulan terakhir).
+**Armada & laporan** (read-only): `ga_veh_fleet` (daftar berhalaman dengan status jatuh tempo per dokumen: `tax`, `stnk`, `kir`, `insurance`, `inspection`), `ga_veh_fleet_summary` (KPI), `ga_veh_fleet_report` & `ga_veh_report` (laporan biaya periode; bawaan 12 bulan terakhir).
 
 **Jebakan umum**
-- Biaya BBM **tidak** dijurnal dari modul ini; hanya servis dan pajak yang punya jalur ke GL (via antrian Tagihan EAM).
-- Persetujuan pengajuan servis/pajak hanya butuh izin `ga_vehicle` edit — tidak ada capability atau cek atasan di kode; pembayaran tetap dikendalikan izin `payment_request`.
+- Biaya BBM **tidak** dijurnal dari modul ini; hanya servis dan pajak yang punya jalur ke buku besar (via antrian Tagihan EAM).
+- Persetujuan pengajuan servis/pajak hanya butuh izin `ga_vehicle` ubah — tidak ada capability atau cek atasan di kode; pembayaran tetap dikendalikan izin `payment_request`.
 - `ga_veh_fleet_summary`: hitungan pajak, asuransi, biaya servis & BBM tidak ikut disaring `categoryKind/categoryId` (hanya total aset yang disaring).
 
 ### Gedung & Sewa
@@ -202,15 +202,15 @@ Modul `ga_building`: data bangunan (1-1 per aset: jenis KANTOR/GUDANG/PABRIK/RUM
 
 **Jebakan umum**: pakai `ga_bld_end_rental` (bukan hapus) untuk mengakhiri kontrak agar riwayat tidak hilang; `rid` = ID kontrak sewa, `id` = ID aset gedung.
 
-### Equipment & Kalibrasi
+### Peralatan & Kalibrasi
 
 Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, akurasi, kelas, interval kalibrasi) dan **log kalibrasi**.
 
 - `ga_eqp_get` / `ga_eqp_update` (upsert).
-- `ga_eqp_add_calibration` mencatat sertifikat (lembaga, nomor, hasil PASS/FAIL/CONDITIONAL, mode ON_SITE/SHIPPED, `validUntil`) **dan** memperbarui `lastCalibratedAt` serta `nextCalibrationDue` (= `validUntil`) pada data equipment dalam satu transaksi. Yang menentukan adalah log dengan `tanggal` terbaru, bukan log yang terakhir dicatat. Hasil FAIL = **Gagal kalibrasi**: `nextCalibrationDue` kosong dan `ga_eqp_get` mengembalikan `lastCalibrationResult: FAIL` sampai ada kalibrasi baru.
+- `ga_eqp_add_calibration` mencatat sertifikat (lembaga, nomor, hasil PASS/FAIL/CONDITIONAL, mode ON_SITE/SHIPPED, `validUntil`) **dan** memperbarui `lastCalibratedAt` serta `nextCalibrationDue` (= `validUntil`) pada data peralatan dalam satu transaksi. Yang menentukan adalah log dengan `tanggal` terbaru, bukan log yang terakhir dicatat. Hasil FAIL = **Gagal kalibrasi**: `nextCalibrationDue` kosong dan `ga_eqp_get` mengembalikan `lastCalibrationResult: FAIL` sampai ada kalibrasi baru.
 - `ga_eqp_update_calibration` memperbaiki log yang salah dicatat (hanya kolom yang dikirim), lalu menghitung ulang status dari log terbaru.
 - `ga_eqp_delete_calibration` menghapus log lalu mengembalikan status ke log terbaru yang tersisa. `ga_eqp_update` tidak menimpa log yang sama atau lebih baru dari `lastCalibratedAt` yang dikirim.
-- Tidak ada efek GL/stok. `workOrderId` dapat menautkan kalibrasi ke WO pemeliharaan.
+- Tidak ada efek jurnal/stok. `workOrderId` dapat menautkan kalibrasi ke WO pemeliharaan.
 
 ### Istilah
 
@@ -222,7 +222,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Tagihan EAM | Antrian pembayaran di Pengajuan Pembayaran (pajak kendaraan, log servis EAM, MR sparepart) |
 | STNK / KIR | Surat tanda nomor kendaraan / uji berkala kendaraan niaga |
 | SPBU | Stasiun pengisian BBM |
-| Teknisi / PIC | User yang ditugaskan pada WO / driver-penanggung jawab aset |
+| Teknisi / PIC | Pengguna yang ditugaskan pada WO / driver-penanggung jawab aset |
 | Kalibrasi | Peneraan alat ukur oleh lembaga bersertifikat |
 
 ## Daftar tool
@@ -382,7 +382,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `POST /api/ga/assets/bulk/delete` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -408,15 +408,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN [...] aset. Setujui?"
+  "confirm": "Hapus permanen 0 aset"
 }
 ```
 
 **Isi hasil:** Objek {deleted} jumlah id yang diminta dihapus.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; aset, foto (file fisik), dan QR dihapus permanen, juga pajak dan service log yang belum diposting. File foto dihapus setelah baris DB terhapus.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; aset, foto (file fisik), dan QR dihapus permanen, juga pajak dan service log yang belum diposting. File foto dihapus setelah baris DB terhapus.
 
-**Teks konfirmasi:** HAPUS PERMANEN {ids} aset. Setujui?
+**Teks konfirmasi:** Hapus permanen {ids} aset
 
 **Error umum**
 
@@ -432,7 +432,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PATCH /api/ga/assets/bulk/update` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -460,15 +460,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah massal [...] aset dengan data [...]. Setujui?"
+  "confirm": "Ubah 0 aset sekaligus"
 }
 ```
 
 **Isi hasil:** Objek {updated} jumlah aset yang diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah massal {ids} aset dengan data {data}. Setujui?
+**Teks konfirmasi:** Ubah {ids} aset sekaligus
 
 **Error umum**
 
@@ -479,13 +479,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_create
 
-**Ringkasan:** Mendaftarkan aset EAM baru. Bila kode kosong, kode dibuat otomatis dan sebuah QR publik aset ikut dibuat. Tidak membuat aset tetap/penyusutan di GL.
+**Ringkasan:** Mendaftarkan aset EAM baru. Bila kode kosong, kode dibuat otomatis dan sebuah QR publik aset ikut dibuat. Tidak membuat aset tetap/penyusutan di buku besar.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `POST /api/ga/assets` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -496,7 +496,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `categoryId` | body | `string` | ya | ID kategori aset (gam_asset_categories). |
 | `branchId` | body | `string` | ya | ID cabang pemilik aset (gam_branches). |
 | `costCenterId` | body | `string` | tidak | ID cost center (opsional). |
-| `picUserId` | body | `string` | tidak | ID user penanggung jawab (PIC) aset. |
+| `picUserId` | body | `string` | tidak | ID pengguna penanggung jawab (PIC) aset. |
 | `serialNumber` | body | `string` | tidak | Nomor seri/rangka. |
 | `acquisitionDate` | body | `date` | tidak | Tanggal perolehan (YYYY-MM-DD). |
 | `acquisitionCost` | body | `number` | tidak | Nilai perolehan (Rp). Informasi EAM saja; penyusutan ada di modul Aset Tetap. |
@@ -526,15 +526,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Daftarkan aset <name> (kategori <id>, cabang <id>). Setujui?"
+  "confirm": "Daftarkan aset baru di cabang <id>"
 }
 ```
 
 **Isi hasil:** Objek {id, code} aset yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM. Membuat juga satu baris QR aset.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM. Membuat juga satu baris QR aset.
 
-**Teks konfirmasi:** Daftarkan aset {name} (kategori {categoryId}, cabang {branchId}). Setujui?
+**Teks konfirmasi:** Daftarkan aset baru[ di cabang {branchId}]
 
 **Prasyarat**
 
@@ -555,7 +555,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `DELETE /api/ga/assets/:id/photos/:photoId` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -583,15 +583,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus foto <id> dari aset <id>. Setujui?"
+  "confirm": "Hapus foto aset <id>"
 }
 ```
 
 **Isi hasil:** Tanpa isi (204).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; file foto dihapus permanen.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; file foto dihapus permanen.
 
-**Teks konfirmasi:** Hapus foto {photoId} dari aset {id}. Setujui?
+**Teks konfirmasi:** Hapus foto aset {id}
 
 ### ga_asset_get
 
@@ -600,7 +600,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets/:id` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -644,15 +644,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `categoryKind` | query | enum: `vehicle`, `building`, `equipment` | tidak | Pintasan kelompok kategori yang di-resolve server. |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 100, maks 500). |
-| `page` | query | `number` | tidak | Nomor halaman (default 1). |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 100, maks 500). |
+| `page` | query | `number` | tidak | Nomor halaman (bawaan 1). |
 | `sort` | query | `string` | tidak | Urutan: code\|name\|status\|condition\|acquisitionDate\|createdAt; awalan "-" = turun. |
 | `thumb` | query | `string` | tidak | Isi 1 untuk menyertakan foto pertama per aset. |
 | `paginated` | query | `string` | tidak | Isi 1 agar hasil berbentuk {data,total,page,limit}. |
@@ -703,7 +703,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_assets` / `view`)
 - **Handler:** `GET /api/ga/assets/_next-code` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -751,7 +751,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PATCH /api/ga/assets/:id/condition` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -780,15 +780,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Set kondisi aset <id> menjadi GOOD. Setujui?"
+  "confirm": "Ubah kondisi aset <id> menjadi baik"
 }
 ```
 
 **Isi hasil:** Objek {id, condition}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Set kondisi aset {id} menjadi {condition}. Setujui?
+**Teks konfirmasi:** Ubah kondisi aset {id}[ menjadi {condition}]
 
 **Error umum**
 
@@ -803,7 +803,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_assets` / `edit`)
 - **Handler:** `PUT /api/ga/assets/:id` (src/routes/ga/assets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -815,7 +815,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `categoryId` | body | `string` | tidak | ID kategori aset (gam_asset_categories). |
 | `branchId` | body | `string` | tidak | ID cabang pemilik aset (gam_branches). |
 | `costCenterId` | body | `string` | tidak | ID cost center (opsional). |
-| `picUserId` | body | `string` | tidak | ID user penanggung jawab (PIC) aset. |
+| `picUserId` | body | `string` | tidak | ID pengguna penanggung jawab (PIC) aset. |
 | `serialNumber` | body | `string` | tidak | Nomor seri/rangka. |
 | `acquisitionDate` | body | `date` | tidak | Tanggal perolehan (YYYY-MM-DD). |
 | `acquisitionCost` | body | `number` | tidak | Nilai perolehan (Rp). Informasi EAM saja; penyusutan ada di modul Aset Tetap. |
@@ -845,15 +845,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah data aset <id>. Setujui?"
+  "confirm": "Ubah data aset <id>"
 }
 ```
 
 **Isi hasil:** Objek {id} aset yang diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah data aset {id}. Setujui?
+**Teks konfirmasi:** Ubah data aset {id}
 
 **Error umum**
 
@@ -870,7 +870,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `POST /api/ga/building/assets/:id/rentals` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -911,15 +911,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat sewa <arah> gedung <id> dengan <pihak>, Rp 1/<periode>, <tanggalMulai> s/d <tanggalAkhir>. Setujui?"
+  "confirm": "Catat kontrak sewa gedung <id>, Rp 1 per <periode>, <tanggalMulai> sampai <tanggalAkhir>"
 }
 ```
 
 **Isi hasil:** Sewa yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (pencatatan kontrak saja).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (pencatatan kontrak saja).
 
-**Teks konfirmasi:** Catat sewa {arah} gedung {id} dengan {pihak}, Rp {nilaiSewa}/{periode}, {tanggalMulai} s/d {tanggalAkhir}. Setujui?
+**Teks konfirmasi:** Catat kontrak sewa gedung {id}[, Rp {nilaiSewa}][ per {periode}][, {tanggalMulai}][ sampai {tanggalAkhir}]
 
 ### ga_bld_delete_rental
 
@@ -929,7 +929,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `DELETE /api/ga/building/assets/:id/rentals/:rid` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -957,15 +957,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS kontrak sewa <rid> gedung <id>. Setujui?"
+  "confirm": "Hapus kontrak sewa gedung <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** HAPUS kontrak sewa {rid} gedung {id}. Setujui?
+**Teks konfirmasi:** Hapus kontrak sewa gedung {id}
 
 **Tool terkait:** [`ga_bld_end_rental`](#ga_bld_end_rental)
 
@@ -977,7 +977,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PATCH /api/ga/building/assets/:id/rentals/:rid/end` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1005,15 +1005,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Akhiri kontrak sewa <rid> gedung <id>. Setujui?"
+  "confirm": "Akhiri kontrak sewa gedung <id>"
 }
 ```
 
 **Isi hasil:** Sewa dengan status BERAKHIR.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Akhiri kontrak sewa {rid} gedung {id}. Setujui?
+**Teks konfirmasi:** Akhiri kontrak sewa gedung {id}
 
 ### ga_bld_get
 
@@ -1022,7 +1022,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_building` / `view`)
 - **Handler:** `GET /api/ga/building/assets/:id` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1060,7 +1060,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_building` / `view`)
 - **Handler:** `GET /api/ga/building/assets/:id/rentals` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1099,7 +1099,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PUT /api/ga/building/assets/:id` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1107,7 +1107,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset gedung (GaAsset.id). |
 | `jenis` | body | `enum` | ya | KANTOR, GUDANG, PABRIK, RUMAH, MESS, RUKO, LAINNYA. |
-| `ownership` | body | `enum` | tidak | MILIK_SENDIRI, SEWA_MASUK, SEWA_KELUAR, PINJAM_PAKAI (default MILIK_SENDIRI). |
+| `ownership` | body | `enum` | tidak | MILIK_SENDIRI, SEWA_MASUK, SEWA_KELUAR, PINJAM_PAKAI (bawaan MILIK_SENDIRI). |
 | `luasTanah` | body | `number` | tidak |  |
 | `luasBangunan` | body | `number` | tidak |  |
 | `jumlahLantai` | body | `number` | tidak |  |
@@ -1144,15 +1144,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Simpan data bangunan aset <id> (jenis <jenis>). Setujui?"
+  "confirm": "Ubah data gedung <id> (jenis <jenis>)"
 }
 ```
 
 **Isi hasil:** Data bangunan tersimpan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Simpan data bangunan aset {id} (jenis {jenis}). Setujui?
+**Teks konfirmasi:** Ubah data gedung {id}[ (jenis {jenis})]
 
 ### ga_bld_update_rental
 
@@ -1162,7 +1162,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_building` / `edit`)
 - **Handler:** `PATCH /api/ga/building/assets/:id/rentals/:rid` (src/routes/ga/building.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1201,35 +1201,35 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah kontrak sewa <rid> gedung <id>. Setujui?"
+  "confirm": "Ubah kontrak sewa gedung <id>"
 }
 ```
 
 **Isi hasil:** Sewa setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah kontrak sewa {rid} gedung {id}. Setujui?
+**Teks konfirmasi:** Ubah kontrak sewa gedung {id}
 
 ### ga_eqp_add_calibration
 
-**Ringkasan:** Mencatat hasil kalibrasi. Status equipment (lastCalibratedAt, nextCalibrationDue = validUntil) mengikuti log dengan tanggal terbaru, jadi sertifikat lama yang baru dicatat tidak mengubahnya; hasil FAIL = gagal kalibrasi tanpa jatuh tempo berikutnya.
+**Ringkasan:** Mencatat hasil kalibrasi. Status peralatan (lastCalibratedAt, nextCalibrationDue = validUntil) mengikuti log dengan tanggal terbaru, jadi sertifikat lama yang baru dicatat tidak mengubahnya; hasil FAIL = gagal kalibrasi tanpa jatuh tempo berikutnya.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `POST /api/ga/equipment/assets/:id/calibration-logs` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 | `tanggal` | body | `date` | ya | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini). |
 | `lembaga` | body | `string` | ya | Lembaga kalibrasi. |
 | `noSertifikat` | body | `string` | ya | Nomor sertifikat. |
-| `mode` | body | `enum` | tidak | ON_SITE atau SHIPPED (default ON_SITE). |
+| `mode` | body | `enum` | tidak | ON_SITE atau SHIPPED (bawaan ON_SITE). |
 | `biaya` | body | `number` | tidak | Biaya (Rp). |
 | `hasil` | body | `enum` | ya | PASS, FAIL, CONDITIONAL. |
 | `deviasi` | body | `string` | tidak |  |
@@ -1261,30 +1261,30 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat kalibrasi 2026-01-31 oleh <lembaga> (sertifikat <noSertifikat>, hasil <hasil>) untuk equipment <id>. Setujui?"
+  "confirm": "Catat kalibrasi peralatan <id> tanggal 31 Jan 2026, hasil <hasil>"
 }
 ```
 
 **Isi hasil:** Log kalibrasi yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
 
-**Teks konfirmasi:** Catat kalibrasi {tanggal} oleh {lembaga} (sertifikat {noSertifikat}, hasil {hasil}) untuk equipment {id}. Setujui?
+**Teks konfirmasi:** Catat kalibrasi peralatan {id}[ tanggal {tanggal}][, hasil {hasil}]
 
 ### ga_eqp_calibration_logs
 
-**Ringkasan:** Riwayat kalibrasi equipment: lembaga, no. sertifikat, hasil, deviasi, berlaku sampai.
+**Ringkasan:** Riwayat kalibrasi peralatan: lembaga, no. sertifikat, hasil, deviasi, berlaku sampai.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_equipment` / `view`)
 - **Handler:** `GET /api/ga/equipment/assets/:id/calibration-logs` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 
 **Contoh pemanggilan**
 
@@ -1317,13 +1317,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `DELETE /api/ga/equipment/assets/:id/calibration-logs/:lid` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 | `lid` | path | `string` | ya | ID log kalibrasi. |
 
 **Contoh pemanggilan**
@@ -1345,30 +1345,30 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS log kalibrasi <lid> equipment <id>. Setujui?"
+  "confirm": "Hapus catatan kalibrasi peralatan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** HAPUS log kalibrasi {lid} equipment {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan kalibrasi peralatan {id}
 
 ### ga_eqp_get
 
-**Ringkasan:** Data equipment/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya menurut kalibrasi bertanggal terbaru. Null bila belum diisi dan belum ada log.
+**Ringkasan:** Data peralatan/alat ukur (timbangan): kapasitas, satuan, akurasi, kelas, interval & tanggal kalibrasi terakhir/berikutnya menurut kalibrasi bertanggal terbaru. Null bila belum diisi dan belum ada log.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_equipment` / `view`)
 - **Handler:** `GET /api/ga/equipment/assets/:id` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 
 **Contoh pemanggilan**
 
@@ -1395,19 +1395,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_eqp_update
 
-**Ringkasan:** Menyimpan (upsert) data equipment; field yang tidak dikirim dikosongkan. Tanggal kalibrasi tetap mengikuti log terbaru selama lastCalibratedAt tidak lebih baru dari log itu.
+**Ringkasan:** Menyimpan (upsert) data peralatan; field yang tidak dikirim dikosongkan. Tanggal kalibrasi tetap mengikuti log terbaru selama lastCalibratedAt tidak lebih baru dari log itu.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `PUT /api/ga/equipment/assets/:id` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 | `maxCapacity` | body | `number` | tidak |  |
 | `unit` | body | `enum` | tidak | KG, GRAM, TON, LBS. |
 | `accuracy` | body | `number` | tidak |  |
@@ -1435,15 +1435,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Simpan data equipment aset <id>. Setujui?"
+  "confirm": "Ubah data peralatan <id>"
 }
 ```
 
-**Isi hasil:** Data equipment tersimpan.
+**Isi hasil:** Data peralatan tersimpan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Simpan data equipment aset {id}. Setujui?
+**Teks konfirmasi:** Ubah data peralatan {id}
 
 ### ga_eqp_update_calibration
 
@@ -1453,13 +1453,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_equipment` / `edit`)
 - **Handler:** `PATCH /api/ga/equipment/assets/:id/calibration-logs/:lid` (src/routes/ga/equipment.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset equipment (GaAsset.id). |
+| `id` | path | `string` | ya | ID aset peralatan (GaAsset.id). |
 | `lid` | path | `string` | ya | ID log kalibrasi (dari ga_eqp_calibration_logs). |
 | `tanggal` | body | `date` | tidak | Tanggal kalibrasi (YYYY-MM-DD, tanggal kalender yang benar, tidak boleh setelah hari ini). |
 | `lembaga` | body | `string` | tidak | Lembaga kalibrasi. |
@@ -1494,15 +1494,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Perbaiki log kalibrasi <lid> equipment <id>. Setujui?"
+  "confirm": "Ubah catatan kalibrasi peralatan <id>"
 }
 ```
 
 **Isi hasil:** Log kalibrasi setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. GaEquipmentData dibuat bila belum ada; lastCalibratedAt dan nextCalibrationDue mengikuti log bertanggal terbaru.
 
-**Teks konfirmasi:** Perbaiki log kalibrasi {lid} equipment {id}. Setujui?
+**Teks konfirmasi:** Ubah catatan kalibrasi peralatan {id}
 
 **Error umum**
 
@@ -1518,7 +1518,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/fuel-logs` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1555,25 +1555,25 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat BBM 1 liter, total Rp 1, kendaraan <id>, tgl 2026-01-31. Setujui?"
+  "confirm": "Catat BBM kendaraan <id>, 1 liter, Rp 1, tanggal 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** Log BBM yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (biaya BBM tidak otomatis dijurnal dari endpoint ini).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (biaya BBM tidak otomatis dijurnal dari endpoint ini).
 
-**Teks konfirmasi:** Catat BBM {liters} liter, total Rp {totalCost}, kendaraan {id}, tgl {tanggal}. Setujui?
+**Teks konfirmasi:** Catat BBM kendaraan {id}[, {liters} liter][, Rp {totalCost}][, tanggal {tanggal}]
 
 ### ga_veh_add_incident
 
-**Ringkasan:** Melaporkan insiden/kecelakaan kendaraan (default status DILAPORKAN).
+**Ringkasan:** Melaporkan insiden/kecelakaan kendaraan (bawaan status DILAPORKAN).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/incidents` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1611,25 +1611,25 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Laporkan insiden <severity> kendaraan <id>: <description>. Setujui?"
+  "confirm": "Laporkan insiden kendaraan <id> (<severity>)"
 }
 ```
 
 **Isi hasil:** Insiden yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (biaya hanya dicatat).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (biaya hanya dicatat).
 
-**Teks konfirmasi:** Laporkan insiden {severity} kendaraan {id}: {description}. Setujui?
+**Teks konfirmasi:** Laporkan insiden kendaraan {id}[ ({severity})]
 
 ### ga_veh_add_inspection
 
-**Ringkasan:** Mencatat hasil inspeksi berkala kendaraan. nextDueDate dihitung otomatis dari intervalDays (default 30 hari) bila tidak diisi. Foto bukti diunggah terpisah lewat UI.
+**Ringkasan:** Mencatat hasil inspeksi berkala kendaraan. nextDueDate dihitung otomatis dari intervalDays (bawaan 30 hari) bila tidak diisi. Foto bukti diunggah terpisah lewat UI.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/inspections` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1668,15 +1668,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat inspeksi kendaraan <id> tgl 2026-01-31, hasil <overallResult>. Setujui?"
+  "confirm": "Catat inspeksi kendaraan <id> tanggal 31 Jan 2026, hasil <overallResult>"
 }
 ```
 
 **Isi hasil:** Inspeksi yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Catat inspeksi kendaraan {id} tgl {tanggal}, hasil {overallResult}. Setujui?
+**Teks konfirmasi:** Catat inspeksi kendaraan {id}[ tanggal {tanggal}][, hasil {overallResult}]
 
 **Tool terkait:** [`ga_veh_inspection_categories`](#ga_veh_inspection_categories)
 
@@ -1688,7 +1688,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/insurances` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1728,15 +1728,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat polis <type> dari <provider> untuk kendaraan <id>, 2026-01-31 s/d 2026-01-31. Setujui?"
+  "confirm": "Catat polis asuransi kendaraan <id>, 31 Jan 2026 sampai 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** Polis yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (premi hanya dicatat sebagai data, bukan jurnal).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (premi hanya dicatat sebagai data, bukan jurnal).
 
-**Teks konfirmasi:** Catat polis {type} dari {provider} untuk kendaraan {id}, {startDate} s/d {endDate}. Setujui?
+**Teks konfirmasi:** Catat polis asuransi kendaraan {id}[, {startDate}][ sampai {endDate}]
 
 ### ga_veh_add_oil_log
 
@@ -1746,7 +1746,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/oil-logs` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1783,26 +1783,26 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat ganti oli <brand> 1 L pada odometer 1 km, kendaraan <id>. Setujui?"
+  "confirm": "Catat ganti oli kendaraan <id>, 1 liter, odometer 1 km"
 }
 ```
 
 **Isi hasil:** Log oli yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Catat ganti oli {brand} {volume} L pada odometer {odometer} km, kendaraan {id}. Setujui?
+**Teks konfirmasi:** Catat ganti oli kendaraan {id}[, {volume} liter][, odometer {odometer} km]
 
 ### ga_veh_add_service
 
-**Ringkasan:** Mencatat servis kendaraan (source=EAM) dan memajukan odometer terakhir. Default TIDAK membuat jurnal: log berbiaya > 0 masuk antrian Tagihan EAM (Pengajuan Pembayaran) untuk dibayar/diposting Keuangan. Dengan postJournal=true jurnal langsung diposting (tidak disarankan untuk agen).
+**Ringkasan:** Mencatat servis kendaraan (source=EAM) dan memajukan odometer terakhir. Bawaan TIDAK membuat jurnal: log berbiaya > 0 masuk antrian Tagihan EAM (Pengajuan Pembayaran) untuk dibayar/diposting Keuangan. Dengan postJournal=true jurnal langsung diposting (tidak disarankan untuk agen).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `POST /api/ga/vehicle/assets/:id/services` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1840,15 +1840,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat servis <jenisService> kendaraan <id> tgl 2026-01-31, biaya Rp {biaya}, posting jurnal: {postJournal}. Setujui?"
+  "confirm": "Catat servis kendaraan <id> tanggal 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** Log servis yang dibuat (termasuk journalEntry bila postJournal).
 
-**Efek pembukuan/stok:** Default: tidak ada GL (menunggu antrian Tagihan EAM). Bila postJournal=true (butuh izin payment_request edit, dicek sebelum log disimpan): DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR akun berperan CASH di Akun Sistem (default akun CASH pertama atau creditAccountId).
+**Efek pembukuan/stok:** Bawaan: tidak ada buku besar (menunggu antrian Tagihan EAM). Bila postJournal=true (butuh izin payment_request edit, dicek sebelum log disimpan): DR akun beban EXPENSE (bawaan 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR akun berperan CASH di Akun Sistem (bawaan akun CASH pertama atau creditAccountId).
 
-**Teks konfirmasi:** Catat servis {jenisService} kendaraan {id} tgl {tanggal}, biaya Rp {biaya}, posting jurnal: {postJournal}. Setujui?
+**Teks konfirmasi:** Catat servis kendaraan {id}[ tanggal {tanggal}][, biaya Rp {biaya}][, buat jurnal: {postJournal}]
 
 **Error umum**
 
@@ -1870,7 +1870,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/taxes` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1882,7 +1882,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `amount` | body | `number` | tidak | Nominal (Rp). |
 | `paidAt` | body | `string` | tidak | Tanggal bayar bila dicatat manual. |
 | `dueDate` | body | `date` | ya | Jatuh tempo (YYYY-MM-DD). |
-| `status` | body | `enum` | tidak | ACTIVE, EXPIRED, IN_PROCESS (default ACTIVE). |
+| `status` | body | `enum` | tidak | ACTIVE, EXPIRED, IN_PROCESS (bawaan ACTIVE). |
 | `documentId` | body | `string` | tidak | ID dokumen legal terkait (opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `confirmDuplicate` | body | `boolean` | tidak | true hanya setelah pengguna memastikan bahwa ini memang tagihan lain untuk jenis dan tahun yang sama. Jangan diisi sendiri. |
@@ -1908,15 +1908,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat <type> tahun 1 kendaraan <id>, jatuh tempo 2026-01-31, nominal Rp {amount}. Setujui?"
+  "confirm": "Catat pajak kendaraan <id> tahun 1, jatuh tempo 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** Record pajak yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL. Record berstatus IN_PROCESS akan muncul di antrian Tagihan EAM (VEHICLE_TAX).
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar. Record berstatus IN_PROCESS akan muncul di antrian Tagihan EAM (VEHICLE_TAX).
 
-**Teks konfirmasi:** Catat {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, nominal Rp {amount}. Setujui?
+**Teks konfirmasi:** Catat pajak kendaraan {id}[ tahun {periodYear}][, jatuh tempo {dueDate}][, Rp {amount}]
 
 **Error umum**
 
@@ -1932,7 +1932,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/tires` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1947,7 +1947,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `installedAt` | body | `string` | ya | Tanggal pasang. |
 | `installedOdometer` | body | `number` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `status` | body | `enum` | tidak | ACTIVE, ARCHIVED, SPARE (default ACTIVE). |
+| `status` | body | `enum` | tidak | ACTIVE, ARCHIVED, SPARE (bawaan ACTIVE). |
 
 **Contoh pemanggilan**
 
@@ -1971,15 +1971,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat ban <serialNumber> posisi <position> pada kendaraan <id>. Setujui?"
+  "confirm": "Catat ban baru kendaraan <id>, posisi <position>"
 }
 ```
 
 **Isi hasil:** Ban yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Catat ban {serialNumber} posisi {position} pada kendaraan {id}. Setujui?
+**Teks konfirmasi:** Catat ban baru kendaraan {id}[, posisi {position}]
 
 **Error umum**
 
@@ -1992,9 +1992,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
-- **Catatan akses:** Siapa pun dengan izin edit modul ga_vehicle (tidak ada capability approval khusus, tidak ada cek atasan).
+- **Catatan akses:** Siapa pun dengan izin ubah modul ga_vehicle (tidak ada capability persetujuan khusus, tidak ada cek atasan).
 - **Handler:** `PATCH /api/ga/vehicle/service-requests/:id/approve` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2020,19 +2020,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "SETUJUI pengajuan servis <id> dan buat Work Order. Setujui?"
+  "confirm": "Setujui pengajuan servis kendaraan <id> dan buat Work Order"
 }
 ```
 
 **Isi hasil:** {id, status:"APPROVED", workOrderId, workOrderCode}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Membuat WO OPEN. Keputusan persetujuan tidak bisa ditarik.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Membuat WO OPEN. Keputusan persetujuan tidak bisa ditarik.
 
-**Teks konfirmasi:** SETUJUI pengajuan servis {id} dan buat Work Order. Setujui?
+**Teks konfirmasi:** Setujui pengajuan servis kendaraan[ {id}] dan buat Work Order
 
 **Error umum**
 
-- 400: Tidak bisa approve dari status <status>
+- 400: Tidak bisa menyetujui dari status <status>
 
 **Tool terkait:** [`gm_wo_assign`](#gm_wo_assign)
 
@@ -2043,9 +2043,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
-- **Catatan akses:** Siapa pun dengan izin edit modul ga_vehicle; pembayaran/posting tetap butuh izin payment_request edit (fork D).
+- **Catatan akses:** Siapa pun dengan izin ubah modul ga_vehicle; pembayaran/posting tetap butuh izin payment_request edit (fork D).
 - **Handler:** `PATCH /api/ga/vehicle/tax-requests/:id/approve` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2071,36 +2071,36 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "SETUJUI pengajuan pajak <id> (masuk antrian Tagihan EAM). Setujui?"
+  "confirm": "Setujui pengajuan pajak kendaraan <id>. Tagihannya masuk Tagihan EAM"
 }
 ```
 
 **Isi hasil:** {id, status:"APPROVED", taxId}.
 
-**Efek pembukuan/stok:** Tidak ada jurnal langsung. Membuat GaVehicleTax IN_PROCESS → tagihan VEHICLE_TAX; posting nanti: DR 6.41 Beban Pajak & Perizinan Kendaraan / CR Kas-Bank (atau akun Hutang Usaha terpetakan).
+**Efek pembukuan/stok:** Tidak ada jurnal langsung. Membuat GaVehicleTax IN_PROCESS → tagihan VEHICLE_TAX; posting nanti: DR 6.41 Beban Pajak & Perizinan Kendaraan / CR Kas-Bank (atau akun Utang Usaha terpetakan).
 
-**Teks konfirmasi:** SETUJUI pengajuan pajak {id} (masuk antrian Tagihan EAM). Setujui?
+**Teks konfirmasi:** Setujui pengajuan pajak kendaraan[ {id}]. Tagihannya masuk Tagihan EAM
 
 **Error umum**
 
-- 400: Tidak bisa approve dari status <status>
+- 400: Tidak bisa menyetujui dari status <status>
 
 ### ga_veh_assign_driver
 
-**Ringkasan:** Menugaskan atau melepas driver/PIC kendaraan (GaAsset.picUserId). Untuk melepas driver: kosongkan: ["picUserId"].
+**Ringkasan:** Menugaskan atau melepas sopir/PIC kendaraan (GaAsset.picUserId). Untuk melepas sopir: kosongkan: ["picUserId"].
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/driver` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
-| `picUserId` | body | `string` | tidak | ID user driver. |
+| `picUserId` | body | `string` | tidak | ID pengguna sopir. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["picUserId"]`): `picUserId`
 
@@ -2122,15 +2122,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tetapkan driver kendaraan <id> ke user {picUserId}. Setujui?"
+  "confirm": "Tetapkan sopir kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {id, picUserId, picName}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Tetapkan driver kendaraan {id} ke user {picUserId}. Setujui?
+**Teks konfirmasi:** Tetapkan sopir kendaraan {id}[: {picUserId}]
 
 ### ga_veh_cancel_service_journal
 
@@ -2141,7 +2141,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid/journal` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2169,15 +2169,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "BATALKAN jurnal log servis <sid> kendaraan <id>. Setujui?"
+  "confirm": "Batalkan jurnal servis kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {message} nomor jurnal yang dibatalkan.
 
-**Efek pembukuan/stok:** Void jurnal DR beban / CR kas-bank yang pernah diposting (reversal).
+**Efek pembukuan/stok:** Batalkan jurnal DR beban / CR kas-bank yang pernah diposting (reversal).
 
-**Teks konfirmasi:** BATALKAN jurnal log servis {sid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Batalkan jurnal servis kendaraan {id}
 
 **Prasyarat**
 
@@ -2199,9 +2199,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
-- **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk user lain).
+- **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk pengguna lain).
 - **Handler:** `PATCH /api/ga/vehicle/service-requests/:id/cancel` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2227,20 +2227,20 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan pengajuan servis <id>. Setujui?"
+  "confirm": "Batalkan pengajuan servis kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"CANCELLED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Batalkan pengajuan servis {id}. Setujui?
+**Teks konfirmasi:** Batalkan pengajuan servis kendaraan[ {id}]
 
 **Error umum**
 
 - 403: Hanya pengaju yang bisa membatalkan
-- 400: Tidak bisa cancel dari status <status>
+- 400: Tidak bisa membatalkan dari status <status>
 
 ### ga_veh_cancel_tax_request
 
@@ -2249,9 +2249,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
-- **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk user lain).
+- **Catatan akses:** Hanya pengaju pengajuan tersebut (403 untuk pengguna lain).
 - **Handler:** `PATCH /api/ga/vehicle/tax-requests/:id/cancel` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2277,20 +2277,20 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan pengajuan pajak <id>. Setujui?"
+  "confirm": "Batalkan pengajuan pajak kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"CANCELLED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Batalkan pengajuan pajak {id}. Setujui?
+**Teks konfirmasi:** Batalkan pengajuan pajak kendaraan[ {id}]
 
 **Error umum**
 
 - 403: Hanya pengaju yang bisa membatalkan
-- 400: Tidak bisa cancel dari status <status>
+- 400: Tidak bisa membatalkan dari status <status>
 
 ### ga_veh_create_service_request
 
@@ -2300,7 +2300,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/service-requests` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2310,7 +2310,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `jenisService` | body | `enum` | ya | Jenis servis: OLI, TUNE_UP, SERVIS_BERKALA, PERBAIKAN, GANTI_BAN, ELEKTRIKAL, AC, LAINNYA. |
 | `odometer` | body | `number` | tidak | Odometer saat ini. |
 | `deskripsi` | body | `string` | ya | Keluhan/pekerjaan yang diminta. |
-| `urgensi` | body | `enum` | tidak | LOW/MEDIUM/HIGH/URGENT (default MEDIUM). |
+| `urgensi` | body | `enum` | tidak | LOW/MEDIUM/HIGH/URGENT (bawaan MEDIUM). |
 
 **Contoh pemanggilan**
 
@@ -2337,9 +2337,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** {id, status:"SUBMITTED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya pengajuan menunggu persetujuan.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya pengajuan menunggu persetujuan.
 
-**Teks konfirmasi:** Ajukan servis {jenisService} untuk kendaraan {id}: {deskripsi}. Setujui?
+**Teks konfirmasi:** Ajukan servis kendaraan {id}[: {jenisService}]
 
 **Tool terkait:** [`ga_veh_approve_service`](#ga_veh_approve_service)
 
@@ -2351,7 +2351,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `POST /api/ga/vehicle/assets/:id/tax-requests` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2392,9 +2392,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** {id, status:"SUBMITTED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya pengajuan.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya pengajuan.
 
-**Teks konfirmasi:** Ajukan {type} tahun {periodYear} kendaraan {id}, jatuh tempo {dueDate}, estimasi Rp {estimatedAmount}. Setujui?
+**Teks konfirmasi:** Ajukan pajak kendaraan {id}[ tahun {periodYear}][, jatuh tempo {dueDate}][, perkiraan Rp {estimatedAmount}]
 
 **Error umum**
 
@@ -2404,13 +2404,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_fuel_log
 
-**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
+**Ringkasan:** Menghapus satu log pengisian BBM kendaraan (data operasional, tanpa dampak jurnal). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/fuel-logs/:fid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2438,25 +2438,25 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus log BBM <fid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus catatan BBM kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Hapus log BBM {fid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan BBM kendaraan {id}
 
 ### ga_veh_delete_incident
 
-**Ringkasan:** Menghapus catatan insiden kendaraan (data operasional, tanpa dampak GL).
+**Ringkasan:** Menghapus catatan insiden kendaraan (data operasional, tanpa dampak jurnal).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/incidents/:iid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2484,15 +2484,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus insiden <iid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus catatan insiden kendaraan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Hapus insiden {iid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan insiden kendaraan {id}
 
 ### ga_veh_delete_inspection
 
@@ -2502,7 +2502,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2530,15 +2530,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus inspeksi <iid> kendaraan <id> beserta fotonya. Setujui?"
+  "confirm": "Hapus inspeksi kendaraan <id> beserta fotonya"
 }
 ```
 
 **Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Menghapus berkas foto dari disk.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Menghapus berkas foto dari disk.
 
-**Teks konfirmasi:** Hapus inspeksi {iid} kendaraan {id} beserta fotonya. Setujui?
+**Teks konfirmasi:** Hapus inspeksi kendaraan {id} beserta fotonya
 
 ### ga_veh_delete_inspection_photo
 
@@ -2548,7 +2548,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/inspections/:iid/photos/:pid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2578,15 +2578,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus foto <pid> dari inspeksi <iid>. Setujui?"
+  "confirm": "Hapus foto inspeksi kendaraan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Menghapus berkas dari disk.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Menghapus berkas dari disk.
 
-**Teks konfirmasi:** Hapus foto {pid} dari inspeksi {iid}. Setujui?
+**Teks konfirmasi:** Hapus foto inspeksi kendaraan {id}
 
 ### ga_veh_delete_insurance
 
@@ -2596,7 +2596,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/insurances/:iid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2624,25 +2624,25 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS polis <iid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus polis asuransi kendaraan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** HAPUS polis {iid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus polis asuransi kendaraan {id}
 
 ### ga_veh_delete_oil_log
 
-**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak GL). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
+**Ringkasan:** Menghapus satu log penggantian oli kendaraan (data operasional, tanpa dampak jurnal). Bila odometer terakhir kendaraan berasal dari log ini, nilainya turun ke bacaan log tertinggi yang tersisa (tidak di bawah odometer ban terpasang), atau tetap bila tidak ada log lain. Sampaikan nilai lama dan baru dari vehicleOdometer kepada pengguna dan minta diperiksa; bila salah, perbaiki dengan ga_veh_update (kirim semua field).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/oil-logs/:oid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2670,15 +2670,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus log oli <oid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus catatan ganti oli kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Hapus log oli {oid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan ganti oli kendaraan {id}
 
 ### ga_veh_delete_service
 
@@ -2688,7 +2688,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2716,7 +2716,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS log servis <sid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus catatan servis kendaraan <id>"
 }
 ```
 
@@ -2724,7 +2724,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Efek pembukuan/stok:** Tidak ada jurnal. Menghapus data servis dan tagihan EAM terkait yang belum diposting.
 
-**Teks konfirmasi:** HAPUS log servis {sid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan servis kendaraan {id}
 
 **Error umum**
 
@@ -2738,7 +2738,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/taxes/:tid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2766,15 +2766,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS data pajak <tid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus data pajak kendaraan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL. Menghapus record pajak dan tagihannya dari antrian EAM; tagihan yang sudah diposting ditolak.
+**Efek pembukuan/stok:** Tidak ada efek jurnal. Menghapus record pajak dan tagihannya dari antrian EAM; tagihan yang sudah diposting ditolak.
 
-**Teks konfirmasi:** HAPUS data pajak {tid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus data pajak kendaraan {id}
 
 **Prasyarat**
 
@@ -2782,13 +2782,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_delete_tire
 
-**Ringkasan:** Menghapus catatan ban kendaraan (data operasional, tanpa dampak GL/stok).
+**Ringkasan:** Menghapus catatan ban kendaraan (data operasional, tanpa dampak jurnal/stok).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/tires/:tid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2816,38 +2816,38 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus catatan ban <tid> kendaraan <id>. Setujui?"
+  "confirm": "Hapus catatan ban kendaraan <id>"
 }
 ```
 
 **Isi hasil:** HTTP 204 tanpa isi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Hapus catatan ban {tid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Hapus catatan ban kendaraan {id}
 
 ### ga_veh_fleet
 
-**Ringkasan:** Daftar armada berhalaman: identitas kendaraan, driver, odometer, status jatuh tempo pajak/STNK/KIR/asuransi/inspeksi, dan jumlah insiden terbuka.
+**Ringkasan:** Daftar armada berhalaman: identitas kendaraan, sopir, odometer, status jatuh tempo pajak/STNK/KIR/asuransi/inspeksi, dan jumlah insiden terbuka.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `categoryKind` | query | `string` | tidak | Jenis kategori aset (default vehicle). |
+| `categoryKind` | query | `string` | tidak | Jenis kategori aset (bawaan vehicle). |
 | `sort` | query | `string` | tidak | code\|noPlat\|name\|odometer\|nextDue\|status; awalan "-" = menurun. |
 | `id` | query | `string` | tidak | Saring satu aset. |
-| `search` | query | `string` | tidak | Cari kode/nama/plat/merek/driver (alias q). |
+| `search` | query | `string` | tidak | Cari kode/nama/plat/merek/sopir (alias q). |
 | `status` | query | enum: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST` | tidak | Status aset: ACTIVE, IN_REPAIR, RETIRED, LOST. |
 | `due` | query | enum: `overdue`, `dueSoon`, `attention` | tidak | overdue, dueSoon, atau attention (gabungan). |
 | `doc` | query | enum: `tax`, `stnk`, `kir`, `insurance`, `inspection` | tidak | Batasi jenis dokumen: tax, stnk, kir, insurance, inspection. |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Ukuran halaman (maks 200, default 25). |
+| `limit` | query | `number` | tidak | Ukuran halaman (maks 200, bawaan 25). |
 
 **Contoh pemanggilan**
 
@@ -2886,14 +2886,14 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet-report` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan sampai akhir bulan ini). |
-| `to` | query | `date` | tidak | Tanggal akhir (default akhir bulan ini). |
+| `from` | query | `date` | tidak | Tanggal awal (bawaan 12 bulan sampai akhir bulan ini). |
+| `to` | query | `date` | tidak | Tanggal akhir (bawaan akhir bulan ini). |
 | `categoryId` | query | `string` | tidak | Saring satu kategori aset. |
 
 **Contoh pemanggilan**
@@ -2927,7 +2927,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/fleet-summary` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2966,12 +2966,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_fuel_logs
 
-**Ringkasan:** Riwayat pengisian BBM kendaraan (terbaru dulu): liter, harga, total biaya, SPBU, driver, odometer.
+**Ringkasan:** Riwayat pengisian BBM kendaraan (terbaru dulu): liter, harga, total biaya, SPBU, sopir, odometer.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/fuel-logs` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3009,7 +3009,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3047,7 +3047,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/incidents` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3085,7 +3085,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/inspection-categories` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -3117,7 +3117,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/inspection-checkpoints` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -3149,7 +3149,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/inspections` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3187,7 +3187,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/insurances` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3225,7 +3225,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/oil-logs` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3265,7 +3265,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `POST /api/ga/vehicle/assets/:id/services/:sid/journal` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3273,7 +3273,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
 | `sid` | path | `string` | ya | ID log servis. |
-| `accountId` | body | `string` | tidak | Akun beban EXPENSE (debit); default 6.7. |
+| `accountId` | body | `string` | tidak | Akun beban EXPENSE (debit); bawaan 6.7. |
 | `creditAccountId` | body | `string` | tidak | Akun kas/bank berperan CASH di Akun Sistem (kredit); bila kosong dipakai akun CASH terpetakan. |
 
 **Contoh pemanggilan**
@@ -3295,15 +3295,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Posting jurnal biaya servis <sid> kendaraan <id>. Setujui?"
+  "confirm": "Posting jurnal biaya servis kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {message, journalEntry} — nomor jurnal yang dibuat.
 
-**Efek pembukuan/stok:** DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan) / CR akun berperan CASH di Akun Sistem (default akun CASH terpetakan) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.
+**Efek pembukuan/stok:** DR akun beban EXPENSE (bawaan 6.7 Beban Pemeliharaan Kendaraan) / CR akun berperan CASH di Akun Sistem (bawaan akun CASH terpetakan) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.
 
-**Teks konfirmasi:** Posting jurnal biaya servis {sid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Posting jurnal biaya servis kendaraan {id}
 
 **Error umum**
 
@@ -3327,7 +3327,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/service-requests/:id/reject` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3355,19 +3355,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "TOLAK pengajuan servis <id>. Alasan: <reason>. Setujui?"
+  "confirm": "Tolak pengajuan servis kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"REJECTED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** TOLAK pengajuan servis {id}. Alasan: {reason}. Setujui?
+**Teks konfirmasi:** Tolak pengajuan servis kendaraan[ {id}]
 
 **Error umum**
 
-- 400: Tidak bisa reject dari status <status>
+- 400: Tidak bisa menolak dari status <status>
 
 ### ga_veh_reject_tax_request
 
@@ -3377,7 +3377,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/tax-requests/:id/reject` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3405,19 +3405,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "TOLAK pengajuan pajak <id>. Alasan: <reason>. Setujui?"
+  "confirm": "Tolak pengajuan pajak kendaraan <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"REJECTED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** TOLAK pengajuan pajak {id}. Alasan: {reason}. Setujui?
+**Teks konfirmasi:** Tolak pengajuan pajak kendaraan[ {id}]
 
 **Error umum**
 
-- 400: Tidak bisa reject dari status <status>
+- 400: Tidak bisa menolak dari status <status>
 
 ### ga_veh_report
 
@@ -3426,14 +3426,14 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/report` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
-| `from` | query | `date` | tidak | Tanggal awal (default 12 bulan terakhir). |
+| `from` | query | `date` | tidak | Tanggal awal (bawaan 12 bulan terakhir). |
 | `to` | query | `date` | tidak | Tanggal akhir. |
 
 **Contoh pemanggilan**
@@ -3470,7 +3470,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/service-requests/:id` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3512,7 +3512,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/service-requests` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3553,7 +3553,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/services` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3593,7 +3593,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/tax-requests/:id` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3635,7 +3635,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/tax-requests` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3676,7 +3676,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/taxes` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3714,7 +3714,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_vehicle` / `view`)
 - **Handler:** `GET /api/ga/vehicle/assets/:id/tires` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3753,7 +3753,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PUT /api/ga/vehicle/assets/:id` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3791,15 +3791,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Simpan data kendaraan aset <id> (plat {noPlat}). Setujui?"
+  "confirm": "Ubah data kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Data kendaraan tersimpan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Simpan data kendaraan aset {id} (plat {noPlat}). Setujui?
+**Teks konfirmasi:** Ubah data kendaraan {id}
 
 **Error umum**
 
@@ -3815,7 +3815,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/incidents/:iid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3854,15 +3854,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah insiden <iid> kendaraan <id>. Setujui?"
+  "confirm": "Ubah catatan insiden kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Insiden setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah insiden {iid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Ubah catatan insiden kendaraan {id}
 
 ### ga_veh_update_insurance
 
@@ -3872,7 +3872,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/insurances/:iid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3912,15 +3912,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah polis <iid> kendaraan <id>. Setujui?"
+  "confirm": "Ubah polis asuransi kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Polis setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah polis {iid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Ubah polis asuransi kendaraan {id}
 
 ### ga_veh_update_service
 
@@ -3930,7 +3930,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/services/:sid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -3966,15 +3966,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah log servis <sid> kendaraan <id>. Setujui?"
+  "confirm": "Ubah catatan servis kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Log servis setelah diubah, ditambah {vehicleOdometer: {before, after} | null, message}: null bila odometer kendaraan tidak berasal dari catatan ini.
 
-**Efek pembukuan/stok:** Tidak ada efek GL. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.
+**Efek pembukuan/stok:** Tidak ada efek jurnal. Mengubah biaya mengubah nilai tagihan di antrian Tagihan EAM bila belum diposting.
 
-**Teks konfirmasi:** Ubah log servis {sid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Ubah catatan servis kendaraan {id}
 
 **Error umum**
 
@@ -3988,7 +3988,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/taxes/:tid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4027,15 +4027,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah data pajak <tid> kendaraan <id>. Setujui?"
+  "confirm": "Ubah data pajak kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Record pajak setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL. Mengubah nominal memengaruhi tagihan di antrian EAM bila belum diposting.
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar. Mengubah nominal memengaruhi tagihan di antrian EAM bila belum diposting.
 
-**Teks konfirmasi:** Ubah data pajak {tid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Ubah data pajak kendaraan {id}
 
 **Error umum**
 
@@ -4050,7 +4050,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
 - **Handler:** `PATCH /api/ga/vehicle/assets/:id/tires/:tid` (src/routes/ga/vehicle.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4089,15 +4089,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah ban <tid> kendaraan <id>. Setujui?"
+  "confirm": "Ubah catatan ban kendaraan <id>"
 }
 ```
 
 **Isi hasil:** Ban setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah ban {tid} kendaraan {id}. Setujui?
+**Teks konfirmasi:** Ubah catatan ban kendaraan {id}
 
 **Error umum**
 
@@ -4105,13 +4105,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_asset_cat_create
 
-**Ringkasan:** Membuat kategori aset baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat kategori aset baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/asset-categories` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4142,15 +4142,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat kategori aset baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat kategori aset baru <code>"
 }
 ```
 
 **Isi hasil:** Objek kategori aset yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat kategori aset baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat kategori aset baru[ {code}]
 
 **Error umum**
 
@@ -4167,7 +4167,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/asset-categories/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4193,15 +4193,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN kategori aset <id>. Setujui?"
+  "confirm": "Hapus permanen kategori aset <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN kategori aset {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen kategori aset {id}
 
 **Error umum**
 
@@ -4217,7 +4217,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/asset-categories/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4248,15 +4248,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah kategori aset <id>. Setujui?"
+  "confirm": "Ubah kategori aset <id>"
 }
 ```
 
 **Isi hasil:** Objek kategori aset setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah kategori aset {id}. Setujui?
+**Teks konfirmasi:** Ubah kategori aset {id}
 
 **Error umum**
 
@@ -4271,7 +4271,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/asset-categories` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -4300,13 +4300,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_branch_create
 
-**Ringkasan:** Membuat cabang baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat cabang baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/branches` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4336,15 +4336,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat cabang baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat cabang baru <code>"
 }
 ```
 
 **Isi hasil:** Objek cabang yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat cabang baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat cabang baru[ {code}]
 
 **Error umum**
 
@@ -4361,7 +4361,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/branches/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4387,15 +4387,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN cabang <id>. Setujui?"
+  "confirm": "Hapus permanen cabang <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN cabang {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen cabang {id}
 
 **Error umum**
 
@@ -4411,7 +4411,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/branches/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4443,15 +4443,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah cabang <id>. Setujui?"
+  "confirm": "Ubah cabang <id>"
 }
 ```
 
 **Isi hasil:** Objek cabang setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah cabang {id}. Setujui?
+**Teks konfirmasi:** Ubah cabang {id}
 
 **Error umum**
 
@@ -4466,7 +4466,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/branches` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -4501,7 +4501,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/cost-centers/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4527,15 +4527,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN cost center <id>. Setujui?"
+  "confirm": "Hapus permanen Cost Center <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN cost center {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen Cost Center {id}
 
 **Error umum**
 
@@ -4551,7 +4551,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/cost-centers/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4581,15 +4581,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah cost center <id>. Setujui?"
+  "confirm": "Ubah Cost Center <id>"
 }
 ```
 
 **Isi hasil:** Objek cost center setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah cost center {id}. Setujui?
+**Teks konfirmasi:** Ubah Cost Center {id}
 
 **Error umum**
 
@@ -4599,13 +4599,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_cost_center_create
 
-**Ringkasan:** Membuat cost center baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat cost center baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/cost-centers` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4636,15 +4636,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat cost center baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat Cost Center baru <code>"
 }
 ```
 
 **Isi hasil:** Objek cost center yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat cost center baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat Cost Center baru[ {code}]
 
 **Error umum**
 
@@ -4660,7 +4660,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/cost-centers` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -4689,13 +4689,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_doctype_create
 
-**Ringkasan:** Membuat tipe dokumen legal baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat tipe dokumen legal baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/document-types` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4726,15 +4726,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat tipe dokumen legal baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat jenis dokumen baru <code>"
 }
 ```
 
 **Isi hasil:** Objek tipe dokumen legal yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat tipe dokumen legal baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat jenis dokumen baru[ {code}]
 
 **Error umum**
 
@@ -4751,7 +4751,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/document-types/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4777,15 +4777,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN tipe dokumen legal <id>. Setujui?"
+  "confirm": "Hapus permanen jenis dokumen <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN tipe dokumen legal {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen jenis dokumen {id}
 
 **Error umum**
 
@@ -4801,7 +4801,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/document-types/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4834,15 +4834,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah tipe dokumen legal <id>. Setujui?"
+  "confirm": "Ubah jenis dokumen <id>"
 }
 ```
 
 **Isi hasil:** Objek tipe dokumen legal setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah tipe dokumen legal {id}. Setujui?
+**Teks konfirmasi:** Ubah jenis dokumen {id}
 
 **Error umum**
 
@@ -4857,7 +4857,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/document-types` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -4886,13 +4886,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_invcat_create
 
-**Ringkasan:** Membuat kategori inventaris GA baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat kategori inventaris GA baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/inventory-categories` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4922,15 +4922,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat kategori inventaris GA baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat kategori inventaris baru <code>"
 }
 ```
 
 **Isi hasil:** Objek kategori inventaris GA yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat kategori inventaris GA baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat kategori inventaris baru[ {code}]
 
 **Error umum**
 
@@ -4947,7 +4947,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/inventory-categories/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -4973,15 +4973,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN kategori inventaris GA <id>. Setujui?"
+  "confirm": "Hapus permanen kategori inventaris <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN kategori inventaris GA {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen kategori inventaris {id}
 
 **Error umum**
 
@@ -4997,7 +4997,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/inventory-categories/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5026,15 +5026,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah kategori inventaris GA <id>. Setujui?"
+  "confirm": "Ubah kategori inventaris <id>"
 }
 ```
 
 **Isi hasil:** Objek kategori inventaris GA setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah kategori inventaris GA {id}. Setujui?
+**Teks konfirmasi:** Ubah kategori inventaris {id}
 
 **Error umum**
 
@@ -5049,7 +5049,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/inventory-categories` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -5078,13 +5078,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gam_location_create
 
-**Ringkasan:** Membuat lokasi gudang EAM baru di master EAM. Kode harus unik; tidak berdampak ke GL maupun stok.
+**Ringkasan:** Membuat lokasi gudang EAM baru di master EAM. Kode harus unik; tidak berdampak ke buku besar maupun stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `POST /api/ga/master/locations` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5114,15 +5114,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat lokasi gudang EAM baru kode <code> - <name>. Setujui?"
+  "confirm": "Buat lokasi inventaris baru <code>"
 }
 ```
 
 **Isi hasil:** Objek lokasi gudang EAM yang dibuat (termasuk id).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Buat lokasi gudang EAM baru kode {code} - {name}. Setujui?
+**Teks konfirmasi:** Buat lokasi inventaris baru[ {code}]
 
 **Error umum**
 
@@ -5139,7 +5139,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `DELETE /api/ga/master/locations/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5165,15 +5165,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN lokasi gudang EAM <id>. Setujui?"
+  "confirm": "Hapus permanen lokasi inventaris <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; baris master dihapus permanen (tidak bisa dibatalkan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; baris master dihapus permanen (tidak bisa dibatalkan).
 
-**Teks konfirmasi:** HAPUS PERMANEN lokasi gudang EAM {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen lokasi inventaris {id}
 
 **Error umum**
 
@@ -5189,7 +5189,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_master` / `edit`)
 - **Handler:** `PUT /api/ga/master/locations/:id` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5218,15 +5218,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah lokasi gudang EAM <id>. Setujui?"
+  "confirm": "Ubah lokasi inventaris <id>"
 }
 ```
 
 **Isi hasil:** Objek lokasi gudang EAM setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah lokasi gudang EAM {id}. Setujui?
+**Teks konfirmasi:** Ubah lokasi inventaris {id}
 
 **Error umum**
 
@@ -5241,7 +5241,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_master` / `view`)
 - **Handler:** `GET /api/ga/master/locations` (src/routes/ga/master.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -5276,7 +5276,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `POST /api/ga/documents` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5312,15 +5312,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat dokumen <title> (tipe <id>), kedaluwarsa {expiryDate}. Setujui?"
+  "confirm": "Catat dokumen baru"
 }
 ```
 
 **Isi hasil:** Objek {id, code} dokumen yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Catat dokumen {title} (tipe {typeId}), kedaluwarsa {expiryDate}. Setujui?
+**Teks konfirmasi:** Catat dokumen baru[, berlaku sampai {expiryDate}]
 
 **Prasyarat**
 
@@ -5341,7 +5341,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `DELETE /api/ga/documents/:id` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5367,15 +5367,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN dokumen <id>. Setujui?"
+  "confirm": "Hapus permanen dokumen <id>"
 }
 ```
 
 **Isi hasil:** Pesan konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; dokumen dan seluruh riwayat versi dihapus permanen.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; dokumen dan seluruh riwayat versi dihapus permanen.
 
-**Teks konfirmasi:** HAPUS PERMANEN dokumen {id}. Setujui?
+**Teks konfirmasi:** Hapus permanen dokumen {id}
 
 **Error umum**
 
@@ -5388,7 +5388,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents/:id` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5432,7 +5432,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5445,7 +5445,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `q` | query | `string` | tidak | Cari kode/judul (mode lama). |
 | `expiringDays` | query | `number` | tidak | Jendela hari ke depan untuk expiringSoon (mode lama). |
 | `expiringSoon` | query | `string` | tidak | Isi true: hanya dokumen yang segera kedaluwarsa (mode lama). |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 25, maks 200). |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 25, maks 200). |
 | `expiry` | query | enum: `expired`, `expiring`, `valid` | tidak | Filter keadaan kedaluwarsa (mode berhalaman). |
 | `search` | query | `string` | tidak | Pencarian teks (mode berhalaman). |
 | `sort` | query | `string` | tidak | Urutan: expiryDate\|code\|title\|effectiveDate; awalan "-" = turun. |
@@ -5487,7 +5487,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_documents` / `view`)
 - **Handler:** `GET /api/ga/documents/summary` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5533,7 +5533,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_documents` / `edit`)
 - **Handler:** `PUT /api/ga/documents/:id` (src/routes/ga/documents.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5571,15 +5571,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah dokumen <id>. Setujui?"
+  "confirm": "Ubah dokumen <id>"
 }
 ```
 
 **Isi hasil:** Objek {id} dokumen yang diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok akuntansi; hanya mengubah data master EAM.
 
-**Teks konfirmasi:** Ubah dokumen {id}. Setujui?
+**Teks konfirmasi:** Ubah dokumen {id}
 
 **Error umum**
 
@@ -5589,12 +5589,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gi_dashboard
 
-**Ringkasan:** Ringkasan dashboard inventaris GA: jumlah item, stok rendah/habis, stok per lokasi/kategori, dan mutasi 30 hari terakhir. Dihitung langsung dari stok dan mutasi.
+**Ringkasan:** Ringkasan dasbor inventaris GA: jumlah item, stok rendah/habis, stok per lokasi/kategori, dan mutasi 30 hari terakhir. Dihitung langsung dari stok dan mutasi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/dashboard` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -5623,18 +5623,18 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gi_export
 
-**Ringkasan:** Ekspor CSV (titik koma, BOM UTF-8) daftar item (type=items, default) atau 5000 mutasi terakhir (type=movements). Dikembalikan sebagai teks CSV.
+**Ringkasan:** Ekspor CSV (titik koma, BOM UTF-8) daftar item (type=items, bawaan) atau 5000 mutasi terakhir (type=movements). Dikembalikan sebagai teks CSV.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/export` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `type` | query | enum: `items`, `movements` | tidak | Jenis ekspor; default items. |
+| `type` | query | enum: `items`, `movements` | tidak | Jenis ekspor; bawaan items. |
 
 **Contoh pemanggilan**
 
@@ -5669,7 +5669,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/items` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5679,8 +5679,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `name` | body | `string` | ya | Nama barang. |
 | `categoryId` | body | `string` | ya | ID kategori inventaris GA. |
 | `uom` | body | `string` | ya | Satuan (pcs, liter, dll). |
-| `minStock` | body | `number` | tidak | Batas stok minimum untuk peringatan stok rendah (default 0). |
-| `isActive` | body | `boolean` | tidak | Status aktif (default true). |
+| `minStock` | body | `number` | tidak | Batas stok minimum untuk peringatan stok rendah (bawaan 0). |
+| `isActive` | body | `boolean` | tidak | Status aktif (bawaan true). |
 
 **Contoh pemanggilan**
 
@@ -5703,15 +5703,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat item inventaris <sku> - <name> (<uom>). Setujui?"
+  "confirm": "Buat barang inventaris baru <sku>"
 }
 ```
 
 **Isi hasil:** Objek {id}.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL (stok GA terpisah dari Persediaan akuntansi); tidak mengubah stok (stok awal 0).
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar (stok GA terpisah dari Persediaan akuntansi); tidak mengubah stok (stok awal 0).
 
-**Teks konfirmasi:** Buat item inventaris {sku} - {name} ({uom}). Setujui?
+**Teks konfirmasi:** Buat barang inventaris baru[ {sku}]
 
 **Error umum**
 
@@ -5726,7 +5726,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items/:id` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5771,7 +5771,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `DELETE /api/ga/inventory/items/:id/image` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5797,15 +5797,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus gambar item <id>. Setujui?"
+  "confirm": "Hapus gambar barang inventaris <id>"
 }
 ```
 
 **Isi hasil:** Tanpa isi (204).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; file gambar dihapus.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; file gambar dihapus.
 
-**Teks konfirmasi:** Hapus gambar item {id}. Setujui?
+**Teks konfirmasi:** Hapus gambar barang inventaris {id}
 
 **Error umum**
 
@@ -5819,7 +5819,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `PUT /api/ga/inventory/items/:id` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5851,15 +5851,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah item inventaris <id>. Setujui?"
+  "confirm": "Ubah barang inventaris <id>"
 }
 ```
 
 **Isi hasil:** Objek {id}.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL (stok GA terpisah dari Persediaan akuntansi); tidak mengubah stok.
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar (stok GA terpisah dari Persediaan akuntansi); tidak mengubah stok.
 
-**Teks konfirmasi:** Ubah item inventaris {id}. Setujui?
+**Teks konfirmasi:** Ubah barang inventaris {id}
 
 **Error umum**
 
@@ -5872,7 +5872,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5881,8 +5881,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `paginated` | query | `string` | tidak | Isi 1 untuk mode berhalaman. |
 | `categoryId` | query | `string` | tidak | Filter kategori inventaris. |
 | `q` | query | `string` | tidak | Cari SKU/nama. |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 200, maks 500). |
-| `page` | query | `number` | tidak | Halaman (default 1). |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 200, maks 500). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
 | `search` | query | `string` | tidak | Cari SKU/nama (mode berhalaman; sama dengan q). |
 | `locationId` | query | `string` | tidak | Hanya item yang punya stok di lokasi ini (mode berhalaman). |
 | `isActive` | query | enum: `true`, `false` | tidak | Filter status aktif (mode berhalaman). |
@@ -5926,7 +5926,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/items/summary` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -5971,7 +5971,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/low-stock` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -6006,7 +6006,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/movements` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6040,15 +6040,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat mutasi IN 1 untuk item <id> (asal {fromLocationId}, tujuan {toLocationId}). Setujui?"
+  "confirm": "Catat mutasi inventaris: masuk 1"
 }
 ```
 
 **Isi hasil:** Objek {id} mutasi yang dicatat.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL (stok GA terpisah dari Persediaan akuntansi); mengubah stok GA per lokasi (GaStockByLocation) dan menulis log mutasi; tidak menyentuh stok/HPP/WAC Persediaan ERP.
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar (stok GA terpisah dari Persediaan akuntansi); mengubah stok GA per lokasi (GaStockByLocation) dan menulis log mutasi; tidak menyentuh stok/HPP/HPP Rata-rata Persediaan ERP.
 
-**Teks konfirmasi:** Catat mutasi {type} {quantity} untuk item {itemId} (asal {fromLocationId}, tujuan {toLocationId}). Setujui?
+**Teks konfirmasi:** Catat mutasi inventaris[: {type}][ {quantity}][, dari {fromLocationId}][, ke {toLocationId}]
 
 **Prasyarat**
 
@@ -6069,7 +6069,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_inventory` / `view`)
 - **Handler:** `GET /api/ga/inventory/movements` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6078,7 +6078,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `page` | query | `number` | tidak | Aktifkan mode berhalaman; nomor halaman. |
 | `itemId` | query | `string` | tidak | Filter item. |
 | `type` | query | enum: `IN`, `OUT`, `TRANSFER`, `ADJUSTMENT` | tidak | Jenis mutasi. |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 25, maks 200). |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 25, maks 200). |
 | `locationId` | query | `string` | tidak | Lokasi di sisi asal atau tujuan (mode berhalaman). |
 | `startDate` | query | `date` | tidak | Mulai tanggal (YYYY-MM-DD, mode berhalaman). |
 | `endDate` | query | `date` | tidak | Sampai tanggal (YYYY-MM-DD, mode berhalaman). |
@@ -6123,7 +6123,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_inventory` / `edit`)
 - **Handler:** `POST /api/ga/inventory/stock-set` (src/routes/ga/inventory.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6132,7 +6132,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `itemId` | body | `string` | ya | ID item inventaris GA. |
 | `locationId` | body | `string` | ya | ID lokasi. |
 | `quantity` | body | `number` | ya | Stok hasil hitung fisik (>= 0). |
-| `notes` | body | `string` | tidak | Catatan opname; default "Opname: sebelum -> sesudah". |
+| `notes` | body | `string` | tidak | Catatan opname; bawaan "Opname: sebelum -> sesudah". |
 
 **Contoh pemanggilan**
 
@@ -6154,15 +6154,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Set stok item <id> di lokasi <id> menjadi 1. Setujui?"
+  "confirm": "Ubah stok satu barang inventaris di <id> menjadi 1"
 }
 ```
 
 **Isi hasil:** Objek {changed, delta, before, after}.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL (stok GA terpisah dari Persediaan akuntansi); menimpa stok GA item di lokasi tersebut dan mencatat satu mutasi ADJUSTMENT sebesar selisih.
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar (stok GA terpisah dari Persediaan akuntansi); menimpa stok GA item di lokasi tersebut dan mencatat satu mutasi ADJUSTMENT sebesar selisih.
 
-**Teks konfirmasi:** Set stok item {itemId} di lokasi {locationId} menjadi {quantity}. Setujui?
+**Teks konfirmasi:** Ubah stok satu barang inventaris[ di {locationId}][ menjadi {quantity}]
 
 **Tool terkait:** [`gi_movement_create`](#gi_movement_create), [`gi_item_get`](#gi_item_get)
 
@@ -6174,7 +6174,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/schedules` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6207,15 +6207,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat jadwal maintenance aset <id>, jatuh tempo pertama <nextDueAt>. Setujui?"
+  "confirm": "Buat jadwal maintenance aset <id>, pertama kali <nextDueAt>"
 }
 ```
 
 **Isi hasil:** Jadwal baru (id, assetId, interval, nextDueAt).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya membuat jadwal; WO preventif dibuat manual lewat gm_wo_create.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya membuat jadwal; WO preventif dibuat manual lewat gm_wo_create.
 
-**Teks konfirmasi:** Buat jadwal maintenance aset {assetId}, jatuh tempo pertama {nextDueAt}. Setujui?
+**Teks konfirmasi:** Buat jadwal maintenance aset {assetId}[, pertama kali {nextDueAt}]
 
 **Error umum**
 
@@ -6231,7 +6231,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PUT /api/ga/maintenance/schedules/:id` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6265,15 +6265,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah jadwal maintenance <id>. Setujui?"
+  "confirm": "Ubah jadwal maintenance <id>"
 }
 ```
 
 **Isi hasil:** Jadwal setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah jadwal maintenance {id}. Setujui?
+**Teks konfirmasi:** Ubah jadwal maintenance[ {id}]
 
 **Tool terkait:** [`gm_schedules`](#gm_schedules)
 
@@ -6284,7 +6284,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/schedules` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6327,7 +6327,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/work-orders/:id/parts` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6360,15 +6360,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Pakai 1 unit item <id> (Rp 1/unit) pada Work Order <id>. Stok GA berkurang. Setujui?"
+  "confirm": "Pakai 1 suku cadang di Work Order <id>, Rp 1 per satuan. Stok inventaris berkurang"
 }
 ```
 
 **Isi hasil:** {id, warning|null} — warning berisi pesan stok tidak cukup.
 
-**Efek pembukuan/stok:** Stok inventaris GA (bukan stok ERP/GL): GaStockByLocation berkurang dan GaInventoryMovement OUT dibuat. Tidak ada jurnal GL. Tidak ada endpoint pengembalian part.
+**Efek pembukuan/stok:** Stok inventaris GA (bukan stok ERP/buku besar): GaStockByLocation berkurang dan GaInventoryMovement OUT dibuat. Tidak ada jurnal buku besar. Tidak ada endpoint pengembalian part.
 
-**Teks konfirmasi:** Pakai {quantity} unit item {inventoryItemId} (Rp {unitCost}/unit) pada Work Order {id}. Stok GA berkurang. Setujui?
+**Teks konfirmasi:** Pakai[ {quantity}] suku cadang di Work Order {id}[, Rp {unitCost} per satuan]. Stok inventaris berkurang
 
 **Error umum**
 
@@ -6385,14 +6385,14 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/assign` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID WO. |
-| `assignedToId` | body | `string` | ya | ID user teknisi. |
+| `assignedToId` | body | `string` | ya | ID pengguna teknisi. |
 | `priority` | body | `enum` | tidak | Opsional: ubah prioritas. |
 
 **Contoh pemanggilan**
@@ -6414,15 +6414,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tugaskan Work Order <id> ke teknisi <id>. Setujui?"
+  "confirm": "Tugaskan Work Order <id> ke <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"ASSIGNED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Tugaskan Work Order {id} ke teknisi {assignedToId}. Setujui?
+**Teks konfirmasi:** Tugaskan Work Order {id}[ ke {assignedToId}]
 
 **Error umum**
 
@@ -6438,7 +6438,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/cancel` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6466,29 +6466,29 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "BATALKAN Work Order <id>. Alasan: <reason>. Setujui?"
+  "confirm": "Batalkan Work Order <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"CANCELLED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL. Pemakaian sparepart sebelumnya (gm_wo_add_parts) tidak direverse — stok GA tetap berkurang.
+**Efek pembukuan/stok:** Tidak ada efek jurnal. Pemakaian sparepart sebelumnya (gm_wo_add_parts) tidak direverse — stok GA tetap berkurang.
 
-**Teks konfirmasi:** BATALKAN Work Order {id}. Alasan: {reason}. Setujui?
+**Teks konfirmasi:** Batalkan Work Order {id}
 
 **Error umum**
 
-- 400: Tidak bisa cancel dari status DONE/CLOSED/CANCELLED
+- 400: Tidak bisa membatalkan dari status DONE/CLOSED/CANCELLED
 
 ### gm_wo_close
 
-**Ringkasan:** Menutup WO yang sudah DONE (DONE → CLOSED). Otomatis mencatat log servis kendaraan (source WORK_ORDER, biaya = tenaga kerja + vendor luar) bila belum ada.
+**Ringkasan:** Menutup WO yang sudah DONE (DONE → CLOSED). Otomatis mencatat log servis kendaraan (source WORK_ORDER, biaya = tenaga kerja + Supplier luar) bila belum ada.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/close` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6514,15 +6514,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tutup Work Order <id>. Setujui?"
+  "confirm": "Tutup Work Order <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"CLOSED"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL. Membuat GaVehicleServiceLog source=WORK_ORDER (tidak masuk antrian Tagihan EAM dan tidak bisa dijurnal).
+**Efek pembukuan/stok:** Tidak ada efek jurnal. Membuat GaVehicleServiceLog source=WORK_ORDER (tidak masuk antrian Tagihan EAM dan tidak bisa dijurnal).
 
-**Teks konfirmasi:** Tutup Work Order {id}. Setujui?
+**Teks konfirmasi:** Tutup Work Order {id}
 
 **Error umum**
 
@@ -6532,14 +6532,14 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gm_wo_complete
 
-**Ringkasan:** Menandai WO selesai (DONE) dengan resolusi, checklist, jam & biaya tenaga kerja, vendor luar. Checklist wajib harus lengkap; jadwal preventif sumber di-roll-forward (lastDoneAt, nextDueAt).
+**Ringkasan:** Menandai WO selesai (DONE) dengan resolusi, checklist, jam & biaya tenaga kerja, Supplier luar. Checklist wajib harus lengkap; jadwal preventif sumber di-roll-forward (lastDoneAt, nextDueAt).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Catatan akses:** Hanya teknisi yang ditugaskan pada WO tersebut.
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/complete` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6555,8 +6555,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `checklist[].notes` | body | `string` | tidak |  |
 | `laborHours` | body | `number` | tidak | Jam kerja. |
 | `laborCost` | body | `number` | tidak | Biaya tenaga kerja (Rp). |
-| `externalVendor` | body | `string` | tidak | Nama vendor luar. |
-| `externalCost` | body | `number` | tidak | Biaya vendor luar (Rp). |
+| `externalVendor` | body | `string` | tidak | Nama Supplier luar. |
+| `externalCost` | body | `number` | tidak | Biaya Supplier luar (Rp). |
 
 **Contoh pemanggilan**
 
@@ -6576,15 +6576,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tandai Work Order <id> selesai (biaya tenaga kerja {laborCost}, vendor luar {externalCost}). Setujui?"
+  "confirm": "Tandai Work Order <id> selesai"
 }
 ```
 
 **Isi hasil:** {id, status:"DONE"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Memajukan jadwal preventif terkait. Biaya baru tercermin ke log servis saat WO ditutup (gm_wo_close).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Memajukan jadwal preventif terkait. Biaya baru tercermin ke log servis saat WO ditutup (gm_wo_close).
 
-**Teks konfirmasi:** Tandai Work Order {id} selesai (biaya tenaga kerja {laborCost}, vendor luar {externalCost}). Setujui?
+**Teks konfirmasi:** Tandai Work Order {id} selesai[, biaya tenaga kerja Rp {laborCost}][, biaya pihak luar Rp {externalCost}]
 
 **Error umum**
 
@@ -6602,18 +6602,18 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
 - **Handler:** `POST /api/ga/maintenance/work-orders` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `assetId` | body | `string` | ya | ID aset (wajib; harus ada). |
-| `type` | body | enum: `PREVENTIVE`, `CORRECTIVE` | tidak | PREVENTIVE atau CORRECTIVE (default CORRECTIVE). |
+| `type` | body | enum: `PREVENTIVE`, `CORRECTIVE` | tidak | PREVENTIVE atau CORRECTIVE (bawaan CORRECTIVE). |
 | `title` | body | `string` | ya | Judul singkat (maks 200 karakter). |
 | `description` | body | `string` | tidak | Keterangan. |
 | `component` | body | `string` | tidak |  |
-| `priority` | body | `enum` | tidak | LOW/MEDIUM/HIGH/URGENT (default MEDIUM). |
+| `priority` | body | `enum` | tidak | LOW/MEDIUM/HIGH/URGENT (bawaan MEDIUM). |
 | `scheduleId` | body | `string` | tidak | Opsional: jadwal preventif yang menjadi sumber WO (akan di-roll-forward saat WO selesai). |
 | `dueAt` | body | `string` | tidak | Batas selesai (YYYY-MM-DD). |
 
@@ -6641,9 +6641,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** {id, code} WO baru.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Hanya membuat WO OPEN.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Hanya membuat WO OPEN.
 
-**Teks konfirmasi:** Buat Work Order "{title}" untuk aset {assetId} (prioritas {priority}). Setujui?
+**Teks konfirmasi:** Buat Work Order untuk aset {assetId}[, prioritas {priority}]
 
 **Error umum**
 
@@ -6658,7 +6658,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders/:id` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6695,12 +6695,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gm_wo_list
 
-**Ringkasan:** Daftar Work Order maintenance dengan total biaya (tenaga kerja + vendor luar + sparepart) per WO. Tanpa page → array polos; dengan page → {data,total,page,limit} plus filter lanjutan (due, tanggal lapor, search, sort).
+**Ringkasan:** Daftar Work Order maintenance dengan total biaya (tenaga kerja + Supplier luar + sparepart) per WO. Tanpa page → array polos; dengan page → {data,total,page,limit} plus filter lanjutan (due, tanggal lapor, search, sort).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6711,7 +6711,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `priority` | query | enum: `LOW`, `MEDIUM`, `HIGH`, `URGENT` | tidak | Prioritas WO. |
 | `type` | query | enum: `PREVENTIVE`, `CORRECTIVE` | tidak | Jenis WO: PREVENTIVE (berkala) atau CORRECTIVE (perbaikan). |
 | `assetId` | query | `string` | tidak | Saring per aset. |
-| `assignedToId` | query | `string` | tidak | Saring per teknisi (user id). |
+| `assignedToId` | query | `string` | tidak | Saring per teknisi (pengguna id). |
 | `mine` | query | enum: `true`, `false` | tidak | true = hanya WO yang ditugaskan ke pemanggil. |
 | `limit` | query | `number` | tidak | Ukuran halaman (maks 200) — hanya berlaku bila page diisi. |
 | `due` | query | enum: `overdue`, `dueSoon` | tidak | overdue = lewat jatuh tempo, dueSoon = segera jatuh tempo (mode berhalaman). |
@@ -6753,9 +6753,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_maintenance` / `edit`)
-- **Catatan akses:** Hanya teknisi yang ditugaskan pada WO tersebut (403 untuk user lain, termasuk Admin).
+- **Catatan akses:** Hanya teknisi yang ditugaskan pada WO tersebut (403 untuk pengguna lain, termasuk Admin).
 - **Handler:** `PATCH /api/ga/maintenance/work-orders/:id/start` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6781,15 +6781,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Mulai pengerjaan Work Order <id>. Setujui?"
+  "confirm": "Mulai pengerjaan Work Order <id>"
 }
 ```
 
 **Isi hasil:** {id, status:"IN_PROGRESS"}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Mulai pengerjaan Work Order {id}. Setujui?
+**Teks konfirmasi:** Mulai pengerjaan Work Order {id}
 
 **Error umum**
 
@@ -6805,7 +6805,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_maintenance` / `view`)
 - **Handler:** `GET /api/ga/maintenance/work-orders/summary` (src/routes/ga/maintenance.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6820,7 +6820,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `startDate` | query | `date` | tidak | Tanggal lapor mulai (YYYY-MM-DD), mode berhalaman. |
 | `endDate` | query | `date` | tidak | Tanggal lapor akhir (YYYY-MM-DD), mode berhalaman. |
 | `search` | query | `string` | tidak | Cari kode/judul/aset (mode berhalaman). |
-| `assignedToId` | query | `string` | tidak | Saring per teknisi (user id). |
+| `assignedToId` | query | `string` | tidak | Saring per teknisi (pengguna id). |
 
 **Contoh pemanggilan**
 
@@ -6854,14 +6854,14 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gmr_approve
 
-**Ringkasan:** Menyetujui MR: SUBMITTED menjadi APPROVED, mencatat penyetuju dan waktu. Setelah APPROVED barulah pengadaan per item dan penerimaan barang dapat dilakukan. Memakai izin edit modul ga_material_request (tidak ada capability/antrian approval terpisah).
+**Ringkasan:** Menyetujui MR: SUBMITTED menjadi APPROVED, mencatat penyetuju dan waktu. Setelah APPROVED barulah pengadaan per item dan penerimaan barang dapat dilakukan. Memakai izin ubah modul ga_material_request (tidak ada capability/antrian persetujuan terpisah).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
-- **Catatan akses:** Siapa pun dengan izin edit modul ga_material_request dapat menyetujui, termasuk pemohon sendiri (tidak ada pemisahan tugas di kode).
+- **Catatan akses:** Siapa pun dengan izin ubah modul ga_material_request dapat menyetujui, termasuk pemohon sendiri (tidak ada pemisahan tugas di kode).
 - **Handler:** `PATCH /api/ga/material-requests/:id/approve` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6887,19 +6887,19 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "SETUJUI MR <id>. Setujui?"
+  "confirm": "Setujui Permintaan Barang <id>"
 }
 ```
 
 **Isi hasil:** Objek {id, status}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung; membuka jalur pengadaan dan penerimaan stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung; membuka jalur pengadaan dan penerimaan stok.
 
-**Teks konfirmasi:** SETUJUI MR {id}. Setujui?
+**Teks konfirmasi:** Setujui Permintaan Barang {id}
 
 **Error umum**
 
-- Tidak bisa approve MR berstatus selain SUBMITTED.
+- Tidak bisa menyetujui MR berstatus selain SUBMITTED.
 
 **Tool terkait:** [`gmr_procurement_update`](#gmr_procurement_update), [`gmr_receive_item`](#gmr_receive_item)
 
@@ -6911,7 +6911,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/cancel` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -6937,15 +6937,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "BATALKAN MR <id>. Setujui?"
+  "confirm": "Batalkan Permintaan Barang <id>"
 }
 ```
 
 **Isi hasil:** Objek {id, status}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL; stok yang sudah diterima via receive tetap ada (tidak di-reverse).
+**Efek pembukuan/stok:** Tidak ada efek jurnal; stok yang sudah diterima via receive tetap ada (tidak di-reverse).
 
-**Teks konfirmasi:** BATALKAN MR {id}. Setujui?
+**Teks konfirmasi:** Batalkan Permintaan Barang {id}
 
 **Error umum**
 
@@ -6960,7 +6960,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `POST /api/ga/material-requests` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7007,9 +7007,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Objek {id, code} MR yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya membuat dokumen MR berstatus DRAFT.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hanya membuat dokumen MR berstatus DRAFT.
 
-**Teks konfirmasi:** Buat permintaan barang untuk {machineTarget} dengan {items} item. Setujui?
+**Teks konfirmasi:** Buat Permintaan Barang dengan {items} barang
 
 **Error umum**
 
@@ -7026,7 +7026,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `POST /api/ga/material-requests/from-work-order/:workOrderId` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7073,9 +7073,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Objek {id, code} MR yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya membuat dokumen MR berstatus DRAFT.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hanya membuat dokumen MR berstatus DRAFT.
 
-**Teks konfirmasi:** Buat MR dari work order {workOrderId} dengan {items} item. Setujui?
+**Teks konfirmasi:** Buat Permintaan Barang dari Work Order {workOrderId} dengan {items} barang
 
 **Error umum**
 
@@ -7085,12 +7085,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gmr_get
 
-**Ringkasan:** Detail satu MR: header, aset, referensi work order, dan semua item beserta status pengadaan per item (vendor, harga, nomor PO, qty diterima, lokasi tujuan).
+**Ringkasan:** Detail satu MR: header, aset, referensi work order, dan semua item beserta status pengadaan per item (Supplier, harga, nomor PO, qty diterima, lokasi tujuan).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests/:id` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7134,7 +7134,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7143,13 +7143,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `page` | query | `number` | tidak | Aktifkan mode berhalaman; nomor halaman. |
 | `status` | query | enum: `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `FULFILLED`, `PAID`, `CANCELLED` | tidak | Status MR. |
 | `workOrderId` | query | `string` | tidak | Filter work order asal. |
-| `mine` | query | enum: `true` | tidak | true = hanya MR yang diajukan user pemanggil. |
+| `mine` | query | enum: `true` | tidak | true = hanya MR yang diajukan pengguna pemanggil. |
 | `assetId` | query | `string` | tidak | Filter aset (mode berhalaman). |
 | `startDate` | query | `date` | tidak | Tanggal permintaan mulai (mode berhalaman). |
 | `endDate` | query | `date` | tidak | Tanggal permintaan sampai (mode berhalaman). |
 | `search` | query | `string` | tidak | Cari kode, mesin/target, aset, kode WO, nama barang (mode berhalaman). |
 | `sort` | query | `string` | tidak | code\|requestedAt\|status; awalan "-" = turun (mode berhalaman). |
-| `limit` | query | `number` | tidak | Ukuran halaman (default 25, maks 200). |
+| `limit` | query | `number` | tidak | Ukuran halaman (bawaan 25, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -7183,13 +7183,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### gmr_procurement_update
 
-**Ringkasan:** Mencatat proses pengadaan satu item MR: vendor, harga satuan, nomor PO, dan status pengadaan (REQUESTED, QUOTED, ORDERED, CANCELLED). Status RECEIVED tidak boleh diset di sini (gunakan gmr_receive_item). Tidak mengubah stok. Harga satuan (x qty) menjadi nilai tagihan EAM jenis MATERIAL_REQUEST di Pengajuan Pembayaran.
+**Ringkasan:** Mencatat proses pengadaan satu item MR: Supplier, harga satuan, nomor PO, dan status pengadaan (REQUESTED, QUOTED, ORDERED, CANCELLED). Status RECEIVED tidak boleh diset di sini (gunakan gmr_receive_item). Tidak mengubah stok. Harga satuan (x qty) menjadi nilai tagihan EAM jenis MATERIAL_REQUEST di Pengajuan Pembayaran.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/items/:itemId/procurement` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7197,7 +7197,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID MR. |
 | `itemId` | path | `string` | ya | ID item MR. |
-| `vendorName` | body | `string` | tidak | Nama vendor. |
+| `vendorName` | body | `string` | tidak | Nama Supplier. |
 | `unitPrice` | body | `number` | tidak | Harga satuan (Rp, >= 0). |
 | `poNumber` | body | `string` | tidak | Nomor PO (catatan bebas; bukan PO ERP). |
 | `procurementStatus` | body | `enum` | tidak | REQUESTED, QUOTED, ORDERED, RECEIVED (tidak boleh diset manual), CANCELLED. |
@@ -7223,15 +7223,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Update pengadaan item <id> MR <id>: vendor {vendorName}, harga {unitPrice}. Setujui?"
+  "confirm": "Ubah pengadaan satu barang di Permintaan Barang <id>"
 }
 ```
 
 **Isi hasil:** Objek {id, procurementStatus} item.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya data pengadaan. Nilai tagihan EAM MR (jumlah harga satuan x qty) dihitung dari sini saat MR APPROVED/FULFILLED dibayar via Tagihan EAM.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hanya data pengadaan. Nilai tagihan EAM MR (jumlah harga satuan x qty) dihitung dari sini saat MR APPROVED/FULFILLED dibayar via Tagihan EAM.
 
-**Teks konfirmasi:** Update pengadaan item {itemId} MR {id}: vendor {vendorName}, harga {unitPrice}. Setujui?
+**Teks konfirmasi:** Ubah pengadaan satu barang di Permintaan Barang {id}[, harga satuan Rp {unitPrice}]
 
 **Error umum**
 
@@ -7249,7 +7249,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/items/:itemId/receive` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7285,15 +7285,15 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Terima 1 barang item <id> MR <id> ke lokasi <id>. Setujui?"
+  "confirm": "Terima 1 barang dari Permintaan Barang <id> di <id>"
 }
 ```
 
 **Isi hasil:** Objek {itemId, inventoryItemId, fulfilled}.
 
-**Efek pembukuan/stok:** Tidak ada jurnal GL langsung; menambah stok GA (GaStockByLocation) + mutasi IN. MR berstatus APPROVED/FULFILLED yang belum dijurnal tampil di antrian Tagihan EAM (MATERIAL_REQUEST) di Pengajuan Pembayaran; pembukuan (DR beban / CR Kas atau Hutang Usaha, akun terpetakan di Akun Sistem) terjadi di sana, bukan di tool ini.
+**Efek pembukuan/stok:** Tidak ada jurnal buku besar langsung; menambah stok GA (GaStockByLocation) + mutasi IN. MR berstatus APPROVED/FULFILLED yang belum dijurnal tampil di antrian Tagihan EAM (MATERIAL_REQUEST) di Pengajuan Pembayaran; pembukuan (DR beban / CR Kas atau Utang Usaha, akun terpetakan di Akun Sistem) terjadi di sana, bukan di tool ini.
 
-**Teks konfirmasi:** Terima {receivedQty} barang item {itemId} MR {id} ke lokasi {locationId}. Setujui?
+**Teks konfirmasi:** Terima[ {receivedQty}] barang dari Permintaan Barang {id}[ di {locationId}]
 
 **Prasyarat**
 
@@ -7317,7 +7317,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/reject` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7345,31 +7345,31 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "TOLAK MR <id> dengan alasan: <reason>. Setujui?"
+  "confirm": "Tolak Permintaan Barang <id>"
 }
 ```
 
 **Isi hasil:** Objek {id, status}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; status menjadi REJECTED (final).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; status menjadi REJECTED (final).
 
-**Teks konfirmasi:** TOLAK MR {id} dengan alasan: {reason}. Setujui?
+**Teks konfirmasi:** Tolak Permintaan Barang {id}
 
 **Error umum**
 
-- Tidak bisa reject MR berstatus selain SUBMITTED.
+- Tidak bisa menolak MR berstatus selain SUBMITTED.
 
 **Tool terkait:** [`gmr_approve`](#gmr_approve)
 
 ### gmr_submit
 
-**Ringkasan:** Mengajukan MR: status DRAFT menjadi SUBMITTED (menunggu persetujuan). Tanpa efek stok/GL.
+**Ringkasan:** Mengajukan MR: status DRAFT menjadi SUBMITTED (menunggu persetujuan). Tanpa efek stok/jurnal.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PATCH /api/ga/material-requests/:id/submit` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7400,13 +7400,13 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Objek {id, status}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; status DRAFT -> SUBMITTED.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; status DRAFT -> SUBMITTED.
 
-**Teks konfirmasi:** Ajukan MR {id} untuk persetujuan. Setujui?
+**Teks konfirmasi:** Ajukan Permintaan Barang {id} untuk disetujui
 
 **Error umum**
 
-- Tidak bisa submit MR berstatus selain DRAFT.
+- Tidak bisa mengajukan MR berstatus selain DRAFT.
 
 **Tool terkait:** [`gmr_approve`](#gmr_approve), [`gmr_reject`](#gmr_reject)
 
@@ -7417,7 +7417,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `ga_material_request` / `view`)
 - **Handler:** `GET /api/ga/material-requests/summary` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7464,7 +7464,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_material_request` / `edit`)
 - **Handler:** `PUT /api/ga/material-requests/:id` (src/routes/ga/materialRequest.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -7512,9 +7512,9 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Objek {id}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; mengubah dokumen MR DRAFT.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; mengubah dokumen MR DRAFT.
 
-**Teks konfirmasi:** Ubah MR {id} (ganti seluruh item). Setujui?
+**Teks konfirmasi:** Ubah Permintaan Barang {id}. Semua barangnya diganti
 
 **Error umum**
 

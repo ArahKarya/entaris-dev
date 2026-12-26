@@ -1,6 +1,6 @@
 # Toolset: Kas & Bank (`kas-bank`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 44 tool (read 18, write 16, critical 10)
 
@@ -14,36 +14,36 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 
 **Pembayaran (`Payment`)**
 - Satu endpoint `pay_record` menangani enam jenis `paymentType`:
-  - `Receive` - terima pembayaran dari pelanggan (melunasi Sales Invoice).
-  - `Pay` - bayar ke pemasok (melunasi Purchase Invoice).
-  - `VendorDeposit` - uang muka ke pemasok.
-  - `CustomerDeposit` - uang muka dari pelanggan (boleh ditautkan ke Sales Order lewat `salesOrderId`).
-  - `VendorRefund` - pemasok mengembalikan uang ke kita.
-  - `CustomerRefund` - kita mengembalikan uang ke pelanggan.
+  - `Receive` - terima pembayaran dari Customer (melunasi Sales Invoice).
+  - `Pay` - bayar ke Supplier (melunasi Purchase Invoice).
+  - `VendorDeposit` - uang muka ke Supplier.
+  - `CustomerDeposit` - uang muka dari Customer (boleh ditautkan ke Sales Order lewat `salesOrderId`).
+  - `VendorRefund` - Supplier mengembalikan uang ke kita.
+  - `CustomerRefund` - kita mengembalikan uang ke Customer.
 - `Receive`/`Pay` dialokasikan otomatis ke invoice **terlama** yang masih terbuka, kecuali `allocations` diisi manual. Pembayaran boleh multi-akun lewat `splits` (mis. 270 jt ke BCA + 7,5 jt ke Kas Kecil + 2,5 jt beban komisi); total split harus sama dengan `amount`.
 - Sisa yang tidak teralokasi mengurangi saldo awal pihak di sisi pembayaran. Sisa sesudah itu (> Rp 0,01) ditolak `PAYMENT_OVERPAYMENT`, kecuali pengguna memilih menjadikannya uang muka (`overpayment: "deposit"`): sisa itu menjadi Uang Muka Customer (Receive) atau Uang Muka Supplier (Pay) bernomor PAY kedua, tercatat di jurnal pembayaran yang sama, bisa dipakai di Invoice (`cdep_apply`/`vdep_apply`) atau di-refund. Uang muka itu tidak bisa dibatalkan dari menu Uang Muka (`DEPOSIT_FROM_PAYMENT`); `pay_cancel` atas pembayaran asalnya melepasnya, dan ditolak selama uang muka itu sudah dipakai atau di-refund. Jangan mengirim `deposit` tanpa pilihan pengguna.
 - Untuk melihat Invoice yang bisa dilunasi, pakai `party_open_invoices` (`side=sales` untuk Customer, `side=purchase` untuk Supplier): semua Invoice terbuka tanpa batas halaman, urut tertua dulu. `si_list`/`pi_list` memuat paling banyak satu halaman, jadi Customer dengan banyak Invoice bisa terpotong.
 - Potongan pembayaran (split ke akun bukan kas, mis. beban komisi) dibagi ke tiap Invoice menurut porsi pembayaran yang melunasi Invoice itu: pembayaran 100 jt dengan komisi 1 jt yang melunasi 60 jt dan 40 jt mencatat potongan 600 rb dan 400 rb. Akun kas = akun berperan Kas & Bank (`CASH`) di Akun Sistem.
-- Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
+- Pembayaran selalu langsung `Submitted` (tidak ada draft). Nomor `PAY-...`.
 - Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank (dipetakan CASH, per id) yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
 - Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
 - Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Pembayaran yang akunnya bukan akun kas/bank (uang muka dari retur atau dari kelebihan bayar, di akun Uang Muka) tidak muncul di `pay_ledger` dan tidak dihitung di `pay_ledger_summary`: penerimaan 10 jt dengan sisa 2 jt dijadikan uang muka tetap uang masuk 10 jt. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
 
 **Uang Jaminan Proyek**
 - Setoran jaminan (jenis `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya`) ke pemberi proyek. Status: `Disetor` -> `Selesai` (sisa habis) atau `Dibatalkan`.
-- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir. Jaminan `Selesai` hanya bila sisa tepat 0; sisa paling banyak Rp 1 bisa dibulatkan dengan `roundRemainder: true` (masuk akun Pembulatan, tersimpan di `forfeitAmount` settlement), juga menyusul dengan kedua jumlah 0. Selalu isi `returnAmount`, `forfeitAmount` (0 bila tidak ada) dan `roundRemainder` (true/false) supaya kalimat persetujuan lengkap. Tawarkan pembulatan, jangan mengirim `true` tanpa persetujuan. Pembatalan setoran hanya bila belum ada settlement aktif; pembatalan settlement membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
-- **Jaminan lama** (disetor sebelum tanggal cut-over, sudah termasuk saldo awal akun 1.8): `pg_create` dengan `registerOnly: true` dan `accountId: ""`, butuh hak `journal.control`. Tidak ada jurnal dan tidak ada kas keluar; ditolak bila tidak ada satu akun jaminan yang saldo belum terdaftarnya cukup, atau bila akun itu juga dipakai peran Akun Sistem lain. Jurnal manual yang ditulis di akun bekas peran sesudah perannya pindah juga tidak dihitung; pesan penolakannya menyebut jurnal pemindahan yang diperlukan. Jaminan ini dihitung sejak `openingAsOf` dan bisa di-settle seperti biasa mulai tanggal itu. Untuk setoran baru selalu kirim `registerOnly: false`.
-- Posisi per tanggal: `pg_list` / `pg_summary` dengan `asOf`. `pg_summary` memuat sisa per akun pemegang saldo; `comparedToGl: false` berarti jaminan lama itu belum dihitung di buku besar pada hari itu. Bila peran akun Uang Jaminan dipindah di Akun Sistem, saldo ikut akun barunya dan settlement mengkredit akun yang memegang saldo.
+- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Tanggalnya tidak boleh sebelum tanggal setor atau penyelesaian aktif terakhir. Jaminan `Selesai` hanya bila sisa tepat 0; sisa paling banyak Rp 1 bisa dibulatkan dengan `roundRemainder: true` (masuk akun Pembulatan, tersimpan di `forfeitAmount` penyelesaian), juga menyusul dengan kedua jumlah 0. Selalu isi `returnAmount`, `forfeitAmount` (0 bila tidak ada) dan `roundRemainder` (true/false) supaya kalimat persetujuan lengkap. Tawarkan pembulatan, jangan mengirim `true` tanpa persetujuan. Pembatalan setoran hanya bila belum ada penyelesaian aktif; pembatalan penyelesaian membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
+- **Jaminan lama** (disetor sebelum tanggal saldo awal, sudah termasuk saldo awal akun 1.8): `pg_create` dengan `registerOnly: true` dan `accountId: ""`, butuh hak `journal.control`. Tidak ada jurnal dan tidak ada kas keluar; ditolak bila tidak ada satu akun jaminan yang saldo belum terdaftarnya cukup, atau bila akun itu juga dipakai peran Akun Sistem lain. Jurnal manual yang ditulis di akun bekas peran sesudah perannya pindah juga tidak dihitung; pesan penolakannya menyebut jurnal pemindahan yang diperlukan. Jaminan ini dihitung sejak `openingAsOf` dan bisa di-settle seperti biasa mulai tanggal itu. Untuk setoran baru selalu kirim `registerOnly: false`.
+- Posisi per tanggal: `pg_list` / `pg_summary` dengan `asOf`. `pg_summary` memuat sisa per akun pemegang saldo; `comparedToGl: false` berarti jaminan lama itu belum dihitung di buku besar pada hari itu. Bila peran akun Uang Jaminan dipindah di Akun Sistem, saldo ikut akun barunya dan penyelesaian mengkredit akun yang memegang saldo.
 - `pg_list` punya mode tanpa `page` (semua + ringkasan) dan dengan `page` (paging, filter `due=overdue|dueSoon`, `dueState` per baris). Nomor `UJ-...`.
 
 **Rekonsiliasi Bank**
-- Sesi `Draft` untuk satu akun kas/bank pada tanggal statement: `recon_create` -> `recon_add_items` (mutasi rekening koran) -> `recon_suggest` (calon pasangan per item) -> `recon_match` / `recon_unmatch` (cocokkan item dengan ledger entry akun yang sama) -> `recon_complete` (kunci, `Completed`).
-- Sesi Draft boleh dihapus (`recon_delete`). **Tidak ada** endpoint membuka kembali sesi `Completed`. Rekonsiliasi tidak memposting GL: hanya penanda pencocokan.
+- Sesi `Draft` untuk satu akun kas/bank pada tanggal rekening koran: `recon_create` -> `recon_add_items` (mutasi rekening koran) -> `recon_suggest` (calon pasangan per item) -> `recon_match` / `recon_unmatch` (cocokkan item dengan ledger entry akun yang sama) -> `recon_complete` (kunci, `Completed`).
+- Sesi Draft boleh dihapus (`recon_delete`). **Tidak ada** endpoint membuka kembali sesi `Completed`. Rekonsiliasi tidak memposting buku besar: hanya penanda pencocokan.
 - `recon_suggest` tidak mengubah apa pun. Calon berkeyakinan `tinggi` boleh langsung dicocokkan sesudah tanggal dan uraiannya masuk akal (`daysApart`, `similarity`); yang `rendah` diperiksa atau ditanyakan dulu, jangan asal ambil calon pertama. Item `tidak_ada_pasangan` belum tentu belum dibukukan: entrinya bisa bertanggal sesudah tanggal koran, atau sudah cocok di sesi lain. Sebelum membukukan apa pun, cari nominalnya di mutasi akun itu sampai hari ini (`rpt_ledger_detail`); bila entrinya sudah ada, jangan dibukukan lagi. Bila tidak ada: cek salah ketik nominal, setoran gabungan (satu item untuk beberapa entri, biarkan terbuka), atau biaya/bunga bank yang belum dibukukan. Item `entri_dibatalkan` masih tercocok ke entri yang sudah dibatalkan: `recon_unmatch` dulu, lalu panggil `recon_suggest` lagi untuk entri penggantinya. Sesudah mencocokkan, saran item lain bisa berubah; panggil lagi.
 - Item salah ketik: `recon_item_update`, atau `recon_item_delete` bila terketik dua kali. Hanya di sesi Draft dan selama belum dicocokkan (`RECON_ITEM_MATCHED`, 409: `recon_unmatch` dulu, juga untuk item yang entrinya sudah dibatalkan). Jangan menghapus sesi hanya karena satu item salah.
 - Semua angka per **tanggal rekening koran** (akhir hari WIB): saldo buku = buku besar akun s.d. tanggal itu (Draft dihitung ulang tiap dibuka; `Completed` tetap angka saat diselesaikan). Nominal item koran: + masuk, − keluar, sama dengan debit − kredit entri.
 - `recon_match` wajib nominal **sama persis** (`RECON_AMOUNT_MISMATCH`), entri bertanggal s.d. tanggal koran (`RECON_ENTRY_AFTER_STATEMENT`), dan satu entri hanya cocok di satu rekonsiliasi (`RECON_ENTRY_ALREADY_MATCHED`, 409).
-- `recon_get`: entri buku belum cocok (s.d. tanggal koran, belum cocok di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini; yang baru cocok di bulan sesudahnya tetap beredar di sini) berhalaman (`limit` default 200, `cursor` = `unmatchedNextCursor`); `difference` = saldo koran − (saldo buku + item koran belum cocok + `carriedStatement` − entri buku belum cocok). `carriedStatement` = item koran belum cocok dari sesi sebelumnya (setoran gabungan, biaya/bunga yang dibukukan belakangan, saldo awal), terbawa sampai sisi buku menutupnya. Item yang entrinya sudah dibatalkan dihitung belum cocok (`matchedEntryCancelled`); lepas lalu cocokkan ke entri penggantinya. `recon_complete` hanya bila `difference` = 0,00 (`RECON_NOT_BALANCED`).
+- `recon_get`: entri buku belum cocok (s.d. tanggal koran, belum cocok di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini; yang baru cocok di bulan sesudahnya tetap beredar di sini) berhalaman (`limit` bawaan 200, `cursor` = `unmatchedNextCursor`); `difference` = saldo koran − (saldo buku + item koran belum cocok + `carriedStatement` − entri buku belum cocok). `carriedStatement` = item koran belum cocok dari sesi sebelumnya (setoran gabungan, biaya/bunga yang dibukukan belakangan, saldo awal), terbawa sampai sisi buku menutupnya. Item yang entrinya sudah dibatalkan dihitung belum cocok (`matchedEntryCancelled`); lepas lalu cocokkan ke entri penggantinya. `recon_complete` hanya bila `difference` = 0,00 (`RECON_NOT_BALANCED`).
 - Rekonsiliasi pertama akun yang sudah punya riwayat: tambahkan satu item **saldo awal** = saldo bank pada awal periode pertama, tanpa dicocokkan; item itu terbawa ke bulan berikutnya, tidak perlu diketik ulang.
 
 **Transaksi Berulang**
@@ -67,13 +67,13 @@ Alur untuk engine AIRA bila pengguna mengirim **foto/scan nota atau halaman buku
 
 Yang dilakukan server (deterministik, bukan LLM):
 
-- **Arah ditentukan kolom masuk/keluar**, bukan `txnType`. Jenis yang bertentangan (mis. `pemasukan` pada kas keluar) dikoreksi ke jenis polos arah itu, keyakinan dibatasi 0,5, akun usulan engine dibuang (diganti pola terpelajari atau akun default) dan baris ditandai perlu ditinjau dengan alasannya.
-- `uang_muka` / `terima_kasbon` selalu memakai akun sistem Uang Muka Karyawan (role `EMPLOYEE_ADVANCE`); `accountCode` dari engine diabaikan. Akunnya diambil dari Akun Sistem **saat posting**: draft yang dibuat sebelum role dipindah masuk ke akun yang baru; bila role belum dipetakan, baris gagal `ACCOUNT_MAPPING_MISSING`.
-- **Karyawan kasbon** (E8-R11): `uang_muka` / `terima_kasbon` tanpa `employeeId` gagal saat posting dengan `CASH_BOOK_EMPLOYEE_REQUIRED` (dengan `partial=true` baris lain tetap diposting). `terima_kasbon` ditolak `CASH_BOOK_ADVANCE_EXCEEDED` bila melebihi sisa kasbon **Buku Kas** karyawan itu pada tanggal baris (`cashBookRemaining`, termasuk saldo awal kasbon dari sebelum go-live), dan `CASH_BOOK_USE_SETTLEMENT` bila `paymentRequestId`-nya menunjuk pengajuan yang belum dipertanggungjawabkan: sisa uang muka dari Pengajuan Dana selalu kembali lewat pertanggungjawaban pengajuannya. Pengajuan yang dibayar tanpa pertanggungjawaban (`settlementStatus` null) ditolak dengan kode yang sama: batalkan dulu jurnal manual yang pernah menutupnya (bila ada, kalau tidak 1.5.6 dikredit dua kali), lalu batalkan dan ulangi pembayarannya supaya pertanggungjawabannya terbuka. Karyawan yang punya pengajuan terbuka tetap boleh mengembalikan kasbon Buku Kas-nya.
+- **Arah ditentukan kolom masuk/keluar**, bukan `txnType`. Jenis yang bertentangan (mis. `pemasukan` pada kas keluar) dikoreksi ke jenis polos arah itu, keyakinan dibatasi 0,5, akun usulan engine dibuang (diganti pola terpelajari atau akun bawaan) dan baris ditandai perlu ditinjau dengan alasannya.
+- `uang_muka` / `terima_kasbon` selalu memakai akun sistem Uang Muka Karyawan (peran `EMPLOYEE_ADVANCE`); `accountCode` dari engine diabaikan. Akunnya diambil dari Akun Sistem **saat posting**: draft yang dibuat sebelum peran dipindah masuk ke akun yang baru; bila peran belum dipetakan, baris gagal `ACCOUNT_MAPPING_MISSING`.
+- **Karyawan kasbon** (E8-R11): `uang_muka` / `terima_kasbon` tanpa `employeeId` gagal saat posting dengan `CASH_BOOK_EMPLOYEE_REQUIRED` (dengan `partial=true` baris lain tetap diposting). `terima_kasbon` ditolak `CASH_BOOK_ADVANCE_EXCEEDED` bila melebihi sisa kasbon **Buku Kas** karyawan itu pada tanggal baris (`cashBookRemaining`, termasuk saldo awal kasbon dari sebelum go-live), dan `CASH_BOOK_USE_SETTLEMENT` bila `paymentRequestId`-nya menunjuk pengajuan yang belum dipertanggungjawabkan: sisa uang muka dari Pengajuan Pembayaran selalu kembali lewat pertanggungjawaban pengajuannya. Pengajuan yang dibayar tanpa pertanggungjawaban (`settlementStatus` null) ditolak dengan kode yang sama: batalkan dulu jurnal manual yang pernah menutupnya (bila ada, kalau tidak 1.5.6 dikredit dua kali), lalu batalkan dan ulangi pembayarannya supaya pertanggungjawabannya terbuka. Karyawan yang punya pengajuan terbuka tetap boleh mengembalikan kasbon Buku Kas-nya.
 - **Kasbon yang dibelanjakan** dicatat dua baris: `terima_kasbon` sebesar kasbonnya dan `pengeluaran` sebesar notanya. Kasbon 500 rb, belanja 300 rb: `terima_kasbon` masuk 500 rb + `pengeluaran` keluar 300 rb; kas bersihnya 200 rb, yaitu uang yang dikembalikan.
 - **Baris kasbon lama** yang sudah diposting tanpa karyawan tidak dihitung di sisa siapa pun. Tetapkan karyawannya dengan `kas_baris_tetapkan_karyawan` (kritis, butuh `doc.cancel`) sebelum mencatat pengembaliannya.
-- Baris tanpa akun / akun tak dikenal / akun grup / nonaktif / sama dengan akun kas: **tidak membatalkan draft**; baris ditandai, akunnya dikosongkan atau diganti usulan default (Beban Diluar Usaha Lainnya `OTHER_EXPENSE` untuk kas keluar, Pendapatan Diluar Usaha Lainnya `OTHER_INCOME` untuk kas masuk).
-- Akun usulan engine (atau pola terpelajari) yang merupakan akun kontrol atau akun di kelompok Persediaan dibuang: baris ditandai perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran". Akun aset tetap (1.6.x), akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6, di luar baris kasbon), dan hutang reimburse karyawan juga dibuang; alasannya menyebut modul yang benar.
+- Baris tanpa akun / akun tak dikenal / akun grup / nonaktif / sama dengan akun kas: **tidak membatalkan draft**; baris ditandai, akunnya dikosongkan atau diganti usulan bawaan (Beban Diluar Usaha Lainnya `OTHER_EXPENSE` untuk kas keluar, Pendapatan Diluar Usaha Lainnya `OTHER_INCOME` untuk kas masuk).
+- Akun usulan engine (atau pola terpelajari) yang merupakan akun kontrol atau akun di kelompok Persediaan dibuang: baris ditandai perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran". Akun aset tetap (1.6.x), akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6, di luar baris kasbon), dan utang reimburse karyawan juga dibuang; alasannya menyebut modul yang benar.
 - **Pola terpelajari** dipakai bila engine tak memberi akun atau keyakinannya rendah; akun berkeyakinan tinggi dari engine tidak pernah ditimpa diam-diam (hanya dicatat di `reason`). Satu koreksi manusia = keyakinan 0,65 (tetap perlu ditinjau); dua kali 0,75; tiga kali atau lebih 0,85.
 - **Duplikat**: tanggal + nominal + arah + keterangan sama dengan baris di draft/posting lain pada akun kas yang sama (atau baris sebelumnya di draft yang sama) -> `kemungkinan duplikat` + perlu ditinjau.
 - **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri hanya dihitung bila keterangannya juga sama dan berasal dari draft lain; `duplicateRef`-nya `JV-.../DKB-...` (jurnal dan draft asalnya), kirim utuh saat mengonfirmasi. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat` dengan `duplicateRef` yang ditunjukkan ke pengguna; bila kecocokan sudah berubah ditolak `CASH_BOOK_LEDGER_REF_CHANGED` dengan nomor terkini, tanyakan lagi ke pengguna); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, keterangan, atau akun kas berubah.
@@ -84,15 +84,15 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 | Transaksi | Jurnal |
 |---|---|
-| `Receive` | DR Kas/Bank (akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
-| `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Vendor (1.3) ber-partyId |
-| `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
-| `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
-| `VendorRefund` | DR Bank / CR Hutang Usaha; **wajib** menunjuk pembayaran asal `Pay` (`refundSourcePaymentId`, tanpa itu `REFUND_SOURCE_REQUIRED`): sisa tak teralokasi pembayaran asal dikembalikan dulu tanpa membuka Invoice, lalu Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, lalu saldo awal yang diambilnya; alokasi asal tetap utuh. Lebih dari batas: `REFUND_EXCEEDS_SOURCE` |
+| `Receive` | DR Kas/Bank (akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Customer (2.1.2) ber-partyId |
+| `Pay` | DR Utang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Supplier (1.3) ber-partyId |
+| `VendorDeposit` | DR Uang Muka Supplier (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
+| `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Customer (2.1.2) (atau saldo awal) |
+| `VendorRefund` | DR Bank / CR Utang Usaha; **wajib** menunjuk pembayaran asal `Pay` (`refundSourcePaymentId`, tanpa itu `REFUND_SOURCE_REQUIRED`): sisa tak teralokasi pembayaran asal dikembalikan dulu tanpa membuka Invoice, lalu Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, lalu saldo awal yang diambilnya; alokasi asal tetap utuh. Lebih dari batas: `REFUND_EXCEEDS_SOURCE` |
 | `CustomerRefund` | DR Piutang Usaha / CR Bank; wajib menunjuk pembayaran asal `Receive`, selebihnya sama seperti `VendorRefund` |
 | Daftarkan jaminan lama (`registerOnly`) | Tidak ada jurnal; nilainya sudah ada di saldo awal akun 1.8 |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
-| Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) + DR Pembulatan (8.8; sisa paling banyak Rp 1, hanya dengan `roundRemainder`) / CR akun Uang Jaminan yang memegang saldonya (1.8, atau akun baru sesudah peran dipindah) |
+| Penyelesaian jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; bawaan Beban Lain-lain, harus EXPENSE non-grup) + DR Pembulatan (8.8; sisa paling banyak Rp 1, hanya dengan `roundRemainder`) / CR akun Uang Jaminan yang memegang saldonya (1.8, atau akun baru sesudah peran dipindah) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |
 | Rekonsiliasi | Tidak ada jurnal |
 | Draft Buku Kas diposting (`kas_draft_posting`) | **Satu jurnal seimbang per baris** pada tanggal baris, atas nama pemosting. `pengeluaran` / `lainnya` keluar = DR akun lawan / CR kas; `pemasukan` / `lainnya` masuk = DR kas / CR akun lawan; `uang_muka` = DR Uang Muka Karyawan (1.5.6) / CR kas; `terima_kasbon` = DR kas / CR Uang Muka Karyawan. Semua baris dalam satu transaksi (atau `partial=true`: baris valid saja, sisanya `PartiallyPosted` dengan error per baris) |
@@ -103,21 +103,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### Persetujuan
 
-- Modul kas-bank **tidak** melewati antrian `needsApproval`: `pay_record`, `pg_create`, `pg_settle`, dan `rec_execute` langsung memposting bagi pemanggil yang punya izin edit modulnya. Yang membatasinya adalah izin peran dan level AIRA: di level Standar tool kritis menunggu persetujuan, di level Langsung tidak.
+- Modul kas-bank **tidak** melewati antrian `needsApproval`: `pay_record`, `pg_create`, `pg_settle`, dan `rec_execute` langsung memposting bagi pemanggil yang punya izin ubah modulnya. Yang membatasinya adalah izin peran dan level AIRA: di level Standar tool kritis menunggu persetujuan, di level Langsung tidak.
 - Draft Buku Kas memakai izin modul `journal` (lihat = view, ubah/posting = edit, sama dengan jurnal manual); posting tidak lewat `needsApproval` tetapi aktor AIRA level Standar selalu lewat antrian persetujuan.
-- Akun lawan Draft Buku Kas memakai aturan Buku Kas (bukan aturan jurnal manual): akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) dan setiap akun di kelompok akun Persediaan (mis. 1.4.1, juga tanpa item) **selalu ditolak** `ACCOUNT_CONTROL`, juga bagi pemegang `journal.control`; begitu juga aset tetap dan akumulasi penyusutan (modul Aset Tetap), uang jaminan proyek (modul Uang Jaminan Proyek), uang muka karyawan (hanya lewat baris `uang_muka`/`terima_kasbon`), dan hutang reimburse karyawan (Pengajuan Dana). Hanya akun PPN Masukan/Keluaran yang butuh capability `journal.control` (default hanya Admin). Akun kontrol yang diusulkan engine dibuang saat draft dibuat (baris `needsReview` dengan alasan "akun kontrol, pakai modul Pembayaran"); mengubah baris ke akun kontrol ditolak; saat posting baris itu gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, uang muka, atau pembelian barang, selalu arahkan ke modul Pembayaran (`pay_record`), Uang Muka, atau Pembelian.
-- Pembatalan butuh capability `doc.cancel` (default Admin dan Accountant): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
-- Izin modul: `payment`, `reconciliation`, `recurring`, `project_guarantee` (Accountant edit; Viewer hanya `payment` dan `project_guarantee` lihat; StaffProduksi tidak punya akses default kecuali yang dikonfigurasi).
+- Akun lawan Draft Buku Kas memakai aturan Buku Kas (bukan aturan jurnal manual): akun kontrol (Piutang Usaha, Utang Usaha, Persediaan, Utang Belum Tagih, Uang Muka Customer/Supplier) dan setiap akun di kelompok akun Persediaan (mis. 1.4.1, juga tanpa item) **selalu ditolak** `ACCOUNT_CONTROL`, juga bagi pemegang `journal.control`; begitu juga aset tetap dan akumulasi penyusutan (modul Aset Tetap), uang jaminan proyek (modul Uang Jaminan Proyek), uang muka karyawan (hanya lewat baris `uang_muka`/`terima_kasbon`), dan utang reimburse karyawan (Pengajuan Pembayaran). Hanya akun PPN Masukan/Keluaran yang butuh capability `journal.control` (bawaan hanya Admin). Akun kontrol yang diusulkan engine dibuang saat draft dibuat (baris `needsReview` dengan alasan "akun kontrol, pakai modul Pembayaran"); mengubah baris ke akun kontrol ditolak; saat posting baris itu gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, uang muka, atau pembelian barang, selalu arahkan ke modul Pembayaran (`pay_record`), Uang Muka, atau Pembelian.
+- Pembatalan butuh capability `doc.cancel` (bawaan Admin dan Accountant): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
+- Izin modul: `payment`, `reconciliation`, `recurring`, `project_guarantee` (Accountant edit; Viewer hanya `payment` dan `project_guarantee` lihat; StaffProduksi tidak punya akses bawaan kecuali yang dikonfigurasi).
 
 ### Jebakan umum
 
-- **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
-- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. `Receive`/`Pay` lama yang kelebihan bayarnya sudah dijadikan uang muka oleh skrip perbaikan data (atau sudah ikut dalam uang muka dari pembayaran lain pihak itu) ditolak `PAYMENT_HAS_REPAIR_CREDIT`: run perbaikannya harus di-undo operator dulu, tidak ada tool-nya. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
+- **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (Customer membayar kita) vs `Pay` (kita membayar Supplier). Uang muka dan refund punya jenis sendiri.
+- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. `Receive`/`Pay` lama yang kelebihan bayarnya sudah dijadikan uang muka oleh skrip perbaikan data (atau sudah ikut dalam uang muka dari pembayaran lain pihak itu) ditolak `PAYMENT_HAS_REPAIR_CREDIT`: run perbaikannya harus di-undo operator dulu, tidak ada tool-nya. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka Customer di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - Jumlah `splits` harus sama dengan `amount`, sampai sennya. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
-- Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan, tanpa toleransi (`GUARANTEE_OVER_SETTLED`); jumlah paling banyak 2 angka desimal; tanggal settlement mundur ditolak `GUARANTEE_DATE_BEFORE_DEPOSIT` / `GUARANTEE_DATE_BEFORE_LAST`.
-- `rec_create` / `rec_update` template jurnal: divalidasi saat disimpan (seimbang persis, minimal 2 baris, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tanpa aset tetap, akumulasi penyusutan, uang jaminan, uang muka karyawan, atau hutang reimburse karyawan (penyusutan bulanan lewat modul Aset Tetap, bukan template), `nextRunDate` tidak boleh sudah lewat atau sebelum eksekusi terakhir) dan lagi saat dieksekusi (manual maupun scheduler). Perubahan template lewat AIRA (`rec_create`, `rec_update`, `rec_delete`) menunggu persetujuan manusia, juga untuk aktor level Standar (aktor level direct dan alat yang dipin otomatis tetap dieksekusi langsung).
+- Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan, tanpa toleransi (`GUARANTEE_OVER_SETTLED`); jumlah paling banyak 2 angka desimal; tanggal penyelesaian mundur ditolak `GUARANTEE_DATE_BEFORE_DEPOSIT` / `GUARANTEE_DATE_BEFORE_LAST`.
+- `rec_create` / `rec_update` template jurnal: divalidasi saat disimpan (seimbang persis, minimal 2 baris, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tanpa aset tetap, akumulasi penyusutan, uang jaminan, uang muka karyawan, atau utang reimburse karyawan (penyusutan bulanan lewat modul Aset Tetap, bukan template), `nextRunDate` tidak boleh sudah lewat atau sebelum eksekusi terakhir) dan lagi saat dieksekusi (manual maupun scheduler). Perubahan template lewat AIRA (`rec_create`, `rec_update`, `rec_delete`) menunggu persetujuan manusia, juga untuk aktor level Standar (aktor level direct dan alat yang dipin otomatis tetap dieksekusi langsung).
 - Rekonsiliasi `Completed` terkunci permanen; selesaikan hanya setelah semua item dicocokkan sesuai rekening koran.
 - **Draft Buku Kas**: jangan menebak kode akun, jangan mengisi `masuk` dan `keluar` sekaligus, jangan menganggap draft = sudah tercatat (belum ada jurnal sampai diposting), dan di level Standar `kas_draft_posting` menunggu persetujuan. Jurnal dari draft yang salah dibatalkan lewat `je_cancel` (toolset akuntansi) pada nomor jurnal baris terkait. Kasbon yang pengembaliannya sudah diposting ditolak `CASH_BOOK_ADVANCE_EXCEEDED`: batalkan jurnal pengembaliannya dulu.
 - Format tanggal `YYYY-MM-DD`; jumlah dalam Rupiah (angka, tanpa pemisah ribuan).
@@ -127,8 +127,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Istilah bisnis | Padanan di sistem |
 |---|---|
 | Penerimaan / Terima Pembayaran | `paymentType=Receive` |
-| Pembayaran / Bayar Hutang | `paymentType=Pay` |
-| Uang Muka (DP) Vendor / Pelanggan | `VendorDeposit` (akun 1.3) / `CustomerDeposit` (akun 2.1.2) |
+| Pembayaran / Bayar Utang | `paymentType=Pay` |
+| Uang muka Supplier / Customer | `VendorDeposit` (akun 1.3) / `CustomerDeposit` (akun 2.1.2) |
 | Refund | `VendorRefund` / `CustomerRefund` |
 | Alokasi | `PaymentAllocation` (pembayaran -> invoice) |
 | Split | `PaymentSplit` (pembayaran multi-akun) |
@@ -138,9 +138,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Uang Jaminan Proyek | `ProjectGuarantee`, akun 1.8, nomor `UJ-...` |
 | Hangus | bagian jaminan yang dipotong/tidak kembali, dibebankan ke akun beban |
 | Buku Kas / Kas Harian / Petty Cash dari nota | `CashBookDraft` (`DKB-YYYYMM-NNNN`), baris `CashBookDraftRow`, pola `CashBookLearnedMap` |
-| Kasbon / Uang Muka Karyawan | `txnType` `uang_muka` / `terima_kasbon`, akun 1.5.6 (role `EMPLOYEE_ADVANCE`); karyawannya = pengguna (`employeeId` dari `kas_daftar_karyawan`) |
+| Kasbon / Uang Muka Karyawan | `txnType` `uang_muka` / `terima_kasbon`, akun 1.5.6 (peran `EMPLOYEE_ADVANCE`); karyawannya = pengguna (`employeeId` dari `kas_daftar_karyawan`) |
 | Rekonsiliasi Bank | `BankReconciliation`, status `Draft/Completed` |
-| Rekening Koran / Statement | item statement (`statementAmount`) |
+| Rekening Koran / Rekening koran | baris rekening koran (`statementAmount`) |
 | Transaksi Berulang | `RecurringTemplate` (hanya `journal` yang dieksekusi) |
 | Batal (cancel) | soft-cancel: jurnal `Cancelled`, saldo dibalik |
 
@@ -202,9 +202,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal dengan capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Pemegang izin ubah modul Jurnal dengan capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `PATCH /api/cash-book-drafts/rows/:id/employee` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -232,15 +232,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tetapkan karyawan <id> pada baris kasbon <id> yang sudah diposting?"
+  "confirm": "Tetapkan karyawan <id> pada baris kasbon yang sudah diposting"
 }
 ```
 
 **Isi hasil:** { id, draftId, idx, employeeId, employeeName, previousEmployeeId, changed }. changed=false bila karyawannya sudah sama.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo akun; sisa kasbon per karyawan berubah.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo akun; sisa kasbon per karyawan berubah.
 
-**Teks konfirmasi:** Tetapkan karyawan {employeeId} pada baris kasbon {id} yang sudah diposting?
+**Teks konfirmasi:** Tetapkan karyawan[ {employeeId}] pada baris kasbon yang sudah diposting
 
 **Prasyarat**
 
@@ -258,25 +258,25 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### kas_buat_draft_dari_baris
 
-**Ringkasan:** Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran"; akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan juga dibuang, dengan alasan yang menyebut modulnya; pola terpelajari ke akun seperti itu diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.
+**Ringkasan:** Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Utang, Uang Muka Customer/Supplier, Utang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran"; akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan juga dibuang, dengan alasan yang menyebut modulnya; pola terpelajari ke akun seperti itu diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan jurnal manual). Admin diberi notifikasi bila draft berasal dari AIRA.
+- **Catatan akses:** Pemegang izin ubah modul Jurnal (sama dengan jurnal manual). Admin diberi notifikasi bila draft berasal dari AIRA.
 - **Handler:** `POST /api/cash-book-drafts` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `title` | body | `string` | tidak | Judul draft (default: "Buku kas <entryDate>"). |
+| `title` | body | `string` | tidak | Judul draft (bawaan: "Buku kas <entryDate>"). |
 | `entryDate` | body | `date` | ya | Tanggal halaman buku kas (YYYY-MM-DD); dipakai bila baris tak punya tanggal. |
 | `cashAccountId` | body | `string` | ya | ID akun kas/bank draft (dari kas_daftar_akun.cashAccounts). |
 | `openingBalance` | body | `number` | tidak | Saldo awal tertulis di halaman (untuk cek saldo). |
 | `closingBalance` | body | `number` | tidak | Saldo akhir tertulis di halaman (untuk cek saldo). |
-| `sourceRef` | body | `string` | tidak | Referensi opak chat/sesi (mis. id pesan foto). Default: ref dari actor assertion. |
+| `sourceRef` | body | `string` | tidak | Referensi opak chat/sesi (mis. id pesan foto). Bawaan: ref dari actor assertion. |
 | `sourceNote` | body | `string` | tidak | Catatan sumber (mis. "halaman 3 buku kas Oktober, tulisan tangan"). |
 | `rows` | body | `array<object>` | ya | Baris hasil baca: [{date?, description, masuk\|keluar (atau amount+direction), txnType?, accountCode?, confidence?, reason?, employeeId?, paymentRequestId?}], 1 sampai 300 baris. |
 | `rows[].date` | body | `date` | tidak | Tanggal baris (YYYY-MM-DD). Kosong = tanggal halaman (entryDate). |
@@ -321,9 +321,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** Draft baru (id, draftNumber DKB-YYYYMM-NNNN, status Draft) + rows + totals + needsReviewCount + reviewPath. Baris tak valid membuat seluruh panggilan ditolak dengan rowErrors (perbaiki lalu kirim ulang).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo. Hanya menyimpan draft (cash_book_drafts + baris). Jurnal baru dibuat saat kas_draft_posting disetujui: satu jurnal seimbang per baris (pengeluaran/lainnya keluar = DR akun lawan / CR kas; pemasukan/lainnya masuk = DR kas / CR akun lawan; uang_muka = DR Uang Muka Karyawan / CR kas; terima_kasbon = DR kas / CR Uang Muka Karyawan).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo. Hanya menyimpan draft (cash_book_drafts + baris). Jurnal baru dibuat saat kas_draft_posting disetujui: satu jurnal seimbang per baris (pengeluaran/lainnya keluar = DR akun lawan / CR kas; pemasukan/lainnya masuk = DR kas / CR akun lawan; uang_muka = DR Uang Muka Karyawan / CR kas; terima_kasbon = DR kas / CR Uang Muka Karyawan).
 
-**Teks konfirmasi:** Buat draft buku kas tanggal {entryDate} dengan {rows} baris (belum ada jurnal; ditinjau manusia sebelum posting).
+**Teks konfirmasi:** Buat Draft Buku Kas[ tanggal {entryDate}], {rows} baris. Belum ada jurnal
 
 **Prasyarat**
 
@@ -347,7 +347,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/accounts` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -385,16 +385,16 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/employees` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `search` | query | `string` | tidak | Cari sebagian nama. |
-| `asOf` | query | `date` | tidak | Tanggal baris (YYYY-MM-DD) untuk menghitung sisa kasbon. Default hari ini. |
+| `asOf` | query | `date` | tidak | Tanggal baris (YYYY-MM-DD) untuk menghitung sisa kasbon. Bawaan hari ini. |
 | `page` | query | `number` | tidak | Halaman (mulai 1). |
-| `limit` | query | `number` | tidak | Jumlah per halaman (default 50, maksimal 200). |
+| `limit` | query | `number` | tidak | Jumlah per halaman (bawaan 50, maksimal 200). |
 
 **Contoh pemanggilan**
 
@@ -435,7 +435,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `POST /api/cash-book-drafts/:id/discard` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -466,9 +466,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** { message }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; draft ditandai Discarded dan tidak muncul di daftar.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo; draft ditandai Discarded dan tidak muncul di daftar.
 
-**Teks konfirmasi:** Buang draft buku kas {id}?
+**Teks konfirmasi:** Buang Draft Buku Kas {id}
 
 **Error umum**
 
@@ -532,7 +532,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/:id` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -576,9 +576,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal. Aktor AIRA level Standar lewat antrian persetujuan, karena konfirmasi ini membuka posting baris yang mungkin ganda.
+- **Catatan akses:** Pemegang izin ubah modul Jurnal. Aktor AIRA level Standar lewat antrian persetujuan, karena konfirmasi ini membuka posting baris yang mungkin ganda.
 - **Handler:** `POST /api/cash-book-drafts/:id/rows/:rowId/ack-duplicate` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -608,15 +608,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tegaskan baris <id> pada draft buku kas <id> BUKAN transaksi <duplicateRef> yang sudah tercatat di buku besar?"
+  "confirm": "Pastikan satu baris di Draft Buku Kas <id> berbeda dari transaksi yang sudah tercatat"
 }
 ```
 
 **Isi hasil:** { idx, duplicateRef, draft } (draft terbaru).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; mencatat siapa dan kapan baris dikonfirmasi. Baris itu lalu bisa diposting oleh kas_draft_posting.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo; mencatat siapa dan kapan baris dikonfirmasi. Baris itu lalu bisa diposting oleh kas_draft_posting.
 
-**Teks konfirmasi:** Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi {duplicateRef} yang sudah tercatat di buku besar?
+**Teks konfirmasi:** Pastikan satu baris di Draft Buku Kas {id} berbeda dari transaksi yang sudah tercatat
 
 **Error umum**
 
@@ -636,14 +636,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 25, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 25, maksimum 200). |
 | `status` | query | enum: `Draft`, `PartiallyPosted`, `Posted`, `Discarded` | tidak | Filter status draft. |
 | `search` | query | `string` | tidak | Cari nomor draft, judul, atau catatan sumber. |
 | `startDate` | query | `date` | tidak | Tanggal halaman mulai (YYYY-MM-DD). |
@@ -681,14 +681,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### kas_draft_posting
 
-**Ringkasan:** Memposting Draft Buku Kas: satu jurnal seimbang per baris non-skip pada tanggal barisnya (tahun buku harus terbuka), atas nama pengguna yang memposting. Default semua-atau-tidak-sama-sekali; partial=true memposting baris yang valid dan mencatat kesalahan per baris (status Sebagian Diposting). Pilihan akun manusia dipelajari. Tidak bisa dobel-posting.
+**Ringkasan:** Memposting Draft Buku Kas: satu jurnal seimbang per baris non-skip pada tanggal barisnya (tahun buku harus terbuka), atas nama pengguna yang memposting. Bawaan semua-atau-tidak-sama-sekali; partial=true memposting baris yang valid dan mencatat kesalahan per baris (status Sebagian Diposting). Pilihan akun manusia dipelajari. Tidak bisa dobel-posting.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban boleh; Uang Muka Karyawan hanya lewat baris uang_muka/terima_kasbon. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.
+- **Catatan akses:** Pemegang izin ubah modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Utang Usaha, Uang Muka Customer/Supplier, Utang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (bawaan hanya Admin). Akun beban boleh; Uang Muka Karyawan hanya lewat baris uang_muka/terima_kasbon. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.
 - **Handler:** `POST /api/cash-book-drafts/:id/post` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -715,7 +715,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "POSTING draft buku kas <id> menjadi jurnal (satu jurnal per baris)? Saldo kas dan akun lawan akan berubah."
+  "confirm": "Posting Draft Buku Kas <id>. Satu jurnal per baris, dan saldo kas langsung berubah"
 }
 ```
 
@@ -723,14 +723,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Efek pembukuan/stok:** Jurnal JV-… (Submitted) per baris ke buku besar tak-terhapus; saldo akun kas dan akun lawan berubah. pengeluaran/lainnya keluar = DR akun lawan / CR kas; pemasukan/lainnya masuk = DR kas / CR akun lawan; uang_muka = DR Uang Muka Karyawan (1.5.6) / CR kas; terima_kasbon = DR kas / CR Uang Muka Karyawan. Tidak ada efek stok.
 
-**Teks konfirmasi:** POSTING draft buku kas {id} menjadi jurnal (satu jurnal per baris)? Saldo kas dan akun lawan akan berubah.
+**Teks konfirmasi:** Posting Draft Buku Kas {id}. Satu jurnal per baris, dan saldo kas langsung berubah
 
 **Prasyarat**
 
 - Draft berstatus Draft atau Sebagian Diposting.
 - Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).
 - Setiap baris uang_muka/terima_kasbon punya karyawan (employeeId), dan terima_kasbon tidak melebihi sisa kasbon Buku Kas karyawan itu pada tanggal barisnya.
-- Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).
+- Tidak ada baris ke akun kontrol (piutang, utang, uang muka Customer/Supplier, utang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).
 - Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama; atau baris Buku Kas yang sama persis yang sudah diposting dari draft lain) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.
 - Bila ada baris dengan similarPosted (kas_draft_get), sebutkan nomornya ke pengguna dan tanyakan dulu apakah halaman kas itu sudah pernah diposting; posting tidak menolaknya.
 - Tahun buku terbuka untuk tanggal tiap baris.
@@ -738,7 +738,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Error umum**
 
 - 400: baris bermasalah - tidak ada yang diposting; body { error, rowErrors[], failed[{idx, error, code?}], code? }. code hanya diisi bila semua baris gagal dengan kode yang sama (mis. ACCOUNT_CONTROL)
-- 400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting
+- 400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting
 - 400 ACCOUNT_MAPPING_MISSING (per baris): baris uang_muka/terima_kasbon sementara peran Uang Muka Karyawan belum dipetakan di Akun Sistem; akunnya selalu akun peran itu saat posting, bukan yang tersimpan di draft
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL
 - 400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment, atau JV-…/DKB-… bila baris yang sama sudah diposting dari Draft Buku Kas lain) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting
@@ -748,7 +748,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 403: tidak punya izin Jurnal (edit)
 - 400 CASH_BOOK_EMPLOYEE_REQUIRED (per baris): baris uang_muka/terima_kasbon belum punya karyawan; isi lewat kas_draft_ubah_baris dengan id dari kas_daftar_karyawan
 - 400 CASH_BOOK_USE_SETTLEMENT (per baris): terima_kasbon menunjuk pengajuan yang belum dipertanggungjawabkan; sisa uangnya dicatat lewat pertanggungjawaban pengajuan itu, bukan Buku Kas
-- 400 CASH_BOOK_ADVANCE_EXCEEDED (per baris): terima_kasbon melebihi sisa kasbon Buku Kas karyawan pada tanggal baris (uang muka dari Pengajuan Dana tidak dihitung; pesannya menyebut pengajuan yang masih terbuka). Kasbon lama tanpa karyawan ditetapkan dulu lewat kas_baris_tetapkan_karyawan
+- 400 CASH_BOOK_ADVANCE_EXCEEDED (per baris): terima_kasbon melebihi sisa kasbon Buku Kas karyawan pada tanggal baris (uang muka dari Pengajuan Pembayaran tidak dihitung; pesannya menyebut pengajuan yang masih terbuka). Kasbon lama tanpa karyawan ditetapkan dulu lewat kas_baris_tetapkan_karyawan
 
 **Tool terkait:** [`kas_draft_get`](#kas_draft_get), [`kas_draft_ubah_baris`](#kas_draft_ubah_baris), [`je_cancel`](akuntansi.md#je_cancel), [`kas_draft_konfirmasi_duplikat`](#kas_draft_konfirmasi_duplikat), [`kas_daftar_karyawan`](#kas_daftar_karyawan)
 
@@ -760,7 +760,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `POST /api/cash-book-drafts/:id/rows` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -809,9 +809,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** { added, needsReviewCount, draft } HTTP 201.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; hanya menambah baris draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo; hanya menambah baris draft.
 
-**Teks konfirmasi:** Tambah {rows} baris ke draft buku kas {id}.
+**Teks konfirmasi:** Tambah {rows} baris ke Draft Buku Kas {id}
 
 **Error umum**
 
@@ -829,7 +829,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `PUT /api/cash-book-drafts/:id/rows` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -877,16 +877,16 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** { updated, draft } (draft terbaru). Kesalahan memuat rowErrors dan tidak menyimpan apa pun.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; hanya mengubah baris draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo; hanya mengubah baris draft.
 
-**Teks konfirmasi:** Ubah {rows} baris pada draft buku kas {id}.
+**Teks konfirmasi:** Ubah {rows} baris di Draft Buku Kas {id}
 
 **Error umum**
 
 - 400: draft sudah Posted/Discarded
 - 400: baris sudah diposting
 - 400: akun lawan grup/nonaktif/sama dengan akun kas
-- 400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Sama untuk akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan. Akun pajak baru dicek saat posting
+- 400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Utang, Uang Muka Customer/Supplier, Utang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Sama untuk akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan. Akun pajak baru dicek saat posting
 - 400: jenis tidak cocok dengan arah kas
 - 400: karyawan atau pengajuan tidak ditemukan, pengajuan bukan uang muka atau milik karyawan lain, atau diisi pada baris yang bukan kasbon
 - 400 CASH_BOOK_EMPLOYEE_REQUIRED: reviewed=true pada baris kasbon yang belum punya karyawan
@@ -901,7 +901,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
 - **Handler:** `PUT /api/cash-book-drafts/:id` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -940,9 +940,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** Draft terbaru (seperti kas_draft_get).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; hanya mengubah draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/saldo; hanya mengubah draft.
 
-**Teks konfirmasi:** Ubah header draft buku kas {id}.
+**Teks konfirmasi:** Ubah judul dan tanggal Draft Buku Kas {id}
 
 **Error umum**
 
@@ -959,7 +959,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
 - **Handler:** `GET /api/cash-book-drafts/learned-maps` (src/routes/cashBookDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -994,14 +994,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Catatan akses:** Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran. Lewat AIRA butuh izin lihat modul payment: izin Invoice saja belum cukup, karena jawabannya sisa tagihan untuk mencatat pembayaran.
 - **Handler:** `GET /api/parties/:id/open-invoices` (src/routes/parties.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID mitra (UUID) |
-| `side` | query | enum: `sales`, `purchase` | ya | Sisi: sales (piutang Customer) atau purchase (hutang Supplier) |
+| `side` | query | enum: `sales`, `purchase` | ya | Sisi: sales (piutang Customer) atau purchase (utang Supplier) |
 
 **Contoh pemanggilan**
 
@@ -1037,14 +1037,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_cancel
 
-**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Ditolak selama pembayaran itu punya refund aktif (batalkan refund-nya dulu). Refund (VendorRefund/CustomerRefund) juga dibatalkan di sini: jurnalnya di-void, Invoice yang dibukanya dilunasi lagi, dan saldo awal yang dikembalikannya diambil lagi. Uang muka dan refund uang muka tidak bisa dibatalkan di sini (lewat menu Uang Muka).
+**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (sisa tagihan Invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Ditolak selama pembayaran itu punya refund aktif (batalkan refund-nya dulu). Refund (VendorRefund/CustomerRefund) juga dibatalkan di sini: jurnalnya dibatalkan, Invoice yang dibukanya dilunasi lagi, dan saldo awal yang dikembalikannya diambil lagi. Uang muka dan refund uang muka tidak bisa dibatalkan di sini (lewat menu Uang Muka).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/payments/:id/cancel` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1071,15 +1071,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan pembayaran <id>? Alokasi dan jurnal akan dibalik."
+  "confirm": "Batalkan pembayaran <id>. Alokasi dan jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** Pembayaran dengan status Cancelled.
 
-**Efek pembukuan/stok:** Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Hutang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Hutang saat ini. Outstanding invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice diturunkan ulang dari sisanya (Invoice pembelian yang sisanya kembali sama dengan grand total menjadi Submitted, bukan PartiallyPaid), dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/hutang pihak kembali sama dengan Buku Besar. Uang muka dari sisa kelebihan bayar (overpayment = deposit) dilepas: Payment uang mukanya Cancelled dan saldo uang muka pihak turun; baris Uang Muka di jurnal pembayaran ikut ter-void. Batal refund (VendorRefund/CustomerRefund): jurnal refund di-void (saldo akun dibalik per baris), outstanding Invoice yang dibukanya turun lagi sebesar baris negatifnya (status diturunkan ulang), baris negatif refund ditandai batal, dan saldo awal yang dikembalikannya diambil lagi dari bucket yang sama; bagian tak teralokasi refund kembali menjadi sisa pembayaran asal. Bila Invoice yang dibuka kembali punya kredit Supplier dari revisi harga turun dan sisa hutangnya akan melebihi grand total, kelebihan itu (sisa hutang + yang dibuka - grand total) saja yang diambil dari kredit yang belum dipakai, terkecil dulu, sebagian bila kreditnya lebih besar (nilai Payment kredit turun), dalam transaksi yang sama: jurnal JV-<noPI>-REV-<n>-REL (lalu -REL-2 dst.) DR Hutang Usaha / CR Uang Muka Pembelian (ber-Supplier, bertanggal hari ini), baris alokasi negatifnya dibatalkan (sebagian: baris positif sebesar yang dilepas), saldo uang muka Supplier turun, dan sisa hutang Invoice naik sebesar yang dibuka dikurangi yang dilepas. Pembatalan yang tidak membuka Invoice melebihi grand total tidak menyentuh kredit.
+**Efek pembukuan/stok:** Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Utang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Utang saat ini. sisa tagihan Invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice diturunkan ulang dari sisanya (Invoice pembelian yang sisanya kembali sama dengan grand total menjadi Submitted, bukan PartiallyPaid), dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/utang pihak kembali sama dengan Buku Besar. Uang muka dari sisa kelebihan bayar (overpayment = deposit) dilepas: Payment uang mukanya Cancelled dan saldo uang muka pihak turun; baris Uang Muka di jurnal pembayaran ikut ter-void. Batal refund (VendorRefund/CustomerRefund): jurnal refund dibatalkan (saldo akun dibalik per baris), sisa tagihan Invoice yang dibukanya turun lagi sebesar baris negatifnya (status diturunkan ulang), baris negatif refund ditandai batal, dan saldo awal yang dikembalikannya diambil lagi dari bucket yang sama; bagian tak teralokasi refund kembali menjadi sisa pembayaran asal. Bila Invoice yang dibuka kembali punya kredit Supplier dari revisi harga turun dan sisa utangnya akan melebihi grand total, kelebihan itu (sisa utang + yang dibuka - grand total) saja yang diambil dari kredit yang belum dipakai, terkecil dulu, sebagian bila kreditnya lebih besar (nilai Payment kredit turun), dalam transaksi yang sama: jurnal JV-<noPI>-REV-<n>-REL (lalu -REL-2 dst.) DR Utang Usaha / CR Uang Muka Pembelian (ber-Supplier, bertanggal hari ini), baris alokasi negatifnya dibatalkan (sebagian: baris positif sebesar yang dilepas), saldo uang muka Supplier turun, dan sisa utang Invoice naik sebesar yang dibuka dikurangi yang dilepas. Pembatalan yang tidak membuka Invoice melebihi grand total tidak menyentuh kredit.
 
-**Teks konfirmasi:** Batalkan pembayaran {id}? Alokasi dan jurnal akan dibalik.
+**Teks konfirmasi:** Batalkan pembayaran {id}. Alokasi dan jurnalnya dibalik
 
 **Prasyarat**
 
@@ -1088,7 +1088,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Error umum**
 
 - 400: Pembayaran sudah dibatalkan
-- 400: Gunakan endpoint Uang Muka untuk membatalkan deposit
+- 400: Gunakan endpoint Uang Muka untuk membatalkan uang muka
 - 400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer
 - 400 PAYMENT_OF_REQUEST: pembayaran ini dibuat dari Pengajuan Pembayaran (pesan menyebut nomornya); batalkan lewat payreq_cancel_payment supaya status pengajuannya ikut kembali
 - 400 PAYMENT_HAS_ACTIVE_REFUND: Receive/Pay ini punya refund aktif (pesan menyebut nomornya); batalkan refund itu dulu lewat pay_cancel
@@ -1098,7 +1098,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
-- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa utang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang muka dari kelebihan bayar pembayaran ini sudah dipakai di Invoice; batalkan penggunaannya dulu (cdep_apply_cancel / vdep_apply_cancel)
 - 400 CUSTOMER_CREDIT_REFUNDED / VENDOR_CREDIT_REFUNDED: uang muka dari kelebihan bayar pembayaran ini sudah di-refund; batalkan refund-nya dulu
 - 400 PAYMENT_HAS_REPAIR_CREDIT: kelebihan bayar pembayaran ini sudah dijadikan uang muka oleh skrip perbaikan data lama, atau sudah ikut dalam uang muka dari pembayaran lain pihak yang sama; tidak ada tool untuk membatalkannya, minta operator meng-undo run perbaikannya dulu dengan persetujuan akuntan
@@ -1115,7 +1115,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/cash-journals` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -1149,7 +1149,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/:id` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1193,14 +1193,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/ledger` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 25, maksimum 500). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 25, maksimum 500). |
 | `search` | query | `string` | tidak | Cari nomor/pihak/keterangan. |
 | `type` | query | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund`, `VendorDepositRefund`, `CustomerDepositRefund`, `Transfer`, `Expense`, `JournalIn` | tidak | Jenis transaksi (Transfer = pindah buku, Expense/JournalIn = dari jurnal). |
 | `direction` | query | enum: `in`, `out` | tidak | in = uang masuk; out = uang keluar. |
@@ -1209,7 +1209,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `accountId` | query | `string` | tidak | ID akun kas/bank. |
 | `startDate` | query | `date` | tidak | Tanggal dari (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal sampai (YYYY-MM-DD). |
-| `sort` | query | `string` | tidak | date, number, party, amount; awalan - = menurun (default -date). |
+| `sort` | query | `string` | tidak | date, number, party, amount; awalan - = menurun (bawaan -date). |
 
 **Contoh pemanggilan**
 
@@ -1248,7 +1248,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments/ledger/summary` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1296,14 +1296,14 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
 - **Handler:** `GET /api/payments` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
 | `partyId` | query | `uuid` | tidak | ID Customer / Supplier. |
 | `paymentType` | query | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund`, `VendorDepositRefund`, `CustomerDepositRefund` | tidak | Tipe pembayaran. |
 | `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status pembayaran. |
@@ -1341,20 +1341,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_record
 
-**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari pelanggan), Pay (bayar ke pemasok), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.
+**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari Customer), Pay (bayar ke Supplier), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment` / `edit`)
 - **Handler:** `POST /api/payments` (src/routes/payments.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal transaksi (YYYY-MM-DD). |
-| `partyId` | body | `uuid` | ya | ID pelanggan/pemasok. |
+| `partyId` | body | `uuid` | ya | ID Customer/Supplier. |
 | `amount` | body | `number` | ya | Jumlah Rp > 0. |
 | `paymentType` | body | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund` | ya | Receive \| Pay \| VendorDeposit \| CustomerDeposit \| VendorRefund \| CustomerRefund. |
 | `accountId` | body | `uuid` | ya | Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas), detail dan aktif; pilih lewat coa_flat rule=payment_account. Wajib juga saat memakai splits, dan harus salah satu split akun Kas & Bank. |
@@ -1363,13 +1363,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
 | `allocations[].amount` | body | `number` | ya |  |
 | `overpayment` | body | enum: `reject`, `deposit` | tidak | Receive/Pay: perlakuan sisa yang tidak terserap Invoice maupun saldo awal. Kosong atau reject = ditolak 400 PAYMENT_OVERPAYMENT. deposit = sisa itu dijadikan Uang Muka pihak (Uang Muka Customer untuk Receive, Uang Muka Supplier untuk Pay) dengan nomor PAY kedua; pakai hanya bila pengguna memilih menjadikan sisa uang muka. |
-| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes } untuk Receive/Pay; total harus sama dengan amount. Akun split: akun Kas & Bank (dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif; minimal satu split akun Kas & Bank. Ditolak: akun kontrol (Piutang, Hutang, Uang Muka, Hutang Belum Ditagih, Persediaan), akun pajak, akun grup, akun nonaktif. Receive saja: boleh akun PPh 23 dipotong Customer (1.5.4). Pilih akun lewat coa_flat rule=payment_split (Pay) atau rule=payment_split_receive (Receive). |
+| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes } untuk Receive/Pay; total harus sama dengan amount. Akun split: akun Kas & Bank (dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif; minimal satu split akun Kas & Bank. Ditolak: akun kontrol (Piutang, Utang, Uang Muka, Utang Belum Ditagih, Persediaan), akun pajak, akun grup, akun nonaktif. Receive saja: boleh akun PPh 23 dipotong Customer (1.5.4). Pilih akun lewat coa_flat rule=payment_split (Pay) atau rule=payment_split_receive (Receive). |
 | `splits[].accountId` | body | `uuid` | ya |  |
 | `splits[].amount` | body | `number` | ya |  |
 | `splits[].notes` | body | `string` | tidak |  |
 | `referenceNo` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `isOpeningBalance` | body | `boolean` | tidak | VendorDeposit/CustomerDeposit saja: true = saldo awal uang muka pihak per tanggal cut-over (lawan Ekuitas Saldo Awal 3.1, accountId diabaikan). date wajib sama dengan tanggal cut-over (cutoverDate di coa_get_opening). Nilai ini MENGGANTI saldo awal uang muka pihak itu yang sudah ada, bukan menambah; nilai yang sama tidak menulis apa pun. |
+| `isOpeningBalance` | body | `boolean` | tidak | VendorDeposit/CustomerDeposit saja: true = saldo awal uang muka pihak per tanggal saldo awal (lawan Ekuitas Saldo Awal 3.1, accountId diabaikan). date wajib sama dengan tanggal saldo awal (cutoverDate di coa_get_opening). Nilai ini MENGGANTI saldo awal uang muka pihak itu yang sudah ada, bukan menambah; nilai yang sama tidak menulis apa pun. |
 | `refundSourcePaymentId` | body | `uuid` | tidak | VendorRefund/CustomerRefund: WAJIB, ID pembayaran asal yang dikembalikan (Receive untuk CustomerRefund, Pay untuk VendorRefund, pihak yang sama, belum dibatalkan). Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya. |
 | `salesOrderId` | body | `uuid` | tidak | CustomerDeposit: tautkan uang muka ke Sales Order. |
 | `proformaInvoiceId` | body | `uuid` | tidak | CustomerDeposit saja: ID Proforma Invoice yang ditagih, supaya uang muka ini terhitung di proforma itu (proforma_get). Customer-nya harus sama. |
@@ -1396,20 +1396,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat Receive Rp 1 untuk pihak 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31 lewat akun 00000000-0000-0000-0000-000000000000. Jurnal akan diposting. Setujui?"
+  "confirm": "Catat penerimaan dari Customer Rp 1 untuk 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026 lewat 00000000-0000-0000-0000-000000000000"
 }
 ```
 
 **Isi hasil:** Payment yang dibuat + party + openingTakenAmount (bagian Receive/Pay yang mengurangi saldo awal pihak) + unallocatedAmount (sisa yang tidak teralokasi, paling banyak Rp 0,01 karena sisa lebih besar ditolak) + depositCredit ({ id, paymentNumber, amount } uang muka dari sisa bila overpayment = deposit, selain itu null). HTTP 201.
 
-**Efek pembukuan/stok:** Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal cut-over, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Hutang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank. Keduanya wajib refundSourcePaymentId (disimpan sebagai pembayaran asal refund). Urutan pengembalian: dulu sisa pembayaran asal yang tidak teralokasi (amount dikurangi alokasi aktif termasuk saldo awal, uang muka dari kelebihan bayarnya, dan bagian tak teralokasi refund sebelumnya; kelebihan bayar lama sebelum aturan PAYMENT_OVERPAYMENT) tanpa membuka Invoice, lalu Invoice pembayaran asal dibuka kembali lewat baris alokasi bernilai negatif milik refund bertanggal refund, lalu saldo awal yang diambilnya dipulihkan (baris Opening* negatif); alokasi pembayaran asal tidak diubah. Batas refund = sisa tak teralokasi + alokasi aktif pembayaran asal dikurangi refund sebelumnya. Refund bisa dibatalkan lewat pay_cancel. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal hutang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisa yang masih ada sesudah itu (> Rp 0,01) ditolak PAYMENT_OVERPAYMENT dan tidak ada yang diposting, kecuali overpayment = deposit: sisa itu masuk jurnal yang sama sebagai CR Uang Muka Customer (Receive: DR Kas / CR Piutang sebesar yang teralokasi + saldo awal / CR Uang Muka Customer sisa) atau DR Uang Muka Supplier (Pay: DR Hutang teralokasi + saldo awal + DR Uang Muka Supplier sisa / CR Kas), ber-partyId, dan dicatat sebagai Payment CustomerDeposit/VendorDeposit bernomor PAY kedua tanpa jurnal sendiri (pembayaran asal disimpan sebagai sumbernya), saldo uang muka pihak naik. Uang muka itu bisa dipakai di Invoice atau di-refund lewat menu Uang Muka, dan dilepas saat pembayaran asal dibatalkan.
+**Efek pembukuan/stok:** Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Utang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal saldo awal, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Utang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank. Keduanya wajib refundSourcePaymentId (disimpan sebagai pembayaran asal refund). Urutan pengembalian: dulu sisa pembayaran asal yang tidak teralokasi (amount dikurangi alokasi aktif termasuk saldo awal, uang muka dari kelebihan bayarnya, dan bagian tak teralokasi refund sebelumnya; kelebihan bayar lama sebelum aturan PAYMENT_OVERPAYMENT) tanpa membuka Invoice, lalu Invoice pembayaran asal dibuka kembali lewat baris alokasi bernilai negatif milik refund bertanggal refund, lalu saldo awal yang diambilnya dipulihkan (baris Opening* negatif); alokasi pembayaran asal tidak diubah. Batas refund = sisa tak teralokasi + alokasi aktif pembayaran asal dikurangi refund sebelumnya. Refund bisa dibatalkan lewat pay_cancel. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal utang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisa yang masih ada sesudah itu (> Rp 0,01) ditolak PAYMENT_OVERPAYMENT dan tidak ada yang diposting, kecuali overpayment = deposit: sisa itu masuk jurnal yang sama sebagai CR Uang Muka Customer (Receive: DR Kas / CR Piutang sebesar yang teralokasi + saldo awal / CR Uang Muka Customer sisa) atau DR Uang Muka Supplier (Pay: DR Utang teralokasi + saldo awal + DR Uang Muka Supplier sisa / CR Kas), ber-partyId, dan dicatat sebagai Payment CustomerDeposit/VendorDeposit bernomor PAY kedua tanpa jurnal sendiri (pembayaran asal disimpan sebagai sumbernya), saldo uang muka pihak naik. Uang muka itu bisa dipakai di Invoice atau di-refund lewat menu Uang Muka, dan dilepas saat pembayaran asal dibatalkan.
 
-**Teks konfirmasi:** Catat {paymentType} Rp {amount} untuk pihak {partyId} tanggal {date} lewat akun {accountId}. Jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Catat {paymentType}[ Rp {amount}][ untuk {partyId}][ tanggal {date}][ lewat {accountId}]
 
 **Prasyarat**
 
 - Periode fiskal terbuka
-- Pihak aktif dan tipe sesuai (uang muka vendor hanya Supplier, uang muka pelanggan hanya Customer)
+- Pihak aktif dan tipe sesuai (uang muka Supplier hanya Supplier, uang muka Customer hanya Customer)
 - Akun kas/bank valid
 
 **Error umum**
@@ -1425,7 +1425,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 REFUND_EXCEEDS_SOURCE: nilai refund melebihi yang masih bisa direfund dari pembayaran asal (sisa tak teralokasi + Invoice + saldo awal yang masih diselesaikannya); pesan menyebut batasnya, jangan diulang dengan nilai yang sama
 - 400: pembayaran asal tidak ditemukan, beda pihak, bukan Receive/Pay yang sesuai, atau sudah dibatalkan
 - 400 REFUND_BEFORE_SOURCE: tanggal refund sebelum tanggal pembayaran asal; pakai tanggal pembayaran asal atau sesudahnya, jangan diulang dengan tanggal yang sama
-- 400 PI_REVISION_CREDIT_ACTIVE: VendorRefund atas Pay yang melunasi Invoice dengan kredit Supplier dari revisi harga turun melebihi grand total − sisa hutang Invoice itu; refund dari Pay paling banyak selisih itu, sisanya refund lewat kredit Supplier (vendor deposit refund), atau batalkan Pay-nya
+- 400 PI_REVISION_CREDIT_ACTIVE: VendorRefund atas Pay yang melunasi Invoice dengan kredit Supplier dari revisi harga turun melebihi grand total − sisa utang Invoice itu; refund dari Pay paling banyak selisih itu, sisanya refund lewat kredit Supplier (refund uang muka Supplier), atau batalkan Pay-nya
 - 400 PAYMENT_ALLOCATION_NOT_ALLOWED: allocations dikirim untuk jenis selain Receive/Pay
 - 400 PAYMENT_ALLOCATION_INVALID: invoiceType tidak sesuai sisi pembayaran (Receive = SalesInvoice, Pay = PurchaseInvoice) atau amount alokasi <= 0
 - 400 PAYMENT_ALLOCATION_DUPLICATE: Invoice yang sama muncul lebih dari sekali di allocations
@@ -1436,26 +1436,26 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 PAYMENT_ALLOCATION_AFTER_PAYMENT: Invoice di allocations bertanggal sesudah date
 - 400 PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING: amount alokasi melebihi sisa Invoice itu
 - 400 PAYMENT_OVERPAYMENT: Receive/Pay menyisakan jumlah yang tidak terserap Invoice (dipilih atau FIFO, hanya yang bertanggal sama atau sebelum date) maupun saldo awal pihak, dan overpayment bukan deposit; pesan menyebut sisanya. Kurangi amount, pilih Invoice lain, atau kirim overpayment = deposit bila pengguna memilih menjadikan sisanya uang muka; jangan diulang dengan nilai yang sama
-- 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal
+- 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal saldo awal
 - 400 OPENING_IN_USE: uang muka saldo awal yang lama sudah dipakai di Invoice, di-refund, atau berasal dari retur; tidak bisa diganti
 - 400 OPENING_LEGACY_REVIEW: pihak masih punya jurnal saldo awal uang muka lama tanpa kunci yang bukan milik Payment; akuntan menjalankan audit saldo awal dulu
 - 400 PERIOD_CLOSED: uang muka saldo awal yang lama ada di tahun buku tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
-- 400 PARTY_TYPE_MISMATCH: mitra tidak punya sisi pembayaran ini (Receive, CustomerDeposit, CustomerRefund = sisi Piutang: Customer/Both; Pay, VendorDeposit, VendorRefund = sisi Hutang: Supplier/Both)
+- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa utang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 PARTY_TYPE_MISMATCH: mitra tidak punya sisi pembayaran ini (Receive, CustomerDeposit, CustomerRefund = sisi Piutang: Customer/Both; Pay, VendorDeposit, VendorRefund = sisi Utang: Supplier/Both)
 
 **Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger), [`party_open_invoices`](#party_open_invoices)
 
 ### pg_cancel
 
-**Ringkasan:** Membatalkan setoran uang jaminan (hanya bila belum ada settlement aktif): jurnal setoran dibatalkan dan saldo akun dibalik.
+**Ringkasan:** Membatalkan setoran uang jaminan (hanya bila belum ada penyelesaian aktif): jurnal setoran dibatalkan dan saldo akun dibalik.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `PATCH /api/project-guarantees/:id/cancel` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1482,7 +1482,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan uang jaminan <id>? Jurnal setoran (bila ada) akan dibalik."
+  "confirm": "Batalkan uang jaminan <id>. Jurnal setorannya dibalik"
 }
 ```
 
@@ -1490,7 +1490,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Efek pembukuan/stok:** Soft-cancel jurnal setoran (DR Uang Jaminan 1.8 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. Tidak membuat jurnal balikan baru. Jaminan lama tanpa jurnal (isOpening): hanya statusnya yang berubah.
 
-**Teks konfirmasi:** Batalkan uang jaminan {id}? Jurnal setoran (bila ada) akan dibalik.
+**Teks konfirmasi:** Batalkan uang jaminan {id}. Jurnal setorannya dibalik
 
 **Prasyarat**
 
@@ -1499,7 +1499,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Error umum**
 
 - 400: Uang jaminan sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
-- 400: Sudah ada settlement aktif - batalkan settlement dulu
+- 400: Sudah ada penyelesaian aktif - batalkan penyelesaian dulu
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400: alasan pembatalan maksimal 500 karakter
@@ -1508,21 +1508,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_create
 
-**Ringkasan:** Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya. Dengan registerOnly: true mendaftarkan jaminan dari sebelum tanggal cut-over yang nilainya sudah ada di saldo awal akun 1.8, tanpa jurnal dan tanpa kas keluar.
+**Ringkasan:** Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya. Dengan registerOnly: true mendaftarkan jaminan dari sebelum tanggal saldo awal yang nilainya sudah ada di saldo awal akun 1.8, tanpa jurnal dan tanpa kas keluar.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`)
-- **Catatan akses:** registerOnly: true butuh capability journal.control (default hanya Admin).
+- **Catatan akses:** registerOnly: true butuh capability journal.control (bawaan hanya Admin).
 - **Handler:** `POST /api/project-guarantees` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | body | `date` | ya | Tanggal setoran (YYYY-MM-DD). Settlement tidak boleh bertanggal sebelum tanggal ini. Bila registerOnly true: tanggal setor asli, harus sebelum tanggal cut-over. |
-| `partyId` | body | `uuid` | ya | ID pemberi proyek (pelanggan). |
+| `date` | body | `date` | ya | Tanggal setoran (YYYY-MM-DD). Penyelesaian tidak boleh bertanggal sebelum tanggal ini. Bila registerOnly true: tanggal setor asli, harus sebelum tanggal saldo awal. |
+| `partyId` | body | `uuid` | ya | ID pemberi proyek (Customer). |
 | `guaranteeType` | body | `enum` | ya | Penawaran \| Pelaksanaan \| Pemeliharaan \| Lainnya. |
 | `projectName` | body | `string` | ya | Nama proyek. |
 | `referenceNo` | body | `string` | tidak | Nomor referensi (opsional). |
@@ -1555,15 +1555,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat uang jaminan <guaranteeType> proyek <projectName> Rp 1, tanggal setor 2026-01-31 (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: true. Bila false, jurnal akan diposting. Setujui?"
+  "confirm": "Catat uang jaminan proyek Rp 1, disetor 31 Jan 2026 (hanya didaftarkan tanpa jurnal: ya)"
 }
 ```
 
 **Isi hasil:** Uang jaminan yang dibuat (guaranteeNumber, status Disetor); registerOnly: isOpening true, openingAsOf, journalEntryId dan accountId null.
 
-**Efek pembukuan/stok:** Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi. Dengan registerOnly: tidak ada jurnal; jaminan dihitung di register sejak openingAsOf (tanggal cut-over, atau awal tahun buku terbuka berikutnya bila tahun cut-over sudah ditutup).
+**Efek pembukuan/stok:** Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi. Dengan registerOnly: tidak ada jurnal; jaminan dihitung di register sejak openingAsOf (tanggal saldo awal, atau awal tahun buku terbuka berikutnya bila tahun buku tanggal saldo awal sudah ditutup).
 
-**Teks konfirmasi:** Catat uang jaminan {guaranteeType} proyek {projectName} Rp {amount}, tanggal setor {date} (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: {registerOnly}. Bila false, jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Catat uang jaminan proyek[ Rp {amount}][, disetor {date}][ dari {accountId}][ (hanya didaftarkan tanpa jurnal: {registerOnly})]
 
 **Prasyarat**
 
@@ -1578,7 +1578,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400: Pihak sudah tidak aktif
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 403: registerOnly tanpa capability journal.control
-- 400 GUARANTEE_NOT_BEFORE_CUTOVER: registerOnly dengan tanggal setor pada atau sesudah tanggal cut-over
+- 400 GUARANTEE_NOT_BEFORE_CUTOVER: registerOnly dengan tanggal setor pada atau sesudah tanggal saldo awal
 - 400 GUARANTEE_BALANCE_UNAVAILABLE: tidak ada satu akun uang jaminan (sekarang atau bekas peran) yang saldo belum terdaftarnya, pada openingAsOf dan sekarang, menutup jumlahnya; saldo beberapa akun tidak dijumlahkan
 - 400 GUARANTEE_ACCOUNT_SHARED: akun yang saldonya mencukupi juga dipakai peran Akun Sistem lain; petakan Uang Jaminan Proyek ke akun tersendiri dan pindahkan bagian jaminannya di saldo awal
 - 400: registerOnly dengan accountId terisi
@@ -1587,12 +1587,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_get
 
-**Ringkasan:** Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus) dan akun yang memegang saldonya sekarang.
+**Ringkasan:** Detail satu uang jaminan proyek beserta riwayat penyelesaian (pengembalian/hangus) dan akun yang memegang saldonya sekarang.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees/:id` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1636,7 +1636,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1645,7 +1645,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `partyId` | query | `uuid` | tidak | ID pemberi proyek. |
 | `status` | query | enum: `Disetor`, `Selesai`, `Dibatalkan` | tidak | Status jaminan. |
 | `guaranteeType` | query | enum: `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya` | tidak | Jenis jaminan. |
-| `page` | query | `number` | tidak | Bila diisi aktifkan mode paging (limit default 25, maksimum 200). |
+| `page` | query | `number` | tidak | Bila diisi aktifkan mode paging (limit bawaan 25, maksimum 200). |
 | `limit` | query | `number` | tidak | Per halaman. |
 | `due` | query | enum: `overdue`, `dueSoon` | tidak | Filter jatuh tempo pengembalian. |
 | `startDate` | query | `date` | tidak | Tanggal dari. |
@@ -1682,25 +1682,25 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_settle
 
-**Ringkasan:** Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa tepat 0. Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir, dan totalnya tidak boleh melebihi sisa (tanpa toleransi). Sisa paling banyak Rp 1 bisa dibulatkan dengan roundRemainder.
+**Ringkasan:** Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa tepat 0. Tanggalnya tidak boleh sebelum tanggal setor atau penyelesaian aktif terakhir, dan totalnya tidak boleh melebihi sisa (tanpa toleransi). Sisa paling banyak Rp 1 bisa dibulatkan dengan roundRemainder.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`)
 - **Handler:** `POST /api/project-guarantees/:id/settle` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID uang jaminan. |
-| `date` | body | `date` | ya | Tanggal settlement (YYYY-MM-DD); tidak boleh sebelum tanggal setor atau settlement aktif terakhir. |
+| `date` | body | `date` | ya | Tanggal penyelesaian (YYYY-MM-DD); tidak boleh sebelum tanggal setor atau penyelesaian aktif terakhir. |
 | `returnAmount` | body | `number` | ya | Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
 | `forfeitAmount` | body | `number` | ya | Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
 | `returnAccountId` | body | `uuid` | tidak | Akun kas/bank penerima pengembalian (wajib bila returnAmount > 0). |
-| `expenseAccountId` | body | `uuid` | tidak | Akun beban untuk bagian hangus (opsional; default Beban Lain-lain). |
-| `roundRemainder` | body | `boolean` | ya | true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Untuk sisa kecil yang tertinggal, kirim true dengan returnAmount 0 dan forfeitAmount 0. Selalu isi true atau false. |
+| `expenseAccountId` | body | `uuid` | tidak | Akun beban untuk bagian hangus (opsional; bawaan Beban Lain-lain). |
+| `roundRemainder` | body | `boolean` | ya | true: sisa sesudah penyelesaian ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Untuk sisa kecil yang tertinggal, kirim true dengan returnAmount 0 dan forfeitAmount 0. Selalu isi true atau false. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**
@@ -1725,15 +1725,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp 1, hangus Rp 1 tanggal 2026-01-31, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: true. Jurnal akan diposting. Setujui?"
+  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp 1, hangus Rp 1, tanggal 31 Jan 2026 (bulatkan sisa sampai Rp 1: ya)"
 }
 ```
 
-**Isi hasil:** { settlement, outstanding (sisa jaminan), roundedAmount, status }. Bagian yang dibulatkan tersimpan di forfeitAmount settlement.
+**Isi hasil:** { settlement, outstanding (sisa jaminan), roundedAmount, status }. Bagian yang dibulatkan tersimpan di forfeitAmount penyelesaian.
 
-**Efek pembukuan/stok:** Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR akun Uang Jaminan yang memegang saldo jaminan ini sekarang (total; mengikuti reklas pemindahan akun sistem). Status menjadi Selesai hanya bila sisa tepat 0.
+**Efek pembukuan/stok:** Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; bawaan Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR akun Uang Jaminan yang memegang saldo jaminan ini sekarang (total; mengikuti reklas pemindahan akun sistem). Status menjadi Selesai hanya bila sisa tepat 0.
 
-**Teks konfirmasi:** Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: {roundRemainder}. Jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Selesaikan uang jaminan {id}[: dikembalikan Rp {returnAmount}][, hangus Rp {forfeitAmount}][, tanggal {date}][ (bulatkan sisa sampai Rp 1: {roundRemainder})]
 
 **Error umum**
 
@@ -1744,7 +1744,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 GUARANTEE_DATE_BEFORE_DEPOSIT: tanggal sebelum tanggal setor jaminan
 - 400 GUARANTEE_DATE_BEFORE_OPENING: jaminan lama (registerOnly) di-settle sebelum openingAsOf
 - 400 GUARANTEE_ACCOUNT_UNKNOWN: akun jaminan tidak tersimpan (jurnal setor tidak ditemukan)
-- 400 GUARANTEE_DATE_BEFORE_LAST: tanggal sebelum settlement aktif terakhir jaminan ini
+- 400 GUARANTEE_DATE_BEFORE_LAST: tanggal sebelum penyelesaian aktif terakhir jaminan ini
 - 400 GUARANTEE_ROUNDING_TOO_LARGE: roundRemainder padahal sisanya lebih dari Rp 1; isi jumlah dikembalikan atau hangus
 - 400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; petakan akun tersendiri di Akun Sistem
 - 400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD
@@ -1754,21 +1754,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_settlement_cancel
 
-**Ringkasan:** Membatalkan satu settlement uang jaminan (pengembalian/hangus): jurnal settlement dibatalkan dan sisa jaminan dipulihkan.
+**Ringkasan:** Membatalkan satu penyelesaian uang jaminan (pengembalian/hangus): jurnal penyelesaian dibatalkan dan sisa jaminan dipulihkan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`, capability `doc.cancel`)
-- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Catatan akses:** Butuh capability doc.cancel (bawaan Admin dan Accountant).
 - **Handler:** `POST /api/project-guarantees/settlements/:id/cancel` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID settlement (bukan ID jaminan). |
-| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di settlement dan jurnalnya. |
+| `id` | path | `string` | ya | ID penyelesaian (bukan ID jaminan). |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di penyelesaian dan jurnalnya. |
 
 **Contoh pemanggilan**
 
@@ -1788,15 +1788,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan settlement uang jaminan <id>? Jurnal akan dibalik."
+  "confirm": "Batalkan penyelesaian uang jaminan (<id>). Jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** { message: 'Settlement dibatalkan.' }.
 
-**Efek pembukuan/stok:** Soft-cancel jurnal settlement (DR Kas-Bank/Beban/Pembulatan / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik (bagian yang dibulatkan ikut kembali), status jaminan Disetor lagi begitu ada sisa.
+**Efek pembukuan/stok:** Soft-cancel jurnal penyelesaian (DR Kas-Bank/Beban/Pembulatan / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik (bagian yang dibulatkan ikut kembali), status jaminan Disetor lagi begitu ada sisa.
 
-**Teks konfirmasi:** Batalkan settlement uang jaminan {id}? Jurnal akan dibalik.
+**Teks konfirmasi:** Batalkan penyelesaian uang jaminan[ ({id})]. Jurnalnya dibalik
 
 **Prasyarat**
 
@@ -1804,7 +1804,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Error umum**
 
-- 400: Settlement sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
+- 400: Penyelesaian sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400: Uang jaminan induk sudah dibatalkan
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -1819,7 +1819,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
 - **Handler:** `GET /api/project-guarantees/summary` (src/routes/projectGuarantees.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1868,7 +1868,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `POST /api/recurring` (src/routes/recurring.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1910,21 +1910,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat template berulang <name> (journal, daily) mulai 2026-01-31. Setujui?"
+  "confirm": "Buat template transaksi berulang jurnal, harian mulai 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** Template yang dibuat. HTTP 201.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute), bertanggal jatuh temponya.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute), bertanggal jatuh temponya.
 
-**Teks konfirmasi:** Buat template berulang {name} ({templateType}, {frequency}) mulai {nextRunDate}. Setujui?
+**Teks konfirmasi:** Buat template transaksi berulang[ {templateType}][, {frequency}][ mulai {nextRunDate}]
 
 **Error umum**
 
 - 400: validasi skema (tipe/frekuensi/bentuk data tidak cocok)
 - 400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid
-- 400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)
+- 400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan (penyusutan lewat modul Aset Tetap)
 - 400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak
 - 400 RECURRING_DATE_PAST / RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya tidak valid
 - 400 RECURRING_END_BEFORE_NEXT: tanggal akhir sebelum jatuh tempo pertama
@@ -1939,7 +1939,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `DELETE /api/recurring/:id` (src/routes/recurring.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1965,15 +1965,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Nonaktifkan template berulang <id>? Setujui?"
+  "confirm": "Nonaktifkan template transaksi berulang <id>"
 }
 ```
 
 **Isi hasil:** { message: 'Template berulang dinonaktifkan.' }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menonaktifkan template; dapat diaktifkan kembali lewat rec_update).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya menonaktifkan template; dapat diaktifkan kembali lewat rec_update).
 
-**Teks konfirmasi:** Nonaktifkan template berulang {id}? Setujui?
+**Teks konfirmasi:** Nonaktifkan template transaksi berulang {id}
 
 **Tool terkait:** [`rec_update`](#rec_update), [`rec_list`](#rec_list)
 
@@ -1985,7 +1985,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `POST /api/recurring/:id/execute` (src/routes/recurring.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2013,7 +2013,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Jalankan template berulang <id> sekarang? Jurnal bertanggal jatuh tempo berjalan (atau occurrenceDate bila diisi) akan langsung diposting."
+  "confirm": "Jalankan template transaksi berulang <id> sekarang. Jurnalnya langsung diposting"
 }
 ```
 
@@ -2021,7 +2021,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Efek pembukuan/stok:** Tipe journal: membuat Jurnal Umum berstatus Submitted dan memposting ke buku besar sesuai baris template (DR/CR menurut templateData); saldo akun diperbarui. Saat dieksekusi, template diperiksa ulang: seimbang tepat, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tahun buku tanggal jatuh tempo ada. Tipe invoice: tidak ada efek (RECURRING_TYPE_UNSUPPORTED).
 
-**Teks konfirmasi:** Jalankan template berulang {id} sekarang? Jurnal bertanggal jatuh tempo berjalan (atau occurrenceDate bila diisi) akan langsung diposting.
+**Teks konfirmasi:** Jalankan template transaksi berulang {id} sekarang. Jurnalnya langsung diposting
 
 **Prasyarat**
 
@@ -2034,7 +2034,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 404: Template tidak ditemukan
 - 400 JOURNAL_UNBALANCED / LINE_AMOUNT_PRECISION / LINE_AMOUNT_INVALID / LINE_BOTH_SIDES / LINES_TOO_FEW: baris template melanggar aturan baris jurnal; perbaiki template (rec_update)
 - 400 PARTY_NOT_ALLOWED: template membawa pihak; kosongkan pihak di semua baris
-- 400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, nonaktif, grup, atau terhapus)
+- 400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan, nonaktif, grup, atau terhapus)
 - 400 RECURRING_TYPE_MISMATCH: data template tidak sesuai tipenya
 - 400 RECURRING_TYPE_UNSUPPORTED: tipe selain journal belum bisa dieksekusi
 - 400 FISCAL_YEAR_MISSING / PERIOD_LOCKED: belum ada tahun buku untuk tanggal jatuh tempo, atau hari pertama periode terbuka belum tiba
@@ -2053,7 +2053,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `view`)
 - **Handler:** `GET /api/recurring` (src/routes/recurring.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -2088,7 +2088,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `edit`)
 - **Handler:** `PUT /api/recurring/:id` (src/routes/recurring.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2130,21 +2130,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah template berulang <id>. Setujui?"
+  "confirm": "Ubah template transaksi berulang <id>"
 }
 ```
 
 **Isi hasil:** Template setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung; mengubah apa yang akan dibukukan pada eksekusi berikutnya. Selalu menunggu persetujuan (tidak draft-capable).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung; mengubah apa yang akan dibukukan pada eksekusi berikutnya. Selalu menunggu persetujuan (tidak draft-capable).
 
-**Teks konfirmasi:** Ubah template berulang {id}. Setujui?
+**Teks konfirmasi:** Ubah template transaksi berulang {id}
 
 **Error umum**
 
 - 400: validasi skema (tipe/frekuensi/bentuk data tidak cocok)
 - 400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid
-- 400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)
+- 400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan (penyusutan lewat modul Aset Tetap)
 - 400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak
 - 400 RECURRING_DATE_PAST: tanggal berikutnya sudah lewat, atau template diaktifkan lagi tanpa tanggal baru
 - 400 RECURRING_END_BEFORE_NEXT: tanggal akhir sebelum jatuh tempo berikutnya
@@ -2155,13 +2155,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_add_items
 
-**Ringkasan:** Menambahkan baris mutasi rekening koran (statement item) ke sesi rekonsiliasi Draft.
+**Ringkasan:** Menambahkan baris mutasi rekening koran (baris rekening koran) ke sesi rekonsiliasi Draft.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation/:id/items` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2195,15 +2195,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Item statement yang ditambahkan / sesi terbaru.>"
+  "data": "<Baris rekening koran yang ditambahkan / sesi terbaru.>"
 }
 ```
 
-**Isi hasil:** Item statement yang ditambahkan / sesi terbaru.
+**Isi hasil:** Baris rekening koran yang ditambahkan / sesi terbaru.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menambah item statement pada sesi Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya menambah baris rekening koran pada sesi Draft).
 
-**Teks konfirmasi:** Tambahkan {items} baris mutasi statement ke rekonsiliasi {id}. Setujui?
+**Teks konfirmasi:** Tambah {items} baris rekening koran ke rekonsiliasi {id}
 
 **Error umum**
 
@@ -2215,13 +2215,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_complete
 
-**Ringkasan:** Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement dan selisih tepat 0,00 (lihat recon_get difference); saldo buku per tanggal koran dibekukan saat itu.
+**Ringkasan:** Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu baris rekening koran dan selisih tepat 0,00 (lihat recon_get difference); saldo buku per tanggal koran dibekukan saat itu.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation/:id/complete` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2247,33 +2247,33 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan dan kunci rekonsiliasi <id>? Setelah selesai tidak bisa diubah. Setujui?"
+  "confirm": "Selesaikan rekonsiliasi bank <id>. Sesudah itu tidak bisa diubah"
 }
 ```
 
 **Isi hasil:** Sesi dengan status Completed.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok. Mengunci sesi (Completed) secara permanen; tidak bisa lagi ditambah/dicocokkan/dihapus.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok. Mengunci sesi (Completed) secara permanen; tidak bisa lagi ditambah/dicocokkan/dihapus.
 
-**Teks konfirmasi:** Selesaikan dan kunci rekonsiliasi {id}? Setelah selesai tidak bisa diubah. Setujui?
+**Teks konfirmasi:** Selesaikan rekonsiliasi bank {id}. Sesudah itu tidak bisa diubah
 
 **Error umum**
 
 - 400: Rekonsiliasi sudah selesai
-- 400: Tidak ada item statement
+- 400: Tidak ada baris rekening koran
 - 400 RECON_NOT_BALANCED: selisih = saldo koran − (saldo buku per tanggal koran + item koran belum cocok, termasuk yang terbawa dari sesi sebelumnya − entri buku belum cocok) belum 0,00
 
 **Tool terkait:** [`recon_get`](#recon_get), [`recon_delete`](#recon_delete)
 
 ### recon_create
 
-**Ringkasan:** Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku = saldo buku besar akun per akhir tanggal rekening koran (WIB), bukan saldo hari ini; selama Draft dihitung ulang tiap dibuka.
+**Ringkasan:** Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal rekening koran tertentu. Saldo buku = saldo buku besar akun per akhir tanggal rekening koran (WIB), bukan saldo hari ini; selama Draft dihitung ulang tiap dibuka.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `POST /api/reconciliation` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2303,15 +2303,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Sesi rekonsiliasi Draft (id, saldo buku, saldo statement). HTTP 201.>"
+  "data": "<Sesi rekonsiliasi Draft (id, saldo buku, saldo rekening koran). HTTP 201.>"
 }
 ```
 
-**Isi hasil:** Sesi rekonsiliasi Draft (id, saldo buku, saldo statement). HTTP 201.
+**Isi hasil:** Sesi rekonsiliasi Draft (id, saldo buku, saldo rekening koran). HTTP 201.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (sesi Draft; hanya mencatat saldo buku dan saldo statement).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (sesi Draft; hanya mencatat saldo buku dan saldo rekening koran).
 
-**Teks konfirmasi:** Buat sesi rekonsiliasi akun {accountId} tanggal statement {statementDate}, saldo statement Rp {statementBalance}. Setujui?
+**Teks konfirmasi:** Buat rekonsiliasi bank {accountId}[ per {statementDate}][, saldo rekening koran Rp {statementBalance}]
 
 **Error umum**
 
@@ -2329,7 +2329,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `DELETE /api/reconciliation/:id` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2360,9 +2360,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** { message } konfirmasi penghapusan.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menghapus data sesi Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya menghapus data sesi Draft).
 
-**Teks konfirmasi:** Hapus sesi rekonsiliasi Draft {id}? Tidak bisa dibatalkan.
+**Teks konfirmasi:** Hapus permanen draft rekonsiliasi bank {id}
 
 **Error umum**
 
@@ -2372,12 +2372,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_get
 
-**Ringkasan:** Detail satu sesi rekonsiliasi bank per tanggal rekening koran: akun, saldo buku per akhir tanggal koran (Draft dihitung ulang dari buku besar; Completed angka tersimpan), saldo statement, item statement beserta status pencocokan, dan entri buku besar akun bertanggal s.d. tanggal koran yang belum dicocokkan di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini (berhalaman; cocok di rekonsiliasi sesudahnya = masih beredar di sini). Untuk Draft juga selisih = saldo koran − (saldo buku + item koran belum cocok sesi ini + item koran belum cocok sesi sebelumnya yang terbawa − entri buku belum cocok); Selesai hanya bila selisih 0,00. Item yang dicocokkan ke entri yang sudah dibatalkan dihitung belum cocok dan ditandai matchedEntryCancelled. Rekonsiliasi pertama akun yang sudah punya riwayat: tambah satu item saldo awal koran (tidak dicocokkan), terbawa otomatis ke bulan berikutnya. Nominal: + uang masuk, − uang keluar (debit − kredit).
+**Ringkasan:** Detail satu sesi rekonsiliasi bank per tanggal rekening koran: akun, saldo buku per akhir tanggal koran (Draft dihitung ulang dari buku besar; Completed angka tersimpan), saldo rekening koran, baris rekening koran beserta status pencocokan, dan entri buku besar akun bertanggal s.d. tanggal koran yang belum dicocokkan di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini (berhalaman; cocok di rekonsiliasi sesudahnya = masih beredar di sini). Untuk Draft juga selisih = saldo koran − (saldo buku + item koran belum cocok sesi ini + item koran belum cocok sesi sebelumnya yang terbawa − entri buku belum cocok); Selesai hanya bila selisih 0,00. Item yang dicocokkan ke entri yang sudah dibatalkan dihitung belum cocok dan ditandai matchedEntryCancelled. Rekonsiliasi pertama akun yang sudah punya riwayat: tambah satu item saldo awal koran (tidak dicocokkan), terbawa otomatis ke bulan berikutnya. Nominal: + uang masuk, − uang keluar (debit − kredit).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
 - **Handler:** `GET /api/reconciliation/:id` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2385,7 +2385,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (UUID). |
 | `cursor` | query | `string` | tidak | unmatchedNextCursor dari halaman sebelumnya (entri buku belum cocok berikutnya). |
-| `limit` | query | `number` | tidak | Entri buku belum cocok per halaman (default 200, maksimum 1000). |
+| `limit` | query | `number` | tidak | Entri buku belum cocok per halaman (bawaan 200, maksimum 1000). |
 
 **Contoh pemanggilan**
 
@@ -2418,20 +2418,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_item_delete
 
-**Ringkasan:** Menghapus satu item statement yang belum dicocokkan dari sesi Draft (mis. terketik dua kali). Sesi dan item lain tetap.
+**Ringkasan:** Menghapus satu baris rekening koran yang belum dicocokkan dari sesi Draft (mis. terketik dua kali). Sesi dan item lain tetap.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `DELETE /api/reconciliation/:id/items/:itemId` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
-| `itemId` | path | `string` | ya | ID item statement (items[].id di recon_get, atau itemId di recon_suggest). |
+| `itemId` | path | `string` | ya | ID baris rekening koran (items[].id di recon_get, atau itemId di recon_suggest). |
 
 **Contoh pemanggilan**
 
@@ -2451,15 +2451,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Item statement yang dihapus + message.>"
+  "data": "<Baris rekening koran yang dihapus + message.>"
 }
 ```
 
-**Isi hasil:** Item statement yang dihapus + message.
+**Isi hasil:** Baris rekening koran yang dihapus + message.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menghapus satu item statement pada sesi Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya menghapus satu baris rekening koran pada sesi Draft).
 
-**Teks konfirmasi:** Hapus item statement {itemId} dari rekonsiliasi {id}? Tidak bisa dibatalkan.
+**Teks konfirmasi:** Hapus permanen satu baris rekening koran dari rekonsiliasi {id}
 
 **Error umum**
 
@@ -2471,20 +2471,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_item_update
 
-**Ringkasan:** Memperbaiki satu item statement (nominal, keterangan, atau tanggal yang salah ketik) pada sesi Draft selama item itu belum dicocokkan. Kirim hanya kolom yang diubah.
+**Ringkasan:** Memperbaiki satu baris rekening koran (nominal, keterangan, atau tanggal yang salah ketik) pada sesi Draft selama item itu belum dicocokkan. Kirim hanya kolom yang diubah.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `PATCH /api/reconciliation/:id/items/:itemId` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
-| `itemId` | path | `string` | ya | ID item statement (items[].id di recon_get, atau itemId di recon_suggest). |
+| `itemId` | path | `string` | ya | ID baris rekening koran (items[].id di recon_get, atau itemId di recon_suggest). |
 | `statementAmount` | body | `number` | tidak | Nominal yang benar (Rp, + masuk / - keluar). |
 | `statementDesc` | body | `string` | tidak | Keterangan yang benar. |
 | `statementDate` | body | `string` | tidak | Tanggal mutasi yang benar (YYYY-MM-DD). |
@@ -2509,15 +2509,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Item statement sesudah diubah + previous { statementAmount, statementDesc, statementDate }>"
+  "data": "<Baris rekening koran sesudah diubah + previous { statementAmount, statementDesc, statement>"
 }
 ```
 
-**Isi hasil:** Item statement sesudah diubah + previous { statementAmount, statementDesc, statementDate } (nilai lama).
+**Isi hasil:** Baris rekening koran sesudah diubah + previous { statementAmount, statementDesc, statementDate } (nilai lama).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya mengubah item statement pada sesi Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya mengubah baris rekening koran pada sesi Draft).
 
-**Teks konfirmasi:** Ubah item statement {itemId} pada rekonsiliasi {id}. Setujui?
+**Teks konfirmasi:** Ubah satu baris rekening koran di rekonsiliasi {id}
 
 **Error umum**
 
@@ -2531,25 +2531,25 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_list
 
-**Ringkasan:** Daftar sesi rekonsiliasi bank dengan paging. Filter akun kas/bank, status (Draft/Completed), rentang tanggal statement, dan pencarian; tiap baris memuat jumlah item statement yang sudah dicocokkan.
+**Ringkasan:** Daftar sesi rekonsiliasi bank dengan paging. Filter akun kas/bank, status (Draft/Completed), rentang tanggal rekening koran, dan pencarian; tiap baris memuat jumlah baris rekening koran yang sudah dicocokkan.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
 - **Handler:** `GET /api/reconciliation` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
 | `accountId` | query | `string` | tidak | ID akun kas/bank. |
 | `status` | query | enum: `Draft`, `Completed` | tidak | Status sesi. |
-| `startDate` | query | `date` | tidak | Tanggal statement dari. |
-| `endDate` | query | `date` | tidak | Tanggal statement sampai. |
+| `startDate` | query | `date` | tidak | Tanggal rekening koran dari. |
+| `endDate` | query | `date` | tidak | Tanggal rekening koran sampai. |
 | `search` | query | `string` | tidak | Cari nama/nomor akun atau catatan. |
-| `sort` | query | `string` | tidak | statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (default -statementDate). bookBalance mengurutkan menurut angka yang tampil (Draft: per tanggal koran). |
+| `sort` | query | `string` | tidak | statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (bawaan -statementDate). bookBalance mengurutkan menurut angka yang tampil (Draft: per tanggal koran). |
 
 **Contoh pemanggilan**
 
@@ -2579,20 +2579,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_match
 
-**Ringkasan:** Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft. Wajib nominal sama persis: statementAmount = debit − kredit entri (+ masuk, − keluar); entri bertanggal s.d. tanggal rekening koran; satu entri hanya boleh cocok di satu rekonsiliasi.
+**Ringkasan:** Mencocokkan satu baris rekening koran dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft. Wajib nominal sama persis: statementAmount = debit − kredit entri (+ masuk, − keluar); entri bertanggal s.d. tanggal rekening koran; satu entri hanya boleh cocok di satu rekonsiliasi.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `PATCH /api/reconciliation/:id/match` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
-| `itemId` | body | `string` | ya | ID item statement. |
+| `itemId` | body | `string` | ya | ID baris rekening koran. |
 | `ledgerEntryId` | body | `string` | ya | ID entri buku besar milik akun yang sama. |
 
 **Contoh pemanggilan**
@@ -2614,15 +2614,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Item statement yang sudah cocok.>"
+  "data": "<Baris rekening koran yang sudah cocok.>"
 }
 ```
 
-**Isi hasil:** Item statement yang sudah cocok.
+**Isi hasil:** Baris rekening koran yang sudah cocok.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya menandai item cocok dengan ledger entry).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya menandai item cocok dengan ledger entry).
 
-**Teks konfirmasi:** Cocokkan item statement {itemId} dengan ledger entry {ledgerEntryId}. Setujui?
+**Teks konfirmasi:** Cocokkan satu baris rekening koran dengan buku besar[ di rekonsiliasi {id}]
 
 **Error umum**
 
@@ -2637,12 +2637,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_suggest
 
-**Ringkasan:** Saran entri buku untuk tiap item statement sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan. Hasil `tidak_ada_pasangan` belum tentu belum dibukukan: entrinya bisa bertanggal sesudah tanggal koran atau sudah cocok di sesi lain, jadi cek rpt_ledger_detail sebelum membukukan. Item yang entrinya sudah dibatalkan ikut dilaporkan (hasil `entri_dibatalkan`, tanpa calon): recon_unmatch dulu, lalu panggil lagi.
+**Ringkasan:** Saran entri buku untuk tiap baris rekening koran sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan. Hasil `tidak_ada_pasangan` belum tentu belum dibukukan: entrinya bisa bertanggal sesudah tanggal koran atau sudah cocok di sesi lain, jadi cek rpt_ledger_detail sebelum membukukan. Item yang entrinya sudah dibatalkan ikut dilaporkan (hasil `entri_dibatalkan`, tanpa calon): recon_unmatch dulu, lalu panggil lagi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
 - **Handler:** `GET /api/reconciliation/:id/suggestions` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2650,7 +2650,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
 | `cursor` | query | `string` | tidak | nextCursor dari halaman sebelumnya. |
-| `limit` | query | `number` | tidak | Item statement per halaman (default 30, maksimum 500). Bila jawabannya terpotong, ulangi halaman yang sama dengan limit lebih kecil. |
+| `limit` | query | `number` | tidak | Baris rekening koran per halaman (bawaan 30, maksimum 500). Bila jawabannya terpotong, ulangi halaman yang sama dengan limit lebih kecil. |
 
 **Contoh pemanggilan**
 
@@ -2684,20 +2684,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_unmatch
 
-**Ringkasan:** Membatalkan pencocokan satu item statement pada sesi rekonsiliasi Draft.
+**Ringkasan:** Membatalkan pencocokan satu baris rekening koran pada sesi rekonsiliasi Draft.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `edit`)
 - **Handler:** `PATCH /api/reconciliation/:id/unmatch` (src/routes/reconciliation.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (Draft). |
-| `itemId` | body | `string` | ya | ID item statement. |
+| `itemId` | body | `string` | ya | ID baris rekening koran. |
 
 **Contoh pemanggilan**
 
@@ -2717,15 +2717,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "status": 200,
-  "data": "<Item statement dengan isMatched=false.>"
+  "data": "<Baris rekening koran dengan isMatched=false.>"
 }
 ```
 
-**Isi hasil:** Item statement dengan isMatched=false.
+**Isi hasil:** Baris rekening koran dengan isMatched=false.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya melepas tanda cocok).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya melepas tanda cocok).
 
-**Teks konfirmasi:** Batalkan pencocokan item statement {itemId} pada rekonsiliasi {id}. Setujui?
+**Teks konfirmasi:** Lepas pencocokan satu baris rekening koran di rekonsiliasi {id}
 
 **Error umum**
 

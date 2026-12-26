@@ -51,7 +51,7 @@ describe('translateMessage', () => {
 
   it('names Surat Jalan "Delivery Order" in the movement lock, as the glossary does', () => {
     expect(
-      translateMessage('Gerakan stok dari surat jalan tidak dapat diedit per baris. Ubah atau batalkan dokumennya dari halaman Surat Jalan.', 'en'),
+      translateMessage('Mutasi stok dari surat jalan tidak dapat diubah per baris. Ubah atau batalkan dokumennya dari halaman Surat Jalan.', 'en'),
     ).toBe('Stock movements from a delivery order cannot be edited per row. Change or cancel the document on the Delivery Order page.');
   });
 

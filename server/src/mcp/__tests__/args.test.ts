@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { getTool } from '../../ai/registry';
 import type { ToolParam } from '../../ai/types';
-import { clearIssues, clearedText, ignoredArgs, toolShape, unknownArgs } from '../args';
+import { clearIssues, clearedParams, ignoredArgs, toolShape, unknownArgs } from '../args';
 
 const names = (tool: string, args: Record<string, unknown>) => unknownArgs(getTool(tool)!, args).map((a) => a.nama);
 const hint = (tool: string, args: Record<string, unknown>) => unknownArgs(getTool(tool)!, args)[0].keterangan;
@@ -58,7 +58,7 @@ describe('ignoredArgs, kosongkan and toolShape', () => {
     expect(clearIssues(tool, { kosongkan: ['email'], email: 'a@b.c' })).toHaveLength(1);
     expect(clearIssues(tool, { kosongkan: Array.from({ length: 5000 }, (_v, i) => `x${i}`) })).toHaveLength(20);
     for (const right of [null, '', [], ['email', 'phone']]) expect(clearIssues(tool, { kosongkan: right })).toEqual([]);
-    expect(clearedText(tool, { kosongkan: ['taxId', 'phone'] })).toBe(' (dikosongkan: telepon, NPWP)');
+    expect(clearedParams(tool, { kosongkan: ['taxId', 'phone'] })).toEqual(['phone', 'taxId']);
   });
 
   it('the shape follows the handler and what the params accept, not their texts', () => {

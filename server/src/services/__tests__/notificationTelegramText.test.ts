@@ -27,4 +27,12 @@ describe('notifyUsers on Telegram', () => {
     await notifyUsers(prisma, input);
     await vi.waitFor(() => expect(m.push).toHaveBeenCalledWith(expect.objectContaining({ message: 'lengkap' })));
   });
+
+  it('writes to each person in their own language', async () => {
+    m.findMany.mockResolvedValue([{ telegramChatId: '1', role: 'Admin', language: 'en' }, { telegramChatId: '2', role: 'Admin', language: 'id' }]);
+    await notifyUsers(prisma, { userIds: ['u', 'v'], type: 'low_stock', title: 'Stok Rendah', message: 'Stok Beras (B-1) tersisa 2, di bawah minimum 5.' });
+    await vi.waitFor(() => expect(m.push).toHaveBeenCalledTimes(2));
+    expect(m.push).toHaveBeenCalledWith(expect.objectContaining({ chatId: '1', title: 'Low stock', message: 'Stock of Beras (B-1) is 2, below the minimum of 5.' }));
+    expect(m.push).toHaveBeenCalledWith(expect.objectContaining({ chatId: '2', title: 'Stok Rendah' }));
+  });
 });

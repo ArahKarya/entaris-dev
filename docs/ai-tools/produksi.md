@@ -1,12 +1,12 @@
 # Toolset: Produksi (`produksi`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 28 tool (read 13, write 9, critical 6)
 
 ## Tujuan
 
-Toolset **produksi** memberi AIRA akses ke proses produksi pabrik: input produksi (selalu berupa DRAFT dahulu), posting menjadi Data Produksi (production run) yang menggerakkan stok/WAC/jurnal, edit dan pembatalan run, master mesin, proses, dan standar biaya konversi, serta dashboard produksi (yield, OEE). Tool baca otomatis; membuat/ubah/buang draft berstatus Draft (tidak berefek ke stok/GL); memposting, mengedit, atau membatalkan run adalah `critical`.
+Toolset **produksi** memberi AIRA akses ke proses produksi pabrik: input produksi (selalu berupa DRAFT dahulu), posting menjadi Data Produksi (production run) yang menggerakkan stok/HPP rata-rata/jurnal, ubah dan pembatalan run, master mesin, proses, dan standar biaya konversi, serta dasbor produksi (yield, OEE). Tool baca otomatis; membuat/ubah/buang draft berstatus Draft (tidak berefek ke stok/jurnal); memposting, mengedit, atau membatalkan run adalah `critical`.
 
 ## ALUR BISNIS
 
@@ -37,7 +37,7 @@ Siapa yang boleh mengubah/membuang/memposting draft: **pembuat draft** atau peme
 
 Pada saat simpan draft sistem hanya menghitung `warnings` (mis. stok input kurang); cek stok keras baru terjadi saat posting. Bila posting gagal (mis. stok tidak cukup), draft tetap `Draft` dan alasannya disimpan di `lastError`. Klaim draft atomik (`updateMany where status Draft`), jadi dua posting bersamaan tidak akan menghasilkan dua run.
 
-Master pendukung: `Machine` (kapasitas ideal per jam untuk OEE), `ProductionProcess` (proses yang dilalui, untuk penelusuran), `ProductionCostStandard` (komponen biaya konversi). GET master terbuka untuk semua user login; tulis butuh izin `edit` modul `production`.
+Master pendukung: `Machine` (kapasitas ideal per jam untuk OEE), `ProductionProcess` (proses yang dilalui, untuk penelusuran), `ProductionCostStandard` (komponen biaya konversi). GET master terbuka untuk semua pengguna login; tulis butuh izin `edit` modul `production`.
 
 Mengubah master: `mach_create` / `mach_update` / `mach_delete`, `prod_proc_create` / `prod_proc_update` / `prod_proc_delete`, `prod_cost_create` / `prod_cost_update` / `prod_cost_delete`. Tarif standar biaya menentukan HPP produksi berikutnya, jadi membuat dan mengubahnya butuh `production.cost_adhoc` (bawaannya hanya Admin); run lama tidak berubah.
 
@@ -45,7 +45,7 @@ Mengubah master: `mach_create` / `mach_update` / `mach_delete`, `prod_proc_creat
 
 Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
 
-1. **Input**: stok bahan keluar (SM `Out` per baris input) di gudang run, dinilai dari **buku nilai persediaan** (bagian nilai sebanding qty; baris yang menghabiskan stok membawa sisa nilainya). Batch sumber boleh dipilih (`sourceMovementId`), tetapi hanya untuk penelusuran qty: biaya batch tidak menentukan nilai, dan `batchUnitCost` diabaikan (jangan dikirim). Batch harus berada di **gudang produksi** (`PRODUCTION_BATCH_WAREHOUSE`; edit tetap boleh memakai batch yang sudah dipakai run itu) dan sisanya harus cukup untuk semua baris yang memakainya, dijumlah (`PRODUCTION_BATCH_QTY_INSUFFICIENT`; sisa = `inv_item_batches`, pada edit dihitung setelah pemakaian run itu sendiri dibalik). `batch_unit_cost` baris menyimpan biaya buku nilai yang dipakai.
+1. **Input**: stok bahan keluar (SM `Out` per baris input) di gudang run, dinilai dari **buku nilai persediaan** (bagian nilai sebanding qty; baris yang menghabiskan stok membawa sisa nilainya). Batch sumber boleh dipilih (`sourceMovementId`), tetapi hanya untuk penelusuran qty: biaya batch tidak menentukan nilai, dan `batchUnitCost` diabaikan (jangan dikirim). Batch harus berada di **gudang produksi** (`PRODUCTION_BATCH_WAREHOUSE`; mengubah tetap boleh memakai batch yang sudah dipakai run itu) dan sisanya harus cukup untuk semua baris yang memakainya, dijumlah (`PRODUCTION_BATCH_QTY_INSUFFICIENT`; sisa = `inv_item_batches`, pada ubah dihitung setelah pemakaian run itu sendiri dibalik). `batch_unit_cost` baris menyimpan biaya buku nilai yang dipakai.
 2. **Output**: stok produk masuk (SM `In`) sebesar nilai barisnya dan rata-rata item output mengikuti nilai buku. Output **utama** dan **produk samping** (`isByProduct=true`) sama-sama masuk stok; produk samping NRV 0 ikut menurunkan rata-rata (mis. sekam 500 kg senilai 100.000 + 1.000 kg NRV 0 -> rata-rata 66,666667).
 3. **HPP terbebani per kg output utama**:
    `(nilai bahan input + biaya sisi input + biaya sisi output - nilai produk samping) / qty output utama`, dengan nilai bahan = nilai yang benar-benar keluar dari buku nilai.
@@ -53,29 +53,29 @@ Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
    - NRV produk samping di atas total biaya (bahan + konversi) ditolak 400 `PRODUCTION_NRV_ABOVE_COST` (belum ada jasa maklon).
    - `hppOverride` (>= 0) menetapkan HPP per kg secara manual, **paling tinggi sebesar HPP hitungan**; di atasnya 400 `PRODUCTION_HPP_ABOVE_COST`.
    - `unitPrice` output utama opsional: bila kosong diisi HPP terhitung. Harga yang diketik boleh membagi biaya tidak rata antarhasil utama, tetapi **total nilainya tidak boleh melebihi biaya dikurangi NRV produk samping** (400 `PRODUCTION_PRICE_ABOVE_COST`). Selisih setengah sen per satuan dianggap pembulatan.
-   - HPP manual atau harga output utama yang diketik wajib `hppOverrideReason` (minimal 10 karakter; 400 `PRODUCTION_HPP_REASON_REQUIRED`) dan capability `production.hpp_override` (default Admin) pada user yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (403 `PRODUCTION_HPP_OVERRIDE_FORBIDDEN`). Run seperti ini ditandai `hppManualOverride`. Hanya edit yang tidak mengubah nilai run sama sekali (tanggal, gudang, input, output, biaya, HPP manual dan harga persis seperti tersimpan) dan mengirim alasan tersimpan atau kosong yang tidak dicek ulang; edit lain atas run seperti ini, atau alasan baru, butuh alasan dan `production.hpp_override` lagi. Biarkan kosong bila tidak ada alasan bisnis: sistem menghitungnya.
+   - HPP manual atau harga output utama yang diketik wajib `hppOverrideReason` (minimal 10 karakter; 400 `PRODUCTION_HPP_REASON_REQUIRED`) dan capability `production.hpp_override` (bawaan Admin) pada pengguna yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (403 `PRODUCTION_HPP_OVERRIDE_FORBIDDEN`). Run seperti ini ditandai `hppManualOverride`. Hanya ubah yang tidak mengubah nilai run sama sekali (tanggal, gudang, input, output, biaya, HPP manual dan harga persis seperti tersimpan) dan mengirim alasan tersimpan atau kosong yang tidak dicek ulang; ubah lain atas run seperti ini, atau alasan baru, butuh alasan dan `production.hpp_override` lagi. Biarkan kosong bila tidak ada alasan bisnis: sistem menghitungnya.
    - **Basis biaya konversi dalam kg**: `InputQty` = tarif x total kg bahan input, `OutputQty` = tarif x total kg output utama, `Fixed` = nominal. Satuan item dikonversi ke kg (kg/kilogram x1, kuintal x100, ton x1000; mis. 2 Ton + 500 kg = 2.500 kg); baris bersatuan lain (karung, sak, pcs) tidak ikut basis. Biaya `InputQty`/`OutputQty` pada run tanpa baris bersatuan massa di sisi itu ditolak 400 `PRODUCTION_BASIS_NO_MASS`. `qtyBasis` biaya tersimpan dalam kg.
-   - **Tarif dari master standar biaya**: baris biaya dengan `standardId` memakai `defaultRate`, `costSide`, dan `basis` standar itu; nilai yang dikirim diabaikan. Standar harus aktif, gudangnya kosong (semua gudang) atau sama dengan gudang produksi, dan itemnya kosong atau ada di run (InputSide: salah satu item input; OutputSide: salah satu output utama); bila tidak, 400 `PRODUCTION_COST_STANDARD_INVALID`. Baris tanpa `standardId` (ad-hoc) hanya untuk pemegang capability `production.cost_adhoc` (default Admin), dicek pada user yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (bukan pembuatnya); tanpa hak 403 `PRODUCTION_COST_ADHOC_FORBIDDEN`. Posting dengan baris ad-hoc dicatat di jejak audit (`PRODUCTION_COST_ADHOC`). Edit run lama: baris biaya yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya walau standarnya berubah atau dinonaktifkan. Pilih standar dari daftar standar biaya produksi, jangan mengetik tarif sendiri.
+   - **Tarif dari master standar biaya**: baris biaya dengan `standardId` memakai `defaultRate`, `costSide`, dan `basis` standar itu; nilai yang dikirim diabaikan. Standar harus aktif, gudangnya kosong (semua gudang) atau sama dengan gudang produksi, dan itemnya kosong atau ada di run (InputSide: salah satu item input; OutputSide: salah satu output utama); bila tidak, 400 `PRODUCTION_COST_STANDARD_INVALID`. Baris tanpa `standardId` (ad-hoc) hanya untuk pemegang capability `production.cost_adhoc` (bawaan Admin), dicek pada pengguna yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (bukan pembuatnya); tanpa hak 403 `PRODUCTION_COST_ADHOC_FORBIDDEN`. Posting dengan baris ad-hoc dicatat di jejak audit (`PRODUCTION_COST_ADHOC`). Ubah run lama: baris biaya yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya walau standarnya berubah atau dinonaktifkan. Pilih standar dari daftar standar biaya produksi, jangan mengetik tarif sendiri.
 4. **Jurnal** `JV-<nomor run>` (seimbang):
    - DR Persediaan setiap item output (akun item atau 1.4.0; harus akun detail aktif, bila tidak jurnal ditolak ACCOUNT_INACTIVE / ACCOUNT_GROUP) sebesar nilai output;
    - CR Persediaan setiap item input sebesar nilai input;
-   - CR **5.12 Biaya Konversi Dibebankan ke Persediaan** (akun role `PRODUCTION_CONVERSION`) **selalu sebesar total biaya konversi**;
-   - DR akun role **`PRODUCTION_VARIANCE`** (Varians Produksi, dipilih akuntan) sebesar kekurangan nilai hasil utama karena HPP manual atau harga diketik di bawah hitungan; tanpa pemetaan role itu run bervarians ditolak `ACCOUNT_MAPPING_MISSING` (run tanpa varians tidak membutuhkannya);
+   - CR **5.12 Biaya Konversi Dibebankan ke Persediaan** (akun peran `PRODUCTION_CONVERSION`) **selalu sebesar total biaya konversi**;
+   - DR akun peran **`PRODUCTION_VARIANCE`** (Varians Produksi, dipilih akuntan) sebesar kekurangan nilai hasil utama karena HPP manual atau harga diketik di bawah hitungan; tanpa pemetaan peran itu run bervarians ditolak `ACCOUNT_MAPPING_MISSING` (run tanpa varians tidak membutuhkannya);
    - sisa pembulatan ke akun COGS (CR bila lebih, DR bila kurang); run tanpa hasil utama yang nilai produk sampingnya di bawah biaya: selisihnya DR COGS (rugi produksi).
    - Komponen `costs` hanya memengaruhi HPP; **tidak** membuat jurnal biaya sendiri (biaya riil tetap masuk lewat jurnal/invoice).
    - Produksi **tidak** lagi menyelesaikan antrean COGS backfill lama (penjualan yang dulu keluar saat stok minus; keputusan #6): HPP antrean itu tetap sementara sampai diselesaikan akuntan.
 5. **Yield** = kg output utama / kg input x 100 (%), hanya dari baris bersatuan massa (mis. gabah 10.000 kg + karung 400 pcs -> beras 6.500 kg = 65%); disimpan di run dan per baris output utama (kosong untuk baris bukan massa). Bila data mesin/waktu diisi, metrik OEE dihitung per mesin (OEE tetap memakai qty apa adanya). Jumlah pada pengajuan persetujuan produksi = kg input.
 
-Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari edit. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, `hppOverride`, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal tetap. Setiap edit menyalin header run dan baris lama yang diganti (bahan/hasil, biaya, proses, downtime, mesin; edit header hanya proses dan OEE) ke arsip revisi `document_revisions` (hanya-tambah) sebelum dihapus. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per gerakan yang dibalik, bertanggal hari edit/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat bypass stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diedit sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
+Ubah run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari perubahan. Perubahan yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, `hppOverride`, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal tetap. Setiap ubah menyalin header run dan baris lama yang diganti (bahan/hasil, biaya, proses, downtime, mesin; ubah header hanya proses dan OEE) ke arsip revisi `document_revisions` (hanya-tambah) sebelum dihapus. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per mutasi yang dibalik, bertanggal hari perubahan/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan ubah atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat izin stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diubah sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
 
 ### Persetujuan
 
-- `needsApproval(role)` bernilai benar untuk role tanpa capability `approval.bypass` (bawaan hanya Admin yang bypass).
+- `needsApproval(role)` bernilai benar untuk peran tanpa capability `approval.bypass` (bawaan hanya Admin yang bypass).
 - Dibuat-baru: posting draft oleh non-bypass menghasilkan `ApprovalRequest` tipe **ProductionRun** (HTTP 202 `pendingApproval:true`); payload draft dieksekusi saat disetujui dengan aktor = pengaju.
 - Mutasi run yang sudah ada juga di-gate: `PUT /production-runs/:id` oleh non-bypass menjadi `ApprovalRequest` tipe **ProductionRunEdit** (`documentId/documentNumber` terisi, payload = body asli + snapshot `_before` untuk perbandingan). **Satu pengajuan Pending per target**; pengajuan kedua ditolak 409. `GET /approvals/pending` menunjukkan target yang sedang pending.
 - Antrian `ProductionRun` lama tanpa draft tetap bisa disetujui.
 - Pembatalan run **tidak** melewati antrian, tetapi butuh capability `doc.cancel`.
-- Bypass stok minus: `allowNegativeStock=true` butuh capability `inventory.negative_stock` **dan** `negativeStockReason` minimal 10 karakter (juga pada pembatalan run).
+- Izin stok minus: `allowNegativeStock=true` butuh capability `inventory.negative_stock` **dan** `negativeStockReason` minimal 10 karakter (juga pada pembatalan run).
 - Lewat AIRA: `prod_draft_create`, `prod_draft_update`, dan `prod_draft_delete` langsung di level Standar dan Langsung; `prod_draft_post`, `prod_run_update`, dan `prod_run_cancel` menunggu persetujuan di level Standar. Tool `prod_draft_*` berstatus `draftCapable`: untuk non-Admin hasilnya hanya draft/pengajuan, bukan posting.
 
 ### Jebakan umum
@@ -84,12 +84,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 2. **Posting oleh non-Admin berarti menunggu persetujuan** (202). Jangan menganggap stok sudah berubah; cek status draft `PendingApproval` / `Posted`.
 3. **Draft gagal posting tidak hilang**: status tetap `Draft`, lihat `lastError` di `prod_draft_get`, perbaiki dengan `prod_draft_update`, posting ulang. Bila persetujuannya yang gagal, draft tetap `PendingApproval` dan `lastError` memuat alasannya; permintaannya bisa disetujui lagi sesudah sebabnya dibereskan.
 4. **Produk samping wajib NRV** (`unitPrice`), kalau tidak payload ditolak. Jangan memberi NRV lebih besar dari biaya total: HPP output utama menjadi 0.
-5. **`prod_run_update` menggantikan seluruh baris** input/output; kirim daftar lengkap, bukan delta. Pada non-Admin edit hanya diantrekan (202) dan satu pengajuan Pending per run.
+5. **`prod_run_update` menggantikan seluruh baris** input/output; kirim daftar lengkap, bukan delta. Pada non-Admin ubah hanya diantrekan (202) dan satu pengajuan Pending per run.
 6. **Pembatalan bisa ditolak** bila stok output sudah terpakai (stok tidak cukup untuk dibalik) kecuali bypass minus dengan alasan.
 7. **OEE hanya terisi bila run memuat mesin/waktu** (`runMachines`, `plannedStart/End`, `downtimes`). Field lama `machineId`, `startAt`, `endAt`, `goodQty`, `rejectQty` diabaikan.
-8. **Guard dashboard**: semua `/inventory/dashboard/*` (termasuk dashboard produksi & OEE) dijaga modul `inventory`, bukan `production`. Di `prod_dash_production`, `loadedHpp.avgLoadedHppPerKg` dibagi total kg hasil utama SEMUA produk periode (`totalMainKg`), bukan hanya 5 produk di `perProduct`; produk samping tidak masuk hasil utama; run yang tidak berbasis kg (tanpa kg bahan, atau ada hasil utama pcs/karung; aturan laporan biaya produksi) tetap di total Rp tetapi tidak di angka per kg (`runsOnKgBasis`), dan `avgLoadedHppPerKg` null bila tidak ada satu pun run berbasis kg.
+8. **Guard dasbor**: semua `/inventory/dashboard/*` (termasuk dasbor produksi & OEE) dijaga modul `inventory`, bukan `production`. Di `prod_dash_production`, `loadedHpp.avgLoadedHppPerKg` dibagi total kg hasil utama SEMUA produk periode (`totalMainKg`), bukan hanya 5 produk di `perProduct`; produk samping tidak masuk hasil utama; run yang tidak berbasis kg (tanpa kg bahan, atau ada hasil utama pcs/karung; aturan laporan biaya produksi) tetap di total Rp tetapi tidak di angka per kg (`runsOnKgBasis`), dan `avgLoadedHppPerKg` null bila tidak ada satu pun run berbasis kg.
 9. **Hapus master**: mesin yang pernah dipakai tidak bisa dihapus (409, nonaktifkan); proses/standar biaya yang sudah dipakai hanya dinonaktifkan; hapus keduanya butuh `doc.cancel`.
-10. **Gudang run**: input dan output memakai gudang yang sama (`warehouseId`, default gudang default aktif).
+10. **Gudang run**: input dan output memakai gudang yang sama (`warehouseId`, bawaan gudang bawaan aktif).
 11. **Tahun fiskal**: tanggal produksi harus di tahun fiskal terbuka saat posting (bukan saat simpan draft).
 
 ### Peta istilah
@@ -113,7 +113,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | OEE | Availability x Performance x Quality; `prod_dash_oee` |
 | Downtime | `ProductionDowntime` (kategori, alasan, `durationMin`) |
 | Shift / kepala shift | `shift`, `shiftLead` pada run |
-| Pengajuan edit produksi | `ApprovalRequest` tipe `ProductionRunEdit` |
+| Pengajuan ubah produksi | `ApprovalRequest` tipe `ProductionRunEdit` |
 | Stok minus bypass | `allowNegativeStock` + `negativeStockReason` + capability `inventory.negative_stock` |
 
 ## Daftar tool
@@ -159,7 +159,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/machines` (src/routes/inventory/machines.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -191,15 +191,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat mesin <code> - <name>?"
+  "confirm": "Buat mesin baru <code>"
 }
 ```
 
 **Isi hasil:** Mesin yang dibuat (201).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya master).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya master).
 
-**Teks konfirmasi:** Buat mesin {code} - {name}?
+**Teks konfirmasi:** Buat mesin baru[ {code}]
 
 **Error umum**
 
@@ -215,7 +215,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `DELETE /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -241,15 +241,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS permanen mesin <id>?"
+  "confirm": "Hapus permanen mesin <id>"
 }
 ```
 
 **Isi hasil:** {message: 'Mesin dihapus.', deleted: true}
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hard delete master mesin.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hard delete master mesin.
 
-**Teks konfirmasi:** HAPUS permanen mesin {id}?
+**Teks konfirmasi:** Hapus permanen mesin {id}
 
 **Error umum**
 
@@ -262,9 +262,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -305,9 +305,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
+- **Catatan akses:** GET data referensi terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/machines` (src/routes/inventory/machines.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -348,7 +348,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `PUT /api/inventory/machines/:id` (src/routes/inventory/machines.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -382,15 +382,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah mesin <id>?"
+  "confirm": "Ubah mesin <id>"
 }
 ```
 
 **Isi hasil:** Mesin setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah mesin {id}?
+**Teks konfirmasi:** Ubah mesin {id}
 
 **Error umum**
 
@@ -398,13 +398,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_cost_create
 
-**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.
+**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif bawaan, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (bawaan hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `POST /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -414,7 +414,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `description` | body | `string` | tidak | Keterangan. |
 | `costSide` | body | enum: `InputSide`, `OutputSide` | ya | InputSide / OutputSide - sisi biaya. |
 | `basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya | InputQty = tarif x total kg input; OutputQty = tarif x total kg output utama; Fixed = nominal tetap. Hanya baris bersatuan kg/ton/kuintal yang dihitung; basis per kg tanpa baris bersatuan massa ditolak (PRODUCTION_BASIS_NO_MASS). |
-| `defaultRate` | body | `number` | ya | Tarif default (>= 0). |
+| `defaultRate` | body | `number` | ya | Tarif bawaan (>= 0). |
 | `costAccountId` | body | `uuid` | tidak | Opsional UUID akun beban/biaya. |
 | `itemId` | body | `uuid` | tidak |  |
 | `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |
@@ -440,23 +440,23 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat standar biaya produksi <name> (tarif 1)?"
+  "confirm": "Buat standar biaya produksi baru, tarif Rp 1"
 }
 ```
 
 **Isi hasil:** Standar biaya yang dibuat (201).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung (memengaruhi HPP produksi mendatang).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung (memengaruhi HPP produksi mendatang).
 
-**Teks konfirmasi:** Buat standar biaya produksi {name} (tarif {defaultRate})?
+**Teks konfirmasi:** Buat standar biaya produksi baru[, tarif Rp {defaultRate}]
 
 **Prasyarat**
 
-- User memiliki capability production.cost_adhoc.
+- Pengguna memiliki capability production.cost_adhoc.
 
 **Error umum**
 
-- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production
+- 403: tanpa capability production.cost_adhoc atau tanpa izin ubah modul production
 
 **Tool terkait:** [`prod_cost_update`](#prod_cost_update), [`prod_draft_create`](#prod_draft_create)
 
@@ -468,7 +468,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -494,19 +494,19 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus/nonaktifkan standar biaya produksi <id>?"
+  "confirm": "Hapus atau nonaktifkan standar biaya produksi <id>"
 }
 ```
 
 **Isi hasil:** {message, deleted:true} atau {message, deactivated:true}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; deactivate atau hard delete master.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; deactivate atau hard delete master.
 
-**Teks konfirmasi:** Hapus/nonaktifkan standar biaya produksi {id}?
+**Teks konfirmasi:** Hapus atau nonaktifkan standar biaya produksi {id}
 
 **Prasyarat**
 
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 
 **Error umum**
 
@@ -515,13 +515,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_cost_list
 
-**Ringkasan:** Daftar standar biaya produksi (komponen biaya konversi: sisi input/output, basis perhitungan, tarif default, akun biaya). Filter aktif, sisi biaya, serta item/gudang (menyertakan standar umum tanpa item/gudang).
+**Ringkasan:** Daftar standar biaya produksi (komponen biaya konversi: sisi input/output, basis perhitungan, tarif bawaan, akun biaya). Filter aktif, sisi biaya, serta item/gudang (menyertakan standar umum tanpa item/gudang).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: jawabannya memuat tarif biaya produksi.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul production: jawabannya memuat tarif biaya produksi.
 - **Handler:** `GET /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -560,13 +560,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_cost_update
 
-**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.
+**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (bawaan hanya Admin), juga untuk mengaktifkan/menonaktifkan.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `PUT /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -603,23 +603,23 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah standar biaya produksi <id>?"
+  "confirm": "Ubah standar biaya produksi <id>"
 }
 ```
 
 **Isi hasil:** Standar biaya setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung.
 
-**Teks konfirmasi:** Ubah standar biaya produksi {id}?
+**Teks konfirmasi:** Ubah standar biaya produksi {id}
 
 **Prasyarat**
 
-- User memiliki capability production.cost_adhoc.
+- Pengguna memiliki capability production.cost_adhoc.
 
 **Error umum**
 
-- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production
+- 403: tanpa capability production.cost_adhoc atau tanpa izin ubah modul production
 - 404: standar tidak ditemukan
 
 ### prod_dash_oee
@@ -630,14 +630,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/oee` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `startDate` | query | `date` | tidak | Awal periode (YYYY-MM-DD). Default awal bulan berjalan. |
-| `endDate` | query | `date` | tidak | Akhir periode (YYYY-MM-DD). Default akhir bulan berjalan. |
+| `startDate` | query | `date` | tidak | Awal periode (YYYY-MM-DD). Bawaan awal bulan berjalan. |
+| `endDate` | query | `date` | tidak | Akhir periode (YYYY-MM-DD). Bawaan akhir bulan berjalan. |
 
 **Contoh pemanggilan**
 
@@ -667,21 +667,21 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_dash_production
 
-**Ringkasan:** Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi berbasis kg (ada kg bahan, ada kg hasil utama, tidak ada hasil utama pcs/karung; aturan yang sama dengan laporan biaya produksi dan laporan harian); null bila tidak ada produksi berbasis kg (bukan Rp 0).
+**Ringkasan:** Dasbor produksi komprehensif untuk satu periode (bawaan bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi berbasis kg (ada kg bahan, ada kg hasil utama, tidak ada hasil utama pcs/karung; aturan yang sama dengan laporan biaya produksi dan laporan harian); null bila tidak ada produksi berbasis kg (bukan Rp 0).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/production` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `itemId` | query | `string` | tidak | Opsional: batasi ke satu item (UUID InventoryItem). |
-| `startDate` | query | `date` | tidak | Awal periode (YYYY-MM-DD). Default awal bulan berjalan. |
-| `endDate` | query | `date` | tidak | Akhir periode (YYYY-MM-DD, inklusif sampai 23:59:59). Default akhir bulan berjalan. |
+| `startDate` | query | `date` | tidak | Awal periode (YYYY-MM-DD). Bawaan awal bulan berjalan. |
+| `endDate` | query | `date` | tidak | Akhir periode (YYYY-MM-DD, inklusif sampai 23:59:59). Bawaan akhir bulan berjalan. |
 
 **Contoh pemanggilan**
 
@@ -701,11 +701,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per it>"
+  "data": "<Objek dasbor produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item)>"
 }
 ```
 
-**Isi hasil:** Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg (null tanpa produksi berbasis kg), runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis (produksi yang dihitung di angka per kg; bisa lebih kecil dari runsWithHppCount).
+**Isi hasil:** Objek dasbor produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg (null tanpa produksi berbasis kg), runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis (produksi yang dihitung di angka per kg; bisa lebih kecil dari runsWithHppCount).
 
 **Tool terkait:** [`prod_dash_stats`](#prod_dash_stats), [`prod_dash_oee`](#prod_dash_oee)
 
@@ -715,9 +715,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production'): role dengan izin lihat stok dapat membacanya.
+- **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production'): peran dengan izin lihat stok dapat membacanya.
 - **Handler:** `GET /api/inventory/dashboard/production-stats` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -752,7 +752,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Catatan akses:** Guard sebenarnya modul 'inventory' (bukan 'production').
 - **Handler:** `GET /api/inventory/dashboard/yield-trend` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -779,13 +779,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_draft_create
 
-**Ringkasan:** Menyimpan input produksi sebagai DRAFT (nomor DPR-YYYYMM-NNNN, status Draft). Tidak ada efek stok, GL, WAC, COGS, laporan maupun OEE; hanya memvalidasi payload dan mengembalikan warnings (mis. stok input kurang). Posting dilakukan terpisah via prod_draft_post.
+**Ringkasan:** Menyimpan input produksi sebagai DRAFT (nomor DPR-YYYYMM-NNNN, status Draft). Tidak ada efek stok, jurnal, HPP rata-rata, COGS, laporan maupun OEE; hanya memvalidasi payload dan mengembalikan warnings (mis. stok input kurang). Posting dilakukan terpisah via prod_draft_post.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/production-runs` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -800,14 +800,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `inputs` | body | `array<object>` | ya | Baris bahan input: [{itemId, quantity, sourceMovementId?(batch)}]. |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; mengubah tetap boleh memakai batch lama run itu. |
 | `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Baris output: [{itemId, quantity, unitPrice?, isByProduct}]. Output utama tanpa unitPrice diisi HPP terhitung; produk samping WAJIB unitPrice (NRV). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Perubahan: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
 | `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
@@ -815,7 +815,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
-| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Perubahan yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Daftar UUID proses produksi yang dilalui. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -839,7 +839,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `startAt` | body | `date` | tidak |  |
 | `endAt` | body | `date` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus - butuh capability inventory.negative_stock dan negativeStockReason minimal 10 karakter. |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus (min 10 karakter). |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus (min 10 karakter). |
 
 **Contoh pemanggilan**
 
@@ -876,36 +876,36 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** 201 {draft:{id, draftNumber, status:'Draft', ...}, warnings:[string]}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (hanya baris production_run_drafts status Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (hanya baris production_run_drafts status Draft).
 
-**Teks konfirmasi:** Simpan draft produksi tanggal {date} ({notes})? Belum ada efek stok/GL sampai diposting.
+**Teks konfirmasi:** Simpan draft produksi[ tanggal {date}]. Stok dan jurnal belum berubah
 
 **Prasyarat**
 
 - Item input/output aktif.
-- Bila allowNegativeStock=true: user punya capability inventory.negative_stock.
+- Bila allowNegativeStock=true: pengguna punya capability inventory.negative_stock.
 
 **Error umum**
 
-- 400: validasi payload (mis. alasan bypass < 10 karakter, produk samping tanpa NRV)
-- 403: tidak berwenang bypass validasi stok
+- 400: validasi payload (mis. alasan < 10 karakter, produk samping tanpa NRV)
+- 403: tidak berwenang mengizinkan stok minus
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
-- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya
 - 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
-- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 
 **Tool terkait:** [`prod_draft_update`](#prod_draft_update), [`prod_draft_post`](#prod_draft_post), [`prod_draft_list`](#prod_draft_list), [`inv_item_batches`](persediaan.md#inv_item_batches)
 
 ### prod_draft_delete
 
-**Ringkasan:** Membuang draft produksi (soft delete: status menjadi Discarded dan hilang dari daftar). Hanya selagi status Draft dan oleh pembuat draft atau pemegang approval.bypass. Tidak berefek ke stok/GL.
+**Ringkasan:** Membuang draft produksi (soft delete: status menjadi Discarded dan hilang dari daftar). Hanya selagi status Draft dan oleh pembuat draft atau pemegang approval.bypass. Tidak berefek ke stok/jurnal.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass.
 - **Handler:** `DELETE /api/inventory/production-runs/drafts/:id` (src/routes/inventory/productionRunDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -936,9 +936,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** {message: 'Draft produksi dihapus.'}
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (draft ditandai Discarded).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (draft ditandai Discarded).
 
-**Teks konfirmasi:** Buang draft produksi {id}?
+**Teks konfirmasi:** Buang draft produksi {id}
 
 **Error umum**
 
@@ -956,7 +956,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/drafts/:id` (src/routes/inventory/productionRunDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1000,7 +1000,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/drafts` (src/routes/inventory/productionRunDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1011,7 +1011,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `startDate` | query | `date` | tidak | Awal tanggal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Akhir tanggal (YYYY-MM-DD). |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Baris per halaman (default 50, maks 200). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -1045,7 +1045,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_draft_post
 
-**Ringkasan:** Memposting draft produksi menjadi Data Produksi. Role dengan approval.bypass: langsung diposting (201), draft menjadi Posted + postedRunId. Role lain: diantrekan sebagai ApprovalRequest 'ProductionRun' (202), draft menjadi PendingApproval dan manajer/Admin diberi notifikasi; efek baru terjadi saat disetujui. Pengecekan stok terjadi saat posting; bila gagal draft tetap Draft dengan lastError.
+**Ringkasan:** Memposting draft produksi menjadi Data Produksi. Peran dengan approval.bypass: langsung diposting (201), draft menjadi Posted + postedRunId. Peran lain: diantrekan sebagai ApprovalRequest 'ProductionRun' (202), draft menjadi PendingApproval dan manajer/Admin diberi notifikasi; efek baru terjadi saat disetujui. Pengecekan stok terjadi saat posting; bila gagal draft tetap Draft dengan lastError.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
@@ -1053,7 +1053,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass. Klaim draft atomik sehingga tidak bisa dobel-posting.
 - **Handler:** `POST /api/inventory/production-runs/drafts/:id/post` (src/routes/inventory/productionRunDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1079,15 +1079,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Posting draft produksi <id> menjadi Data Produksi? Stok, WAC, dan jurnal akan terbentuk (non-Admin: masuk antrian persetujuan)."
+  "confirm": "Posting draft produksi <id>. Stok, HPP rata-rata, dan jurnal berubah"
 }
 ```
 
 **Isi hasil:** Bypass: 201 production run yang dibuat. Non-bypass: 202 {pendingApproval:true, request, message}.
 
-**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE sebesar kekurangan nilai bila HPP manual atau harga output utama diketik di bawah hitungan, sisa pembulatan (atau rugi produksi tanpa hasil utama) ke akun terpetakan COGS (HPP). Nilai output tidak pernah melebihi biaya. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/GL sampai disetujui).
+**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE sebesar kekurangan nilai bila HPP manual atau harga output utama diketik di bawah hitungan, sisa pembulatan (atau rugi produksi tanpa hasil utama) ke akun terpetakan COGS (HPP). Nilai output tidak pernah melebihi biaya. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/jurnal sampai disetujui).
 
-**Teks konfirmasi:** Posting draft produksi {id} menjadi Data Produksi? Stok, WAC, dan jurnal akan terbentuk (non-Admin: masuk antrian persetujuan).
+**Teks konfirmasi:** Posting draft produksi {id}. Stok, HPP rata-rata, dan jurnal berubah
 
 **Prasyarat**
 
@@ -1107,26 +1107,26 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama lewat prod_draft_update lalu posting ulang
 - 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
-- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 - 400 PRODUCTION_HPP_ABOVE_COST: hppOverride di atas HPP hitungan sistem; HPP manual hanya boleh sama atau lebih rendah
 - 400 PRODUCTION_PRICE_ABOVE_COST: total nilai harga output utama yang diketik melebihi biaya produksi dikurangi NRV produk samping
 - 400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV
 - 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
-- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 - 400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_run_get`](#prod_run_get), [`prod_run_update`](#prod_run_update)
 
 ### prod_draft_update
 
-**Ringkasan:** Mengubah isi draft produksi (payload sama dengan prod_draft_create). Hanya selagi status Draft dan hanya oleh pembuat draft atau pemegang capability approval.bypass. Tetap tanpa efek stok/GL.
+**Ringkasan:** Mengubah isi draft produksi (payload sama dengan prod_draft_create). Hanya selagi status Draft dan hanya oleh pembuat draft atau pemegang capability approval.bypass. Tetap tanpa efek stok/jurnal.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Catatan akses:** Pembuat draft atau pemegang approval.bypass.
 - **Handler:** `PUT /api/inventory/production-runs/drafts/:id` (src/routes/inventory/productionRunDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1142,14 +1142,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `inputs` | body | `array<object>` | ya | Daftar bahan baku/input produksi (array objek). |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; mengubah tetap boleh memakai batch lama run itu. |
 | `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Daftar hasil/output produksi (array objek). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Perubahan: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
 | `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
@@ -1157,7 +1157,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
-| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Perubahan yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -1181,7 +1181,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `startAt` | body | `date` | tidak |  |
 | `endAt` | body | `date` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | Use case: backdated production input where sales already reduced stock. |
-| `negativeStockReason` | body | `string` | tidak | Disimpan ke audit log + ditampilkan di Dashboard "Stok Minus Aktif". |
+| `negativeStockReason` | body | `string` | tidak | Disimpan ke audit log + ditampilkan di Dasbor "Stok Minus Aktif". |
 
 **Contoh pemanggilan**
 
@@ -1219,9 +1219,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** {draft, warnings}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (hanya memperbarui draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (hanya memperbarui draft).
 
-**Teks konfirmasi:** Simpan perubahan draft produksi {id}?
+**Teks konfirmasi:** Ubah draft produksi {id}
 
 **Prasyarat**
 
@@ -1234,9 +1234,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 404: draft tidak ditemukan
 - 400: draft bukan berstatus Draft
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
-- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya
 - 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
-- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_draft_post`](#prod_draft_post)
 
@@ -1248,7 +1248,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `POST /api/inventory/production-processes` (src/routes/inventory/productionProcesses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1276,15 +1276,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat proses produksi <name>?"
+  "confirm": "Buat proses produksi baru"
 }
 ```
 
 **Isi hasil:** Proses yang dibuat (201).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya master).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya master).
 
-**Teks konfirmasi:** Buat proses produksi {name}?
+**Teks konfirmasi:** Buat proses produksi baru
 
 ### prod_proc_delete
 
@@ -1294,7 +1294,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/inventory/production-processes/:id` (src/routes/inventory/productionProcesses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1320,15 +1320,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Hapus/nonaktifkan proses produksi <id>?"
+  "confirm": "Hapus atau nonaktifkan proses produksi <id>"
 }
 ```
 
 **Isi hasil:** {message, deleted:true} atau {message, deactivated:true}.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; deactivate atau hard delete master.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; deactivate atau hard delete master.
 
-**Teks konfirmasi:** Hapus/nonaktifkan proses produksi {id}?
+**Teks konfirmasi:** Hapus atau nonaktifkan proses produksi {id}
 
 **Error umum**
 
@@ -1341,9 +1341,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul production: isinya data kerja modul Produksi.
 - **Handler:** `GET /api/inventory/production-processes` (src/routes/inventory/productionProcesses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1382,7 +1382,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
 - **Handler:** `PUT /api/inventory/production-processes/:id` (src/routes/inventory/productionProcesses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1414,15 +1414,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah proses produksi <id>?"
+  "confirm": "Ubah proses produksi <id>"
 }
 ```
 
 **Isi hasil:** Proses setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah proses produksi {id}?
+**Teks konfirmasi:** Ubah proses produksi {id}
 
 **Error umum**
 
@@ -1430,13 +1430,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_run_cancel
 
-**Ringkasan:** Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (bila barangnya sudah keluar sejak run diposting, selisih nilainya dikoreksi otomatis ke COGS pada hari pembatalan; ditolak bila output run sudah dipilih sebagai batch dokumen lain), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.
+**Ringkasan:** Membatalkan Data Produksi yang sudah diposting: semua mutasi stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (bila barangnya sudah keluar sejak run diposting, selisih nilainya dikoreksi otomatis ke COGS pada hari pembatalan; ditolak bila output run sudah dipilih sebagai batch dokumen lain), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Izin stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `production` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/production-runs/:id/cancel` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1445,7 +1445,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `id` | path | `string` | ya | UUID production run. |
 | `allowNegativeStock` | query | `string` | tidak | true = lewati cek stok output cukup (admin); wajib negativeStockReason. |
 | `allowNegativeStock` | body | `boolean` | tidak | true = lewati cek stok output cukup (admin); wajib negativeStockReason. |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus (min 10 karakter). |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus (min 10 karakter). |
 
 **Contoh pemanggilan**
 
@@ -1465,19 +1465,19 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Data Produksi <id>? Stok dan jurnal produksi akan dibalik."
+  "confirm": "Batalkan Data Produksi <id>. Stok dan jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** {message: 'Proses produksi berhasil dibatalkan.'}
 
-**Efek pembukuan/stok:** Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku. Bila barang item output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembalikan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di run ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal true-up tidak berawalan JV-<runNo>, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Jurnal produksi JV-<runNo> dan revisinya Cancelled, saldo akun dibalik per baris jurnal.
+**Efek pembukuan/stok:** Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku. Bila barang item output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembalikan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di run ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal true-up tidak berawalan JV-<runNo>, jadi tidak ikut dibatalkan ubah atau pembatalan berikutnya. Jurnal produksi JV-<runNo> dan revisinya Cancelled, saldo akun dibalik per baris jurnal.
 
-**Teks konfirmasi:** Batalkan Data Produksi {id}? Stok dan jurnal produksi akan dibalik.
+**Teks konfirmasi:** Batalkan Data Produksi {id}. Stok dan jurnalnya dibalik
 
 **Prasyarat**
 
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Run belum dibatalkan.
 - Tahun buku dokumen dan jurnalnya masih terbuka.
 
@@ -1485,15 +1485,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - 400: proses produksi sudah dibatalkan
 - 400: stok output tidak cukup untuk dibalik
-- 400: alasan bypass < 10 karakter
+- 400: alasan < 10 karakter
 - 403: tanpa capability doc.cancel
 - 403 NEGATIVE_STOCK_FORBIDDEN: allowNegativeStock tanpa capability inventory.negative_stock (alasan dicek lebih dulu)
 - 400 PERIOD_CLOSED: tahun buku dokumen atau jurnalnya tertutup (pesan menyebut produksi), koreksi lewat jurnal manual di periode berjalan
 - 400 JOURNAL_ALREADY_REVERSED: salah satu jurnal produksi sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif (produksi lain, mutasi keluar, transfer, Invoice penjualan); pesan menyebut nomor dokumennya. Batalkan dokumen itu dulu; bypass stok minus tidak berlaku
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif (produksi lain, mutasi keluar, transfer, Invoice penjualan); pesan menyebut nomor dokumennya. Batalkan dokumen itu dulu; izin stok minus tidak berlaku
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembalikan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan
 
@@ -1501,12 +1501,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_run_get
 
-**Ringkasan:** Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).
+**Ringkasan:** Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal buku besar aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/:id` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1550,7 +1550,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1563,7 +1563,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `search` | query | `string` | tidak | Cari nomor run/referensi, catatan, nama/kode item. |
 | `sort` | query | `string` | tidak | date\|runNumber\|yieldPct; awali '-' untuk menurun. |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Baris per halaman (default 50, maks 200). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -1598,7 +1598,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)
 - **Handler:** `GET /api/inventory/production-runs/summary` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1638,21 +1638,21 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_run_update
 
-**Ringkasan:** Mengedit Data Produksi yang SUDAH diposting (bukan draft): membatalkan efek lama lalu menerapkan ulang dengan nomor run yang sama dan jurnal revisi JV-<runNo>-R<n>. Untuk role tanpa approval.bypass, tidak langsung dieksekusi melainkan diantrekan sebagai ApprovalRequest 'ProductionRunEdit' (202).
+**Ringkasan:** Mengedit Data Produksi yang SUDAH diposting (bukan draft): membatalkan efek lama lalu menerapkan ulang dengan nomor run yang sama dan jurnal revisi JV-<runNo>-R<n>. Untuk peran tanpa approval.bypass, tidak langsung dieksekusi melainkan diantrekan sebagai ApprovalRequest 'ProductionRunEdit' (202).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
-- **Catatan akses:** Role tanpa capability approval.bypass hanya mengantrekan permintaan edit; satu pengajuan Pending per run (409 bila sudah ada).
+- **Catatan akses:** Peran tanpa capability approval.bypass hanya mengantrekan permintaan ubah; satu pengajuan Pending per run (409 bila sudah ada).
 - **Handler:** `PUT /api/inventory/production-runs/:id` (src/routes/inventory/productionRuns.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | UUID production run yang diedit. |
+| `id` | path | `string` | ya | UUID production run yang diubah. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `warehouseId` | body | `uuid` | tidak | the legacy default-warehouse fallback so user is explicit per run. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -1662,14 +1662,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `inputs` | body | `array<object>` | ya | Baris input baru (menggantikan semua baris lama). |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; mengubah tetap boleh memakai batch lama run itu. |
 | `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Baris output baru (menggantikan semua baris lama). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Perubahan: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
 | `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
@@ -1677,7 +1677,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
-| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Perubahan yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -1701,7 +1701,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `startAt` | body | `date` | tidak |  |
 | `endAt` | body | `date` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | Use case: backdated production input where sales already reduced stock. |
-| `negativeStockReason` | body | `string` | tidak | Disimpan ke audit log + ditampilkan di Dashboard "Stok Minus Aktif". |
+| `negativeStockReason` | body | `string` | tidak | Disimpan ke audit log + ditampilkan di Dasbor "Stok Minus Aktif". |
 
 **Contoh pemanggilan**
 
@@ -1734,15 +1734,15 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Edit Data Produksi <id>? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan)."
+  "confirm": "Ubah Data Produksi <id>. Stok, HPP rata-rata, dan jurnalnya ikut berubah"
 }
 ```
 
-**Isi hasil:** Bypass: run hasil edit (200). Non-bypass: 202 {pendingApproval, request}.
+**Isi hasil:** Bypass: run hasil perubahan (200). Non-bypass: 202 {pendingApproval, request}.
 
-**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE untuk kekurangan HPP manual/harga diketik, sisa pembulatan CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, hppOverride, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Setiap edit menyalin header run dan baris lama yang diganti (bahan/hasil, biaya, proses, downtime, mesin; edit header hanya proses dan OEE) ke arsip revisi document_revisions (hanya-tambah) sebelum dihapus. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
+**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari perubahan, Persediaan lawan COGS, tidak ikut dibatalkan ubah berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE untuk kekurangan HPP manual/harga diketik, sisa pembulatan CR/DR akun terpetakan COGS); output diterima ulang pada hari perubahan, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Perubahan yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, hppOverride, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Setiap ubah menyalin header run dan baris lama yang diganti (bahan/hasil, biaya, proses, downtime, mesin; ubah header hanya proses dan OEE) ke arsip revisi document_revisions (hanya-tambah) sebelum dihapus. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
 
-**Teks konfirmasi:** Edit Data Produksi {id}? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan).
+**Teks konfirmasi:** Ubah Data Produksi {id}. Stok, HPP rata-rata, dan jurnalnya ikut berubah
 
 **Prasyarat**
 
@@ -1752,9 +1752,9 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Error umum**
 
-- 409: sudah ada pengajuan edit Pending untuk run ini
+- 409: sudah ada pengajuan perubahan Pending untuk run ini
 - 400: stok tidak cukup / run sudah dibatalkan
-- 403: tidak berwenang bypass validasi stok
+- 403: tidak berwenang mengizinkan stok minus
 - 400 PERIOD_CLOSED: tanggal lama atau baru di tahun buku tertutup; ditolak saat diajukan dan saat disetujui (pengajuan tetap Pending)
 - 400 FISCAL_YEAR_MISSING: tanggal baru tidak punya tahun buku
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -1762,14 +1762,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama (juga saat disetujui; pengajuan tetap Pending)
 - 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal revisi tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem (juga saat disetujui; pengajuan tetap Pending)
 - 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif; pesan menyebut nomor dokumennya, batalkan dokumen itu dulu (juga saat disetujui; pengajuan tetap Pending)
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; edit ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)
-- 400 PERIOD_LOCKED / PERIOD_CLOSED: hari edit (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; ubah ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)
+- 400 PERIOD_LOCKED / PERIOD_CLOSED: hari perubahan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
-- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 - 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
-- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 - 400 PRODUCTION_HPP_ABOVE_COST: hppOverride di atas HPP hitungan sistem; HPP manual hanya boleh sama atau lebih rendah
 - 400 PRODUCTION_PRICE_ABOVE_COST: total nilai harga output utama yang diketik melebihi biaya produksi dikurangi NRV produk samping
 - 400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV

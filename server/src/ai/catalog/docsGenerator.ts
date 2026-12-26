@@ -10,6 +10,7 @@ import { DENY_RULES, type DenyRule } from './denylist';
 import { COUNTED_PAGES, documentApproval, fillGuide, writeToolCount } from './generatedFacts';
 import { PROCEDURES_DIR, proceduresOf } from './procedures';
 import { clearableParams } from '../../mcp/args';
+import { composeTitle } from '../../mcp/requestTitle';
 import { toolClass } from '../../mcp/toolPolicy';
 import { TOOLSETS, type ToolDef, type ToolParam, type ToolRegistry, type Toolset } from '../types';
 
@@ -23,18 +24,18 @@ export interface GeneratorInput {
 }
 
 export const TOOLSET_META: Record<Toolset, { title: string; blurb: string }> = {
-  penjualan: { title: 'Penjualan', blurb: 'Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan.' },
-  pembelian: { title: 'Pembelian', blurb: 'PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor.' },
+  penjualan: { title: 'Penjualan', blurb: 'Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Customer.' },
+  pembelian: { title: 'Pembelian', blurb: 'PO, Penerimaan Barang (STT), Invoice Pembelian, Uang Muka Supplier.' },
   persediaan: { title: 'Persediaan', blurb: 'Barang, gudang, mutasi stok, transfer, stok opname.' },
   produksi: { title: 'Produksi', blurb: 'Draft & posting produksi, standar biaya, proses, mesin.' },
   akuntansi: { title: 'Akuntansi', blurb: 'COA, jurnal, tahun buku, pajak, akun sistem, aset tetap.' },
   'kas-bank': { title: 'Kas & Bank', blurb: 'Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek.' },
-  'aset-umum': { title: 'Aset & Umum (EAM)', blurb: 'Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR.' },
+  'aset-umum': { title: 'Aset & Umum (EAM)', blurb: 'Aset, kendaraan, gedung, peralatan, maintenance, dokumen legal, inventaris umum, MR.' },
   'pengajuan-pembayaran': { title: 'Pengajuan Pembayaran', blurb: 'Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM.' },
-  persetujuan: { title: 'Persetujuan', blurb: 'Antrian approval, keputusan setuju/tolak/revisi, aturan approval.' },
+  persetujuan: { title: 'Persetujuan', blurb: 'Antrian persetujuan, keputusan setuju/tolak/revisi, aturan persetujuan.' },
   laporan: { title: 'Laporan', blurb: 'Laporan keuangan, operasional dan pembelian.' },
-  dashboard: { title: 'Dashboard', blurb: 'Ringkasan dan indikator dashboard.' },
-  'master-data': { title: 'Master Data', blurb: 'Pelanggan & vendor (Party).' },
+  dashboard: { title: 'Dashboard', blurb: 'Ringkasan dan indikator dasbor.' },
+  'master-data': { title: 'Master Data', blurb: 'Customer & Supplier (Party).' },
   sistem: { title: 'Sistem', blurb: 'Jejak audit, notifikasi, pencarian, profil perusahaan, kesehatan sistem.' },
   obrolan: { title: 'Obrolan (memori percakapan)', blurb: 'Pencarian dan pembacaan riwayat percakapan panel chat milik pemanggil sendiri.' },
 };
@@ -83,15 +84,14 @@ export function exampleArgs(t: ToolDef): Record<string, unknown> {
   return args;
 }
 
-function renderConfirm(tpl: string | undefined, args: Record<string, unknown>): string {
-  return (tpl ?? '').replace(/\{(\w+)\}/g, (_m, k: string) => (args[k] === undefined ? `{${k}}` : typeof args[k] === 'object' ? '[...]' : String(args[k])));
-}
+const exampleTitle = (t: ToolDef, args: Record<string, unknown>): string =>
+  composeTitle(t.confirm_template ?? '', Object.fromEntries(Object.entries(args).map(([name, v]) => [name, String(Array.isArray(v) ? v.length : v)])), 'id');
 
 /** Whether a call waits for approval at level Standar while no tool setting or option says otherwise. */
 const waitsAtStandard = (t: ToolDef): boolean => t.risk !== 'read' && toolClass(t) !== 'bebas';
 
 function exampleResult(t: ToolDef, args: Record<string, unknown>): string {
-  if (waitsAtStandard(t)) return JSON.stringify({ ok: true, status: 'pending_approval', approvalId: '<id>', confirm: renderConfirm(t.confirm_template, args) }, null, 2);
+  if (waitsAtStandard(t)) return JSON.stringify({ ok: true, status: 'pending_approval', approvalId: '<id>', confirm: exampleTitle(t, args) }, null, 2);
   return JSON.stringify({ ok: true, status: 200, data: t.outputSummary ? `<${t.outputSummary.replace(/\s+/g, ' ').slice(0, 90)}>` : '<hasil>' }, null, 2);
 }
 
@@ -137,7 +137,7 @@ function renderTool(t: ToolDef, fileOf: Map<string, string>, byName: Map<string,
   L.push(`- **Roles & izin:** ${roleLine(t)}`);
   if (t.accessNote) L.push(`- **Catatan akses:** ${t.accessNote}`);
   L.push(`- **Handler:** \`${t.handler}\`${fileOf.get(t.handler) ? ` (${fileOf.get(t.handler)})` : ''}`);
-  L.push(`- **Status default:** ${t.enabled ? 'aktif (dapat dinonaktifkan per tool di Settings → AIRA)' : 'nonaktif (diaktifkan owner)'}`, '');
+  L.push(`- **Status bawaan:** ${t.enabled ? 'aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)' : 'nonaktif (diaktifkan owner)'}`, '');
   if (t.params?.length) {
     L.push('**Parameter**', '', '| Nama | Lokasi | Tipe | Wajib | Keterangan |', '|---|---|---|---|---|', ...paramRows(t.params), '');
   } else L.push('**Parameter:** tidak ada.', '');
@@ -187,7 +187,7 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
     const L = [
       `# Toolset: ${meta.title} (\`${ts}\`)`,
       '',
-      '> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.',
+      '> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.',
       '',
       `${list.length} tool (read ${rc.read ?? 0}, write ${rc.write ?? 0}, critical ${rc.critical ?? 0})`,
       '',
@@ -216,9 +216,9 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
   const I = [
     '# Indeks Katalog Tool AIRA/MCP',
     '',
-    '> Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).',
+    '> Dibangkitkan otomatis — jangan ubah manual (`npm run ai-tools:docs`).',
     '',
-    `Total **${tools.length}** tool (read ${rt.read ?? 0} · write ${rt.write ?? 0} · critical ${rt.critical ?? 0}); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).`,
+    `Total **${tools.length}** tool (read ${rt.read ?? 0} · write ${rt.write ?? 0} · critical ${rt.critical ?? 0}); semuanya aktif secara bawaan (override per tool di Pengaturan → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).`,
     '',
     '## Toolset',
     '',
@@ -243,7 +243,7 @@ export function generateDocs(input: GeneratorInput): Record<string, string> {
   const P = [
     '# Prosedur per pekerjaan',
     '',
-    `> Dibangkitkan otomatis dari \`docs/ai-tools/_guides/${PROCEDURES_DIR}/\` oleh \`npm run ai-tools:docs\`; edit sumbernya. Agen membacanya lewat \`dokumen_tool\` dengan argumen \`prosedur\`.`,
+    `> Dibangkitkan otomatis dari \`docs/ai-tools/_guides/${PROCEDURES_DIR}/\` oleh \`npm run ai-tools:docs\`; ubah sumbernya. Agen membacanya lewat \`dokumen_tool\` dengan argumen \`prosedur\`.`,
     '',
     '| Prosedur | Kapan dipakai | Toolset |',
     '|---|---|---|',

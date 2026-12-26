@@ -5,8 +5,9 @@
 // sebatas tier, RBAC dan argumen, bukan aturan bisnis handler (periode tutup, data tidak ada).
 
 import type { ToolDef, ToolParam } from '../ai/types';
-import { clearedParams, clearedText } from './args';
-import { renderConfirm } from './queue';
+import type { Language } from '../utils/language';
+import { clearedParams } from './args';
+import { titleFrom, type TitleData } from './requestTitle';
 import { CLEARED } from './constants';
 import { displayArgs } from './docLabels';
 import type { ToolDecision } from './policy';
@@ -81,12 +82,21 @@ function facts(params: ToolParam[] | undefined, args: Record<string, unknown>): 
   return out;
 }
 
+/** The confirmation is for the person who asked, so it may repeat what they wrote. */
+function titleData(tool: ToolDef, args: Record<string, unknown>): TitleData {
+  const values = Object.entries(args).flatMap(([name, value]): [string, string][] => {
+    if (Array.isArray(value)) return [[name, String(value.length)]];
+    return value === null || value === undefined || typeof value === 'object' ? [] : [[name, String(value)]];
+  });
+  return { values: Object.fromEntries(values), cleared: clearedParams(tool, args) };
+}
+
 /**
  * `confirmSelf`: the call would wait for the person's own press. `brief`: for a group chat under `grup_ringkas`;
  * ids stay as they were sent, because a label can be the name of a Customer or Supplier.
  */
 export async function buildPreview(
-  tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>, { confirmSelf, brief }: { confirmSelf?: boolean; brief?: boolean } = {},
+  tool: ToolDef, decision: Exclude<ToolDecision, 'deny'>, rawArgs: Record<string, unknown>, { confirmSelf, brief, lang = 'id' }: { confirmSelf?: boolean; brief?: boolean; lang?: Language } = {},
 ): Promise<ToolPreview> {
   const tindakan = confirmSelf ? 'konfirmasi_sendiri' : action(tool, decision);
   // Kartu menyebut nomor dokumen / nama, bukan UUID; argumen asli tidak diubah.
@@ -100,7 +110,7 @@ export async function buildPreview(
     // Draft murni tidak berefek GL/stok dan ditinjau manusia saat diajukan: tanpa kartu. Konfirmasi sendiri
     // juga: tombol Jalankan sudah konfirmasinya, kartu Ya/Batal di depannya menjadi tekan kedua.
     perlu_konfirmasi: tindakan === 'persetujuan' || tindakan === 'langsung' || deletesLines(tool.name, rawArgs),
-    konfirmasi: (renderConfirm(tool.confirm_template, args) || `Jalankan ${tool.name}?`) + clearedText(tool, args),
+    konfirmasi: titleFrom(tool, titleData(tool, args), lang) || `Jalankan ${tool.name}`,
     ...(tool.postingEffect ? { efek: tool.postingEffect } : {}),
     rincian: facts(tool.params, args),
   };

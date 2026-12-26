@@ -1,4 +1,4 @@
-# Pengajuan dana: reimburse dan tagihan Supplier
+# Pengajuan Pembayaran: reimburse dan tagihan Supplier
 
 Karyawan meminta penggantian belanja, atau meminta perusahaan membayar tagihan. Untuk uang muka karyawan pakai prosedur kasbon.
 

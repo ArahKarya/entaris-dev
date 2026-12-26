@@ -73,7 +73,7 @@ async function stockCountDraft(input: ReaderInput): Promise<BoundSummary> {
   const count = await countSummary(opnameBodyOf(draft));
   return {
     ...count,
-    rujukan: [{ jenis: 'Draf opname', nomor: `${draft.draftNumber}, versi ${versi}, ${draft.items.length} baris` }],
+    rujukan: [{ jenis: 'Draft opname', nomor: `${draft.draftNumber}, versi ${versi}, ${draft.items.length} baris` }],
     warnings: [
       ...(count.warnings ?? []),
       ...(draft.items.some((l) => l.changedById !== input.requesterId) ? ['baris_orang_lain' as const] : []),
@@ -128,7 +128,7 @@ async function movementEdit(input: CallInput): Promise<BoundSummary> {
   const row = { ...body, type: body.movementType, itemId: old.itemId, warehouseId: old.warehouseId };
   return {
     ...(await movementSummary(row, isInbound(row.type) ? typedCost(row) : undefined)),
-    rujukan: [{ jenis: 'Gerakan stok yang diganti', nomor: `${old.movementNumber}, ${qtyText(old.quantity.toString())}`, jumlah: money(old.totalValue.toString()) }],
+    rujukan: [{ jenis: 'Mutasi stok yang diganti', nomor: `${old.movementNumber}, ${qtyText(old.quantity.toString())}`, jumlah: money(old.totalValue.toString()) }],
   };
 }
 

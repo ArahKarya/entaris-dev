@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireCap, AuthRequest } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { translateFields } from '../i18n/translateFields';
+import { inReadersWords } from '../mcp/requestTitle';
 import { hasCap } from '../services/permissionService';
 import { logger } from '../lib/logger';
 import { decideApproval } from '../services/approvalDecision';
@@ -39,6 +42,10 @@ import { AIRA_REQUEST_ALREADY_RAN } from '../mcp/requestFate';
 
 const router = Router();
 
+/** What an edit changes, with the names of the rows in the language of the reader. */
+const comparisonFor = (req: AuthRequest, request: Parameters<typeof buildApprovalComparison>[0]) =>
+  translateFields(buildApprovalComparison(request), requestLanguage(req), ['title', 'label', 'note']);
+
 // Approval rules: managing them is its own capability, approval.manage_rules (E7-R2, owner decision
 // #26: Admin only by default, no backfill). Deciding stays approval.decide.
 
@@ -62,7 +69,7 @@ router.get('/rules', requireCap('approval.manage_rules'), async (_req, res) => {
     res.json(rules);
   } catch (error) {
     logger.error(error, 'GET /approvals/rules error');
-    res.status(500).json({ error: 'Gagal mengambil aturan approval.' });
+    res.status(500).json({ error: 'Gagal mengambil aturan persetujuan.' });
   }
 });
 
@@ -77,7 +84,7 @@ router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.
     res.status(201).json(rule);
   } catch (error) {
     logger.error(error, 'POST /approvals/rules error');
-    res.status(500).json({ error: 'Gagal membuat aturan approval.' });
+    res.status(500).json({ error: 'Gagal membuat aturan persetujuan.' });
   }
 });
 
@@ -87,7 +94,7 @@ router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approv
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
     const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true, requiredRole: true, documentType: true } });
-    if (!existing) return res.status(404).json({ error: 'Aturan approval tidak ditemukan.' });
+    if (!existing) return res.status(404).json({ error: 'Aturan persetujuan tidak ditemukan.' });
     const { requiredRole = existing.requiredRole, documentType = existing.documentType, isActive } = parsed.data;
     // An older rule with such a role can always be switched off, or get another amount.
     if (parsed.data.requiredRole !== undefined || parsed.data.documentType !== undefined || isActive) {
@@ -129,11 +136,11 @@ router.get('/requests', async (req: AuthRequest, res) => {
     const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
     // An answer of AIRA has a size limit that a hundred rows only just fit, so only the screen gets party and date.
     const named = req.user!.via === 'mcp' ? requests : await withPartyAndDate(prisma, requests, req.user!);
-    const data = named.map((r) => ({ ...r, ...stateOf(r.id), ...sameAs(r.id) }));
+    const data = named.map((r) => inReadersWords({ ...r, ...stateOf(r.id), ...sameAs(r.id) }, requestLanguage(req)));
     res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
-    res.status(500).json({ error: 'Gagal mengambil daftar approval.' });
+    res.status(500).json({ error: 'Gagal mengambil daftar pengajuan.' });
   }
 });
 
@@ -154,7 +161,7 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
     const [[shown], stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request]), readSameRequests(prisma, [request])]);
-    res.json({ ...shown, ...stateOf(request.id), ...sameAs(request.id), comparison: buildApprovalComparison(request) });
+    res.json(inReadersWords({ ...shown, ...stateOf(request.id), ...sameAs(request.id), comparison: comparisonFor(req, request) }, requestLanguage(req)));
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');
     res.status(500).json({ error: 'Gagal mengambil pengajuan.' });
@@ -278,7 +285,7 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
       party: lookups.party, partyName, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch, salesReturn, present, lineComparison: lines,
-      comparison: buildApprovalComparison(request),
+      comparison: comparisonFor(req, request),
     });
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id/context error');
@@ -333,7 +340,7 @@ router.post('/requests', async (req: AuthRequest, res) => {
     });
 
     if (!rule) {
-      return res.json({ required: false, message: 'Tidak perlu approval.' });
+      return res.json({ required: false, message: 'Tidak perlu persetujuan.' });
     }
 
     // Check existing pending request
@@ -341,7 +348,7 @@ router.post('/requests', async (req: AuthRequest, res) => {
       where: { documentType, documentId, status: 'Pending' },
     });
     if (existing) {
-      return res.status(400).json({ error: 'Sudah ada request approval yang pending.' });
+      return res.status(400).json({ error: 'Sudah ada pengajuan yang menunggu persetujuan.' });
     }
 
     const hidden = !!document && !(await mayViewRequestDocument(prisma, documentType, documentId!, req.user!));
@@ -359,7 +366,7 @@ router.post('/requests', async (req: AuthRequest, res) => {
 
     res.status(201).json({ required: true, request });
   } catch (error) {
-    return handleRouteError(res, error, 'POST /approvals/requests', 'Gagal membuat request approval.');
+    return handleRouteError(res, error, 'POST /approvals/requests', 'Gagal membuat permintaan persetujuan.');
   }
 });
 
@@ -551,7 +558,7 @@ router.get('/check', async (req, res) => {
 
     res.json({ required: !!rule, rule });
   } catch {
-    res.status(500).json({ error: 'Gagal cek approval.' });
+    res.status(500).json({ error: 'Gagal memeriksa persetujuan.' });
   }
 });
 

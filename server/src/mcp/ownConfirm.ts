@@ -27,7 +27,7 @@ const OTHER_ROLE = (role: string): string => `${requiredRoleMessage(role)} Minta
 const OTHER_ROLE_AFTER_TRY = (role: string): string => `${requiredRoleMessage(role)} Percobaan sebelumnya gagal atau terputus: pastikan datanya belum tercatat sebelum meminta AIRA mengajukannya lagi.`;
 const HELD = `Admin menyalakan pengaman "${AIRA_SWITCHES.tahan_sesudah_tak_pasti.name}", dan hasil panggilan AIRA Anda sebelumnya ke tool ini belum pasti. Minta pemutus persetujuan menutupnya (Perlu Cek, atau Belum pasti di riwayat panggilan), lalu tekan Jalankan lagi.`;
 
-const NO_RIGHT = 'Peran Anda tidak punya hak ubah Approval, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.';
+const NO_RIGHT = 'Peran Anda tidak punya hak ubah Persetujuan, jadi tidak bisa menekan Jalankan. Minta administrator menambahkannya.';
 
 const refuse = (message: string): BusinessError => new BusinessError(message, AIRA_CONFIRM_NOT_ALLOWED, 403);
 

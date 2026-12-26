@@ -111,9 +111,9 @@ const BUILDERS: Record<string, Builder> = {
   prod_draft_create: productionDraft,
   prod_draft_update: productionDraft,
   payreq_create: paymentRequest,
-  po_create: docCard('purchase_order_draft', 'Pesanan Pembelian', 'poNumber', '/purchase-orders'),
+  po_create: docCard('purchase_order_draft', 'Purchase Order', 'poNumber', '/purchase-orders'),
   quot_create: docCard('quotation_draft', 'Penawaran', 'quotationNumber', '/quotations'),
-  so_create: docCard('sales_order_draft', 'Pesanan Penjualan', 'soNumber', '/sales-orders'),
+  so_create: docCard('sales_order_draft', 'Sales Order', 'soNumber', '/sales-orders'),
 };
 
 /** Kartu antrian persetujuan dari hasil `pending_approval` atau handler yang mengantrekan (approvalRequestId). */

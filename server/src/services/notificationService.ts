@@ -5,6 +5,9 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { pushTelegram, pushTelegramToUser, isPersonalTelegramOn } from './telegramService';
+import { companyDefaultLanguage } from './companyLanguage';
+import { translatorFor, wordsIn } from './notificationText';
+import { resolveLanguage } from '../utils/language';
 import { hasCap } from './permissionService';
 import { PEOPLE_ONLY } from './serviceAccount';
 import { businessToday, daysOverdue, purchaseOrderOverdueWhere } from './purchaseOrderOverdue';
@@ -74,22 +77,25 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
           if (await isPersonalTelegramOn()) {
             const linked = await prisma.user.findMany({
               where: { id: { in: input.userIds }, isActive: true, telegramChatId: { not: null } },
-              select: { telegramChatId: true, role: true },
+              select: { telegramChatId: true, role: true, language: true },
             });
             // Tombol aksi hanya utk approval_pending ke user dgn capability
             // 'approval.decide' (default Admin/super) — japri pemutus saja.
             const requestId = (input.metadata as any)?.requestId as string | undefined;
             const buttons = input.type === 'approval_pending' && !!requestId && linked.length > 0 && (await decidableOnTelegram(requestId));
+            const companyLanguage = linked.some((u) => !u.language) ? await companyDefaultLanguage().catch(() => null) : null;
+            const languageOf = (u: { language: string | null }) => resolveLanguage(u.language, companyLanguage);
+            const inEnglish = linked.some((u) => languageOf(u) === 'en') ? await translatorFor(input.metadata) : null;
             for (const u of linked) {
               if (u.telegramChatId) {
                 const withApprovalButtons = buttons && !opts?.withoutApprovalButtons && (await hasCap(u.role, 'approval.decide'));
                 const own = isPrivateChatId(u.telegramChatId) ? input.privateChat : undefined;
+                const text = { type: input.type, title: input.title, message: own?.message ?? opts?.telegramMessage ?? input.message };
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
-                  type: input.type,
-                  title: input.title,
-                  message: own?.message ?? opts?.telegramMessage ?? input.message,
+                  ...(inEnglish && languageOf(u) === 'en' ? inEnglish(text) : text),
                   requestId,
+                  say: wordsIn(languageOf(u)),
                   withApprovalButtons,
                   ...(own?.runRequestId ? { runRequestId: own.runRequestId } : {}),
                 });

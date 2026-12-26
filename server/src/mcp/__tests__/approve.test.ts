@@ -35,7 +35,7 @@ vi.mock('../../services/approvalAuthority', async (orig) => ({
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
 
 import { approveQueuedToolCall } from '../approve';
-import { queueToolCall, renderConfirm, isAiToolDocumentType } from '../queue';
+import { queueToolCall, isAiToolDocumentType } from '../queue';
 import { decideApproval } from '../../services/approvalDecision';
 
 const PAYLOAD = {
@@ -58,12 +58,12 @@ describe('queueToolCall', () => {
   it('stores documentType ai_tool:<name> + full payload for the ORIGINAL actor, renders confirm text', async () => {
     m.db.approvalRequest.create.mockResolvedValue({ id: 'apr-9' });
     const r = await queueToolCall({
-      tool: { name: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', risk: 'critical', confirm_template: 'Pakai uang muka {depositPaymentId} senilai {amount}? {notes}' },
+      tool: { name: 'cdep_apply', handler: 'POST /api/customer-deposits/apply', risk: 'critical', confirm_template: 'Pakai uang muka {depositPaymentId} senilai Rp {amount}[. {notes}]' },
       args: { depositPaymentId: '0a3f1c2e-1111-4222-8333-444455556666', amount: '150000', notes: 'sudah disetujui' },
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: 'Kasir' },
       tokenName: 'aira-dev', channel: 'whatsapp', ref: 'wa:1', idempotencyKey: 'k',
     });
-    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]', waitsUntil: expect.any(String) });
+    expect(r).toEqual({ approvalId: 'apr-9', confirm: 'Pakai uang muka #0a3f1c2e senilai Rp 150.000', waitsUntil: expect.any(String) });
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
     // The database here holds no such deposit: an argument named amount is not taken for the value (13.A1a).
     expect(data).toMatchObject({ documentType: 'ai_tool:cdep_apply', status: 'Pending', requestedBy: 'u1', amount: null, amountState: 'tidak_diketahui', contentHash: expect.any(String) });
@@ -71,7 +71,7 @@ describe('queueToolCall', () => {
     expect(m.notifyApprovers).toHaveBeenCalledWith({ id: 'apr-9' }, {
       alone: false, title: '🔔 Persetujuan: Permintaan AIRA',
       message: expect.stringMatching(/^Budi \(via AIRA\/whatsapp\) meminta: Pakai uang muka #0a3f1c2e[^\n]*\n⚠️ Nilai/),
-      groupMessage: 'Budi (via AIRA/whatsapp) meminta: Pakai uang muka #0a3f1c2e senilai 150000? [teks agen]',
+      groupMessage: 'Budi (via AIRA/whatsapp) meminta: Pakai uang muka #0a3f1c2e senilai Rp 150.000',
     });
   });
 
@@ -80,20 +80,18 @@ describe('queueToolCall', () => {
     m.db.purchaseOrder.findUnique.mockResolvedValue({ poNumber: 'PO-202610-0001' });
     m.db.approvalRequest.create.mockResolvedValue({ id: 'apr-10' });
     const r = await queueToolCall({
-      tool: { name: 'po_submit', handler: 'POST /api/purchase-orders/:id/submit', risk: 'write', confirm_template: 'Ajukan PO {id}?' },
+      tool: { name: 'po_submit', handler: 'POST /api/purchase-orders/:id/submit', risk: 'write', confirm_template: 'Ajukan PO {id}' },
       args: { id },
       actor: { id: 'u1', fullName: 'Budi', role: 'Accountant', airaJabatan: null },
       tokenName: 'aira-dev', channel: null,
     });
-    expect(r.confirm).toBe('Ajukan PO PO-202610-0001?');
+    expect(r.confirm).toBe('Ajukan PO PO-202610-0001');
     const data = m.db.approvalRequest.create.mock.calls[0][0].data;
-    expect(data.notes).toBe('Ajukan PO PO-202610-0001?');
-    expect(data.payload).toMatchObject({ confirm: 'Ajukan PO PO-202610-0001?', args: { id } });
+    expect(data.notes).toBe('Ajukan PO PO-202610-0001');
+    expect(data.payload).toMatchObject({ confirm: 'Ajukan PO PO-202610-0001', title: { values: { id: 'PO-202610-0001' } }, args: { id } });
   });
 
-  it('renderConfirm leaves unknown placeholders and never prints objects', () => {
-    expect(renderConfirm('A {x} {y} {z}', { x: 1, z: { a: 1 } })).toBe('A 1 {y} {z}');
-    expect(renderConfirm('{items} baris', { items: [1, 2, 3] })).toBe('3 baris');
+  it('knows the document types of AIRA requests', () => {
     expect(isAiToolDocumentType('ai_tool:x')).toBe(true);
     expect(isAiToolDocumentType('ProductionRun')).toBe(false);
   });

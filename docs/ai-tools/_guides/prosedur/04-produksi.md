@@ -1,6 +1,6 @@
 # Mencatat produksi
 
-Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draf dulu, lalu diposting.
+Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draft dulu, lalu diposting.
 
 **Urutan**
 
@@ -14,13 +14,13 @@ Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai 
 **Persetujuan**
 
 - `prod_draft_post` dan `prod_run_update`: masing-masing satu persetujuan dokumen untuk peran tanpa `approval.bypass`, di level Standar dan Langsung. Peran dengan bypass: satu persetujuan di level Standar, tidak ada di level Langsung.
-- Draf berjalan tanpa persetujuan.
+- Draft berjalan tanpa persetujuan.
 
 **Cara lanjut**
 
-- `prod_draft_list` memuat draf yang belum diposting. Posting gagal: draf tetap ada dan `lastError` menyebut sebabnya; perbaiki, lalu posting lagi.
+- `prod_draft_list` memuat draft yang belum diposting. Posting gagal: draft tetap ada dan `lastError` menyebut sebabnya; perbaiki, lalu posting lagi.
 - Mengubah produksi yang sudah diposting: `prod_run_update` dengan daftar baris lengkap, bukan selisihnya.
 
 **Membatalkan**
 
-Draf: `prod_draft_delete`. Sudah diposting: `prod_run_cancel` (butuh `doc.cancel`); ditolak bila hasilnya sudah terpakai dan stoknya tidak cukup untuk dibalik.
+Draft: `prod_draft_delete`. Sudah diposting: `prod_run_cancel` (butuh `doc.cancel`); ditolak bila hasilnya sudah terpakai dan stoknya tidak cukup untuk dibalik.

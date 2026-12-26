@@ -115,7 +115,7 @@ export async function requestNow(approvalId: string, actorUserId: string): Promi
     const ran = await earlierRunOf(request);
     return { ...now, ...alasan, ...(ran?.closed ?? (wasReplaced(request) ? REPLACED : CLOSED)) };
   }
-  if (status === 'NeedsRevision') return { ...now, ...alasan, message: 'Penyetuju meminta pengajuan ini diperbaiki. Baca alasannya, lalu ajukan ulang dengan appr_resubmit; Purchase Order diperbaiki sebagai draf lalu diajukan lagi.' };
+  if (status === 'NeedsRevision') return { ...now, ...alasan, message: 'Penyetuju meminta pengajuan ini diperbaiki. Baca alasannya, lalu ajukan ulang dengan appr_resubmit; Purchase Order diperbaiki sebagai draft lalu diajukan lagi.' };
   if (status === 'Approved') {
     const next = payload?.result?.approvalId;
     return next

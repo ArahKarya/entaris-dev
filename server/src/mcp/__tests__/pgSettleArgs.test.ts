@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { getTool } from '../../ai/registry';
 import { missingRequired } from '../execute';
-import { renderConfirm } from '../queue';
+import { composeTitle } from '../requestTitle';
 
 // execute.ts signs loopback tokens, so it needs a secret at import time (vi.hoisted runs first).
 vi.hoisted(() => {
@@ -22,8 +22,8 @@ describe('pg_settle arguments (AIRA)', () => {
   });
 
   it('states the rounding in the approval sentence and leaves no placeholder', () => {
-    const confirm = renderConfirm(tool!.confirm_template, { ...args, roundRemainder: true });
-    expect(confirm).toContain('ke akun Pembulatan dan tutup jaminan: true');
+    const confirm = composeTitle(tool!.confirm_template!, { id: 'UJ-1', returnAmount: '0', forfeitAmount: '0', roundRemainder: 'true' }, 'id');
+    expect(confirm).toContain('(bulatkan sisa sampai Rp 1: ya)');
     expect(confirm).not.toMatch(/\{\w+\}/);
   });
 });
@@ -42,8 +42,8 @@ describe('pg_create arguments (AIRA)', () => {
   });
 
   it('states registerOnly in the approval sentence and leaves no placeholder', () => {
-    const confirm = renderConfirm(tool!.confirm_template, args);
-    expect(confirm).toContain('tanpa jurnal dan tanpa kas keluar: true');
+    const confirm = composeTitle(tool!.confirm_template!, { amount: '200000000', date: args.date, registerOnly: 'true' }, 'id');
+    expect(confirm).toContain('(hanya didaftarkan tanpa jurnal: ya)');
     expect(confirm).not.toMatch(/\{\w+\}/);
   });
 });

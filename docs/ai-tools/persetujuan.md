@@ -1,32 +1,32 @@
 # Toolset: Persetujuan (`persetujuan`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 15 tool (read 6, write 3, critical 6)
 
 ## Tujuan
 
-Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat pengajuan yang menunggu keputusan, memeriksa perbandingan sebelum/sesudah, memutuskan (setujui, tolak, minta revisi), mengajukan ulang setelah revisi, dan mengelola aturan approval. Persetujuan di sini adalah gerbang "approve-before-effect": dokumen penting BELUM dibuat sampai disetujui, sehingga keputusan menyetujui langsung memicu posting stok dan jurnal. Karena itu tool keputusan bertier critical dan hanya untuk pemegang capability `approval.decide` yang bukan pengaju pengajuan itu. Persetujuan Pengajuan Pembayaran (atasan, Keuangan, direktur) punya alur sendiri di toolset Pengajuan Pembayaran.
+Toolset Persetujuan memberi AIRA akses ke antrian persetujuan Entaris: melihat pengajuan yang menunggu keputusan, memeriksa perbandingan sebelum/sesudah, memutuskan (setujui, tolak, minta revisi), mengajukan ulang setelah revisi, dan mengelola aturan persetujuan. Persetujuan di sini adalah gerbang "approve-before-effect": dokumen penting BELUM dibuat sampai disetujui, sehingga keputusan menyetujui langsung memicu posting stok dan jurnal. Karena itu tool keputusan bertier critical dan hanya untuk pemegang capability `approval.decide` yang bukan pengaju pengajuan itu. Persetujuan Pengajuan Pembayaran (atasan, Keuangan, direktur) punya alur sendiri di toolset Pengajuan Pembayaran.
 
 ## ALUR BISNIS
 
 ### Alur bisnis
 
-**Siapa yang digerbang.** `needsApproval(role)` bernilai true bagi role TANPA capability `approval.bypass` (default hanya Admin yang punya). Jadi saat Accountant/StaffProduksi membuat dokumen yang digerbang di tabel ini, dokumennya tidak dibuat; payload disimpan di `ApprovalRequest` berstatus `Pending`:
+**Siapa yang digerbang.** `needsApproval(role)` bernilai true bagi peran TANPA capability `approval.bypass` (bawaan hanya Admin yang punya). Jadi saat Accountant/StaffProduksi membuat dokumen yang digerbang di tabel ini, dokumennya tidak dibuat; payload disimpan di `ApprovalRequest` berstatus `Pending`:
 
 | documentType | Dokumen | Diajukan oleh | Saat disetujui | Ajukan ulang (`appr_resubmit`) |
 | --- | --- | --- | --- | --- |
-| `PurchaseOrder` | Purchase Order | `po_create` atau `po_submit`, bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass` | Draf menjadi Submitted, tanpa GL | tidak |
-| `PurchaseInvoice` | Invoice Pembelian | `pi_create`, oleh peran tanpa `approval.bypass` | Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice | bisa |
+| `PurchaseOrder` | Purchase Order | `po_create` atau `po_submit`, bila grand total mencapai ambang aturan persetujuan yang aktif, juga bagi pemegang `approval.bypass` | Draft menjadi Submitted, tanpa jurnal | tidak |
+| `PurchaseInvoice` | Invoice Pembelian | `pi_create`, oleh peran tanpa `approval.bypass` | Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Utang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice | bisa |
 | `ProductionRun` | Data Produksi | `prod_draft_post`, oleh peran tanpa `approval.bypass` | Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan) | bisa |
 | `SalesReturn` | Retur Penjualan | `sret_create`, oleh peran tanpa `approval.bypass` | Retur diposting (stok masuk, pembalikan penjualan dan HPP) | tidak |
 | `DeliveryOrder` | Surat Jalan | `do_create`, hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock` | Surat Jalan dibuat (stok keluar) | tidak |
-| `PurchaseReturn` | Retur Pembelian | `pret_create`, oleh peran tanpa `approval.bypass` | Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui | bisa |
-| `ProductionRunEdit` | Edit Data Produksi | `prod_run_update`, oleh peran tanpa `approval.bypass` | Efek lama dibalik, efek baru diposting | tidak |
+| `PurchaseReturn` | Retur Pembelian | `pret_create`, oleh peran tanpa `approval.bypass` | Retur diposting seperti `pret_create` (stok keluar, utang turun); nilainya dihitung ulang saat disetujui | bisa |
+| `ProductionRunEdit` | Ubah Data Produksi | `prod_run_update`, oleh peran tanpa `approval.bypass` | Efek lama dibalik, efek baru diposting | tidak |
 | `PurchaseInvoiceRevisePrice` | Revisi Harga Invoice Pembelian | `pi_revise_price`, oleh peran tanpa `approval.bypass` | Harga direvisi dengan satu jurnal selisih | tidak |
 | `SalesInvoiceCloseRemainder` | Tutup Sisa Invoice Penjualan | `si_close_remainder`, oleh peran tanpa `approval.bypass` | Sisa tagihan ditutup sebesar yang disimpan saat diajukan | tidak |
 
-PO memakai aturan approval, bukan peran. Pengajuan Pembayaran punya alurnya sendiri. Permintaan AIRA bertipe `ai_tool:<nama>` (lihat Persetujuan di bawah).
+PO memakai aturan persetujuan, bukan peran. Pengajuan Pembayaran punya alurnya sendiri. Permintaan AIRA bertipe `ai_tool:<nama>` (lihat Persetujuan di bawah).
 
 Dokumen dibuat dengan pengaju sebagai pembuatnya (audit menunjuk si penginput), bukan penyetuju.
 
@@ -37,9 +37,9 @@ Permintaan AIRA (`ai_tool:*`) punya dua status lagi. `Executing` = sedang dijala
 
 **Jalur keputusan (butuh capability `approval.decide`).**
 1. `appr_requests_list` / `appr_request_get` untuk melihat antrian dan payload; `appr_request_context` untuk info pendukung (STT sumber, lampiran; untuk Retur Penjualan `salesReturn`: barang, qty, gudang tujuan (`deliveredFrom` terisi bila berbeda dari gudang asalnya), Customer, dan nilai dari hitungan yang sama dengan `sret_preview`; nilainya kosong bagi yang tidak berhak melihat Retur Penjualan dan tidak memutus persetujuan).
-2. Untuk tipe edit, `appr_request_get` menyertakan `comparison` (sebelum/sesudah). Payload adalah body asli ditambah `_before` (snapshot untuk perbandingan, dibuang sebelum validasi).
+2. Untuk tipe perubahan, `appr_request_get` menyertakan `comparison` (sebelum/sesudah). Payload adalah body asli ditambah `_before` (snapshot untuk perbandingan, dibuang sebelum validasi).
 3. `appr_approve` mengeksekusi dokumen; `appr_reject` menolak final; `appr_request_revision` meminta revisi (alasan WAJIB). `PurchaseInvoice`, `PurchaseReturn`, `ProductionRun`, dan `PurchaseOrder` lalu menunggu pengajunya sebagai `NeedsRevision`; semua tipe lain, termasuk `ai_tool:*`, ditutup sebagai `Rejected` dengan alasannya di `notes`, dan jawabannya membawa `newRequestNeeded: true`. Permintaan `ai_tool:*` yang ternyata sudah pernah dijalankan tidak boleh diajukan lagi: minta revisi oleh orang ditolak 409 `AIRA_REQUEST_ALREADY_RAN` (Setuju menutupnya tanpa menjalankan lagi), sedangkan `appr_reject`, dan minta revisi lewat agen, tetap menutupnya dengan `alreadyRan: true` dan `message` yang menyebut akibatnya.
-4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya tipe yang bertanda "bisa" di tabel atas); PO diperbaiki sebagai draf lalu diajukan lagi. Pengajuan yang ditutup sebagai `Rejected` tidak bisa diajukan ulang: baca alasannya dengan `appr_request_get` (`notes`), perbaiki, lalu panggil tool asalnya lagi dengan `idempotencyKey` baru, kecuali `notes` mengatakan permintaannya sudah dijalankan. Mengulang dengan kunci lama tidak mengajukan apa pun: jawabannya tetap `pending_approval` seperti dulu, ditambah `status_pengajuan` (status sekarang), `alasan`, dan `message`. Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup. Untuk pengajuan dari jadwal (AIRA Otomatis): hanya jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`.
+4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya tipe yang bertanda "bisa" di tabel atas); PO diperbaiki sebagai draft lalu diajukan lagi. Pengajuan yang ditutup sebagai `Rejected` tidak bisa diajukan ulang: baca alasannya dengan `appr_request_get` (`notes`), perbaiki, lalu panggil tool asalnya lagi dengan `idempotencyKey` baru, kecuali `notes` mengatakan permintaannya sudah dijalankan. Mengulang dengan kunci lama tidak mengajukan apa pun: jawabannya tetap `pending_approval` seperti dulu, ditambah `status_pengajuan` (status sekarang), `alasan`, dan `message`. Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup. Untuk pengajuan dari jadwal (AIRA Otomatis): hanya jadwal yang tokennya dibuat orang yang sama, selain itu 409 `SCHEDULE_OTHER_MAKER`.
 
 **Menindaklanjuti pengajuan sendiri.**
 1. Simpan `approvalId` dari jawaban; `appr_request_get` memberi statusnya, dan `langkah_berikutnya` di jawabannya menyebut tool berikutnya beserta ID yang sudah diketahui (mis. STT yang sudah jadi -> `gr_get`, lalu `pi_create`).
@@ -47,7 +47,7 @@ Permintaan AIRA (`ai_tool:*`) punya dua status lagi. `Executing` = sedang dijala
 3. Pengajuan yang disetujui tetapi gagal dijalankan tetap `Pending`: pengaju mendapat pemberitahuan berisi sebabnya, dan untuk `ai_tool:*` sebabnya juga ada di `payload.lastError`. Sampaikan sebabnya; jangan mengirim ulang panggilannya selama pengajuan itu masih menunggu, karena keduanya bisa disetujui. Bila isinya yang harus berubah (mis. stok opname sudah basi; pesannya menyebut barangnya dan stoknya dari berapa menjadi berapa), ganti pengajuannya (butir 5).
 4. Pengajuan `ai_tool:*` yang diminta revisi sudah ditutup sebagai `Rejected` (pengajuan lama bisa masih `NeedsRevision`): perbaikannya adalah panggilan baru dengan `idempotencyKey` baru, dikirim satu kali. Sesudah ada panggilan lain ke tool yang sama, `langkah_berikutnya` tidak lagi menyebut tool itu, tetapi menunjuk permintaan atau data yang lebih baru untuk diperiksa.
 5. **Mengganti:** kirim panggilan yang benar dengan argumen tambahan `menggantikan: <approvalId lama>`. Yang lama menjadi `Withdrawn` dan yang baru dibuat dalam satu transaksi. Bila yang lama sudah disetujui, sedang dijalankan, pernah dijalankan, atau sudah digantikan yang lain: `APPROVAL_NOT_REPLACEABLE`, tidak ada yang diajukan atau dijalankan. Bila panggilan barunya tidak perlu persetujuan, yang lama ditarik dulu lalu panggilannya dijalankan; bila panggilan itu ditolak, yang lama tetap tertutup dan jawabannya menyebutkannya, dan panggilan perbaikannya boleh memakai `menggantikan` yang sama. Lupa menyertakannya: kirim ulang panggilan yang sama dengan `idempotencyKey` yang sama plus `menggantikan`; yang lama ditutup dan tidak ada yang dijalankan lagi. Tool persetujuan sendiri (`appr_*`) tidak menerima `menggantikan` (400, tidak ada yang ditutup).
-6. **Membatalkan:** `appr_withdraw`, untuk pengajuan sendiri yang `Pending` atau `NeedsRevision`, jenis apa pun. Tidak butuh `approval.decide`. PO kembali menjadi Draf biasa hanya bila tidak ada pengajuan lain yang masih menunggu untuknya; mengajukan PO (`po_submit`) menutup pengajuan lama PO itu, jadi hanya satu yang menunggu.
+6. **Membatalkan:** `appr_withdraw`, untuk pengajuan sendiri yang `Pending` atau `NeedsRevision`, jenis apa pun. Tidak butuh `approval.decide`. PO kembali menjadi Draft biasa hanya bila tidak ada pengajuan lain yang masih menunggu untuknya; mengajukan PO (`po_submit`) menutup pengajuan lama PO itu, jadi hanya satu yang menunggu.
 7. **Yang sama persis:** permintaan `ai_tool:*` dengan tool dan argumen yang sama dalam 10 menit dijawab dengan yang sudah ada (`sudah_diajukan: true`, `approvalId` lama). Bila pengguna memang ingin dua transaksi yang sama, kirim dengan `memangKembar: true`. Persetujuan dokumen dan panggilan yang langsung dijalankan tidak diperiksa.
 8. **Kedaluwarsa:** `ai_tool:*` yang tidak diputus sampai `berlaku_sampai` (7 hari) menjadi `Expired` dan pengajunya diberi tahu; sesudah waktu itu menyetujuinya ditolak (409). Bila `alasan` atau `notes` menyebut permintaannya sudah dijalankan, jangan mengajukannya lagi. Persetujuan dokumen tidak pernah kedaluwarsa.
 5. Bukti pendukung (foto nota, PDF) bisa dilampirkan pengaju selama pengajuannya `Pending` atau `NeedsRevision`: `att_upload` / `att_upload_link` dengan `referenceType` `approval_request` dan `referenceId` = `approvalId`. Pemutus melihatnya di layar Persetujuan; sesudah disetujui berkasnya pindah ke dokumennya, atau ke pengajuan dokumennya bila permintaan AIRA diteruskan ke sana. Pengajuan yang dibuat dengan `appr_request_create` untuk dokumen yang sudah ada: berkasnya pindah hanya bila pengajunya berhak mengubah dokumen itu; bila tidak, tetap di pengajuannya.
@@ -59,9 +59,9 @@ Permintaan AIRA (`ai_tool:*`) punya dua status lagi. `Executing` = sedang dijala
 - peran aktor sama dengan `requiredRole` pengajuan, atau aktor super-admin: bila tidak, 403 `APPROVAL_ROLE_REQUIRED`. `requiredRole` dicatat saat pengajuan dibuat atau diajukan ulang, dari aturan aktif yang cocok; pengajuan tanpa catatan (lama, atau tidak ada aturan saat dibuat) memakai aturan aktif saat diputus.
 Jangan mencoba memutus pengajuan milik pengguna yang sedang dilayani; beri tahu bahwa pemutus lain diperlukan.
 
-**Aturan approval (`ApprovalRule`).** `documentType` + `minAmount` + `requiredRole`. Dipakai oleh `appr_check` dan `appr_request_create` (jalur generik), serta tahap direktur Pengajuan Pembayaran (documentType `PaymentRequest`; aturan aktif dengan `minAmount` tertinggi yang ≤ total menang). Aturan juga menentukan peran yang boleh memutus pengajuan tipe itu (lihat di atas), untuk semua tipe di tabel atas, `PaymentRequest`, dan `AiraRequest`. Mengelola aturan butuh capability `approval.manage_rules` (default hanya Admin).
+**Aturan persetujuan (`ApprovalRule`).** `documentType` + `minAmount` + `requiredRole`. Dipakai oleh `appr_check` dan `appr_request_create` (jalur generik), serta tahap direktur Pengajuan Pembayaran (documentType `PaymentRequest`; aturan aktif dengan `minAmount` tertinggi yang ≤ total menang). Aturan juga menentukan peran yang boleh memutus pengajuan tipe itu (lihat di atas), untuk semua tipe di tabel atas, `PaymentRequest`, dan `AiraRequest`. Mengelola aturan butuh capability `approval.manage_rules` (bawaan hanya Admin).
 
-**Aturan untuk permintaan AIRA (`AiraRequest`).** Berlaku untuk semua permintaan `ai_tool:*` yang menunggu, apa pun dokumennya; aturan `PurchaseInvoice` tidak mengenai `ai_tool:pi_create`. Tanpa aturan ini siapa pun yang berhak memutus boleh memutusnya. Aturan ini hanya menentukan siapa yang memutus: panggilan yang berjalan langsung (level Langsung, langkah draf) tidak membuat permintaan, jadi tidak terkena, dan aturan ini tidak membuat panggilan apa pun menunggu.
+**Aturan untuk permintaan AIRA (`AiraRequest`).** Berlaku untuk semua permintaan `ai_tool:*` yang menunggu, apa pun dokumennya; aturan `PurchaseInvoice` tidak mengenai `ai_tool:pi_create`. Tanpa aturan ini siapa pun yang berhak memutus boleh memutusnya. Aturan ini hanya menentukan siapa yang memutus: panggilan yang berjalan langsung (level Langsung, langkah draft) tidak membuat permintaan, jadi tidak terkena, dan aturan ini tidak membuat panggilan apa pun menunggu.
 
 | `amountState` | Aturan yang dipakai |
 |---|---|
@@ -75,28 +75,28 @@ Permintaan yang sudah menunggu saat aturannya dibuat ikut aturan itu ketika dipu
 
 Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capability `approval.manage_rules`). Pengajuan yang menunggu tetap memakai peran yang dicatat saat dibuat atau diajukan ulang, walau aturannya kemudian diubah atau dihapus. Pengajuan yang waktu itu tidak cocok dengan aturan mana pun tidak punya catatan peran dan mengikuti aturan yang aktif saat diputus, jadi aturan baru bisa mengubah siapa yang boleh memutusnya.
 
-**Penanda status dokumen.** `appr_pending` (documentType edit + documentId) menjawab apakah dokumen punya pengajuan edit Pending, dipakai untuk badge dan mengunci tombol edit. Hanya satu pengajuan Pending per target (409 bila ganda).
+**Penanda status dokumen.** `appr_pending` (documentType ubah + documentId) menjawab apakah dokumen punya pengajuan perubahan Pending, dipakai untuk badge dan mengunci tombol ubah. Hanya satu pengajuan Pending per target (409 bila ganda).
 
 ### Aturan posting
 
 `appr_approve` sendiri tidak punya jurnal tetap; efeknya mengikuti dokumen yang dieksekusi:
-- Invoice Pembelian dari STT: DR Hutang Belum Tagih (akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) / CR Hutang Usaha 2.1.1; selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar; stok tidak dibuat ulang. Baris jasa/biaya tanpa STT: DR akun barisnya sendiri. Tanpa STT tidak ada yang didebit ke Persediaan.
-- Produksi: stok bahan keluar dan hasil masuk dengan WAC; tanpa jurnal penjualan.
-- Retur penjualan dan Surat Jalan: pergerakan stok dengan HPP.
-- PO, `appr_reject`, `appr_request_revision`, `appr_resubmit`, `appr_request_create`, dan semua tool aturan: tidak ada efek GL/stok.
+- Invoice Pembelian dari STT: DR Utang Belum Tagih (akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) / CR Utang Usaha 2.1.1; selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar; stok tidak dibuat ulang. Baris jasa/biaya tanpa STT: DR akun barisnya sendiri. Tanpa STT tidak ada yang didebit ke Persediaan.
+- Produksi: stok bahan keluar dan hasil masuk dengan HPP rata-rata; tanpa jurnal penjualan.
+- Retur penjualan dan Surat Jalan: mutasi stok dengan HPP.
+- PO, `appr_reject`, `appr_request_revision`, `appr_resubmit`, `appr_request_create`, dan semua tool aturan: tidak ada efek jurnal/stok.
 
-Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat run dan menandai draf Posted; reject atau minta-revisi mengembalikan draf ke Draft dengan catatan (`lastError`) dan pengajuan menjadi Rejected.
+Untuk produksi yang berasal dari draft (`production_run_drafts`): approve membuat run dan menandai draft Posted; reject atau minta-revisi mengembalikan draft ke Draft dengan catatan (`lastError`) dan pengajuan menjadi Rejected.
 
 ### Persetujuan
 
 - Tanpa `approval.view_all` hanya pengajuan milik sendiri yang terlihat; pengajuan orang lain dijawab 404.
 - Modul RBAC `approvals` (view/edit) menjadi syarat semua endpoint di mount ini. Akibatnya Viewer tidak bisa memanggil endpoint apa pun di sini.
-- Menambah aksi finansial baru pada dokumen yang sudah ada harus melewati `needsApproval` dan tipe edit baru, bukan hanya `requireCap`.
-- "Minta Edit" bisa untuk semua tipe. Yang tidak punya pengajuan ulang (tipe edit, `SalesReturn`, `DeliveryOrder`, `SalesInvoiceCloseRemainder`, `ai_tool:*`) ditutup sebagai Rejected supaya tidak menunggu selamanya. Pengajuan lama jenis itu yang masih `NeedsRevision` juga tidak bisa diajukan ulang: buat yang baru.
+- Menambah aksi finansial baru pada dokumen yang sudah ada harus melewati `needsApproval` dan tipe perubahan baru, bukan hanya `requireCap`.
+- "Minta Revisi" bisa untuk semua tipe. Yang tidak punya pengajuan ulang (tipe perubahan, `SalesReturn`, `DeliveryOrder`, `SalesInvoiceCloseRemainder`, `ai_tool:*`) ditutup sebagai Rejected supaya tidak menunggu selamanya. Pengajuan lama jenis itu yang masih `NeedsRevision` juga tidak bisa diajukan ulang: buat yang baru.
 - Pengajuan dari agen (MCP) bertipe `ai_tool:<nama>`: payload `{tool,args,handler,confirm,actor,via:'mcp'}`. Saat disetujui, panggilan tersimpan dijalankan lewat handler aslinya sebagai **pengaju** (RBAC + gate normal + jejak audit `via=mcp`); bila handler menolak, pengajuan kembali Pending dengan `payload.lastError` dan pengajunya diberi tahu. Bila definisi tool-nya berubah sejak diajukan (`AIRA_TOOL_CHANGED`), tidak ada yang dijalankan: tolak, lalu pengaju mengajukan ulang. Permintaan yang ternyata sudah tercatat di percobaan sebelumnya langsung Approved dengan dokumen itu. Ditolak = tidak ada efek.
-- Isi pengajuan `ai_tool:*` diringkas server saat diajukan (`payload.summary`): judul, pihak, tanggal, baris, total, efek stok, dokumen rujukan, `peringatan`. Yang ditulis agen terpisah di `teksAgen` dan `teks` per baris; itu bukan pernyataan Entaris. `amountState`: `rupiah` (nilainya di `amount`), `tanpa_nilai` (Surat Jalan, data master), `tidak_diketahui` (tidak ada tombol di Telegram; baca isinya di layar). Argumen yang tidak dinyatakan ringkasannya tetap disebut di `kolom` atau `teksAgen`. `tanggal` adalah tanggal dokumennya nanti; bila argumennya bukan YYYY-MM-DD sehingga bisa terbaca lain, nilainya `tidak_diketahui`. Baris Invoice Penjualan menyebut akun pendapatannya (`akun`), dengan peringatan bila agen memilih akun selain bawaannya. Nama dan rekening penerima pengajuan dana ada di `penerima`, dan nomor rekening yang bukan angka saja juga di `rekeningKetikan`; Telegram hanya menunjuk ke layar dan memperingatkan bila namanya bukan nama Supplier atau karyawannya. Pengajuan lama tidak punya kolom ini.
-- 409 `REQUEST_CONTENT_CHANGED` saat menyetujui `kas_draft_posting`, `prod_draft_post`, `payreq_pay`, atau `gr_create` dengan baris tanpa harga: draf atau pengajuan dana yang ditunjuk, harga PO, tarif standar biaya, atau rata-rata stoknya berubah sejak diajukan (termasuk harga yang baru ada sesudahnya; selisih pembulatan tidak dihitung). Tidak ada yang dijalankan dan pengajuan tetap Pending. Tolak, lalu ajukan lagi; jangan mengubah draf atau harga PO selagi permintaannya menunggu.
-- Kode yang sama berlaku untuk permintaan lain yang isinya berubah selagi menunggu: `recon_complete` (baris rekening koran atau pencocokannya berubah), `rec_execute` (isi templat atau jatuh temponya berubah, atau templatnya dinonaktifkan), `rec_update` (jadwal templatnya berubah), semua tool pembatalan (nilai, tanggal, pihak, barang, atau gudang dokumennya berubah, atau sudah dibatalkan), `opn_create`, `opn_draft_post`, dan `inv_mov_create` keluar (rata-rata stok berubah), retur, uang muka, jaminan, dan aset tetap. Ajukan lagi sesudah perubahannya selesai. Draf opname yang diubah sesudah diajukan dijawab `OPNAME_DRAFT_CHANGED` dengan daftar perubahannya: tidak ada yang diposting; ajukan versi yang baru dengan `menggantikan`.
+- Isi pengajuan `ai_tool:*` diringkas server saat diajukan (`payload.summary`): judul, pihak, tanggal, baris, total, efek stok, dokumen rujukan, `peringatan`. Yang ditulis agen terpisah di `teksAgen` dan `teks` per baris; itu bukan pernyataan Entaris. `amountState`: `rupiah` (nilainya di `amount`), `tanpa_nilai` (Surat Jalan, data master), `tidak_diketahui` (tidak ada tombol di Telegram; baca isinya di layar). Argumen yang tidak dinyatakan ringkasannya tetap disebut di `kolom` atau `teksAgen`. `tanggal` adalah tanggal dokumennya nanti; bila argumennya bukan YYYY-MM-DD sehingga bisa terbaca lain, nilainya `tidak_diketahui`. Baris Invoice Penjualan menyebut akun pendapatannya (`akun`), dengan peringatan bila agen memilih akun selain bawaannya. Nama dan rekening penerima Pengajuan Pembayaran ada di `penerima`, dan nomor rekening yang bukan angka saja juga di `rekeningKetikan`; Telegram hanya menunjuk ke layar dan memperingatkan bila namanya bukan nama Supplier atau karyawannya. Pengajuan lama tidak punya kolom ini.
+- 409 `REQUEST_CONTENT_CHANGED` saat menyetujui `kas_draft_posting`, `prod_draft_post`, `payreq_pay`, atau `gr_create` dengan baris tanpa harga: draft atau Pengajuan Pembayaran yang ditunjuk, harga PO, tarif standar biaya, atau rata-rata stoknya berubah sejak diajukan (termasuk harga yang baru ada sesudahnya; selisih pembulatan tidak dihitung). Tidak ada yang dijalankan dan pengajuan tetap Pending. Tolak, lalu ajukan lagi; jangan mengubah draft atau harga PO selagi permintaannya menunggu.
+- Kode yang sama berlaku untuk permintaan lain yang isinya berubah selagi menunggu: `recon_complete` (baris rekening koran atau pencocokannya berubah), `rec_execute` (isi template atau jatuh temponya berubah, atau templatnya dinonaktifkan), `rec_update` (jadwal templatnya berubah), semua tool pembatalan (nilai, tanggal, pihak, barang, atau gudang dokumennya berubah, atau sudah dibatalkan), `opn_create`, `opn_draft_post`, dan `inv_mov_create` keluar (rata-rata stok berubah), retur, uang muka, jaminan, dan aset tetap. Ajukan lagi sesudah perubahannya selesai. Draft opname yang diubah sesudah diajukan dijawab `OPNAME_DRAFT_CHANGED` dengan daftar perubahannya: tidak ada yang diposting; ajukan versi yang baru dengan `menggantikan`.
 - Yang tetap `tidak_diketahui`: `prod_run_update` dan `inv_mov_update` menjadi stok keluar (nilainya baru ada sesudah yang lama dibalik; barisnya tetap ditampilkan), pendaftaran aset dengan `closedMonths: ARREARS`, rekonsiliasi yang masih selisih, dan tool yang mengatur pembukuan.
 - Asal pengajuan dicatat server dari sesinya: `via` (`mcp` = lewat AIRA; kosong = dari layar), `mcpTokenId`, `mcpTool`, `channel`, `ref`. Diajukan ulang = asalnya mengikuti sesi yang mengirim ulang. Tidak bisa diisi dari argumen.
 - `originWarnings` pada pengajuan yang menunggu menyebut apa yang berubah sejak diajukan lewat AIRA: `aira_mati`, `token_dicabut`, `tool_mati`, `pengaju_nonaktif`, `akses_dicabut`, `baca_saja`. Pengajuan tetap bisa disetujui, kecuali `originHeld` true (pengaman Admin menyala): `appr_approve` dijawab 409 `AIRA_REQUEST_HELD`, `appr_reject` tetap bisa.
@@ -110,47 +110,47 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 | Capability | Hak | Pemegang bawaan |
 | --- | --- | --- |
-| `doc.cancel` | Batalkan / finalisasi dokumen (cancel, hapus posting, finalize opname, tutup buku) | Admin, Accountant |
-| `approval.decide` | Putuskan pengajuan orang lain (setujui/tolak/minta revisi), sesuai peran penyetuju di aturan approval | Admin |
-| `approval.manage_rules` | Kelola aturan approval (tipe dokumen, nilai minimum, peran penyetuju) | Admin |
-| `approval.bypass` | Lewati antrian approval (pengajuan langsung diproses) | Admin |
+| `doc.cancel` | Batalkan / finalisasi dokumen (batal, hapus posting, selesaikan stok opname, tutup buku) | Admin, Accountant |
+| `approval.decide` | Putuskan pengajuan orang lain (setujui/tolak/minta revisi), sesuai peran penyetuju di aturan persetujuan | Admin |
+| `approval.manage_rules` | Kelola aturan persetujuan (tipe dokumen, nilai minimum, peran penyetuju) | Admin |
+| `approval.bypass` | Lewati antrian persetujuan (pengajuan langsung diproses) | Admin |
 | `approval.view_all` | Lihat semua pengajuan (bukan hanya milik sendiri) | Admin |
-| `inventory.negative_stock` | Bypass validasi stok minus | Admin |
-| `rbac.manage` | Kelola Role & Hak Akses | Admin |
+| `inventory.negative_stock` | Mengizinkan stok minus | Admin |
+| `rbac.manage` | Kelola Peran & Hak Akses | Admin |
 | `period.lock` | Kunci / buka kunci periode bulanan | Admin |
-| `journal.control` | Jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih, aset tetap, akumulasi penyusutan) | Admin |
-| `production.cost_adhoc` | Biaya produksi ad-hoc (baris biaya tanpa standar biaya; buat/ubah standar biaya) | Admin |
+| `journal.control` | Jurnal manual ke akun kontrol (piutang, utang, persediaan, PPN, utang belum ditagih, aset tetap, akumulasi penyusutan) | Admin |
+| `production.cost_adhoc` | Biaya produksi di luar standar (baris biaya tanpa standar; buat atau ubah standar biaya) | Admin |
 | `production.hpp_override` | Ubah HPP produksi (HPP manual atau harga hasil diketik, paling tinggi sebesar hitungan sistem) | Admin |
 | `deposit.refund` | Refund uang muka (kas dikembalikan ke Customer atau dari Supplier) | Admin, Accountant |
 
 ### Jebakan umum
 
 - **Approve = posting nyata.** Periksa `appr_request_get` (payload dan comparison) sebelum `appr_approve`; kegagalan eksekusi (stok kurang, periode tertutup) mengembalikan 400 dan pengajuan tetap Pending.
-- **`appr_request_revision` pada produksi dari draf** menghasilkan status Rejected, bukan NeedsRevision, karena draf yang dikembalikan menjadi sumber perbaikan.
+- **`appr_request_revision` pada produksi dari draft** menghasilkan status Rejected, bukan NeedsRevision, karena draft yang dikembalikan menjadi sumber perbaikan.
 - **`appr_rule_update`** hanya mengubah field yang dikirim. Pengajuan yang sudah menunggu tetap memakai `requiredRole` yang dicatat saat dibuat.
 - **Memutus pengajuan sendiri** ditolak 403 `APPROVAL_SELF_DECISION`; jangan mengulang dengan alasan buatan, minta pemutus lain.
 - **`appr_request_create`** hanya membuat pengajuan jika ada aturan aktif yang cocok (jika tidak: `required:false`); ia tidak membawa payload dokumen. Kirim `documentId`: nomor dan nominalnya lalu dibaca server dari dokumen itu, bukan dari argumen, juga untuk mencocokkan aturan. Bila pengaju tidak boleh membuka dokumennya, pengajuan tetap dibuat dan `documentNumber` serta `amount` di jawabannya null. Tanpa dokumen yang ada, angka dari argumen dipakai dan persetujuannya tidak mengubah apa pun. Tipe `ai_tool:*` dan `AiraRequest` ditolak (400 `APPROVAL_TYPE_NOT_ALLOWED`): permintaan AIRA hanya lahir dari panggilan tool-nya. Jalur normal dibuat otomatis dari endpoint dokumen.
-- **`GET /approvals/check`** hanya menjawab apakah aturan ada; gerbang sebenarnya ditentukan role pengaju, bukan nominal (kecuali `PurchaseOrder`; `DeliveryOrder` hanya saat stok minus).
-- **Aturan approval adalah kontrol internal**; mengubahnya melonggarkan atau mengetatkan persetujuan semua dokumen/pengajuan berikutnya. Diklasifikasi critical.
+- **`GET /approvals/check`** hanya menjawab apakah aturan ada; gerbang sebenarnya ditentukan peran pengaju, bukan nominal (kecuali `PurchaseOrder`; `DeliveryOrder` hanya saat stok minus).
+- **Aturan persetujuan adalah kontrol internal**; mengubahnya melonggarkan atau mengetatkan persetujuan semua dokumen/pengajuan berikutnya. Diklasifikasi critical.
 
 ### Peta istilah
 
 | Istilah bisnis | Kode / field |
 |----------------|--------------|
-| Pengajuan approval | `ApprovalRequest` (`documentType`, `documentId`, `documentNumber`, `amount`, `payload`) |
+| pengajuan | `ApprovalRequest` (`documentType`, `documentId`, `documentNumber`, `amount`, `payload`) |
 | Menunggu persetujuan | status `Pending` |
 | Disetujui / Ditolak | `Approved` / `Rejected` |
 | Perlu revisi | `NeedsRevision` |
-| Minta Edit | tipe `ProductionRunEdit`, `PurchaseInvoiceRevisePrice`, `SalesInvoiceCloseRemainder` |
+| Minta Revisi | tipe `ProductionRunEdit`, `PurchaseInvoiceRevisePrice`, `SalesInvoiceCloseRemainder` |
 | Perbandingan sebelum/sesudah | `comparison`, kunci `_before` pada payload |
-| Aturan approval | `ApprovalRule` (`minAmount`, `requiredRole`, `isActive`) |
+| Aturan persetujuan | `ApprovalRule` (`minAmount`, `requiredRole`, `isActive`) |
 | Lewati antrian | capability `approval.bypass` |
 | Lihat semua pengajuan | capability `approval.view_all` |
 | Putuskan pengajuan | capability `approval.decide` |
-| Kelola aturan approval | capability `approval.manage_rules` |
+| Kelola aturan persetujuan | capability `approval.manage_rules` |
 | Peran penyetuju pengajuan | `ApprovalRequest.requiredRole` |
-| Draf produksi | `production_run_drafts`, `DPR-YYYYMM-NNNN` |
-| STT / BPB | Surat Terima Timbang / Bukti Penerimaan Barang (`GoodsReceipt`) |
+| Draft produksi | `production_run_drafts`, `DPR-YYYYMM-NNNN` |
+| STT | Surat Terima Timbang / Bukti Penerimaan Barang (`GoodsReceipt`) |
 
 ## Daftar tool
 
@@ -182,7 +182,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
 - **Handler:** `POST /api/approvals/requests/:id/approve` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -209,15 +209,15 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "SETUJUI pengajuan <id> dan jalankan dokumennya? (efek posting sesuai tipe dokumen)"
+  "confirm": "Setujui pengajuan <id> dan jalankan dokumennya"
 }
 ```
 
 **Isi hasil:** { ok, status: "Approved", docNumber, documentType }.
 
-**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih (akun sistem ACCRUED_PAYABLE, bawaan 2.2.3) @ biaya STT, selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar, tidak pernah ke HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).
+**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → Invoice Pembelian dibuat+posting seperti pi_create (CR Utang Usaha 2.1.1; baris tertaut STT: DR Utang Belum Tagih (akun sistem ACCRUED_PAYABLE, bawaan 2.2.3) @ biaya STT, selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar, tidak pernah ke HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, HPP rata-rata/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Utang Usaha/Uang Muka Pembelian atau Utang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa jurnal; ProductionRunEdit / PurchaseInvoiceRevisePrice → ubah/revisi dieksekusi (koreksi stok/jurnal); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).
 
-**Teks konfirmasi:** SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)
+**Teks konfirmasi:** Setujui pengajuan[ {id}] dan jalankan dokumennya
 
 **Prasyarat**
 
@@ -229,7 +229,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 - 403 APPROVAL_SCHEDULE_OWNER: pengajuan ini berasal dari jadwal yang tokennya dibuat aktor (pengaju AIRA Otomatis); harus disetujui orang lain, juga bila aktor super-admin. Menolaknya boleh
 - 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
-- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan persetujuan mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
 - 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
 - 409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi
@@ -243,7 +243,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; minta pengaju memilih batch masuk aktif item yang sama, pengajuan tetap Pending
 - 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: eksekusi ProductionRun/ProductionRunEdit ditolak karena akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem, pengajuan tetap Pending
 - 400 PRODUCTION_OUTPUT_USED: eksekusi ProductionRunEdit ditolak karena output run itu sudah dipilih sebagai batch dokumen lain yang aktif (pesan menyebut nomornya); batalkan dokumen itu dulu, pengajuan tetap Pending
-- 409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (gerakan dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending
+- 409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (mutasi dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending
 - 409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run itu tidak bisa dibalik otomatis; koreksi lewat jurnal akuntan, pengajuan tetap Pending
 - 400 PRODUCTION_COST_STANDARD_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena standar biaya di baris biaya sudah tidak aktif, pindah gudang, atau tidak cocok item run; minta pengaju memperbaiki baris biaya, pengajuan tetap Pending
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan baris biaya tanpa standar (ad-hoc) butuh capability production.cost_adhoc pada PENYETUJU (bukan pengaju); pengajuan tetap Pending
@@ -254,12 +254,12 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_check
 
-**Ringkasan:** Mengecek apakah dokumen bertipe documentType dengan nominal amount memerlukan approval, berdasarkan aturan aktif dengan ambang tertinggi yang terpenuhi.
+**Ringkasan:** Mengecek apakah dokumen bertipe documentType dengan nominal amount memerlukan persetujuan, berdasarkan aturan aktif dengan ambang tertinggi yang terpenuhi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
 - **Handler:** `GET /api/approvals/check` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -296,12 +296,12 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_pending
 
-**Ringkasan:** Memeriksa apakah sebuah dokumen sedang punya pengajuan edit yang Pending (untuk badge "Menunggu persetujuan" dan mengunci tombol edit). Hanya untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder.
+**Ringkasan:** Memeriksa apakah sebuah dokumen sedang punya pengajuan perubahan yang Pending (untuk badge "Menunggu persetujuan" dan mengunci tombol ubah). Hanya untuk tipe perubahan ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
 - **Handler:** `GET /api/approvals/pending` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -342,13 +342,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_reject
 
-**Ringkasan:** Menolak pengajuan Pending (status Rejected, final). Dokumen tidak dibuat. Untuk produksi dari draft, draft dikembalikan ke status Draft dengan catatan; PO kembali ke Draf. Pengaju diberi notifikasi.
+**Ringkasan:** Menolak pengajuan Pending (status Rejected, final). Dokumen tidak dibuat. Untuk produksi dari draft, draft dikembalikan ke status Draft dengan catatan; PO kembali ke Draft. Pengaju diberi notifikasi.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
 - **Handler:** `POST /api/approvals/requests/:id/reject` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -375,15 +375,15 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "TOLAK pengajuan <id>? Alasan: {notes}"
+  "confirm": "Tolak pengajuan <id>"
 }
 ```
 
 **Isi hasil:** { ok, status: "Rejected", alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (dokumen tidak pernah dibuat).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (dokumen tidak pernah dibuat).
 
-**Teks konfirmasi:** TOLAK pengajuan {id}? Alasan: {notes}
+**Teks konfirmasi:** Tolak pengajuan[ {id}]
 
 **Prasyarat**
 
@@ -394,7 +394,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 **Error umum**
 
 - 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
-- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan persetujuan mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
 - 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
 - 409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi
@@ -403,12 +403,12 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_request_context
 
-**Ringkasan:** Info pendukung dialog approval: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, supir, harga terkunci) serta lampiran pengajuan dan lampiran STT. partyName = pihak pengajuan (juga untuk pengajuan atas dokumen yang sudah ada), null bila tidak ada atau tidak diketahui.
+**Ringkasan:** Info pendukung dialog persetujuan: untuk Invoice Pembelian, STT sumber per baris (nomor, tanggal, mobil, sopir, harga terkunci) serta lampiran pengajuan dan lampiran STT. partyName = pihak pengajuan (juga untuk pengajuan atas dokumen yang sudah ada), null bila tidak ada atau tidak diketahui.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
 - **Handler:** `GET /api/approvals/requests/:id/context` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -443,13 +443,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_request_create
 
-**Ringkasan:** Membuat pengajuan approval generik untuk dokumen yang sudah ada (documentType, documentId, documentNumber, amount). Hanya dibuat bila ada aturan aktif yang cocok (jika tidak: required=false). Tidak ada payload dokumen; tidak menjalankan dokumen apa pun saat dibuat. Jalur utama (invoice pembelian, produksi, retur, surat jalan) membuat pengajuan otomatis dari endpoint dokumennya.
+**Ringkasan:** Membuat pengajuan generik untuk dokumen yang sudah ada (documentType, documentId, documentNumber, amount). Hanya dibuat bila ada aturan aktif yang cocok (jika tidak: required=false). Tidak ada payload dokumen; tidak menjalankan dokumen apa pun saat dibuat. Jalur utama (invoice pembelian, produksi, retur, surat jalan) membuat pengajuan otomatis dari endpoint dokumennya.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
 - **Handler:** `POST /api/approvals/requests` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -484,25 +484,25 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 **Isi hasil:** { required: true, request } atau { required: false }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya antrian persetujuan berstatus Pending.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hanya antrian persetujuan berstatus Pending.
 
-**Teks konfirmasi:** Ajukan approval {documentType} {documentNumber} senilai {amount}?
+**Teks konfirmasi:** Ajukan persetujuan[ {documentType}][ senilai Rp {amount}]
 
 **Error umum**
 
-- 400: sudah ada request approval yang pending
+- 400: sudah ada permintaan persetujuan yang pending
 
 **Tool terkait:** [`appr_check`](#appr_check), [`appr_requests_list`](#appr_requests_list)
 
 ### appr_request_get
 
-**Ringkasan:** Detail satu pengajuan approval beserta payload dan objek comparison (sebelum/sesudah untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice & SalesInvoiceCloseRemainder).
+**Ringkasan:** Detail satu pengajuan beserta payload dan objek comparison (sebelum/sesudah untuk tipe perubahan ProductionRunEdit, PurchaseInvoiceRevisePrice & SalesInvoiceCloseRemainder).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
 - **Catatan akses:** Pengajuan orang lain hanya terlihat bila punya capability approval.view_all (selain itu 404).
 - **Handler:** `GET /api/approvals/requests/:id` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -541,13 +541,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_request_revision
 
-**Ringkasan:** Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, edit produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.
+**Ringkasan:** Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, perubahan produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
 - **Handler:** `POST /api/approvals/requests/:id/request-revision` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -575,15 +575,15 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Minta revisi pengajuan <id>: <notes>"
+  "confirm": "Minta revisi pengajuan <id>"
 }
 ```
 
 **Isi hasil:** { ok, status: "NeedsRevision" | "Rejected" (produksi dari draft, atau jenis yang tidak bisa diajukan ulang), newRequestNeeded: true bila pengaju harus membuat pengajuan baru, dengan idempotencyKey baru; alreadyRan: true + message bila permintaan AIRA itu sudah pernah dijalankan dan tidak boleh diajukan lagi }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Minta revisi pengajuan {id}: {notes}
+**Teks konfirmasi:** Minta revisi pengajuan[ {id}]
 
 **Prasyarat**
 
@@ -594,7 +594,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 **Error umum**
 
 - 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
-- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan persetujuan mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
 - 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 400: Alasan revisi wajib diisi
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
@@ -604,13 +604,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_requests_list
 
-**Ringkasan:** Daftar pengajuan approval, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan), Withdrawn (ditarik atau diganti pengajunya), Expired (permintaan AIRA yang 7 hari tidak diputus). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).
+**Ringkasan:** Daftar pengajuan, maks 100 per halaman: yang menunggu orang (Pending, NeedsCheck) selalu di atas, lalu yang terbaru. Untuk menindaklanjuti pekerjaan sendiri pakai mine = true, dan sejak untuk yang diajukan atau diputus sejak tanggal itu. Filter status: Pending, Approved, Rejected, NeedsRevision, NeedsCheck (Perlu Cek: permintaan AIRA yang eksekusinya terputus tanpa jawaban pasti, diputus manusia lewat UI Persetujuan), Executing (permintaan AIRA yang sedang dijalankan), Withdrawn (ditarik atau diganti pengajunya), Expired (permintaan AIRA yang 7 hari tidak diputus). Pengajuan dokumen yang butuh persetujuan (jenisnya ada di dokumen_tool toolset persetujuan) dan permintaan AIRA (ai_tool:<nama>).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
 - **Catatan akses:** Tanpa capability approval.view_all hanya pengajuan milik sendiri; dengan capability (Admin) semua antrian.
 - **Handler:** `GET /api/approvals/requests` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -619,8 +619,8 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 | `status` | query | `string` | tidak | Satu status saja; kosong = semua. |
 | `mine` | query | `boolean` | tidak | true = hanya pengajuan atas nama pengguna ini. |
 | `sejak` | query | `date` | tidak | Diajukan atau diputus sejak tanggal ini (YYYY-MM-DD). |
-| `page` | query | `number` | tidak | Halaman (default 1). |
-| `limit` | query | `number` | tidak | Baris per halaman (default dan maksimum 100). |
+| `page` | query | `number` | tidak | Halaman (bawaan 1). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan dan maksimum 100). |
 
 **Contoh pemanggilan**
 
@@ -657,7 +657,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
 - **Catatan akses:** Hanya pengaju pengajuan itu (approval.view_all tidak cukup). Peran penyetuju dihitung ulang dari nilai baru.
 - **Handler:** `PUT /api/approvals/requests/:id/resubmit` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -690,9 +690,9 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 **Isi hasil:** Pengajuan berstatus Pending. Invoice Pembelian: amount = grand total invoice (Σ harga akhir baris + biayaLain). Retur Pembelian: nilainya dihitung ulang dari sumbernya.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya mengembalikan antrian ke Pending.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; hanya mengembalikan antrian ke Pending.
 
-**Teks konfirmasi:** Ajukan ulang pengajuan {id} dengan payload yang sudah diperbaiki?
+**Teks konfirmasi:** Ajukan ulang pengajuan[ {id}] dengan isi yang sudah diperbaiki
 
 **Error umum**
 
@@ -701,7 +701,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 - 400: data invoice tidak valid, termasuk potongan header yang tidak sama dengan jumlah potonganItem per baris
 - 403: bukan pengajuan Anda
 - 409 SCHEDULE_OTHER_MAKER: pengajuan ini berasal dari jadwal (AIRA Otomatis) yang tokennya dibuat orang lain; hanya jadwal buatan orang itu yang bisa mengajukannya ulang. Status tetap Perlu Revisi; jangan membuat salinannya
-- 403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi
+- 403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta izin stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi
 - 409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan
 - 400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi
 - 400 PRODUCTION_HPP_REASON_REQUIRED / 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: payload ProductionRun memuat HPP manual atau harga output utama diketik tanpa alasan, atau tanpa capability production.hpp_override pada pengaju ulang; status tetap Perlu Revisi
@@ -710,13 +710,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_rule_create
 
-**Ringkasan:** Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). AiraRequest: permintaan AIRA yang nilainya tidak diketahui memakai aturan dengan minAmount tertinggi; panggilan yang berjalan langsung tidak terkena. Hanya pemegang capability approval.manage_rules (default Admin).
+**Ringkasan:** Membuat aturan persetujuan baru (documentType + ambang minAmount + peran penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). AiraRequest: permintaan AIRA yang nilainya tidak diketahui memakai aturan dengan minAmount tertinggi; panggilan yang berjalan langsung tidak terkena. Hanya pemegang capability approval.manage_rules (bawaan Admin).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `POST /api/approvals/rules` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -746,15 +746,15 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat aturan approval <documentType> mulai 1 oleh peran <requiredRole>?"
+  "confirm": "Buat aturan persetujuan <documentType> mulai Rp 1, diputus oleh <requiredRole>"
 }
 ```
 
 **Isi hasil:** Aturan yang dibuat.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; mengubah siapa yang harus menyetujui dokumen/pengajuan berikutnya (kontrol internal).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; mengubah siapa yang harus menyetujui dokumen/pengajuan berikutnya (kontrol internal).
 
-**Teks konfirmasi:** Buat aturan approval {documentType} mulai {minAmount} oleh peran {requiredRole}?
+**Teks konfirmasi:** Buat aturan persetujuan[ {documentType}][ mulai Rp {minAmount}][, diputus oleh {requiredRole}]
 
 **Error umum**
 
@@ -764,13 +764,13 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_rule_delete
 
-**Ringkasan:** Menghapus aturan approval. Dokumen/pengajuan di bawah ambang itu tidak lagi memerlukan persetujuan.
+**Ringkasan:** Menghapus aturan persetujuan. Dokumen/pengajuan di bawah ambang itu tidak lagi memerlukan persetujuan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `DELETE /api/approvals/rules/:id` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -796,27 +796,27 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS aturan approval <id>?"
+  "confirm": "Hapus aturan persetujuan <id>"
 }
 ```
 
 **Isi hasil:** { success: true }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; melonggarkan kontrol persetujuan (permanen).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; melonggarkan kontrol persetujuan (permanen).
 
-**Teks konfirmasi:** HAPUS aturan approval {id}?
+**Teks konfirmasi:** Hapus aturan persetujuan[ {id}]
 
 **Tool terkait:** [`appr_rules_list`](#appr_rules_list)
 
 ### appr_rule_update
 
-**Ringkasan:** Mengubah aturan approval (documentType, minAmount, requiredRole, isActive). Hanya field yang dikirim yang berubah (kirim isActive saja untuk menonaktifkan). Pengajuan yang sudah menunggu tetap memakai peran penyetuju yang dicatat saat dibuat.
+**Ringkasan:** Mengubah aturan persetujuan (documentType, minAmount, requiredRole, isActive). Hanya field yang dikirim yang berubah (kirim isActive saja untuk menonaktifkan). Pengajuan yang sudah menunggu tetap memakai peran penyetuju yang dicatat saat dibuat.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `PUT /api/approvals/rules/:id` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -846,15 +846,15 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah aturan approval <id> (ambang {minAmount}, peran {requiredRole}, aktif {isActive})?"
+  "confirm": "Ubah aturan persetujuan <id>"
 }
 ```
 
 **Isi hasil:** Aturan setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; mengubah kontrol persetujuan berikutnya.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok; mengubah kontrol persetujuan berikutnya.
 
-**Teks konfirmasi:** Ubah aturan approval {id} (ambang {minAmount}, peran {requiredRole}, aktif {isActive})?
+**Teks konfirmasi:** Ubah aturan persetujuan[ {id}][, mulai Rp {minAmount}][, diputus oleh {requiredRole}][, aktif: {isActive}]
 
 **Error umum**
 
@@ -865,12 +865,12 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 ### appr_rules_list
 
-**Ringkasan:** Daftar aturan approval (documentType, minAmount, requiredRole, isActive) yang menentukan dokumen/nominal mana yang butuh persetujuan; dipakai juga untuk tahap direktur Pengajuan Pembayaran (documentType PaymentRequest).
+**Ringkasan:** Daftar aturan persetujuan (documentType, minAmount, requiredRole, isActive) yang menentukan dokumen/nominal mana yang butuh persetujuan; dipakai juga untuk tahap direktur Pengajuan Pembayaran (documentType PaymentRequest).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin (modul `approvals` / `view`, capability `approval.manage_rules`)
 - **Handler:** `GET /api/approvals/rules` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -906,7 +906,7 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
 - **Catatan akses:** Hanya pengaju pengajuan itu; tidak butuh approval.decide.
 - **Handler:** `POST /api/approvals/requests/:id/withdraw` (src/routes/approvals.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -938,9 +938,9 @@ Bawaan pabrik. Admin bisa memberikannya ke peran lain di Pengaturan, jadi yang b
 
 **Isi hasil:** { ok: true, id, status: "Withdrawn" }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok: yang diajukan belum pernah dijalankan. PO kembali menjadi Draf biasa, dan draf produksi kembali ke Draft.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok: yang diajukan belum pernah dijalankan. PO kembali menjadi Draft biasa, dan draft produksi kembali ke Draft.
 
-**Teks konfirmasi:** Tarik pengajuan {id}? Permintaan itu tidak akan dijalankan.
+**Teks konfirmasi:** Tarik pengajuan[ {id}]. Pengajuan itu tidak akan dijalankan
 
 **Error umum**
 

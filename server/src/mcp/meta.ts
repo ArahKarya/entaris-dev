@@ -32,7 +32,7 @@ export function metaToolDefs(compact: boolean, hidden: ReadonlySet<string> = new
           query: { type: 'string', description: `Tindakan dan dokumennya, mis. "buat invoice penjualan", atau nama tool. Hanya ${MAX_QUERY} karakter pertama yang dibaca.` },
           toolset: { type: 'string', enum: [...TOOLSETS], description: 'Batasi ke satu toolset.' },
           risk: { type: 'string', enum: ['read', 'write', 'critical'], description: 'Batasi ke tingkat risiko.' },
-          limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maksimal hasil (default 20).' },
+          limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maksimal hasil (bawaan 20).' },
         },
       },
       annotations: ro('Cari tool'),
@@ -52,7 +52,7 @@ export function metaToolDefs(compact: boolean, hidden: ReadonlySet<string> = new
     },
     {
       name: 'whoami',
-      description: 'Siapa Anda bertindak sebagai: user Entaris, jabatan AIRA, level akses (read/standard/direct), channel, dan toolset yang boleh dipakai. Hasil menyertakan identity_prompt (blok identitas siap pakai). Panggil di awal percakapan untuk menyesuaikan persona dan batasan.',
+      description: 'Siapa Anda bertindak sebagai: pengguna Entaris, jabatan AIRA, level akses (read/standard/direct), channel, dan toolset yang boleh dipakai. Hasil menyertakan identity_prompt (blok identitas siap pakai). Panggil di awal percakapan untuk menyesuaikan persona dan batasan.',
       inputSchema: { type: 'object', properties: {} },
       annotations: ro('Identitas aktor'),
     },

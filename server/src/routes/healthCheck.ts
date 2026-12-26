@@ -7,6 +7,9 @@ import { AuthRequest, requireCap } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { handleRouteError } from '../utils/errors';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { translateFields } from '../i18n/translateFields';
+import { translateMessage } from '../i18n/translateMessage';
 import {
   type CheckResult,
   checkAccountBalanceDrift,
@@ -34,7 +37,7 @@ const router = Router();
 const DETECT_ONLY_MESSAGE = 'Pemeriksaan ini hanya mendeteksi. Koreksi lewat jurnal di periode berjalan atau skrip perbaikan.';
 
 // GET /api/health-check: Run the domain checks in parallel, then the reports-agree checks
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
     const domainChecks = await Promise.all([
       checkAleSync(),
@@ -76,10 +79,10 @@ router.get('/', async (_req, res) => {
         ? 'warning'
         : 'ok';
 
-    res.json({ success: true, data: { status: overallStatus, checks } });
+    res.json({ success: true, data: { status: overallStatus, checks: translateFields(checks, requestLanguage(req), ['message']) } });
   } catch (error) {
     logger.error(error, 'Health check failed');
-    res.status(500).json({ success: false, error: 'Gagal menjalankan health check' });
+    res.status(500).json({ success: false, error: 'Gagal menjalankan pemeriksaan data' });
   }
 });
 
@@ -95,7 +98,7 @@ router.get('/preview/:check', async (req, res) => {
 
     res.json({ success: true, data: { check, ...preview } });
   } catch (error) {
-    handleRouteError(res, error, `Health check preview failed: ${check}`, 'Gagal membuat preview');
+    handleRouteError(res, error, `Health check preview failed: ${check}`, 'Gagal membuat pratinjau');
   }
 });
 
@@ -117,7 +120,7 @@ router.post('/fix/:check', requireCap('doc.cancel'), async (req: AuthRequest, re
     const result = await fixAccountBalanceDrift({ userId, ipAddress: req.ip, userAgent, startedAt });
 
     logger.info({ check, userId, fixed: result.fixed }, 'Health check fix applied');
-    res.json({ success: true, data: { fixed: result.fixed, message: result.message } });
+    res.json({ success: true, data: { fixed: result.fixed, message: translateMessage(result.message, requestLanguage(req) ?? 'id') } });
   } catch (error) {
     if (userId) {
       await prisma.auditLog.create({

@@ -4,6 +4,8 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
 import { BusinessError, handleRouteError } from '../utils/errors';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { translateFields } from '../i18n/translateFields';
 import { mayReadFigures } from '../services/agentFigures';
 import { systemAccounts } from '../services/systemAccounts';
 import { postableAccountProblem } from '../services/ledger/accountGuard';
@@ -94,7 +96,7 @@ router.get('/', async (req: AuthRequest, res: Response) => {
   // An agent without the right to balances gets the answer without this field.
   const formerResidues = (await mayReadFigures(req.user, ['coa', 'settings'])) ? await findFormerResidues(prisma) : undefined;
 
-  res.json({ mappings: grouped, roles, formerResidues });
+  res.json({ mappings: grouped, ...translateFields({ roles, formerResidues }, requestLanguage(req), ['label', 'description', 'roleLabel']) });
 });
 
 /** Answers ACCOUNT_HAS_BALANCE with the balances for the transfer dialog; anything else as usual. */
@@ -142,19 +144,19 @@ router.put('/', humanOnlyWhen('kendali_oleh_orang'), async (req: AuthRequest, re
   const validRoles = new Set<string>(ALL_SYSTEM_ROLES);
   for (const m of inputMappings) {
     if (!validRoles.has(m.role)) {
-      return res.status(400).json({ error: `Role "${m.role}" tidak valid.` });
+      return res.status(400).json({ error: `Peran "${m.role}" tidak valid.` });
     }
   }
 
   // Validate clearRoles: harus valid & tidak wajib
   for (const role of clearRoles) {
     if (!validRoles.has(role)) {
-      return res.status(400).json({ error: `Role "${role}" tidak valid.` });
+      return res.status(400).json({ error: `Peran "${role}" tidak valid.` });
     }
     const meta = SYSTEM_ACCOUNT_ROLES[role as SystemAccountRole];
     if (meta?.required) {
       return res.status(400).json({
-        error: `Role "${meta.label}" wajib dan tidak dapat dilepas. Ganti ke akun lain, bukan dikosongkan.`,
+        error: `Peran "${meta.label}" wajib dan tidak dapat dilepas. Ganti ke akun lain, bukan dikosongkan.`,
       });
     }
   }
@@ -184,7 +186,7 @@ router.put('/', humanOnlyWhen('kendali_oleh_orang'), async (req: AuthRequest, re
     const meta = SYSTEM_ACCOUNT_ROLES[role as SystemAccountRole];
     if (!meta.multiAccount && count > 1) {
       return res.status(400).json({
-        error: `Role "${meta.label}" hanya boleh memiliki 1 akun, tapi diberikan ${count}.`,
+        error: `Peran "${meta.label}" hanya boleh memiliki 1 akun, tapi diberikan ${count}.`,
       });
     }
   }
@@ -308,7 +310,7 @@ router.post('/:role/sweep', humanOnlyWhen('kendali_oleh_orang'), async (req: Aut
   }
   const role = String(req.params.role ?? '');
   if (!(ALL_SYSTEM_ROLES as readonly string[]).includes(role)) {
-    return res.status(400).json({ error: `Role "${role}" tidak valid.` });
+    return res.status(400).json({ error: `Peran "${role}" tidak valid.` });
   }
   const parsed = sweepSchema.safeParse(req.body);
   if (!parsed.success) {

@@ -151,7 +151,11 @@
         },
         "confirm_template": {
           "type": "string",
-          "description": "Teks ringkasan saat minta approval (untuk write/critical). Placeholder {arg}. BRD §8.9."
+          "description": "Teks ringkasan saat minta approval (untuk write/critical). Placeholder {arg}; bagian dalam [kurung siku] dilewati bila nilainya tidak ada. BRD §8.9."
+        },
+        "confirm_template_en": {
+          "type": "string",
+          "description": "Teks yang sama dalam bahasa Inggris, dengan placeholder yang sama."
         },
         "enabled": {
           "type": "boolean",

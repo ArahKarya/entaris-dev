@@ -48,8 +48,8 @@ export async function assertRegisteredActor(userId: string, tokenKind: string | 
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, airaEnabled: true, fullName: true, isServiceAccount: true } });
   if (!u) throw new BusinessError('Pengguna yang dipilih untuk token tidak ditemukan.');
   if (u.isServiceAccount && tokenKind !== 'jadwal') throw new BusinessError(`${u.fullName} adalah akun layanan. Buat token jadwal untuk memakainya.`);
-  if (!u.isActive) throw new BusinessError(`User ${u.fullName} tidak aktif.`);
-  if (!u.airaEnabled) throw new BusinessError(`User ${u.fullName} belum diberi Akses AIRA (Manajemen Pengguna).`);
+  if (!u.isActive) throw new BusinessError(`Pengguna ${u.fullName} tidak aktif.`);
+  if (!u.airaEnabled) throw new BusinessError(`Pengguna ${u.fullName} belum diberi Akses AIRA (Manajemen Pengguna).`);
 }
 
 export interface CreateTokenInput {

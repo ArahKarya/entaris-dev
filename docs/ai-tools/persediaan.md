@@ -1,12 +1,12 @@
 # Toolset: Persediaan (`persediaan`)
 
-> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
+> Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
 43 tool (read 23, write 10, critical 10)
 
 ## Tujuan
 
-Toolset **persediaan** memberi AIRA kemampuan membaca dan mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok dan transfer; `opn_create` juga langsung final, hitungan opname yang belum selesai disimpan sebagai draf lewat `opn_draft_*`).
+Toolset **persediaan** memberi AIRA kemampuan membaca dan mengubah data stok: master item, gudang, kartu stok (mutasi stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dasbor persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada mutasi stok dan transfer; `opn_create` juga langsung final, hitungan opname yang belum selesai disimpan sebagai draft lewat `opn_draft_*`).
 
 ## ALUR BISNIS
 
@@ -16,42 +16,42 @@ Persediaan dicatat di tiga lapis:
 
 | Lapis | Tabel (konsep) | Isi |
 |-------|----------------|-----|
-| Master item | `InventoryItem` | kode, nama, satuan, kategori, `minimumStock`, `averageCost` (WAC/HPP), `currentStock` (total semua gudang, denormalisasi), `accountId` (akun persediaan, kosong = 1.4.0) |
-| Saldo per gudang | `InventoryStock` (item x gudang) | `currentStock` per gudang. Biaya (WAC) tetap satu angka per item untuk semua gudang. |
+| Master item | `InventoryItem` | kode, nama, satuan, kategori, `minimumStock`, `averageCost` (HPP rata-rata/HPP), `currentStock` (total semua gudang, denormalisasi), `accountId` (akun persediaan, kosong = 1.4.0) |
+| Saldo per gudang | `InventoryStock` (item x gudang) | `currentStock` per gudang. Biaya (HPP rata-rata) tetap satu angka per item untuk semua gudang. |
 | Kartu stok | `StockMovement` (nomor `SM-...`) | tiap perubahan stok: jenis `In`, `Out`, `AdjustmentIn`, `AdjustmentOut`, `TransferIn`, `TransferOut`; `quantity`, `unitCost`, `totalValue`, `referenceType/Id` (dokumen asal), `isCancelled`, `journalEntryId` |
 
-Sumber pergerakan stok (siapa yang menghasilkan SM):
+Sumber mutasi stok (siapa yang menghasilkan SM):
 
-1. **Pembelian**: STT/BPB (penerimaan barang) = stok masuk + akrual hutang. Invoice Pembelian tidak menambah stok; ia hanya bisa mengoreksi nilainya (lihat toolset pembelian).
+1. **Pembelian**: STT (penerimaan barang) = stok masuk + akrual utang. Invoice Pembelian tidak menambah stok; ia hanya bisa mengoreksi nilainya (lihat toolset pembelian).
 2. **Penjualan**: Surat Jalan (DO) / Invoice penjualan = stok keluar (HPP/COGS memakai `unitCost` yang terkunci).
 3. **Produksi**: `ProductionRun` = bahan input keluar, produk output masuk (lihat toolset produksi).
 4. **Manual** (`inv_mov_create`): koreksi dan pemakaian lain. Stok awal diimpor orang di halaman Persediaan, bukan lewat tool.
 5. **Transfer antar gudang** (`stf_create`): `TransferOut` + `TransferIn` berpasangan.
 6. **Stok opname** (`opn_system_stock` lalu `opn_create`): penyesuaian selisih fisik vs stok sistem per tanggal opname, satu gudang per sesi.
 
-Pergerakan yang lahir dari dokumen lain (STT/GoodsReceipt, ProductionRun) **tidak boleh diedit/dibatalkan per baris** lewat `inv_mov_update` / `inv_mov_cancel`; koreksi dilakukan di dokumen sumbernya.
+Mutasi yang lahir dari dokumen lain (STT/GoodsReceipt, ProductionRun) **tidak boleh diubah/dibatalkan per baris** lewat `inv_mov_update` / `inv_mov_cancel`; koreksi dilakukan di dokumen sumbernya.
 
 Status dokumen:
 - **Transfer stok**: `Submitted` (langsung saat dibuat) -> `Cancelled`. Enum `DocumentStatus` memang punya `Draft`, tetapi API tidak membuat draft transfer.
 - **Stok opname**: `Submitted` (langsung final saat dibuat) -> `Cancelled`. `Draft` ada di enum, tetapi pembuatan lewat API sekali jalan; bila ada sesi `Draft` lama, pembuatan baru ditolak.
-- **Draf opname** (`DSO-...`, terpisah dari `StockOpname`): `Draft` (terbuka) -> `Posted` (menjadi satu stok opname `SO-...`, tidak bisa dibuka lagi) atau `Discarded` (dibuang, bisa dibuka lagi). Selama belum diposting tidak menyentuh stok, jurnal, atau nomor `SO`, dan tidak menghalangi opname di gudang mana pun.
-- **Pergerakan stok**: aktif atau `isCancelled=true` (tidak ada status Draft).
+- **Draft opname** (`DSO-...`, terpisah dari `StockOpname`): `Draft` (terbuka) -> `Posted` (menjadi satu stok opname `SO-...`, tidak bisa dibuka lagi) atau `Discarded` (dibuang, bisa dibuka lagi). Selama belum diposting tidak menyentuh stok, jurnal, atau nomor `SO`, dan tidak menghalangi opname di gudang mana pun.
+- **Mutasi stok**: aktif atau `isCancelled=true` (tidak ada status Draft).
 - **Gudang/Item**: `isActive` true/false; gudang punya satu `isDefault`.
 
 ### Aturan posting
 
 Kunci ringkas: **stok bergerak = SM**, **jurnal hanya bila ada nilai uang yang berpindah akun**.
 
-| Tool | Efek stok | Efek GL | Efek WAC |
+| Tool | Efek stok | Efek Buku Besar | Efek HPP Rata-rata |
 |------|-----------|---------|----------|
 | `inv_mov_create` In/AdjustmentIn | + qty (gudang & total) | DR Persediaan (akun item / 1.4.0) / CR akun lawan (wajib); `unitCost` wajib > 0 (`MANUAL_IN_ZERO_COST`), akun lawan wajib (`OFFSET_REQUIRED`) | dihitung ulang: `(stok x WAC lama + qty x unitCost) / (stok + qty)` |
-| `inv_mov_create` Out/AdjustmentOut | - qty (ditolak `STOCK_INSUFFICIENT` bila stok gudang < qty) | DR akun lawan (default Selisih Persediaan, role `INVENTORY_VARIANCE`) / CR Persediaan sebesar qty x WAC item; `unitCost` dari input diabaikan | tidak berubah |
+| `inv_mov_create` Out/AdjustmentOut | - qty (ditolak `STOCK_INSUFFICIENT` bila stok gudang < qty) | DR akun lawan (bawaan Selisih Persediaan, peran `INVENTORY_VARIANCE`) / CR Persediaan sebesar qty x HPP rata-rata item; `unitCost` dari input diabaikan | tidak berubah |
 | `inv_mov_update` | batal lama + buat baru | jurnal lama dibatalkan, jurnal baru diposting; bila barangnya sudah keluar sesudahnya, satu jurnal koreksi nilai (Persediaan lawan COGS) | baris lama dibalik sebesar nilainya di buku nilai (dengan koreksi nilai bila barangnya sudah keluar), baris baru diposting; COGS backfill diselesaikan ulang |
 | `inv_mov_cancel` | dibalik | jurnal terkait Cancelled, saldo akun dikurangi per baris jurnal; bila barangnya sudah keluar sesudahnya, satu jurnal koreksi nilai (Persediaan lawan COGS) | baris dibalik sebesar nilainya di buku nilai (dengan koreksi nilai bila barangnya sudah keluar); COGS backfill dibalik |
 | `stf_create` | - qty gudang asal, + qty gudang tujuan; total item tetap | **tidak ada** (akun persediaan sama, net nol) | tidak berubah |
 | `stf_cancel` | dibalik | tidak ada | tidak berubah |
-| `opn_create` | disesuaikan = stok aktual - stok sistem gudang per tanggal opname, bertanggal opname | lewat jalur posting bersama (`JV-<nomor opname>`, sumber Dokumen sistem): surplus DR Persediaan / CR Selisih Persediaan (role `INVENTORY_VARIANCE`, wajib akun rinci tersendiri) sebesar qty x rata-rata; defisit DR Selisih Persediaan / CR Persediaan sebesar nilai dari buku nilai persediaan | surplus ikut rata-rata; tidak ada revaluasi lewat opname (`unitCost` ditolak) |
-| `opn_draft_post` | sama dengan `opn_create` untuk isi draf yang sama | sama dengan `opn_create` | sama dengan `opn_create` |
+| `opn_create` | disesuaikan = stok aktual - stok sistem gudang per tanggal opname, bertanggal opname | lewat jalur posting bersama (`JV-<nomor opname>`, sumber Dokumen sistem): surplus DR Persediaan / CR Selisih Persediaan (peran `INVENTORY_VARIANCE`, wajib akun rinci tersendiri) sebesar qty x rata-rata; defisit DR Selisih Persediaan / CR Persediaan sebesar nilai dari buku nilai persediaan | surplus ikut rata-rata; tidak ada revaluasi lewat opname (`unitCost` ditolak) |
+| `opn_draft_post` | sama dengan `opn_create` untuk isi draft yang sama | sama dengan `opn_create` | sama dengan `opn_create` |
 | `opn_cancel` | dibalik | jurnal `JV-<nomor opname>` Cancelled; bila barang item sudah keluar sejak opname, jurnal koreksi nilai DR/CR Persediaan lawan HPP bertanggal hari pembatalan | semua baris opname dibalik persis sebesar nilainya, lalu koreksi nilai (true-up) dan sapu sisa nilai saat stok 0 ke HPP; `OPNAME_LEGACY_REVALUATION` untuk opname lama yang revaluasinya dijurnal tanpa baris `Revaluation` |
 
 Aturan wajib:
@@ -62,33 +62,33 @@ Aturan wajib:
 
 ### Master barang dan gudang
 
-- `inv_item_create` membuat barang (kode unik, stok 0, tanpa jurnal); cari dulu dengan `inv_items_list` supaya tidak ganda. `wh_create` membuat gudang; `isDefault` true melepas gudang default yang lama.
+- `inv_item_create` membuat barang (kode unik, stok 0, tanpa jurnal); cari dulu dengan `inv_items_list` supaya tidak ganda. `wh_create` membuat gudang; `isDefault` true melepas gudang bawaan yang lama.
 - `stf_mark_printed` hanya mengisi tanda sudah dicetak pada Surat Jalan Antar Gudang.
 
 ### Persetujuan
 
-- Modul persediaan **tidak** memakai antrian `ApprovalRequest` (`needsApproval`) untuk pergerakan manual, transfer, maupun opname; keamanannya lewat izin RBAC modul (`inventory`, `stock_transfer`, `stock_opname`) dan capability.
-- Capability yang relevan: `doc.cancel` (wajib untuk `inv_mov_update`, `inv_mov_cancel`, `stf_cancel`, `opn_cancel`, `wh_delete`), `inventory.negative_stock` (izin melewati validasi stok minus; dipakai di produksi/penjualan, bukan di pergerakan manual).
+- Modul persediaan **tidak** memakai antrian `ApprovalRequest` (`needsApproval`) untuk mutasi manual, transfer, maupun opname; keamanannya lewat izin RBAC modul (`inventory`, `stock_transfer`, `stock_opname`) dan capability.
+- Capability yang relevan: `doc.cancel` (wajib untuk `inv_mov_update`, `inv_mov_cancel`, `stf_cancel`, `opn_cancel`, `wh_delete`), `inventory.negative_stock` (izin melewati validasi stok minus; dipakai di produksi/penjualan, bukan di mutasi manual).
 - Lewat AIRA, tool `critical` di toolset ini menunggu persetujuan manusia di level Standar dan dijalankan langsung di level Langsung.
 - `stf_cancel` ditolak bila stok gudang tujuan kurang dari qty transfer (`TRANSFER_CANCEL_INSUFFICIENT_STOCK`), atau batch-nya sudah dipakai transaksi lain.
 
 ### Jebakan umum
 
 1. **Stok total vs per gudang**. `inv_items_list` tanpa `warehouseId` menampilkan total semua gudang; dengan `warehouseId` menampilkan saldo gudang itu (0 bila tak ada baris). Jangan menjumlah ulang sendiri.
-2. **Harga stok masuk dan keluar**. Stok masuk manual (`In`, `AdjustmentIn`, termasuk "barang ditemukan") wajib `unitCost` > 0 (`MANUAL_IN_ZERO_COST`). Stok keluar (`Out`, `AdjustmentOut`) selalu dinilai dari nilai persediaan item saat disimpan (bagian nilai sebanding qty, sisa penuh bila stok habis); `unitCost` yang dikirim diabaikan, jadi jangan menjanjikan nilai lain kepada user. Stok awal diisi lewat impor stok awal dan dijurnal sebesar nilai yang sama.
-3. **Akun lawan**. Stok masuk wajib `offsetAccountId` (`OFFSET_REQUIRED`); tidak ada lagi default Ekuitas Saldo Awal 3.1. Stok keluar tanpa akun lawan dibukukan ke akun Selisih Persediaan (role `INVENTORY_VARIANCE`); selama role itu dipetakan ke akun grup atau ke akun yang sama dengan akun Pembulatan, sistem menolak (`INVENTORY_VARIANCE_UNSAFE`) dan Pemeriksaan Sistem memberi peringatan "Akun Selisih Persediaan tersendiri". Akun lawan yang ditolak: 3.1 Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, hutang reimburse karyawan, akun pajak, akun grup, akun nonaktif, dan akun di kelompok persediaan (`STOCK_OFFSET_INVENTORY`).
-4. **Edit = batal + buat ulang**. `inv_mov_update` bukan edit draft; pergerakan lama dibatalkan, pergerakan baru bernomor SM baru (id baru di respons), dan jurnal lama berstatus Cancelled. Edit dan batal mutasi manual (`inv_mov_update`, `inv_mov_cancel`), seperti pembatalan dokumen (`gr_cancel`, `do_cancel`, `sret_cancel`, `si_cancel`, `pi_cancel`), mengoreksi nilainya otomatis (true-up): satu jurnal per gerakan yang dibalik, bertanggal hari pembatalan (periodenya harus terbuka), Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Mutasi masuk ke stok minus menyelesaikan stok minus itu pada harga masuknya (jurnal otomatis HPP lawan Persediaan, baris Revaluation "Penyelesaian Stok Minus" yang tidak bisa diedit atau dibatalkan per baris); mutasi keluar melewati 0 untuk item yang belum pernah punya harga ditolak `NEGATIVE_STOCK_NO_COST`.
-5. **Transfer langsung berlaku**. `stf_create` tidak punya draft; kesalahan harus diperbaiki dengan `stf_cancel` lalu buat ulang. `stf_update` hanya mengubah metadata cetak (mobil, supir, penerima, catatan).
+2. **Harga stok masuk dan keluar**. Stok masuk manual (`In`, `AdjustmentIn`, termasuk "barang ditemukan") wajib `unitCost` > 0 (`MANUAL_IN_ZERO_COST`). Stok keluar (`Out`, `AdjustmentOut`) selalu dinilai dari nilai persediaan item saat disimpan (bagian nilai sebanding qty, sisa penuh bila stok habis); `unitCost` yang dikirim diabaikan, jadi jangan menjanjikan nilai lain kepada pengguna. Stok awal diisi lewat impor stok awal dan dijurnal sebesar nilai yang sama.
+3. **Akun lawan**. Stok masuk wajib `offsetAccountId` (`OFFSET_REQUIRED`); tidak ada lagi bawaan Ekuitas Saldo Awal 3.1. Stok keluar tanpa akun lawan dibukukan ke akun Selisih Persediaan (peran `INVENTORY_VARIANCE`); selama peran itu dipetakan ke akun grup atau ke akun yang sama dengan akun Pembulatan, sistem menolak (`INVENTORY_VARIANCE_UNSAFE`) dan Pemeriksaan Sistem memberi peringatan "Akun Selisih Persediaan tersendiri". Akun lawan yang ditolak: 3.1 Ekuitas Saldo Awal, akun kontrol (piutang, utang, uang muka, persediaan, utang belum ditagih), aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, utang reimburse karyawan, akun pajak, akun grup, akun nonaktif, dan akun di kelompok persediaan (`STOCK_OFFSET_INVENTORY`).
+4. **Edit = batal + buat ulang**. `inv_mov_update` bukan ubah draft; mutasi lama dibatalkan, mutasi baru bernomor SM baru (id baru di respons), dan jurnal lama berstatus Cancelled. Ubah dan batal mutasi manual (`inv_mov_update`, `inv_mov_cancel`), seperti pembatalan dokumen (`gr_cancel`, `do_cancel`, `sret_cancel`, `si_cancel`, `pi_cancel`), mengoreksi nilainya otomatis (true-up): satu jurnal per mutasi yang dibalik, bertanggal hari pembatalan (periodenya harus terbuka), Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Mutasi masuk ke stok minus menyelesaikan stok minus itu pada harga masuknya (jurnal otomatis HPP lawan Persediaan, baris Revaluation "Penyelesaian Stok Minus" yang tidak bisa diubah atau dibatalkan per baris); mutasi keluar melewati 0 untuk item yang belum pernah punya harga ditolak `NEGATIVE_STOCK_NO_COST`.
+5. **Transfer langsung berlaku**. `stf_create` tidak punya draft; kesalahan harus diperbaiki dengan `stf_cancel` lalu buat ulang. `stf_update` hanya mengubah metadata cetak (mobil, sopir, penerima, catatan).
 6. **Opname langsung final, hanya baris yang diubah**. `opn_create` memposting penyesuaian dan jurnal saat itu juga. Gudang wajib. Ambil stok sistem per tanggal lewat `opn_system_stock` tepat sebelum posting, lalu kirim hanya baris yang diubah dengan `expectedSystemStock` = angka itu. Bila stok berubah sejak diambil, `opn_create` ditolak `409 OPNAME_STOCK_CHANGED` dengan daftar barisnya: ambil ulang dan periksa lagi, jangan menebak. Stok aktual negatif ditolak.
 7. **Opname bukan revaluasi**. `unitCost` pada baris opname ditolak (400); penurunan nilai persediaan akan menjadi dokumen tersendiri. Opname bertanggal mundur membandingkan stok per tanggal itu (STT sesudahnya tidak mengganggu), tetapi defisitnya diambil dari stok gudang saat ini.
-8. **Pembatalan butuh stok di gudangnya**. `inv_mov_cancel`/`inv_mov_update` untuk pergerakan masuk, `opn_cancel` untuk surplus, dan `gr_cancel` ditolak (`STOCK_INSUFFICIENT` / `GR_CANCEL_INSUFFICIENT_STOCK`) bila stok **di gudang mutasi itu** tidak cukup untuk dibalik; stok di gudang lain tidak dihitung. Baris item yang sama dalam satu dokumen dijumlah (juga di `stf_create`). Mutasi lama tanpa gudang dicek terhadap total item.
+8. **Pembatalan butuh stok di gudangnya**. `inv_mov_cancel`/`inv_mov_update` untuk mutasi masuk, `opn_cancel` untuk surplus, dan `gr_cancel` ditolak (`STOCK_INSUFFICIENT` / `GR_CANCEL_INSUFFICIENT_STOCK`) bila stok **di gudang mutasi itu** tidak cukup untuk dibalik; stok di gudang lain tidak dihitung. Baris item yang sama dalam satu dokumen dijumlah (juga di `stf_create`). Mutasi lama tanpa gudang dicek terhadap total item.
 9. **Stok sedang diproses (`STOCK_BUSY`, 409)**. Transaksi stok atas item yang sama berjalan berurutan; bila menunggu lebih dari 5 detik, permintaan ditolak tanpa perubahan apa pun. Ulangi sebentar lagi, jangan ubah isinya.
-10. **Hapus master**. `inv_item_delete` menghapus permanen item yang belum pernah punya mutasi stok, dan ditolak `ITEM_HAS_MOVEMENTS` bila item pernah punya mutasi (termasuk yang dibatalkan; riwayat stok tidak dihapus) atau ditolak bila dipakai invoice; nonaktifkan item itu (`inv_item_update isActive=false`). `wh_delete` ditolak untuk gudang default/bersaldo/berriwayat; nonaktifkan saja (`wh_update isActive=false`).
+10. **Hapus master**. `inv_item_delete` menghapus permanen item yang belum pernah punya mutasi stok, dan ditolak `ITEM_HAS_MOVEMENTS` bila item pernah punya mutasi (termasuk yang dibatalkan; riwayat stok tidak dihapus) atau ditolak bila dipakai invoice; nonaktifkan item itu (`inv_item_update isActive=false`). `wh_delete` ditolak untuk gudang bawaan/bersaldo/berriwayat; nonaktifkan saja (`wh_update isActive=false`).
 11. **Stok dan nilai per tanggal**. `wh_stock_snapshot` dan `inv_item_stock_card` membaca nilai dari buku nilai persediaan per tanggal itu, bukan rata-rata hari ini: stok 30 Jun tetap bernilai seperti pada 30 Jun walau rata-ratanya naik sesudahnya. Nilai dicatat per item; nilai per gudang di snapshot adalah porsi kuantitasnya, jadi kartu stok per gudang tidak punya saldo nilai. Untuk tanggal sebelum nilai awal buku nilai item, nilainya `null` (`valueStatus` `VALUATION_BEFORE_BASELINE`, `valueAvailableFrom`): sampaikan bahwa nilainya tidak tersedia, jangan menghitung sendiri dari rata-rata; kuantitasnya tetap tepat.
 12. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
-13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat pergerakan, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
-14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
-15. **Draf opname untuk hitungan bertahap**. StaffProduksi boleh mengisi dan mengubah draf (modul `stock_opname_draft`), tetapi tidak mempostingnya: posting tetap di tangan yang berhak atas stok opname. Draf yang sama terbuka di layar Stok Opname, tab Draf: user bisa melanjutkannya di sana dan sebaliknya. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draf, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Lalu simpan jawabannya: `opn_draft_recheck` dengan `systemStock` yang baru bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang. Bila hitungan selesai, baca semua halaman `opn_draft_get`: jumlah baris yang Anda terima harus sama dengan `jumlahBaris` pada satu `versi` yang sama, dan `jumlahBerubah` 0. Memastikan hitungan tidak mengganti `diubahOleh`: hitungan itu tetap atas nama yang menghitungnya. Bila ada baris yang `diubahOleh`-nya bukan user Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta user memastikannya sebelum diposting: opname itu tercatat atas nama user. Sesudah itu posting dengan `opn_draft_post` dan `versi` itu; jangan mengirim ulang barisnya lewat `opn_create`, karena drafnya lalu tetap terbuka dengan hitungan yang sudah tercatat, dan menghalangi draf baru di gudang itu. `OPNAME_DRAFT_RECHECK_REQUIRED`: belum ada yang diposting dan draf tetap terbuka; tanyakan baris di `items` seperti di atas, lalu posting versi yang baru. `OPNAME_DRAFT_CHANGED` saat memposting: draf berubah sesudah dibaca; sampaikan isi `perubahan` ke user dulu. Bila postingnya menunggu persetujuan, jangan mengubah draf itu: versi yang diajukan tidak akan bisa disetujui lagi, dan yang baru harus diajukan dengan `menggantikan` berisi `approvalId` yang lama. `opn_draft_discard` hanya untuk draf yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
+13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua pengguna login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua peran; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat mutasi, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
+14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dasbor "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
+15. **Draft opname untuk hitungan bertahap**. StaffProduksi boleh mengisi dan mengubah draft (modul `stock_opname_draft`), tetapi tidak mempostingnya: posting tetap di tangan yang berhak atas stok opname. Draft yang sama terbuka di layar Stok Opname, tab Draft: pengguna bisa melanjutkannya di sana dan sebaliknya. Ambil angka sistem lewat `opn_system_stock`, simpan baris yang sudah dihitung dengan `opn_draft_create`, lalu tambah atau perbaiki baris lewat `opn_draft_update` dengan `versi` terakhir. `OPNAME_DRAFT_EXISTS`: gudang itu sudah punya draft, lanjutkan yang ada (`opn_draft_list` dengan `warehouseId`), jangan membuangnya untuk membuat yang baru. `OPNAME_DRAFT_CHANGED`: orang lain mengubahnya, baca ulang lalu kirim hanya perubahan Anda. Baris `berubah` berarti stok sistem bergerak sesudah barang dihitung: laporkan nilai lama dan barunya, dan tanyakan apakah hitungan fisiknya masih benar atau perlu dihitung ulang; jangan mengganti `actualStock` sendiri. Lalu simpan jawabannya: `opn_draft_recheck` dengan `systemStock` yang baru bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang. Bila hitungan selesai, baca semua halaman `opn_draft_get`: jumlah baris yang Anda terima harus sama dengan `jumlahBaris` pada satu `versi` yang sama, dan `jumlahBerubah` 0. Memastikan hitungan tidak mengganti `diubahOleh`: hitungan itu tetap atas nama yang menghitungnya. Bila ada baris yang `diubahOleh`-nya bukan pengguna Anda, atau `riwayat` memuat baris yang dihapus atau tanggal yang diganti orang lain, sebutkan nama orang, item, dan angkanya, lalu minta pengguna memastikannya sebelum diposting: opname itu tercatat atas nama pengguna. Sesudah itu posting dengan `opn_draft_post` dan `versi` itu; jangan mengirim ulang barisnya lewat `opn_create`, karena draftnya lalu tetap terbuka dengan hitungan yang sudah tercatat, dan menghalangi draft baru di gudang itu. `OPNAME_DRAFT_RECHECK_REQUIRED`: belum ada yang diposting dan draft tetap terbuka; tanyakan baris di `items` seperti di atas, lalu posting versi yang baru. `OPNAME_DRAFT_CHANGED` saat memposting: draft berubah sesudah dibaca; sampaikan isi `perubahan` ke pengguna dulu. Bila postingnya menunggu persetujuan, jangan mengubah draft itu: versi yang diajukan tidak akan bisa disetujui lagi, dan yang baru harus diajukan dengan `menggantikan` berisi `approvalId` yang lama. `opn_draft_discard` hanya untuk draft yang memang tidak dipakai; bila keliru, buka lagi dengan `bukaLagi: true`. Baris yang terlanjur dihapus atau tertimpa dikembalikan dengan `kembalikanVersi` (versinya ada di `riwayat`); perubahan yang dibuat sesudah versi itu ikut mundur.
 
 ### Peta istilah
 
@@ -102,14 +102,14 @@ Aturan wajib:
 | Transfer / mutasi antar gudang / SJG (Surat Jalan Antar Gudang) | `StockTransfer` (`TransferOut` + `TransferIn`) |
 | Stok opname / hitung fisik | `StockOpname` (nomor `SO-...`; jangan tertukar dengan Sales Order) |
 | Selisih opname | `difference` = stok aktual - stok sistem per tanggal opname; akun Selisih Persediaan (6.38) |
-| HPP / harga pokok rata-rata / WAC | `averageCost` (Weighted Average Cost, satu angka per item) |
+| HPP / harga pokok rata-rata / HPP rata-rata | `averageCost` (Weighted Average Cost, satu angka per item) |
 | Nilai persediaan | stok x `averageCost` |
 | Stok minimum / stok rendah | `minimumStock`; status stok `low` / `out` / `ok` |
-| Batch / lot | pergerakan masuk aktif + sisa tersedia (`inv_item_batches`) |
+| Batch / lot | mutasi masuk aktif + sisa tersedia (`inv_item_batches`) |
 | Akun persediaan umum | 1.4.0 |
-| Draf opname / hitungan belum selesai | `StockOpnameDraft` (nomor `DSO-...`) |
+| Draft opname / hitungan belum selesai | `StockOpnameDraft` (nomor `DSO-...`) |
 | Tahun fiskal terbuka | `FiscalYear.isClosed=false` yang mencakup tanggal transaksi |
-| Bypass stok minus | capability `inventory.negative_stock` |
+| Izin stok minus | capability `inventory.negative_stock` |
 
 ## Daftar tool
 
@@ -168,7 +168,7 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/by-category` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -202,7 +202,7 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/metrics` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -235,12 +235,12 @@ Aturan wajib:
 
 ### inv_dash_movement_trend
 
-**Ringkasan:** Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.
+**Ringkasan:** Tren mutasi stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dasbor persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/movement-trend` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -259,20 +259,20 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).>"
+  "data": "<Deret bulanan mutasi stok masuk dan keluar (6 bulan terakhir).>"
 }
 ```
 
-**Isi hasil:** Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).
+**Isi hasil:** Deret bulanan mutasi stok masuk dan keluar (6 bulan terakhir).
 
 ### inv_dash_recent_movements
 
-**Ringkasan:** 10 pergerakan stok terbaru (nomor SM, item, jenis, kuantitas, nilai) untuk panel aktivitas dashboard. Untuk pencarian/filter gunakan inv_mov_list.
+**Ringkasan:** 10 mutasi stok terbaru (nomor SM, item, jenis, kuantitas, nilai) untuk panel aktivitas dasbor. Untuk pencarian/filter gunakan inv_mov_list.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/recent-movements` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -291,11 +291,11 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<Array 10 pergerakan stok terakhir.>"
+  "data": "<Array 10 mutasi stok terakhir.>"
 }
 ```
 
-**Isi hasil:** Array 10 pergerakan stok terakhir.
+**Isi hasil:** Array 10 mutasi stok terakhir.
 
 **Tool terkait:** [`inv_mov_list`](#inv_mov_list)
 
@@ -306,7 +306,7 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/stock-value` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -350,7 +350,7 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/dashboard/top-items` (src/routes/inventory/dashboard.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter:** tidak ada.
 
@@ -379,13 +379,13 @@ Aturan wajib:
 
 ### inv_item_batches
 
-**Ringkasan:** Daftar batch stok masuk (pergerakan In/AdjustmentIn aktif) sebuah item beserta biaya satuan dan sisa tersedia per batch (qtyInbound dikurangi pemakaian yang tertaut via sourceMovementId: produksi, penjualan, transfer, penyesuaian keluar). Hanya batch dengan sisa > 0 yang dikembalikan. Dipakai memilih batch bahan baku pada input produksi.
+**Ringkasan:** Daftar batch stok masuk (mutasi In/AdjustmentIn aktif) sebuah item beserta biaya satuan dan sisa tersedia per batch (qtyInbound dikurangi pemakaian yang tertaut via sourceMovementId: produksi, penjualan, transfer, penyesuaian keluar). Hanya batch dengan sisa > 0 yang dikembalikan. Dipakai memilih batch bahan baku pada input produksi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items/:id/batches` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -435,7 +435,7 @@ Aturan wajib:
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `POST /api/inventory/items` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -446,7 +446,7 @@ Aturan wajib:
 | `unit` | body | `string` | ya | Satuan dasar (mis. kg, pcs). |
 | `category` | body | `string` | tidak | Kategori barang. |
 | `description` | body | `string` | tidak | Keterangan. |
-| `minimumStock` | body | `number` | tidak | Batas stok minimum untuk peringatan stok rendah (default 0). |
+| `minimumStock` | body | `number` | tidak | Batas stok minimum untuk peringatan stok rendah (bawaan 0). |
 | `accountId` | body | `string` | tidak | Opsional: UUID akun persediaan khusus item; kosong = akun Persediaan Umum 1.4.0. |
 
 **Contoh pemanggilan**
@@ -474,9 +474,9 @@ Aturan wajib:
 
 **Isi hasil:** Item yang dibuat (201) beserta akun terkait.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya master; stok 0, WAC 0).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya master; stok 0, HPP rata-rata 0).
 
-**Teks konfirmasi:** Buat item persediaan {code} - {name} (satuan {unit})?
+**Teks konfirmasi:** Buat barang baru[ {code}]
 
 **Error umum**
 
@@ -493,7 +493,7 @@ Aturan wajib:
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `DELETE /api/inventory/items/:id` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -519,7 +519,7 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS PERMANEN item <id>? Tindakan ini tidak dapat dibatalkan."
+  "confirm": "Hapus permanen barang <id>"
 }
 ```
 
@@ -527,7 +527,7 @@ Aturan wajib:
 
 **Efek pembukuan/stok:** Tidak ada jurnal. Hard delete master item tanpa riwayat mutasi stok (tidak dapat dikembalikan); baris stock_movements tidak pernah ikut dihapus.
 
-**Teks konfirmasi:** HAPUS PERMANEN item {id}? Tindakan ini tidak dapat dibatalkan.
+**Teks konfirmasi:** Hapus permanen barang {id}
 
 **Error umum**
 
@@ -540,20 +540,20 @@ Aturan wajib:
 
 ### inv_item_stock_card
 
-**Ringkasan:** Kartu stok bernilai satu item: gerakan stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap gerakan, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap gerakan, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).
+**Ringkasan:** Kartu stok bernilai satu item: mutasi stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap mutasi, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap mutasi, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/items/:id/stock-card` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | UUID item persediaan. |
-| `from` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). Default tanggal 1 bulan tanggal akhir. |
-| `to` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). Default hari ini (WIB). Rentang paling lama 366 hari. |
+| `from` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). Bawaan tanggal 1 bulan tanggal akhir. |
+| `to` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). Bawaan hari ini (WIB). Rentang paling lama 366 hari. |
 | `warehouseId` | query | `string` | tidak | Opsional: UUID gudang; kartu per gudang tanpa saldo nilai. |
 
 **Contoh pemanggilan**
@@ -588,19 +588,19 @@ Aturan wajib:
 - 404: item tidak ditemukan
 - 400: parameter tanggal tidak valid / tanggal awal sesudah tanggal akhir / rentang lebih dari 366 hari
 - 400: gudang tidak ditemukan
-- 400 STOCK_CARD_TOO_MANY_ROWS: lebih dari 2000 gerakan dalam rentang; persempit tanggalnya
+- 400 STOCK_CARD_TOO_MANY_ROWS: lebih dari 2000 mutasi dalam rentang; persempit tanggalnya
 
 **Tool terkait:** [`inv_mov_list`](#inv_mov_list), [`wh_stock_snapshot`](#wh_stock_snapshot), [`inv_items_list`](#inv_items_list)
 
 ### inv_item_update
 
-**Ringkasan:** Mengubah master item (kode, nama, satuan, kategori, deskripsi, minimum stok, akun persediaan, status aktif). Tidak mengubah stok maupun WAC dan tidak menjurnal ulang. accountId harus akun ASSET detail aktif yang bukan akun kontrol selain Persediaan (ACCOUNT_GROUP, ACCOUNT_ROOT_TYPE, ACCOUNT_INACTIVE, ACCOUNT_CONTROL); accountId juga harus berada di kelompok akun Persediaan (ITEM_ACCOUNT_NOT_INVENTORY). Mengganti accountId ditolak selama item punya stok di item atau gudang mana pun, termasuk stok negatif, atau masih ada di Surat Jalan yang belum ditagih (ITEM_ACCOUNT_HAS_STOCK). Mengganti satuan ditolak bila item sudah punya mutasi stok aktif atau stok (ITEM_UNIT_IN_USE). Menonaktifkan item ditolak selama item punya stok atau ada di Surat Jalan yang belum ditagih (ITEM_HAS_STOCK).
+**Ringkasan:** Mengubah master item (kode, nama, satuan, kategori, deskripsi, minimum stok, akun persediaan, status aktif). Tidak mengubah stok maupun HPP rata-rata dan tidak menjurnal ulang. accountId harus akun ASSET detail aktif yang bukan akun kontrol selain Persediaan (ACCOUNT_GROUP, ACCOUNT_ROOT_TYPE, ACCOUNT_INACTIVE, ACCOUNT_CONTROL); accountId juga harus berada di kelompok akun Persediaan (ITEM_ACCOUNT_NOT_INVENTORY). Mengganti accountId ditolak selama item punya stok di item atau gudang mana pun, termasuk stok negatif, atau masih ada di Surat Jalan yang belum ditagih (ITEM_ACCOUNT_HAS_STOCK). Mengganti satuan ditolak bila item sudah punya mutasi stok aktif atau stok (ITEM_UNIT_IN_USE). Menonaktifkan item ditolak selama item punya stok atau ada di Surat Jalan yang belum ditagih (ITEM_HAS_STOCK).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `PUT /api/inventory/items/:id` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -636,15 +636,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah master item <id>?"
+  "confirm": "Ubah barang <id>"
 }
 ```
 
 **Isi hasil:** Item setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung. Catatan: mengganti accountId membuat transaksi baru memakai akun lain (jurnal lama tidak dipindah).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung. Catatan: mengganti accountId membuat transaksi baru memakai akun lain (jurnal lama tidak dipindah).
 
-**Teks konfirmasi:** Ubah master item {id}?
+**Teks konfirmasi:** Ubah barang {id}
 
 **Error umum**
 
@@ -659,13 +659,13 @@ Aturan wajib:
 
 ### inv_items_list
 
-**Ringkasan:** Daftar master item persediaan dengan stok saat ini, biaya rata-rata (WAC), akun persediaan, dan minimum stok. Bila warehouseId diberikan, currentStock diganti saldo gudang itu. Mode halaman daftar (aktif bila sort/stockStatus/category dikirim) menambah status stok per baris.
+**Ringkasan:** Daftar master item persediaan dengan stok saat ini, HPP rata-rata, akun persediaan, dan minimum stok. Bila warehouseId diberikan, currentStock diganti saldo gudang itu. Mode halaman daftar (aktif bila sort/stockStatus/category dikirim) menambah status stok per baris.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login (requireWrite); hanya tulis butuh izin edit modul inventory. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
+- **Catatan akses:** GET data referensi terbuka untuk semua pengguna login (requireWrite); hanya tulis butuh izin ubah modul inventory. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -712,9 +712,9 @@ Aturan wajib:
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul inventory: jawabannya memuat stok dan HPP.
 - **Handler:** `GET /api/inventory/items/summary` (src/routes/inventory/items.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -754,19 +754,19 @@ Aturan wajib:
 
 ### inv_mov_cancel
 
-**Ringkasan:** Membatalkan pergerakan stok manual: stok gudang dan total dibalik, jurnal terkait dibatalkan (ledger ikut batal, saldo akun dikurangi per baris jurnal). Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dibatalkan dari dokumennya; saldo awal dikoreksi lewat Penyesuaian Stok.
+**Ringkasan:** Membatalkan mutasi stok manual: stok gudang dan total dibalik, jurnal terkait dibatalkan (ledger ikut batal, saldo akun dikurangi per baris jurnal). Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dibatalkan dari dokumennya; saldo awal dikoreksi lewat Penyesuaian Stok.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `inventory` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/movements/:id/cancel` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | UUID pergerakan stok. |
+| `id` | path | `string` | ya | UUID mutasi stok. |
 
 **Contoh pemanggilan**
 
@@ -786,31 +786,31 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan pergerakan stok <id>? Stok dan jurnal akan dibalik."
+  "confirm": "Batalkan mutasi stok <id>. Stok dan jurnalnya dibalik"
 }
 ```
 
 **Isi hasil:** Pesan sukses pembatalan.
 
-**Efek pembukuan/stok:** Stok dan nilainya dibalik persis (In dikurangi / Out ditambah); jurnal terkait status Cancelled + saldo akun dikurangi per baris jurnal; COGS backfill dibalik. Bila barang item itu sudah keluar sesudah pergerakan lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Stok dan nilainya dibalik persis (In dikurangi / Out ditambah); jurnal terkait status Cancelled + saldo akun dikurangi per baris jurnal; COGS backfill dibalik. Bila barang item itu sudah keluar sesudah mutasi lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Batalkan pergerakan stok {id}? Stok dan jurnal akan dibalik.
+**Teks konfirmasi:** Batalkan mutasi stok {id}. Stok dan jurnalnya dibalik
 
 **Prasyarat**
 
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Bukan mutasi milik dokumen, bukan saldo awal, dan bukan TransferIn/TransferOut.
-- Untuk pergerakan masuk: stok saat ini cukup untuk pembalikan.
-- Tahun buku tanggal pergerakan dan jurnalnya masih terbuka.
+- Untuk mutasi masuk: stok saat ini cukup untuk pembalikan.
+- Tahun buku tanggal mutasi dan jurnalnya masih terbuka.
 
 **Error umum**
 
-- 400: gerakan sudah dibatalkan
-- 400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok
+- 400: mutasi sudah dibatalkan
+- 400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diubah per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok
 - 400: stok masuk ini sudah dipakai sebagai batch sumber transaksi lain (mis. transfer atau stok keluar); batalkan transaksi tersebut dulu
 - 400 STOCK_INSUFFICIENT: stok di gudang mutasi tidak cukup untuk pembalikan (dicek per gudang, bukan total item)
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 403: tanpa capability doc.cancel
@@ -821,30 +821,30 @@ Aturan wajib:
 
 ### inv_mov_create
 
-**Ringkasan:** Mencatat pergerakan stok manual (In, Out, AdjustmentIn, AdjustmentOut) pada satu item di satu gudang aktif. Langsung mengubah stok gudang dan stok total, menghitung ulang WAC pada stok masuk, dan memposting jurnal otomatis. Stok masuk wajib harga satuan > 0 dan akun lawan; stok keluar selalu dinilai rata-rata (WAC) item (unitCost dari input diabaikan) dengan akun lawan default Selisih Persediaan. Gudang default dipakai bila warehouseId kosong. Referensi dokumen (referenceType/referenceId) diisi sistem: nilai dari input diabaikan dan disimpan kosong, hanya referenceNumber (teks bebas) yang disimpan. Mutasi milik dokumen dibatalkan dari dokumennya.
+**Ringkasan:** Mencatat mutasi stok manual (In, Out, AdjustmentIn, AdjustmentOut) pada satu item di satu gudang aktif. Langsung mengubah stok gudang dan stok total, menghitung ulang HPP rata-rata pada stok masuk, dan memposting jurnal otomatis. Stok masuk wajib harga satuan > 0 dan akun lawan; stok keluar selalu dinilai rata-rata (HPP rata-rata) item (unitCost dari input diabaikan) dengan akun lawan bawaan Selisih Persediaan. Gudang bawaan dipakai bila warehouseId kosong. Referensi dokumen (referenceType/referenceId) diisi sistem: nilai dari input diabaikan dan disimpan kosong, hanya referenceNumber (teks bebas) yang disimpan. Mutasi milik dokumen dibatalkan dari dokumennya.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `inventory` / `edit`)
 - **Handler:** `POST /api/inventory/movements` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `itemId` | body | `string` | ya | UUID item persediaan (harus aktif). |
-| `warehouseId` | body | `uuid` | tidak | UUID gudang aktif; kosong = gudang default aktif. |
+| `warehouseId` | body | `uuid` | tidak | UUID gudang aktif; kosong = gudang bawaan aktif. |
 | `movementType` | body | enum: `In`, `Out`, `AdjustmentIn`, `AdjustmentOut` | ya | In = stok masuk, Out = stok keluar, AdjustmentIn/AdjustmentOut = penyesuaian tambah/kurang. |
 | `quantity` | body | `number` | ya | Kuantitas (> 0). |
-| `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (WAC) item saat disimpan. |
+| `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (HPP rata-rata) item saat disimpan. |
 | `date` | body | `date` | ya | Tanggal transaksi (YYYY-MM-DD) - harus berada di tahun fiskal aktif. |
-| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
+| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (peran INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
 | `referenceType` | body | `string` | tidak | Diabaikan: referensi dokumen hanya diisi sistem oleh dokumen pemiliknya. |
 | `referenceId` | body | `string` | tidak | Diabaikan: referensi dokumen hanya diisi sistem oleh dokumen pemiliknya. |
 | `referenceNumber` | body | `string` | tidak | Nomor referensi teks bebas (mis. nomor nota). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `sourceMovementId` | body | `uuid` | tidak | Opsional UUID batch sumber untuk Out/AdjustmentOut: harus pergerakan masuk (In/AdjustmentIn/TransferIn) aktif untuk item yang sama; gudang boleh berbeda. Diabaikan untuk stok masuk. |
+| `sourceMovementId` | body | `uuid` | tidak | Opsional UUID batch sumber untuk Out/AdjustmentOut: harus mutasi masuk (In/AdjustmentIn/TransferIn) aktif untuk item yang sama; gudang boleh berbeda. Diabaikan untuk stok masuk. |
 
 **Contoh pemanggilan**
 
@@ -867,15 +867,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat In 1 untuk item <id> tanggal 2026-01-31 (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal akan langsung berubah."
+  "confirm": "Catat mutasi stok: masuk 1 tanggal 31 Jan 2026. Stok dan jurnal langsung berubah"
 }
 ```
 
-**Isi hasil:** Pergerakan stok yang dibuat (201) dengan nomor SM dan journalEntryId bila ada jurnal.
+**Isi hasil:** Mutasi stok yang dibuat (201) dengan nomor SM dan journalEntryId bila ada jurnal.
 
-**Efek pembukuan/stok:** Stok: +/- qty di gudang & total item; nilai persediaan item ikut bergerak dan rata-rata dihitung dari nilai itu. Nilai: masuk = qty x unitCost; keluar = bagian nilai persediaan item (nilai x qty / stok; sisa penuh bila stok habis), unitCost dari klien diabaikan. GL (bila nilai > 0, jurnal JV-... sumber Dokumen sistem): masuk = DR Persediaan item (akun item atau 1.4.0) / CR akun lawan; keluar = DR akun lawan (default Selisih Persediaan) / CR Persediaan.
+**Efek pembukuan/stok:** Stok: +/- qty di gudang & total item; nilai persediaan item ikut bergerak dan rata-rata dihitung dari nilai itu. Nilai: masuk = qty x unitCost; keluar = bagian nilai persediaan item (nilai x qty / stok; sisa penuh bila stok habis), unitCost dari klien diabaikan. Buku besar (bila nilai > 0, jurnal JV-... sumber Dokumen sistem): masuk = DR Persediaan item (akun item atau 1.4.0) / CR akun lawan; keluar = DR akun lawan (bawaan Selisih Persediaan) / CR Persediaan.
 
-**Teks konfirmasi:** Catat {movementType} {quantity} untuk item {itemId} tanggal {date} (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal akan langsung berubah.
+**Teks konfirmasi:** Catat mutasi stok[: {movementType}][ {quantity}][ tanggal {date}][, biaya satuan Rp {unitCost}]. Stok dan jurnal langsung berubah
 
 **Prasyarat**
 
@@ -894,7 +894,7 @@ Aturan wajib:
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 MANUAL_IN_ZERO_COST: stok masuk / Penyesuaian Stok + tanpa unitCost > 0; isi harga satuan
 - 400 OFFSET_REQUIRED: stok masuk / Penyesuaian Stok + tanpa offsetAccountId; pilih akun lawan
-- 400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif
+- 400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, utang, uang muka, persediaan, utang belum ditagih), akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif
 - 400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan
 - 400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri
 - 400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan
@@ -903,18 +903,18 @@ Aturan wajib:
 
 ### inv_mov_get
 
-**Ringkasan:** Detail satu pergerakan stok (nomor SM, item, gudang, jenis, kuantitas, biaya satuan, akun lawan, referensi dokumen, status batal).
+**Ringkasan:** Detail satu mutasi stok (nomor SM, item, gudang, jenis, kuantitas, biaya satuan, akun lawan, referensi dokumen, status batal).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements/:id` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | UUID pergerakan stok. |
+| `id` | path | `string` | ya | UUID mutasi stok. |
 
 **Contoh pemanggilan**
 
@@ -933,26 +933,26 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek pergerakan stok beserta item dan akun lawan.>"
+  "data": "<Objek mutasi stok beserta item dan akun lawan.>"
 }
 ```
 
-**Isi hasil:** Objek pergerakan stok beserta item dan akun lawan.
+**Isi hasil:** Objek mutasi stok beserta item dan akun lawan.
 
 **Error umum**
 
-- 404: gerakan stok tidak ditemukan
+- 404: mutasi stok tidak ditemukan
 
 **Tool terkait:** [`inv_mov_list`](#inv_mov_list), [`inv_mov_update`](#inv_mov_update), [`inv_mov_cancel`](#inv_mov_cancel)
 
 ### inv_mov_list
 
-**Ringkasan:** Daftar pergerakan stok (kartu stok) dengan filter item, gudang, jenis, status aktif/batal, rentang tanggal, dan pencarian. Tanpa sort, urutan nomor SM menurun.
+**Ringkasan:** Daftar mutasi stok (kartu stok) dengan filter item, gudang, jenis, status aktif/batal, rentang tanggal, dan pencarian. Tanpa sort, urutan nomor SM menurun.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -967,7 +967,7 @@ Aturan wajib:
 | `search` | query | `string` | tidak | Cari nomor SM / referensi / item / catatan. |
 | `sort` | query | `string` | tidak | date\|movementNumber\|item\|quantity\|totalValue; awali '-' untuk menurun. |
 | `page` | query | `number` | tidak | Halaman (mulai 1). |
-| `limit` | query | `number` | tidak | Baris per halaman (default 50, maks 200). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -1001,12 +1001,12 @@ Aturan wajib:
 
 ### inv_mov_summary
 
-**Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).
+**Ringkasan:** Total KPI mutasi stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
 - **Handler:** `GET /api/inventory/movements/summary` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1038,35 +1038,35 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue>"
+  "data": "<Objek total mutasi masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = I>"
 }
 ```
 
-**Isi hasil:** Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).
+**Isi hasil:** Objek total mutasi masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).
 
 **Tool terkait:** [`inv_mov_list`](#inv_mov_list)
 
 ### inv_mov_update
 
-**Ringkasan:** Mengedit pergerakan stok manual dengan cara membatalkan yang lama (stok dan jurnal dibalik) lalu membuat yang baru; baris lama dibalik sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis bila barangnya sudah keluar sesudahnya dan penyelesaian COGS backfill disesuaikan. BUKAN edit draft. Aturan nilai dan akun lawan sama dengan inv_mov_create: stok keluar dinilai rata-rata item sesudah pembalikan baris lama (unitCost diabaikan), stok masuk wajib unitCost > 0 dan akun lawan. Referensi dokumen diisi sistem: referenceType di input diabaikan dan kolomnya tidak diubah. Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dan saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok. Bila jenis baru stok masuk, tautan batch sumber dihapus.
+**Ringkasan:** Mengedit mutasi stok manual dengan cara membatalkan yang lama (stok dan jurnal dibalik) lalu membuat yang baru; baris lama dibalik sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis bila barangnya sudah keluar sesudahnya dan penyelesaian COGS backfill disesuaikan. BUKAN ubah draft. Aturan nilai dan akun lawan sama dengan inv_mov_create: stok keluar dinilai rata-rata item sesudah pembalikan baris lama (unitCost diabaikan), stok masuk wajib unitCost > 0 dan akun lawan. Referensi dokumen diisi sistem: referenceType di input diabaikan dan kolomnya tidak diubah. Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dan saldo awal tidak dapat diubah per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok. Bila jenis baru stok masuk, tautan batch sumber dihapus.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `inventory` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/inventory/movements/:id` (src/routes/inventory/movements.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | UUID pergerakan stok yang diedit. |
+| `id` | path | `string` | ya | UUID mutasi stok yang diubah. |
 | `movementType` | body | enum: `In`, `Out`, `AdjustmentIn`, `AdjustmentOut` | ya | Jenis mutasi stok. |
 | `quantity` | body | `number` | ya | Jumlah (qty). |
-| `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (WAC) item saat disimpan. |
+| `unitCost` | body | `number` | tidak | Harga satuan stok masuk (In/AdjustmentIn), wajib > 0. Diabaikan untuk stok keluar (Out/AdjustmentOut): sistem selalu menilai stok keluar dengan rata-rata (HPP rata-rata) item saat disimpan. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (role INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
-| `referenceType` | body | `string` | tidak | Diabaikan: kolom referenceType tidak diubah lewat edit. |
+| `offsetAccountId` | body | `string` | tidak | UUID akun lawan jurnal (dari coa_flat rule=stock_offset). Wajib untuk In/AdjustmentIn. Untuk Out/AdjustmentOut opsional: kosong = akun Selisih Persediaan (peran INVENTORY_VARIANCE). Ditolak: Ekuitas Saldo Awal, akun kontrol, akun pajak, akun grup/nonaktif, akun di kelompok persediaan. |
+| `referenceType` | body | `string` | tidak | Diabaikan: kolom referenceType tidak diubah lewat perubahan. |
 | `referenceNumber` | body | `string` | tidak | Nomor referensi teks bebas. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
@@ -1091,32 +1091,32 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah pergerakan stok <id> menjadi In 1 tanggal 2026-01-31 (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal lama dibalik lalu dibuat ulang."
+  "confirm": "Ubah mutasi stok <id> menjadi masuk 1 tanggal 31 Jan 2026. Stok dan jurnal lamanya dibalik lalu dibuat ulang"
 }
 ```
 
-**Isi hasil:** Pergerakan stok hasil edit (pergerakan baru).
+**Isi hasil:** Mutasi stok hasil perubahan (mutasi baru).
 
-**Efek pembukuan/stok:** Pergerakan lama dibatalkan: stok dan nilainya kembali persis, jurnal lama berstatus Cancelled (saldo akun dikurangi per baris). Pergerakan baru (nomor SM baru) dan jurnal baru diposting sesuai isian (DR/CR Persediaan vs akun lawan seperti inv_mov_create; stok keluar dinilai dari nilai persediaan sesudah pembalikan); reverse+settle ulang COGS backfill. Bila barang item itu sudah keluar sesudah pergerakan lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Mutasi lama dibatalkan: stok dan nilainya kembali persis, jurnal lama berstatus Cancelled (saldo akun dikurangi per baris). Mutasi baru (nomor SM baru) dan jurnal baru diposting sesuai isian (DR/CR Persediaan vs akun lawan seperti inv_mov_create; stok keluar dinilai dari nilai persediaan sesudah pembalikan); reverse+settle ulang COGS backfill. Bila barang item itu sudah keluar sesudah mutasi lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Ubah pergerakan stok {id} menjadi {movementType} {quantity} tanggal {date} (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal lama dibalik lalu dibuat ulang.
+**Teks konfirmasi:** Ubah mutasi stok {id}[ menjadi {movementType}][ {quantity}][ tanggal {date}][, biaya satuan Rp {unitCost}]. Stok dan jurnal lamanya dibalik lalu dibuat ulang
 
 **Prasyarat**
 
-- Pergerakan belum dibatalkan.
+- Mutasi belum dibatalkan.
 - Bukan mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama), bukan saldo awal, dan bukan TransferIn/TransferOut.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Tahun buku tanggal lama dan tanggal baru masih terbuka.
 
 **Error umum**
 
-- 400: gerakan sudah dibatalkan
-- 400: pergerakan lama tanpa gudang tidak dapat diedit; batalkan lalu catat ulang
-- 400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok
+- 400: mutasi sudah dibatalkan
+- 400: mutasi lama tanpa gudang tidak dapat diubah; batalkan lalu catat ulang
+- 400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diubah per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok
 - 400: stok masuk ini sudah dipakai sebagai batch sumber transaksi lain (mis. transfer atau stok keluar); batalkan transaksi tersebut dulu
 - 400 STOCK_INSUFFICIENT: stok di gudang mutasi tidak cukup untuk membalik Stok Masuk lama, atau untuk Stok Keluar / Penyesuaian Stok - yang baru (dicek per gudang, bukan total item)
-- 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 409 TRUE_UP_PRE_BASELINE: mutasi stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
@@ -1124,7 +1124,7 @@ Aturan wajib:
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 MANUAL_IN_ZERO_COST: stok masuk / Penyesuaian Stok + tanpa unitCost > 0; isi harga satuan
 - 400 OFFSET_REQUIRED: stok masuk / Penyesuaian Stok + tanpa offsetAccountId; pilih akun lawan
-- 400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif
+- 400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, utang, uang muka, persediaan, utang belum ditagih), akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan utang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif
 - 400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan
 - 400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri
 - 400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan
@@ -1134,13 +1134,13 @@ Aturan wajib:
 
 ### opn_cancel
 
-**Ringkasan:** Membatalkan Stok Opname yang sudah final: penyesuaian stok dibalik (pergerakan penyesuaian dibatalkan), jurnal JV-<nomor opname> dan satelitnya dibatalkan dengan pembatal tercatat, saldo akun dibalik per baris jurnal. Opname Draft atau yang sudah batal tidak dapat dibatalkan.
+**Ringkasan:** Membatalkan Stok Opname yang sudah final: penyesuaian stok dibalik (mutasi penyesuaian dibatalkan), jurnal JV-<nomor opname> dan satelitnya dibatalkan dengan pembatal tercatat, saldo akun dibalik per baris jurnal. Opname Draft atau yang sudah batal tidak dapat dibatalkan.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`, capability `doc.cancel`)
 - **Handler:** `PUT /api/stock-opname/:id/cancel` (src/routes/stockOpname.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1166,19 +1166,19 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan stok opname <id>? Penyesuaian stok dan jurnal selisih akan dibalik."
+  "confirm": "Batalkan Stok Opname <id>. Stok dan jurnal selisihnya dibalik"
 }
 ```
 
 **Isi hasil:** Pesan sukses pembatalan.
 
-**Efek pembukuan/stok:** Stok dibalik sebesar -selisih; baris yang gerakannya sudah batal (data lama) dilewati, tidak dibalik dua kali; pergerakan penyesuaian isCancelled; jurnal selisih persediaan Cancelled dan saldo akun dibalik per baris jurnal. Semua baris opname dibalik persis sebesar nilainya di buku nilai persediaan; bila barang item sudah keluar sejak opname, selisih nilai yang terbawa keluar dikoreksi (baris Revaluation + jurnal DR/CR Persediaan lawan HPP, bertanggal hari pembatalan), dan sisa nilai saat stok jadi 0 disapu ke HPP. Ditolak 409 OPNAME_LEGACY_REVALUATION untuk opname lama yang revaluasinya dijurnal tanpa baris Revaluation.
+**Efek pembukuan/stok:** Stok dibalik sebesar -selisih; baris yang gerakannya sudah batal (data lama) dilewati, tidak dibalik dua kali; mutasi penyesuaian isCancelled; jurnal selisih persediaan Cancelled dan saldo akun dibalik per baris jurnal. Semua baris opname dibalik persis sebesar nilainya di buku nilai persediaan; bila barang item sudah keluar sejak opname, selisih nilai yang terbawa keluar dikoreksi (baris Revaluation + jurnal DR/CR Persediaan lawan HPP, bertanggal hari pembatalan), dan sisa nilai saat stok jadi 0 disapu ke HPP. Ditolak 409 OPNAME_LEGACY_REVALUATION untuk opname lama yang revaluasinya dijurnal tanpa baris Revaluation.
 
-**Teks konfirmasi:** Batalkan stok opname {id}? Penyesuaian stok dan jurnal selisih akan dibalik.
+**Teks konfirmasi:** Batalkan Stok Opname {id}. Stok dan jurnal selisihnya dibalik
 
 **Prasyarat**
 
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Stok item saat ini cukup untuk membalik surplus.
 - Tahun buku dokumen dan jurnalnya masih terbuka; bila ada koreksi nilai, periode hari pembatalan juga terbuka.
 
@@ -1189,7 +1189,7 @@ Aturan wajib:
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan opname ini lebih dulu; tidak ada yang dibalik dua kali
 - 409 OPNAME_LEGACY_REVALUATION: opname lama berisi revaluasi nilai dari sebelum buku nilai persediaan; minta akuntan membuat jurnal koreksi
 - 409 TRUE_UP_PRE_BASELINE: baris opname dicatat sebelum buku nilai dirilis dan barangnya sudah keluar; minta akuntan membuat jurnal koreksi
-- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya, koreksi nilai tidak bisa dihitung otomatis
+- 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya, koreksi nilai tidak bisa dihitung otomatis
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 403: tanpa capability doc.cancel
 - 400 PERIOD_CLOSED: tahun buku dokumen atau jurnalnya tertutup (pesan menyebut stok opname), koreksi lewat jurnal manual di periode berjalan
@@ -1200,13 +1200,13 @@ Aturan wajib:
 
 ### opn_create
 
-**Ringkasan:** Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi pergerakan penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.
+**Ringkasan:** Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi mutasi penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `POST /api/stock-opname` (src/routes/stockOpname.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1247,15 +1247,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Finalkan stok opname tanggal 2026-01-31 gudang 00000000-0000-0000-0000-000000000000? Stok dan jurnal selisih akan langsung diposting."
+  "confirm": "Posting Stok Opname gudang 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026. Stok dan jurnal selisih langsung berubah"
 }
 ```
 
 **Isi hasil:** 201 objek opname (status Submitted) dengan nomor SO-... dan baris item.
 
-**Efek pembukuan/stok:** Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. GL lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa pergerakan dan jurnal.
+**Efek pembukuan/stok:** Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal.
 
-**Teks konfirmasi:** Finalkan stok opname tanggal {date} gudang {warehouseId}? Stok dan jurnal selisih akan langsung diposting.
+**Teks konfirmasi:** Posting Stok Opname[ gudang {warehouseId}][ tanggal {date}]. Stok dan jurnal selisih langsung berubah
 
 **Prasyarat**
 
@@ -1285,20 +1285,20 @@ Aturan wajib:
 
 ### opn_draft_create
 
-**Ringkasan:** Menyimpan hitungan Stok Opname satu gudang sebagai DRAF (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draf terbuka.
+**Ringkasan:** Menyimpan hitungan Stok Opname satu gudang sebagai DRAFT (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draft terbuka.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal opname (YYYY-MM-DD). |
-| `warehouseId` | body | `uuid` | ya | UUID gudang yang dihitung. Tidak bisa diganti sesudah draf dibuat. |
+| `warehouseId` | body | `uuid` | ya | UUID gudang yang dihitung. Tidak bisa diganti sesudah draft dibuat. |
 | `notes` | body | `string` | tidak | Catatan bebas (maks 1000 karakter). |
 | `items` | body | `array<object>` | ya | Baris yang sudah dihitung, minimal satu dan maksimal 1000 per permintaan; satu item sekali. Sisanya ditambahkan lewat opn_draft_update. |
 | `items[].itemId` | body | `uuid` | ya | UUID item. |
@@ -1337,13 +1337,13 @@ Aturan wajib:
 
 **Isi hasil:** 201 {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}]}. Baris `berubah` tampil paling atas.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC (hanya baris stock_opname_drafts status Draft).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (hanya baris stock_opname_drafts status Draft).
 
-**Teks konfirmasi:** Simpan draf stok opname tanggal {date} gudang {warehouseId}? Stok dan jurnal belum berubah.
+**Teks konfirmasi:** Simpan draft Stok Opname[ gudang {warehouseId}][ tanggal {date}]. Stok dan jurnal belum berubah
 
 **Error umum**
 
-- 409 OPNAME_DRAFT_EXISTS: gudang itu masih punya draf terbuka (nomornya ada di pesan); lanjutkan lewat opn_draft_update
+- 409 OPNAME_DRAFT_EXISTS: gudang itu masih punya draft terbuka (nomornya ada di pesan); lanjutkan lewat opn_draft_update
 - 400: gudang opname tidak ditemukan / tidak aktif
 - 400: item tidak ditemukan / muncul dua kali
 - 400: stok aktual kosong atau negatif
@@ -1352,20 +1352,20 @@ Aturan wajib:
 
 ### opn_draft_discard
 
-**Ringkasan:** Membuang draf Stok Opname yang tidak jadi dipakai (status Discarded). Hitungannya tetap tersimpan dan bisa dibuka lagi lewat opn_draft_update dengan bukaLagi=true. Tidak berefek ke stok/GL.
+**Ringkasan:** Membuang draft Stok Opname yang tidak jadi dipakai (status Discarded). Hitungannya tetap tersimpan dan bisa dibuka lagi lewat opn_draft_update dengan bukaLagi=true. Tidak berefek ke stok/jurnal.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `DELETE /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `uuid` | ya | UUID draf opname. |
-| `versi` | query | `number` | ya | Versi draf yang Anda baca terakhir. Bila draf sudah diubah sesudah itu, permintaan ditolak. |
+| `id` | path | `uuid` | ya | UUID draft opname. |
+| `versi` | query | `number` | ya | Versi draft yang Anda baca terakhir. Bila draft sudah diubah sesudah itu, permintaan ditolak. |
 
 **Contoh pemanggilan**
 
@@ -1391,34 +1391,34 @@ Aturan wajib:
 
 **Isi hasil:** {message, id, draftNumber, status: 'Discarded', versi}. Pakai versi itu untuk membukanya lagi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (draf ditandai Discarded).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (draft ditandai Discarded).
 
-**Teks konfirmasi:** Buang draf stok opname {id}? Hitungannya tetap tersimpan dan bisa dibuka lagi.
+**Teks konfirmasi:** Buang draft Stok Opname {id}. Hitungannya tetap tersimpan dan bisa dibuka lagi
 
 **Error umum**
 
-- 409 OPNAME_DRAFT_CHANGED: draf berubah sejak versi itu; baca ulang, jangan membuang hitungan yang belum Anda lihat
-- 404: draf opname tidak ditemukan
-- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang
+- 409 OPNAME_DRAFT_CHANGED: draft berubah sejak versi itu; baca ulang, jangan membuang hitungan yang belum Anda lihat
+- 404: draft opname tidak ditemukan
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draft sudah diposting atau dibuang
 
 **Tool terkait:** [`opn_draft_list`](#opn_draft_list), [`opn_draft_update`](#opn_draft_update)
 
 ### opn_draft_get
 
-**Ringkasan:** Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draf ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.
+**Ringkasan:** Isi satu draft Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah. `diubahOleh` di tiap baris menyebut siapa yang terakhir menambah atau mengubahnya: orang lain juga bisa mengubah draft ini. `riwayat` menyebut perubahan baris dan tanggal, dengan versi sebelum perubahan itu.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `uuid` | ya | UUID draf opname. |
-| `page` | query | `number` | tidak | Halaman baris. Kosong = semua baris; untuk draf lebih dari 100 baris selalu kirim page. |
-| `limit` | query | `number` | tidak | Baris per halaman bila page dikirim (default dan maks 100). |
+| `id` | path | `uuid` | ya | UUID draft opname. |
+| `page` | query | `number` | tidak | Halaman baris. Kosong = semua baris; untuk draft lebih dari 100 baris selalu kirim page. |
+| `limit` | query | `number` | tidak | Baris per halaman bila page dikirim (bawaan dan maks 100). |
 
 **Contoh pemanggilan**
 
@@ -1441,22 +1441,22 @@ Aturan wajib:
 }
 ```
 
-**Isi hasil:** {id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, lewatAira, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draf; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.
+**Isi hasil:** {id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, lewatAira, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draft; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draft yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.
 
 **Error umum**
 
-- 404: draf opname tidak ditemukan
+- 404: draft opname tidak ditemukan
 
 **Tool terkait:** [`opn_draft_update`](#opn_draft_update), [`opn_draft_recheck`](#opn_draft_recheck), [`opn_draft_post`](#opn_draft_post), [`opn_draft_discard`](#opn_draft_discard), [`opn_system_stock`](#opn_system_stock)
 
 ### opn_draft_list
 
-**Ringkasan:** Daftar draf Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draf terbuka per gudang. Draf yang dibuang hanya tampil dengan status=Discarded.
+**Ringkasan:** Daftar draft Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draft terbuka per gudang. Draft yang dibuang hanya tampil dengan status=Discarded.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/drafts` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1465,7 +1465,7 @@ Aturan wajib:
 | `status` | query | enum: `Draft`, `Posted`, `Discarded` | tidak | Draft (terbuka), Posted, atau Discarded (dibuang). Kosong = semua kecuali yang dibuang. |
 | `warehouseId` | query | `uuid` | tidak | UUID gudang yang dihitung. |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Baris per halaman (default 50, maks 200). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -1499,20 +1499,20 @@ Aturan wajib:
 
 ### opn_draft_post
 
-**Ringkasan:** Memposting satu versi draf Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draf berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; drafnya tetap terbuka.
+**Ringkasan:** Memposting satu versi draft Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draft berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; draftnya tetap terbuka.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts/:id/post` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `uuid` | ya | UUID draf opname. |
-| `versi` | body | `number` | ya | Versi draf yang isinya sudah Anda baca dan disetujui user (opn_draft_get). Versi lama ditolak dengan daftar perubahannya. |
+| `id` | path | `uuid` | ya | UUID draft opname. |
+| `versi` | body | `number` | ya | Versi draft yang isinya sudah Anda baca dan disetujui pengguna (opn_draft_get). Versi lama ditolak dengan daftar perubahannya. |
 
 **Contoh pemanggilan**
 
@@ -1533,30 +1533,30 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Posting draf stok opname 00000000-0000-0000-0000-000000000000 versi 1? Stok dan jurnal selisih akan langsung diposting."
+  "confirm": "Posting draft Stok Opname 00000000-0000-0000-0000-000000000000 versi 1. Stok dan jurnal selisih langsung berubah"
 }
 ```
 
 **Isi hasil:** 201 objek opname (status Submitted) dengan nomor SO-... dan baris item, ditambah draft {id, draftNumber, status: 'Posted', versi}.
 
-**Efek pembukuan/stok:** Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. GL lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa pergerakan dan jurnal.
+**Efek pembukuan/stok:** Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal.
 
-**Teks konfirmasi:** Posting draf stok opname {id} versi {versi}? Stok dan jurnal selisih akan langsung diposting.
+**Teks konfirmasi:** Posting draft Stok Opname {id}[ versi {versi}]. Stok dan jurnal selisih langsung berubah
 
 **Prasyarat**
 
 - Semua barang yang perlu sudah dihitung, dan jumlahBerubah = 0 di opn_draft_get.
 - Tahun fiskal aktif untuk tanggal opname.
-- Tidak ada sesi opname berstatus Draft lain (Stok Opname lama, bukan draf DSO).
+- Tidak ada sesi opname berstatus Draft lain (Stok Opname lama, bukan draft DSO).
 - Akun Selisih Persediaan (INVENTORY_VARIANCE) dipetakan ke akun rinci tersendiri, bukan akun grup atau akun Pembulatan.
 
 **Error umum**
 
-- 409 OPNAME_DRAFT_CHANGED: draf berubah sejak versi itu; respons memuat versi sekarang, `perubahan` [{itemId, itemName, sebelum, sekarang, diubahOleh}] (maks 100), dan tanggalSebelumnya. Sampaikan perubahannya ke user sebelum memposting versi baru
+- 409 OPNAME_DRAFT_CHANGED: draft berubah sejak versi itu; respons memuat versi sekarang, `perubahan` [{itemId, itemName, sebelum, sekarang, diubahOleh}] (maks 100), dan tanggalSebelumnya. Sampaikan perubahannya ke pengguna sebelum memposting versi baru
 - 409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem berubah sejak dihitung; respons memuat jumlahBerubah dan items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}] (maks 100). Tanyakan tiap barisnya: opn_draft_recheck bila hitungan fisiknya masih benar, opn_draft_update bila dihitung ulang
-- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting (pesan menyebut nomor SO-nya) atau dibuang
-- 404: draf opname tidak ditemukan
-- 400: draf belum punya baris
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draft sudah diposting (pesan menyebut nomor SO-nya) atau dibuang
+- 404: draft opname tidak ditemukan
+- 400: draft belum punya baris
 - 400: tidak ada tahun fiskal aktif
 - 400: masih ada stok opname Draft
 - 409 OPNAME_LATER_COUNT_EXISTS: item sudah dihitung di stok opname aktif gudang yang sama bertanggal sesudahnya; batalkan stok opname itu dulu (nomornya ada di pesan), lalu hitung ulang
@@ -1570,23 +1570,23 @@ Aturan wajib:
 
 ### opn_draft_recheck
 
-**Ringkasan:** Memastikan hitungan fisik baris draf Stok Opname yang `berubah` masih benar walau stok sistemnya bergerak: mulai sekarang baris itu dibandingkan dengan stok sistem yang baru, `actualStock` tidak berubah. Hanya sesudah user memastikannya. Bila barangnya dihitung ulang, pakai opn_draft_update. Menaikkan versi.
+**Ringkasan:** Memastikan hitungan fisik baris draft Stok Opname yang `berubah` masih benar walau stok sistemnya bergerak: mulai sekarang baris itu dibandingkan dengan stok sistem yang baru, `actualStock` tidak berubah. Hanya sesudah pengguna memastikannya. Bila barangnya dihitung ulang, pakai opn_draft_update. Menaikkan versi.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `POST /api/stock-opname/drafts/:id/recheck` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `uuid` | ya | UUID draf opname. |
-| `versi` | body | `number` | ya | Versi draf yang Anda baca terakhir (opn_draft_get). |
+| `id` | path | `uuid` | ya | UUID draft opname. |
+| `versi` | body | `number` | ya | Versi draft yang Anda baca terakhir (opn_draft_get). |
 | `items` | body | `array<object>` | ya | Baris yang hitungannya masih benar (maks 1000 per permintaan). |
 | `items[].itemId` | body | `uuid` | ya | UUID item yang barisnya dipastikan. |
-| `items[].systemStock` | body | `number` | ya | Stok sistem baru yang ditunjukkan ke user (systemStock dari opn_draft_get). Bila sudah bergerak lagi, permintaan ditolak. |
+| `items[].systemStock` | body | `number` | ya | Stok sistem baru yang ditunjukkan ke pengguna (systemStock dari opn_draft_get). Bila sudah bergerak lagi, permintaan ditolak. |
 
 **Contoh pemanggilan**
 
@@ -1612,52 +1612,52 @@ Aturan wajib:
 {
   "ok": true,
   "status": 200,
-  "data": "<Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang >"
+  "data": "<Sama dengan opn_draft_update: kepala draft dengan versi baru, dan `items` hanya baris yang>"
 }
 ```
 
-**Isi hasil:** Sama dengan opn_draft_update: kepala draf dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false; diubahOleh tetap nama yang menghitungnya).
+**Isi hasil:** Sama dengan opn_draft_update: kepala draft dengan versi baru, dan `items` hanya baris yang dikirim (recheckedAt terisi, berubah false; diubahOleh tetap nama yang menghitungnya).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya isi draf; baris lama tersimpan di riwayat draf).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya isi draft; baris lama tersimpan di riwayat draft).
 
-**Teks konfirmasi:** Pastikan {items} hitungan di draf stok opname {id} masih benar terhadap stok sistem yang baru?
+**Teks konfirmasi:** Pastikan {items} hitungan di draft Stok Opname {id} masih benar
 
 **Error umum**
 
-- 409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; respons memuat versi sekarang dan `perubahan`, baca ulang lewat opn_draft_get
-- 409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem baris itu bukan lagi angka yang dikirim; respons memuat items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}], tanyakan lagi ke user dengan angka baru
-- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang
-- 404: draf opname tidak ditemukan
-- 400: item tidak ada di draf / muncul dua kali
+- 409 OPNAME_DRAFT_CHANGED: draft sudah diubah sejak versi itu; respons memuat versi sekarang dan `perubahan`, baca ulang lewat opn_draft_get
+- 409 OPNAME_DRAFT_RECHECK_REQUIRED: stok sistem baris itu bukan lagi angka yang dikirim; respons memuat items [{itemId, itemName, actualStock, expectedSystemStock, systemStock}], tanyakan lagi ke pengguna dengan angka baru
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draft sudah diposting atau dibuang
+- 404: draft opname tidak ditemukan
+- 400: item tidak ada di draft / muncul dua kali
 
 **Tool terkait:** [`opn_draft_get`](#opn_draft_get), [`opn_draft_update`](#opn_draft_update), [`opn_draft_post`](#opn_draft_post)
 
 ### opn_draft_update
 
-**Ringkasan:** Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draf yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.
+**Ringkasan:** Mengubah draft Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draft yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `edit`)
 - **Handler:** `PATCH /api/stock-opname/drafts/:id` (src/routes/stockOpnameDrafts.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `uuid` | ya | UUID draf opname. |
-| `versi` | body | `number` | ya | Versi draf yang Anda baca terakhir (opn_draft_get). Bila draf sudah diubah orang lain, permintaan ditolak. |
+| `id` | path | `uuid` | ya | UUID draft opname. |
+| `versi` | body | `number` | ya | Versi draft yang Anda baca terakhir (opn_draft_get). Bila draft sudah diubah orang lain, permintaan ditolak. |
 | `date` | body | `date` | tidak | Tanggal opname (YYYY-MM-DD). Mengubahnya membandingkan semua baris dengan stok per tanggal baru. |
-| `notes` | body | `string` | tidak | Catatan draf (maks 1000 karakter). |
+| `notes` | body | `string` | tidak | Catatan draft (maks 1000 karakter). |
 | `items` | body | `array<object>` | tidak | Baris yang ditambah atau diganti (maks 1000 per permintaan). |
 | `items[].itemId` | body | `uuid` | ya | UUID item. |
 | `items[].actualStock` | body | `number` | ya | Stok fisik hasil hitung (>= 0). Kosong ditolak, tidak dibaca 0. |
 | `items[].expectedSystemStock` | body | `number` | ya | Stok sistem per tanggal opname saat baris dihitung (dari opn_system_stock). |
 | `items[].notes` | body | `string` | tidak | Catatan baris (maks 200 karakter). Tidak dikirim = catatan lama tetap. |
-| `hapusItemIds` | body | `array<uuid>` | tidak | UUID item yang barisnya dihapus dari draf (maks 1000 per permintaan). |
-| `bukaLagi` | body | `boolean` | tidak | true = membuka lagi draf yang dibuang, dengan semua hitungannya. |
-| `kembalikanVersi` | body | `number` | tidak | Mengembalikan semua baris ke isi draf pada versi itu (lebih kecil dari versi sekarang; lihat `riwayat` di opn_draft_get). Tidak bisa bersama items atau hapusItemIds. |
+| `hapusItemIds` | body | `array<uuid>` | tidak | UUID item yang barisnya dihapus dari draft (maks 1000 per permintaan). |
+| `bukaLagi` | body | `boolean` | tidak | true = membuka lagi draft yang dibuang, dengan semua hitungannya. |
+| `kembalikanVersi` | body | `number` | tidak | Mengembalikan semua baris ke isi draft pada versi itu (lebih kecil dari versi sekarang; lihat `riwayat` di opn_draft_get). Tidak bisa bersama items atau hapusItemIds. |
 
 **Bisa dikosongkan** (argumen `kosongkan`, mis. `["notes"]`): `notes`
 
@@ -1685,17 +1685,17 @@ Aturan wajib:
 
 **Isi hasil:** {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes, diubahOleh}]}. `items` hanya memuat baris yang dikirim di permintaan ini; sesudah mengganti tanggal, membuka lagi, atau mengembalikan versi, baca isinya lewat opn_draft_get.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya isi draf; baris lama tersimpan di riwayat draf).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya isi draft; baris lama tersimpan di riwayat draft).
 
-**Teks konfirmasi:** Ubah draf stok opname {id}?
+**Teks konfirmasi:** Ubah draft Stok Opname {id}
 
 **Error umum**
 
-- 409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; baca ulang lewat opn_draft_get, lalu ulangi hanya perubahan Anda
-- 404: draf opname tidak ditemukan
-- 409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang
-- 409 OPNAME_DRAFT_EXISTS: saat bukaLagi, gudang itu sudah punya draf terbuka lain
-- 409: riwayat draf sudah penuh (perubahan berulang); buang drafnya, lalu lanjutkan di draf baru
+- 409 OPNAME_DRAFT_CHANGED: draft sudah diubah sejak versi itu; baca ulang lewat opn_draft_get, lalu ulangi hanya perubahan Anda
+- 404: draft opname tidak ditemukan
+- 409 OPNAME_DRAFT_NOT_EDITABLE: draft sudah diposting atau dibuang
+- 409 OPNAME_DRAFT_EXISTS: saat bukaLagi, gudang itu sudah punya draft terbuka lain
+- 409: riwayat draft sudah penuh (perubahan berulang); buang draftnya, lalu lanjutkan di draft baru
 - 400: tidak ada perubahan yang dikirim
 - 400: kembalikanVersi tidak lebih kecil dari versi, atau dikirim bersama items/hapusItemIds
 - 400: item tidak ditemukan / muncul dua kali
@@ -1704,12 +1704,12 @@ Aturan wajib:
 
 ### opn_get
 
-**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.
+**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta mutasi stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname/:id` (src/routes/stockOpname.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1753,7 +1753,7 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
 - **Handler:** `GET /api/stock-opname` (src/routes/stockOpname.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1766,7 +1766,7 @@ Aturan wajib:
 | `search` | query | `string` | tidak | Cari nomor opname, catatan, atau pembuat. |
 | `sort` | query | `string` | tidak | date\|opnameNumber; awali '-' untuk menurun. |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Baris per halaman (default 20, maks 100). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 20, maks 100). |
 
 **Contoh pemanggilan**
 
@@ -1801,14 +1801,14 @@ Aturan wajib:
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/system-stock` (src/routes/stockOpname.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `warehouseId` | query | `uuid` | ya | UUID gudang yang dihitung. |
-| `date` | query | `date` | tidak | Tanggal opname (YYYY-MM-DD). Default hari ini (WIB). |
+| `date` | query | `date` | tidak | Tanggal opname (YYYY-MM-DD). Bawaan hari ini (WIB). |
 
 **Contoh pemanggilan**
 
@@ -1842,13 +1842,13 @@ Aturan wajib:
 
 ### stf_cancel
 
-**Ringkasan:** Membatalkan Transfer Stok: stok dikembalikan ke gudang asal dan dikurangi dari gudang tujuan, pergerakan terkait ditandai batal, status menjadi Cancelled. Ditolak bila batch TransferIn sudah dipakai pergerakan lain (sourceMovementId) atau stok gudang tujuan kurang dari qty transfer. Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan Transfer Stok: stok dikembalikan ke gudang asal dan dikurangi dari gudang tujuan, mutasi terkait ditandai batal, status menjadi Cancelled. Ditolak bila batch TransferIn sudah dipakai mutasi lain (sourceMovementId) atau stok gudang tujuan kurang dari qty transfer. Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `stock_transfer` / `edit`, capability `doc.cancel`)
 - **Handler:** `PATCH /api/stock-transfers/:id/cancel` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1856,7 +1856,7 @@ Aturan wajib:
 |---|---|---|---|---|
 | `id` | path | `string` | ya | UUID transfer. |
 | `allowNegativeStock` | body | `boolean` | tidak | Paksa batal walau stok gudang tujuan jadi minus. Butuh capability inventory.negative_stock dan negativeStockReason minimal 10 karakter. Tidak melewati penolakan batch terpakai. |
-| `negativeStockReason` | body | `string` | tidak | Alasan bypass stok minus (wajib bila allowNegativeStock). |
+| `negativeStockReason` | body | `string` | tidak | Alasan stok minus (wajib bila allowNegativeStock). |
 
 **Contoh pemanggilan**
 
@@ -1876,20 +1876,20 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan transfer stok <id>? Stok akan dikembalikan ke gudang asal."
+  "confirm": "Batalkan Transfer Stok <id>. Stok kembali ke gudang asal"
 }
 ```
 
 **Isi hasil:** Transfer dengan status Cancelled.
 
-**Efek pembukuan/stok:** Stok: +qty gudang asal, -qty gudang tujuan, dihitung dari gerakan transfer yang masih aktif; SM transfer isCancelled. Tidak ada jurnal GL. Bypass stok minus gudang tujuan butuh capability inventory.negative_stock (tanpa itu 403).
+**Efek pembukuan/stok:** Stok: +qty gudang asal, -qty gudang tujuan, dihitung dari mutasi transfer yang masih aktif; SM transfer isCancelled. Tidak ada jurnal buku besar. Izin stok minus gudang tujuan butuh capability inventory.negative_stock (tanpa itu 403).
 
-**Teks konfirmasi:** Batalkan transfer stok {id}? Stok akan dikembalikan ke gudang asal.
+**Teks konfirmasi:** Batalkan Transfer Stok {id}. Stok kembali ke gudang asal
 
 **Prasyarat**
 
 - Tahun buku tanggal transfer masih terbuka.
-- User memiliki capability doc.cancel.
+- Pengguna memiliki capability doc.cancel.
 - Barang yang diterima gudang tujuan belum dipakai.
 
 **Error umum**
@@ -1899,7 +1899,7 @@ Aturan wajib:
 - 400 TRANSFER_CANCEL_BATCH_USED: barang dari gudang tujuan sudah dipakai transaksi lain yang memilih batch transfer ini; batalkan transaksi itu dulu
 - 400 TRANSFER_CANCEL_INSUFFICIENT_STOCK: stok gudang tujuan kurang dari qty transfer; batalkan transaksi yang memakai barangnya dulu
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
-- 409 TRANSFER_CANCEL_INCOMPLETE: sebagian gerakan stok transfer ini pernah dibatalkan per baris (data lama); transfer tidak dibalik, koreksi stok gudang lewat Penyesuaian Stok
+- 409 TRANSFER_CANCEL_INCOMPLETE: sebagian mutasi stok transfer ini pernah dibatalkan per baris (data lama); transfer tidak dibalik, koreksi stok gudang lewat Penyesuaian Stok
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 403: tanpa capability doc.cancel, atau allowNegativeStock tanpa inventory.negative_stock
@@ -1908,13 +1908,13 @@ Aturan wajib:
 
 ### stf_create
 
-**Ringkasan:** Membuat dan langsung memposting Transfer Stok antar gudang (tidak ada tahap draft): stok gudang asal berkurang, gudang tujuan bertambah, dua pergerakan TransferOut/TransferIn tercatat. Stok total item tidak berubah dan tidak ada jurnal.
+**Ringkasan:** Membuat dan langsung memposting Transfer Stok antar gudang (tidak ada tahap draft): stok gudang asal berkurang, gudang tujuan bertambah, dua mutasi TransferOut/TransferIn tercatat. Stok total item tidak berubah dan tidak ada jurnal.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `POST /api/stock-transfers` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -1925,7 +1925,7 @@ Aturan wajib:
 | `toWarehouseId` | body | `uuid` | ya | UUID gudang tujuan (aktif, harus beda dari asal). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `nomorMobil` | body | `string` | tidak | Plat kendaraan (untuk cetak SJG). |
-| `driverName` | body | `string` | tidak | Nama supir. |
+| `driverName` | body | `string` | tidak | Nama sopir. |
 | `recipientName` | body | `string` | tidak | Nama penerima. |
 | `items` | body | `array<object>` | ya | Baris: [{itemId, quantity, description?, sourceMovementId?(batch)}]. |
 | `items[].itemId` | body | `uuid` | ya |  |
@@ -1959,15 +1959,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Transfer stok dari gudang 00000000-0000-0000-0000-000000000000 ke 00000000-0000-0000-0000-000000000000 tanggal 2026-01-31? Stok akan langsung berpindah."
+  "confirm": "Transfer stok dari 00000000-0000-0000-0000-000000000000 ke 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026. Stok langsung berpindah"
 }
 ```
 
 **Isi hasil:** 201 transfer (status Submitted) dengan nomor transfer dan item.
 
-**Efek pembukuan/stok:** Stok: -qty di gudang asal, +qty di gudang tujuan (SM TransferOut/TransferIn berpasangan, biaya satuan = WAC item atau biaya batch terpilih). Tidak ada jurnal GL (akun persediaan sama, net nol); WAC tidak berubah.
+**Efek pembukuan/stok:** Stok: -qty di gudang asal, +qty di gudang tujuan (SM TransferOut/TransferIn berpasangan, biaya satuan = WAC item atau biaya batch terpilih). Tidak ada jurnal buku besar (akun persediaan sama, net nol); HPP rata-rata tidak berubah.
 
-**Teks konfirmasi:** Transfer stok dari gudang {fromWarehouseId} ke {toWarehouseId} tanggal {date}? Stok akan langsung berpindah.
+**Teks konfirmasi:** Transfer stok[ dari {fromWarehouseId}][ ke {toWarehouseId}][ tanggal {date}]. Stok langsung berpindah
 
 **Prasyarat**
 
@@ -1986,12 +1986,12 @@ Aturan wajib:
 
 ### stf_get
 
-**Ringkasan:** Detail satu Transfer Stok: gudang asal/tujuan, item beserta kuantitas dan biaya, data pengiriman (nomor mobil, supir, penerima), status, waktu cetak.
+**Ringkasan:** Detail satu Transfer Stok: gudang asal/tujuan, item beserta kuantitas dan biaya, data pengiriman (nomor mobil, sopir, penerima), status, waktu cetak.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `view`)
 - **Handler:** `GET /api/stock-transfers/:id` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2030,12 +2030,12 @@ Aturan wajib:
 
 ### stf_list
 
-**Ringkasan:** Daftar Transfer Stok antar gudang (Surat Jalan Antar Gudang) dengan gudang asal/tujuan, item, dan pembuat. Filter status, gudang (asal atau tujuan), rentang tanggal, pencarian (nomor, catatan, kendaraan, supir, penerima, nama gudang).
+**Ringkasan:** Daftar Transfer Stok antar gudang (Surat Jalan Antar Gudang) dengan gudang asal/tujuan, item, dan pembuat. Filter status, gudang (asal atau tujuan), rentang tanggal, pencarian (nomor, catatan, kendaraan, sopir, penerima, nama gudang).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `view`)
 - **Handler:** `GET /api/stock-transfers` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2045,10 +2045,10 @@ Aturan wajib:
 | `warehouseId` | query | `uuid` | tidak | UUID gudang (asal ATAU tujuan). |
 | `startDate` | query | `date` | tidak | Awal rentang (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Akhir rentang (YYYY-MM-DD). |
-| `search` | query | `string` | tidak | Cari nomor/catatan/kendaraan/supir/penerima/gudang. |
+| `search` | query | `string` | tidak | Cari nomor/catatan/kendaraan/sopir/penerima/gudang. |
 | `sort` | query | `string` | tidak | date\|transferNumber; awali '-' untuk menurun. |
 | `page` | query | `number` | tidak | Halaman. |
-| `limit` | query | `number` | tidak | Baris per halaman (default 50, maks 200). |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 50, maks 200). |
 
 **Contoh pemanggilan**
 
@@ -2084,7 +2084,7 @@ Aturan wajib:
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `POST /api/stock-transfers/:id/mark-printed` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2110,25 +2110,25 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tandai transfer <id> sudah dicetak?"
+  "confirm": "Tandai Transfer Stok <id> sudah dicetak"
 }
 ```
 
 **Isi hasil:** Transfer dengan printedAt terisi.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Tandai transfer {id} sudah dicetak?
+**Teks konfirmasi:** Tandai Transfer Stok {id} sudah dicetak
 
 ### stf_update
 
-**Ringkasan:** Mengubah data header pengiriman transfer (catatan, nomor mobil, supir, penerima) pada transfer berstatus Submitted. Tidak mengubah item/kuantitas dan tidak berefek ke stok.
+**Ringkasan:** Mengubah data header pengiriman transfer (catatan, nomor mobil, sopir, penerima) pada transfer berstatus Submitted. Tidak mengubah item/kuantitas dan tidak berefek ke stok.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_transfer` / `edit`)
 - **Handler:** `PATCH /api/stock-transfers/:id` (src/routes/stockTransfers.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2137,7 +2137,7 @@ Aturan wajib:
 | `id` | path | `string` | ya | UUID transfer. |
 | `notes` | body | `string` | tidak | Catatan. |
 | `nomorMobil` | body | `string` | tidak | Plat kendaraan. |
-| `driverName` | body | `string` | tidak | Nama supir. |
+| `driverName` | body | `string` | tidak | Nama sopir. |
 | `recipientName` | body | `string` | tidak | Nama penerima. |
 
 **Contoh pemanggilan**
@@ -2158,15 +2158,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah data pengiriman transfer <id>?"
+  "confirm": "Ubah data pengiriman Transfer Stok <id>"
 }
 ```
 
 **Isi hasil:** Transfer setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya metadata cetak).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya metadata cetak).
 
-**Teks konfirmasi:** Ubah data pengiriman transfer {id}?
+**Teks konfirmasi:** Ubah data pengiriman Transfer Stok {id}
 
 **Prasyarat**
 
@@ -2174,18 +2174,18 @@ Aturan wajib:
 
 **Error umum**
 
-- 400: hanya transfer Submitted yang bisa diedit
+- 400: hanya transfer Submitted yang bisa diubah
 - 404: transfer tidak ditemukan
 
 ### wh_create
 
-**Ringkasan:** Membuat gudang baru (kode otomatis huruf besar, nama, lokasi). Bila isDefault=true, gudang default lama dilepas.
+**Ringkasan:** Membuat gudang baru (kode otomatis huruf besar, nama, lokasi). Bila isDefault=true, gudang bawaan lama dilepas.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`)
 - **Handler:** `POST /api/warehouses` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2196,7 +2196,7 @@ Aturan wajib:
 | `location` | body | `string` | tidak |  |
 | `description` | body | `string` | tidak | Keterangan. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
-| `isDefault` | body | `boolean` | tidak | true = jadikan gudang default (menggantikan default lama). |
+| `isDefault` | body | `boolean` | tidak | true = jadikan gudang bawaan (menggantikan bawaan lama). |
 | `sortOrder` | body | `number` | tidak | Urutan tampil. |
 
 **Contoh pemanggilan**
@@ -2218,15 +2218,15 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat gudang <code> - <name>?"
+  "confirm": "Buat gudang baru <code>"
 }
 ```
 
 **Isi hasil:** Gudang yang dibuat (201).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (hanya master).
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok (hanya master).
 
-**Teks konfirmasi:** Buat gudang {code} - {name}?
+**Teks konfirmasi:** Buat gudang baru[ {code}]
 
 **Error umum**
 
@@ -2236,13 +2236,13 @@ Aturan wajib:
 
 ### wh_delete
 
-**Ringkasan:** Menghapus permanen gudang. Ditolak bila gudang default, masih punya saldo stok, atau punya riwayat pergerakan/transfer (nonaktifkan saja). Butuh capability doc.cancel.
+**Ringkasan:** Menghapus permanen gudang. Ditolak bila gudang bawaan, masih punya saldo stok, atau punya riwayat mutasi/transfer (nonaktifkan saja). Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`, capability `doc.cancel`)
 - **Handler:** `DELETE /api/warehouses/:id` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2268,7 +2268,7 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "HAPUS permanen gudang <id>?"
+  "confirm": "Hapus permanen gudang <id>"
 }
 ```
 
@@ -2276,16 +2276,16 @@ Aturan wajib:
 
 **Efek pembukuan/stok:** Tidak ada jurnal; hard delete gudang + baris saldo stok nol.
 
-**Teks konfirmasi:** HAPUS permanen gudang {id}?
+**Teks konfirmasi:** Hapus permanen gudang {id}
 
 **Prasyarat**
 
-- User memiliki capability doc.cancel.
-- Gudang bukan default, tanpa saldo, tanpa riwayat.
+- Pengguna memiliki capability doc.cancel.
+- Gudang bukan bawaan, tanpa saldo, tanpa riwayat.
 
 **Error umum**
 
-- 400: gudang default tidak bisa dihapus
+- 400: gudang bawaan tidak bisa dihapus
 - 400: masih punya saldo / riwayat transaksi
 - 404: gudang tidak ditemukan
 - 403: tanpa capability doc.cancel
@@ -2296,9 +2296,9 @@ Aturan wajib:
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses/:id` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2335,13 +2335,13 @@ Aturan wajib:
 
 ### wh_list
 
-**Ringkasan:** Daftar gudang (kode, nama, lokasi, default, aktif, urutan) dengan jumlah item bersaldo dan total kuantitas stok per gudang.
+**Ringkasan:** Daftar gudang (kode, nama, lokasi, bawaan, aktif, urutan) dengan jumlah item bersaldo dan total kuantitas stok per gudang.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
-- **Catatan akses:** GET data referensi terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
+- **Catatan akses:** GET data referensi terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2376,19 +2376,19 @@ Aturan wajib:
 
 ### wh_stock_snapshot
 
-**Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.
+**Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat mutasi stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `warehouse` / `view`)
-- **Catatan akses:** GET terbuka untuk semua user login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
+- **Catatan akses:** GET terbuka untuk semua pengguna login. Lewat AIRA butuh izin lihat modul warehouse: isinya data kerja modul gudang, termasuk stok.
 - **Handler:** `GET /api/warehouses/stock-snapshot` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | query | `date` | tidak | Tanggal snapshot (YYYY-MM-DD). Default hari ini. |
+| `date` | query | `date` | tidak | Tanggal snapshot (YYYY-MM-DD). Bawaan hari ini. |
 | `warehouseIds` | query | `string` | tidak | Opsional: daftar UUID gudang dipisah koma. |
 
 **Contoh pemanggilan**
@@ -2423,13 +2423,13 @@ Aturan wajib:
 
 ### wh_update
 
-**Ringkasan:** Mengubah data gudang (kode, nama, lokasi, deskripsi, aktif, default, urutan). Menjadikan default akan melepas default lama. Menonaktifkan gudang ditolak bila masih ada stok (termasuk negatif) di gudang itu (WAREHOUSE_HAS_STOCK) atau bila gudang itu default (WAREHOUSE_IS_DEFAULT). Gudang default tidak bisa dilepas lewat isDefault=false; jadikan gudang lain default (WAREHOUSE_IS_DEFAULT). Gudang default harus aktif: menjadikan gudang nonaktif sebagai default juga ditolak (WAREHOUSE_IS_DEFAULT). Bila gudang sedang dipakai transaksi stok, hasilnya WAREHOUSE_BUSY; coba lagi.
+**Ringkasan:** Mengubah data gudang (kode, nama, lokasi, deskripsi, aktif, bawaan, urutan). Menjadikan bawaan akan melepas bawaan lama. Menonaktifkan gudang ditolak bila masih ada stok (termasuk negatif) di gudang itu (WAREHOUSE_HAS_STOCK) atau bila gudang itu bawaan (WAREHOUSE_IS_DEFAULT). Gudang bawaan tidak bisa dilepas lewat isDefault=false; jadikan gudang lain bawaan (WAREHOUSE_IS_DEFAULT). Gudang bawaan harus aktif: menjadikan gudang nonaktif sebagai bawaan juga ditolak (WAREHOUSE_IS_DEFAULT). Bila gudang sedang dipakai transaksi stok, hasilnya WAREHOUSE_BUSY; coba lagi.
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `warehouse` / `edit`)
 - **Handler:** `PUT /api/warehouses/:id` (src/routes/warehouses.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
 **Parameter**
 
@@ -2440,7 +2440,7 @@ Aturan wajib:
 | `name` | body | `string` | tidak | Nama. |
 | `location` | body | `string` | tidak |  |
 | `description` | body | `string` | tidak | Keterangan. |
-| `isActive` | body | `boolean` | tidak | false = nonaktifkan (disarankan ketimbang menghapus gudang berriwayat); ditolak bila gudang masih bersaldo atau default. |
+| `isActive` | body | `boolean` | tidak | false = nonaktifkan (disarankan ketimbang menghapus gudang berriwayat); ditolak bila gudang masih bersaldo atau bawaan. |
 | `isDefault` | body | `boolean` | tidak |  |
 | `sortOrder` | body | `number` | tidak |  |
 
@@ -2464,20 +2464,20 @@ Aturan wajib:
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah gudang <id>?"
+  "confirm": "Ubah gudang <id>"
 }
 ```
 
 **Isi hasil:** Gudang setelah diperbarui.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok.
 
-**Teks konfirmasi:** Ubah gudang {id}?
+**Teks konfirmasi:** Ubah gudang {id}
 
 **Error umum**
 
 - 400: gudang tidak ditemukan
 - 400: WAREHOUSE_HAS_STOCK: gudang masih punya stok
-- 400: WAREHOUSE_IS_DEFAULT: gudang default tidak bisa dinonaktifkan atau dilepas dari status default
+- 400: WAREHOUSE_IS_DEFAULT: gudang bawaan tidak bisa dinonaktifkan atau dilepas dari status bawaan
 - 400: WAREHOUSE_BUSY: gudang sedang dipakai transaksi stok, coba lagi
 

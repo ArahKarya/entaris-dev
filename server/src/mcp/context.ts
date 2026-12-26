@@ -47,9 +47,9 @@ type LoadedUser = ContextError | { ok: true; user: NonNullable<Awaited<ReturnTyp
 
 async function loadAiraUser(userId: string): Promise<LoadedUser> {
   const user = await findUser(userId);
-  if (!user) return fail(403, 'actor_unknown', 'User aktor tidak dikenal di Entaris.');
-  if (!user.isActive) return fail(403, 'actor_inactive', 'User aktor tidak aktif.');
-  if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'User belum diberi Akses AIRA (Manajemen Pengguna).');
+  if (!user) return fail(403, 'actor_unknown', 'Pengguna aktor tidak dikenal di Entaris.');
+  if (!user.isActive) return fail(403, 'actor_inactive', 'Pengguna aktor tidak aktif.');
+  if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'Pengguna belum diberi Akses AIRA (Manajemen Pengguna).');
   return { ok: true, user };
 }
 
@@ -111,7 +111,7 @@ export async function resolveActor(
     if (!u.ok) return u;
     return { ok: true, actor: { ...u.person, channel: 'cli', groupFloor: false, viaAssertion: false } };
   }
-  if (needsActor) return fail(401, 'actor_required', 'Actor assertion (X-Entaris-Actor + X-Entaris-Actor-Sig) wajib; token ini tidak punya aktor default.');
+  if (needsActor) return fail(401, 'actor_required', 'Actor assertion (X-Entaris-Actor + X-Entaris-Actor-Sig) wajib; token ini tidak punya aktor bawaan.');
   return { ok: true, actor: null };
 }
 

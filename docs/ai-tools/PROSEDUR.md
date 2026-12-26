@@ -1,19 +1,19 @@
 # Prosedur per pekerjaan
 
-> Dibangkitkan otomatis dari `docs/ai-tools/_guides/prosedur/` oleh `npm run ai-tools:docs`; edit sumbernya. Agen membacanya lewat `dokumen_tool` dengan argumen `prosedur`.
+> Dibangkitkan otomatis dari `docs/ai-tools/_guides/prosedur/` oleh `npm run ai-tools:docs`; ubah sumbernya. Agen membacanya lewat `dokumen_tool` dengan argumen `prosedur`.
 
 | Prosedur | Kapan dipakai | Toolset |
 |---|---|---|
 | [beli-barang](#beli-barang) | Barang persediaan dibeli dari Supplier, diterima di gudang, ditagih, lalu dibayar. Tanpa PO: mulai dari langkah 3 dan kosongkan `purchaseOrderId`. | master-data, persediaan, pembelian, kas-bank, akuntansi, sistem |
 | [jual-barang](#jual-barang) | Customer memesan barang, barang dikirim, ditagih, lalu dibayar. Tanpa pesanan: mulai dari langkah 4 dengan `do_create`. | penjualan, master-data, persediaan, kas-bank, akuntansi |
 | [retur-dan-koreksi](#retur-dan-koreksi) | Barang dikembalikan sesudah diterima atau ditagih, atau Supplier mengoreksi harga Invoice yang sudah tercatat. | penjualan, pembelian |
-| [produksi](#produksi) | Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draf dulu, lalu diposting. | persediaan, produksi |
+| [produksi](#produksi) | Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draft dulu, lalu diposting. | persediaan, produksi |
 | [opname](#opname) | Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang antar gudang. | persediaan |
-| [buku-kas](#buku-kas) | Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draf, ditinjau orang, lalu diposting menjadi jurnal. | kas-bank, sistem, akuntansi |
+| [buku-kas](#buku-kas) | Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draft, ditinjau orang, lalu diposting menjadi jurnal. | kas-bank, sistem, akuntansi |
 | [pengajuan-dana](#pengajuan-dana) | Karyawan meminta penggantian belanja, atau meminta perusahaan membayar tagihan. Untuk uang muka karyawan pakai prosedur kasbon. | pengajuan-pembayaran, pembelian, sistem, kas-bank |
 | [kasbon](#kasbon) | Karyawan menerima uang dulu, membelanjakannya, lalu mempertanggungjawabkannya. Kasbon yang tertulis di buku kas mengikuti langkah 7. | pengajuan-pembayaran, sistem, kas-bank, akuntansi |
 | [rekonsiliasi](#rekonsiliasi) | Mencocokkan rekening koran dengan catatan kas atau bank di Entaris sampai selisihnya nol. Rekonsiliasi tidak membuat jurnal. | akuntansi, kas-bank |
-| [akhir-bulan](#akhir-bulan) | Membereskan satu bulan sebelum dikunci: draf, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi. | akuntansi, kas-bank, laporan, penjualan, sistem |
+| [akhir-bulan](#akhir-bulan) | Membereskan satu bulan sebelum dikunci: draft, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi. | akuntansi, kas-bank, laporan, penjualan, sistem |
 
 <a id="beli-barang"></a>
 
@@ -38,7 +38,7 @@ Barang persediaan dibeli dari Supplier, diterima di gudang, ditagih, lalu dibaya
 
 **Cara lanjut**
 
-- Belum tahu sampai mana: `po_get` memuat STT-nya, `gr_pending` (`partyId`) baris STT yang belum ditagih, `pi_get` sisa hutangnya.
+- Belum tahu sampai mana: `po_get` memuat STT-nya, `gr_pending` (`partyId`) baris STT yang belum ditagih, `pi_get` sisa utangnya.
 - Harga di atas PO: `pi_create` minta `matchOverrideReason`, atau catatan penyetujunya. Tanyakan alasannya kepada pengguna.
 
 **Membatalkan**
@@ -136,7 +136,7 @@ Barang dikembalikan sesudah diterima atau ditagih, atau Supplier mengoreksi harg
 
 ## Mencatat produksi
 
-Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draf dulu, lalu diposting.
+Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai draft dulu, lalu diposting.
 
 **Urutan**
 
@@ -150,16 +150,16 @@ Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai 
 **Persetujuan**
 
 - `prod_draft_post` dan `prod_run_update`: masing-masing satu persetujuan dokumen untuk peran tanpa `approval.bypass`, di level Standar dan Langsung. Peran dengan bypass: satu persetujuan di level Standar, tidak ada di level Langsung.
-- Draf berjalan tanpa persetujuan.
+- Draft berjalan tanpa persetujuan.
 
 **Cara lanjut**
 
-- `prod_draft_list` memuat draf yang belum diposting. Posting gagal: draf tetap ada dan `lastError` menyebut sebabnya; perbaiki, lalu posting lagi.
+- `prod_draft_list` memuat draft yang belum diposting. Posting gagal: draft tetap ada dan `lastError` menyebut sebabnya; perbaiki, lalu posting lagi.
 - Mengubah produksi yang sudah diposting: `prod_run_update` dengan daftar baris lengkap, bukan selisihnya.
 
 **Membatalkan**
 
-Draf: `prod_draft_delete`. Sudah diposting: `prod_run_cancel` (butuh `doc.cancel`); ditolak bila hasilnya sudah terpakai dan stoknya tidak cukup untuk dibalik.
+Draft: `prod_draft_delete`. Sudah diposting: `prod_run_cancel` (butuh `doc.cancel`); ditolak bila hasilnya sudah terpakai dan stoknya tidak cukup untuk dibalik.
 
 **Berlaku untuk setiap langkah**
 
@@ -187,18 +187,18 @@ Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang anta
 
 **Persetujuan**
 
-- Level Standar: `opn_create`, `opn_draft_post`, dan `stf_create`, masing-masing satu persetujuan. Mengisi draf berjalan langsung.
+- Level Standar: `opn_create`, `opn_draft_post`, dan `stf_create`, masing-masing satu persetujuan. Mengisi draft berjalan langsung.
 - Level Langsung: tidak ada.
 
 **Cara lanjut**
 
 - `OPNAME_STOCK_CHANGED`: stok berubah sejak dibaca, juga bila itu terjadi selagi permintaannya menunggu. Pesannya menyebut barangnya. Ulangi dari langkah 2, pastikan barang itu dihitung ulang, lalu kirim dengan `menggantikan` bila permintaan lama masih menunggu.
-- Hitungan yang belum selesai disimpan sebagai draf: `opn_draft_list` dulu (gudang itu mungkin sudah punya), lalu `opn_draft_create` atau `opn_draft_update`. Sesudah semuanya dihitung, baca `opn_draft_get` dan posting `versi` itu dengan `opn_draft_post`, bukan `opn_create`. Baris yang stoknya bergerak ditanyakan dulu: `opn_draft_recheck` bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang.
+- Hitungan yang belum selesai disimpan sebagai draft: `opn_draft_list` dulu (gudang itu mungkin sudah punya), lalu `opn_draft_create` atau `opn_draft_update`. Sesudah semuanya dihitung, baca `opn_draft_get` dan posting `versi` itu dengan `opn_draft_post`, bukan `opn_create`. Baris yang stoknya bergerak ditanyakan dulu: `opn_draft_recheck` bila hitungannya masih benar, `opn_draft_update` bila dihitung ulang.
 - Jangan mengubah `expectedSystemStock` hanya supaya lolos.
 
 **Membatalkan**
 
-`opn_cancel` atau `stf_cancel` (butuh `doc.cancel`). Draf yang tidak dipakai: `opn_draft_discard`. Hitungan salah: batalkan, lalu buat opname baru.
+`opn_cancel` atau `stf_cancel` (butuh `doc.cancel`). Draft yang tidak dipakai: `opn_draft_discard`. Hitungan salah: batalkan, lalu buat opname baru.
 
 **Berlaku untuk setiap langkah**
 
@@ -214,7 +214,7 @@ Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang anta
 
 ## Buku kas dari foto nota
 
-Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draf, ditinjau orang, lalu diposting menjadi jurnal.
+Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimpan sebagai draft, ditinjau orang, lalu diposting menjadi jurnal.
 
 **Urutan**
 
@@ -227,18 +227,18 @@ Pengguna mengirim foto nota atau halaman buku kas untuk dicatat. Barisnya disimp
 
 **Persetujuan**
 
-- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draf. `kas_draft_konfirmasi_duplikat` juga menunggu satu persetujuan per baris; ajukan postingnya sesudah itu disetujui.
-- Level Langsung: tidak ada, jadi jangan memposting sebelum pengguna meninjau drafnya.
-- Draf yang diubah selagi permintaannya menunggu membuat persetujuannya ditolak (`REQUEST_CONTENT_CHANGED`): ajukan lagi.
+- Level Standar: `kas_draft_posting`, satu persetujuan untuk seluruh draft. `kas_draft_konfirmasi_duplikat` juga menunggu satu persetujuan per baris; ajukan postingnya sesudah itu disetujui.
+- Level Langsung: tidak ada, jadi jangan memposting sebelum pengguna meninjau draftnya.
+- Draft yang diubah selagi permintaannya menunggu membuat persetujuannya ditolak (`REQUEST_CONTENT_CHANGED`): ajukan lagi.
 
 **Cara lanjut**
 
-- `kas_draft_list` memuat draf yang belum selesai. `CASH_BOOK_LEDGER_DUPLICATE`: transaksinya mungkin sudah tercatat; tanyakan, lalu lewati barisnya (`skip`) atau tegaskan dengan `kas_draft_konfirmasi_duplikat`.
-- `partial` true memposting baris yang benar dan membiarkan sisanya di draf.
+- `kas_draft_list` memuat draft yang belum selesai. `CASH_BOOK_LEDGER_DUPLICATE`: transaksinya mungkin sudah tercatat; tanyakan, lalu lewati barisnya (`skip`) atau tegaskan dengan `kas_draft_konfirmasi_duplikat`.
+- `partial` true memposting baris yang benar dan membiarkan sisanya di draft.
 
 **Membatalkan**
 
-Belum diposting: `kas_draft_buang`; fotonya tetap tersimpan di draf itu. Sudah diposting: `je_cancel` atas jurnal barisnya (butuh `doc.cancel`).
+Belum diposting: `kas_draft_buang`; fotonya tetap tersimpan di draft itu. Sudah diposting: `je_cancel` atas jurnal barisnya (butuh `doc.cancel`).
 
 **Berlaku untuk setiap langkah**
 
@@ -252,7 +252,7 @@ Belum diposting: `kas_draft_buang`; fotonya tetap tersimpan di draf itu. Sudah d
 
 <a id="pengajuan-dana"></a>
 
-## Pengajuan dana: reimburse dan tagihan Supplier
+## Pengajuan Pembayaran: reimburse dan tagihan Supplier
 
 Karyawan meminta penggantian belanja, atau meminta perusahaan membayar tagihan. Untuk uang muka karyawan pakai prosedur kasbon.
 
@@ -377,12 +377,12 @@ Selama Draft: `recon_unmatch` atau `recon_delete`. Sesudah selesai tidak ada pem
 
 ## Akhir bulan
 
-Membereskan satu bulan sebelum dikunci: draf, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi.
+Membereskan satu bulan sebelum dikunci: draft, penyusutan, transaksi berulang, tagihan yang tertinggal, dan rekonsiliasi.
 
 **Urutan**
 
 1. `fy_month_check` dengan `month` (YYYY-MM). Kerjakan butir `block` dulu, lalu bahas butir `warn` dengan pengguna. Butir yang lebih banyak dari yang tampil: panggil lagi dengan `check`. Tool ini butuh hak `doc.cancel` dan izin lihat Jurnal (bawaannya Admin dan Akuntan). Tanpa itu: kerjakan langkah 2 sampai 5 dan minta pemegang haknya menjalankan ceknya.
-2. Draf bulan itu: posting atau buang menurut prosedurnya masing-masing.
+2. Draft bulan itu: posting atau buang menurut prosedurnya masing-masing.
 3. Penyusutan: `fa_depreciate_bulk` dengan `month` dan `dryRun` true dulu; itu hanya menghitung. Tunjukkan `totalAmount`, asetnya (`items`), dan `skippedItems` beserta alasannya. Sesudah pengguna setuju: panggil lagi tanpa `dryRun` untuk memposting.
 4. Transaksi berulang: `rec_list` menunjukkan yang `overdueCount`-nya lebih dari 0. `rec_execute` memposting satu jatuh tempo satu template; tanyakan dulu yang mana.
 5. STT dan Surat Jalan yang belum ditagih: prosedur beli-barang langkah 4 dan jual-barang langkah 5. Kas dan bank: prosedur rekonsiliasi.

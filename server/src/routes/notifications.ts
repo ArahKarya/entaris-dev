@@ -2,6 +2,8 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requirePerm } from '../middleware/auth';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { inReaderLanguage } from '../services/notificationText';
 import { logger } from '../lib/logger';
 import { runNotificationChecks } from '../services/notificationService';
 import { firstString, parseListPaging } from '../utils/listQuery';
@@ -66,7 +68,7 @@ router.get('/', async (req: AuthRequest, res) => {
         prisma.notification.count({ where }),
         prisma.notification.count({ where: { userId, isRead: false } }),
       ]);
-      return res.json({ data: rowsFor(req, notifications, type), total, page, limit, unreadCount });
+      return res.json({ data: await inReaderLanguage(rowsFor(req, notifications, type), requestLanguage(req)), total, page, limit, unreadCount });
     } catch (error) {
       logger.error({ error }, 'GET /notifications (list) error');
       return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });
@@ -85,7 +87,7 @@ router.get('/', async (req: AuthRequest, res) => {
         where: { userId, isRead: false },
       }),
     ]);
-    return res.json({ data: rowsFor(req, notifications), unreadCount });
+    return res.json({ data: await inReaderLanguage(rowsFor(req, notifications), requestLanguage(req)), unreadCount });
   } catch (error) {
     logger.error({ error }, 'GET /notifications error');
     return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });

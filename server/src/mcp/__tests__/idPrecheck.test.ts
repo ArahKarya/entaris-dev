@@ -71,7 +71,7 @@ beforeEach(() => {
   m.hasCap.mockResolvedValue(true);
   m.callHandler.mockResolvedValue({ status: 200, ok: true, body: { kind: 'json', data: { ok: 1 } } });
   m.claimIdempotency.mockResolvedValue({ kind: 'claimed', id: 'c1' });
-  m.queueToolCall.mockResolvedValue({ approvalId: 'apr-1', confirm: 'Catat pembayaran. Setujui?' });
+  m.queueToolCall.mockResolvedValue({ approvalId: 'apr-1', confirm: 'Catat pembayaran.' });
 });
 
 describe('pra-cek ID: bentuk (lapis 1)', () => {

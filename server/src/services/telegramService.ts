@@ -6,6 +6,7 @@
 
 import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { sameWords, wordsFor, type Words } from './notificationText';
 import { logger } from '../lib/logger';
 import { canDecideApprovals } from './approvalAuthority';
 import { approvalsLink } from './approvalGate';
@@ -140,15 +141,15 @@ const APPROVE_ANYWAY = 'approve2';
 const DECISIONS: ReadonlySet<string> = new Set(['approve', APPROVE_ANYWAY, 'reject', 'revise']);
 
 /** Inline keyboard for approval_pending DMs to users with capability approval.decide. */
-function approvalKeyboard(requestId: string, warned = false): unknown {
+function approvalKeyboard(requestId: string, warned = false, say: Words = sameWords): unknown {
   const approve = warned ? { text: '✅ Tetap setujui', action: APPROVE_ANYWAY } : { text: '✅ Setuju', action: 'approve' };
   return {
     inline_keyboard: [
       [
-        { text: approve.text, callback_data: `apv:${approve.action}:${requestId}` },
-        { text: '❌ Tolak', callback_data: `apv:reject:${requestId}` },
+        { text: say(approve.text), callback_data: `apv:${approve.action}:${requestId}` },
+        { text: say('❌ Tolak'), callback_data: `apv:reject:${requestId}` },
       ],
-      [{ text: '✍️ Minta Revisi', callback_data: `apv:revise:${requestId}` }],
+      [{ text: say('✍️ Minta Revisi'), callback_data: `apv:revise:${requestId}` }],
     ],
   };
 }
@@ -160,8 +161,8 @@ export type RunAction = typeof RUN | typeof RUN_ANYWAY;
 const isRunAction = (action: string): action is RunAction => action === RUN || action === RUN_ANYWAY;
 
 /** The button of a request its requester runs (handled in telegramRunButton.ts). */
-export function runKeyboard(requestId: string, warned = false): unknown {
-  return { inline_keyboard: [[{ text: warned ? '▶️ Tetap jalankan' : '▶️ Jalankan', callback_data: `apv:${warned ? RUN_ANYWAY : RUN}:${requestId}` }]] };
+export function runKeyboard(requestId: string, warned = false, say: Words = sameWords): unknown {
+  return { inline_keyboard: [[{ text: say(warned ? '▶️ Tetap jalankan' : '▶️ Jalankan'), callback_data: `apv:${warned ? RUN_ANYWAY : RUN}:${requestId}` }]] };
 }
 
 /**
@@ -198,6 +199,8 @@ export async function pushTelegramToUser(input: {
   withApprovalButtons?: boolean;
   // The request this person runs themselves: the message carries Jalankan.
   runRequestId?: string;
+  /** Puts the buttons in the language of the message. */
+  say?: Words;
 }): Promise<void> {
   try {
     const cfg = await getConfig();
@@ -206,8 +209,8 @@ export async function pushTelegramToUser(input: {
     const text = `<b>${escapeHtml(input.title)}</b>\n${escapeHtml(input.message)}`;
     const replyMarkup =
       input.type === 'approval_pending' && input.requestId && input.withApprovalButtons
-        ? approvalKeyboard(input.requestId)
-        : input.runRequestId ? runKeyboard(input.runRequestId) : undefined;
+        ? approvalKeyboard(input.requestId, false, input.say)
+        : input.runRequestId ? runKeyboard(input.runRequestId, false, input.say) : undefined;
     const result = await sendTelegramRaw(cfg.botToken, input.chatId, text, replyMarkup);
     if (!result.ok) {
       logger.warn({ type: input.type, error: result.error }, 'pushTelegramToUser gagal (diabaikan)');
@@ -305,10 +308,11 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
           select: { id: true, role: true, isActive: true, fullName: true },
         })
       : null;
+    const say = user ? await wordsFor({ id: user.id }) : sameWords;
     // Requires an active user with the approvals module edit right and approval.decide, like the web
     // routes (E7-R2). Who may decide this request is checked again by decideApproval (assertCanDecide).
     if (!user || !user.isActive || !(await canDecideApprovals(user.role))) {
-      void answerCallbackQuery(botToken, cbId, 'Anda tidak berwenang menyetujui pengajuan.');
+      void answerCallbackQuery(botToken, cbId, say('Anda tidak berwenang menyetujui pengajuan.'));
       return;
     }
 
@@ -322,26 +326,26 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
         update: { requestId, actorUserId: user.id, createdAt: new Date() },
         create: { chatId: String(chatId), requestId, actorUserId: user.id },
       });
-      void answerCallbackQuery(botToken, cbId, 'Balas dengan alasan revisi.');
+      void answerCallbackQuery(botToken, cbId, say('Balas dengan alasan revisi.'));
       void sendTelegramRaw(
         botToken,
         String(chatId),
-        closes
+        say(closes
           ? '✍️ <b>Minta Revisi</b>\nJenis ini tidak bisa diajukan ulang: balasan Anda membuat pengajuan ini ditutup sebagai Ditolak, dan pengaju membuat yang baru. Balas pesan ini dengan alasan untuk pengaju.'
-          : '✍️ <b>Minta Revisi</b>\nBalas pesan ini dengan alasan revisi untuk pengaju.',
-        { force_reply: true, input_field_placeholder: 'Alasan revisi…' },
+          : '✍️ <b>Minta Revisi</b>\nBalas pesan ini dengan alasan revisi untuk pengaju.'),
+        { force_reply: true, input_field_placeholder: say('Alasan revisi…') },
       );
       return;
     }
 
     // The message was sent when the request was made, so the approver reads what changed since before deciding.
-    const unseen = action === 'approve' && !approveAnyway && chatId != null && messageId != null ? await warningsToShowFirst(requestId) : [];
+    const unseen = action === 'approve' && !approveAnyway && chatId != null && messageId != null ? (await warningsToShowFirst(requestId)).map(say) : [];
     if (unseen.length > 0) {
-      void answerCallbackQuery(botToken, cbId, 'Belum disetujui. Baca peringatannya dulu.');
+      void answerCallbackQuery(botToken, cbId, say('Belum disetujui. Baca peringatannya dulu.'));
       void editMessageText(
         botToken, chatId, messageId,
-        `${escapeHtml(baseText)}\n${warningLines(unseen)}\nPeriksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.`,
-        approvalKeyboard(requestId, true),
+        `${escapeHtml(baseText)}\n${warningLines(unseen)}\n${say('Periksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.')}`,
+        approvalKeyboard(requestId, true, say),
       );
       return;
     }
@@ -351,9 +355,9 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
     const result = await decideApproval({ requestId, action, actorUserId: user.id });
 
     if (!result.ok) {
-      void answerCallbackQuery(botToken, cbId, result.error || 'Gagal memproses.');
+      void answerCallbackQuery(botToken, cbId, say(result.error || 'Gagal memproses.'));
       if (chatId != null && messageId != null) {
-        const failure = approvalFailureHtml(result.error || 'Gagal memproses.', result.code, requestId);
+        const failure = approvalFailureHtml(result.error || 'Gagal memproses.', result.code, requestId, say);
         void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${failure}`);
       }
       return;
@@ -361,10 +365,14 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
 
     const statusLine =
       result.status === 'Approved'
-        ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}${result.forwardedTo ? ', diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui' : ''}`
-        : `❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`;
-    const warnings = warningLines([...(result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)), ...(result.message ? [result.message] : [])]);
-    void answerCallbackQuery(botToken, cbId, result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.');
+        ? [
+            say(`✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}`),
+            result.docNumber ? say(`, dokumen ${escapeHtml(result.docNumber)} dibuat`) : '',
+            result.forwardedTo ? say(', diteruskan ke persetujuan dokumen; belum tercatat sampai pengajuan dokumennya disetujui') : '',
+          ].join('')
+        : say(`❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`);
+    const warnings = warningLines([...(result.originWarnings ?? []).map((o) => say(o.message)).filter((m) => !baseText.includes(m)), ...(result.message ? [say(result.message)] : [])]);
+    void answerCallbackQuery(botToken, cbId, say(result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.'));
     if (chatId != null && messageId != null) {
       void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${statusLine}${warnings}`);
     }
@@ -377,12 +385,13 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
  * Warning line for a failed Telegram decision. A purchase invoice past the soft match rules needs
  * an approval note, which this channel cannot collect: point the approver to the web dialog.
  */
-export function approvalFailureHtml(error: string, code: string | undefined, requestId: string): string {
-  const line = `⚠️ ${escapeHtml(error)}`;
+export function approvalFailureHtml(error: string, code: string | undefined, requestId: string, say: Words = sameWords): string {
+  const line = `⚠️ ${escapeHtml(say(error))}`;
   if (code !== PI_MATCH_APPROVAL_NOTE_REQUIRED) return line;
   const link = approvalsLink(requestId);
-  const where = link ? `<a href="${escapeHtml(link)}">menu Persetujuan</a>` : 'menu Persetujuan';
-  return `${line}\nCatatan tidak bisa diisi lewat Telegram: setujui dari ${where} di web dan tulis alasannya di sana.`;
+  const menu = say('menu Persetujuan');
+  const where = link ? `<a href="${escapeHtml(link)}">${menu}</a>` : menu;
+  return `${line}\n${say(`Catatan tidak bisa diisi lewat Telegram: setujui dari ${where} di web dan tulis alasannya di sana.`)}`;
 }
 
 /**
@@ -393,9 +402,10 @@ async function handleRevisionReply(botToken: string, chatId: string, text: strin
   try {
     const pending = await prisma.telegramPendingRevise.findUnique({ where: { chatId } });
     if (!pending) return; // bukan balasan revisi → abaikan
+    const say = await wordsFor({ id: pending.actorUserId });
     const reason = text.trim();
     if (!reason) {
-      void sendTelegramRaw(botToken, chatId, '⚠️ Alasan revisi tidak boleh kosong. Balas lagi dengan alasannya.', { force_reply: true });
+      void sendTelegramRaw(botToken, chatId, say('⚠️ Alasan revisi tidak boleh kosong. Balas lagi dengan alasannya.'), { force_reply: true });
       return;
     }
     const { decideApproval } = await import('./approvalDecision');
@@ -410,10 +420,10 @@ async function handleRevisionReply(botToken: string, chatId: string, text: strin
       botToken,
       chatId,
       result.ok
-        ? result.newRequestNeeded
+        ? say(result.newRequestNeeded
           ? '✍️ <b>Pengajuan ditutup sebagai Ditolak</b>\nJenis ini tidak bisa diajukan ulang. Pengaju telah diberi tahu alasannya untuk mengajukan yang baru.'
-          : '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.'
-        : `⚠️ ${escapeHtml(result.error || 'Gagal meminta revisi.')}`,
+          : '✍️ <b>Revisi diminta</b>\nPengaju telah diberi tahu untuk memperbaiki pengajuan.')
+        : `⚠️ ${escapeHtml(say(result.error || 'Gagal meminta revisi.'))}`,
     );
   } catch (err) {
     logger.warn({ err }, 'handleRevisionReply error (diabaikan)');
@@ -461,7 +471,7 @@ export async function pollTelegramUpdates(): Promise<void> {
           where: { id: user.id },
           data: { telegramChatId: String(chatId), telegramLinkCode: null },
         });
-        void sendTelegramRaw(cfg.botToken, String(chatId), '✅ <b>Telegram tertaut</b>\nAnda akan menerima notifikasi sistem di sini.');
+        void sendTelegramRaw(cfg.botToken, String(chatId), (await wordsFor({ id: user.id }))('✅ <b>Telegram tertaut</b>\nAnda akan menerima notifikasi sistem di sini.'));
         continue;
       }
 

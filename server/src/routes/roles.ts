@@ -6,6 +6,8 @@ import { prisma } from '../lib/prisma';
 import type { NextFunction, Response } from 'express';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { handleRouteError } from '../utils/errors';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { translateFields } from '../i18n/translateFields';
 import { can, hasCap, invalidatePermissionCache } from '../services/permissionService';
 import { MODULES, MODULE_KEYS, CAPABILITIES, CAPABILITY_KEYS } from '../constants/modules';
 import { logger } from '../lib/logger';
@@ -36,7 +38,7 @@ router.get('/assignable', canListAssignableRoles, async (_req, res) => {
     // canDecide: whether an approval rule may name the role (routes/approvals.ts checks it again).
     res.json(await Promise.all(roles.map(async (role) => ({ ...role, canDecide: await hasCap(role.key, 'approval.decide') }))));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /roles/assignable', 'Gagal mengambil daftar role.');
+    return handleRouteError(res, error, 'GET /roles/assignable', 'Gagal mengambil daftar peran.');
   }
 });
 
@@ -44,8 +46,8 @@ router.get('/assignable', canListAssignableRoles, async (_req, res) => {
 router.use(requireCap('rbac.manage'));
 
 // GET /api/roles/catalog — daftar modul & capability utk membangun UI matriks.
-router.get('/catalog', (_req, res) => {
-  res.json({ modules: MODULES, capabilities: CAPABILITIES });
+router.get('/catalog', (req, res) => {
+  res.json(translateFields({ modules: MODULES, capabilities: CAPABILITIES }, requestLanguage(req), ['label', 'group']));
 });
 
 // GET /api/roles — daftar role + matriks + caps + jumlah user pemakai.
@@ -72,7 +74,7 @@ router.get('/', async (_req, res) => {
     }));
     res.json(data);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /roles', 'Gagal mengambil daftar role.');
+    return handleRouteError(res, error, 'GET /roles', 'Gagal mengambil daftar peran.');
   }
 });
 
@@ -105,12 +107,12 @@ router.post('/', async (req: AuthRequest, res) => {
   try {
     const { name, description } = req.body ?? {};
     if (!name || typeof name !== 'string' || name.trim().length < 2) {
-      return res.status(400).json({ error: 'Nama role minimal 2 karakter.' });
+      return res.status(400).json({ error: 'Nama peran minimal 2 karakter.' });
     }
     const key = (req.body?.key && slugifyKey(req.body.key)) || slugifyKey(name);
-    if (!key) return res.status(400).json({ error: 'Key role tidak valid.' });
+    if (!key) return res.status(400).json({ error: 'Key peran tidak valid.' });
     const existing = await prisma.role.findUnique({ where: { key } });
-    if (existing) return res.status(400).json({ error: `Role dengan key "${key}" sudah ada.` });
+    if (existing) return res.status(400).json({ error: `Peran dengan key "${key}" sudah ada.` });
 
     const role = await prisma.role.create({
       data: {
@@ -128,7 +130,7 @@ router.post('/', async (req: AuthRequest, res) => {
     logger.info({ roleKey: key, by: req.user!.userId }, 'RBAC role created');
     res.status(201).json(role);
   } catch (error) {
-    return handleRouteError(res, error, 'POST /roles', 'Gagal membuat role.');
+    return handleRouteError(res, error, 'POST /roles', 'Gagal membuat peran.');
   }
 });
 
@@ -137,7 +139,7 @@ router.post('/', async (req: AuthRequest, res) => {
 router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const role = await prisma.role.findUnique({ where: { id: req.params.id as string } });
-    if (!role) return res.status(404).json({ error: 'Role tidak ditemukan.' });
+    if (!role) return res.status(404).json({ error: 'Peran tidak ditemukan.' });
 
     const { name, description, isActive } = req.body ?? {};
     const data: any = {};
@@ -166,7 +168,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     logger.info({ roleKey: role.key, by: req.user!.userId }, 'RBAC role updated');
     res.json({ success: true });
   } catch (error) {
-    return handleRouteError(res, error, 'PUT /roles/:id', 'Gagal memperbarui role.');
+    return handleRouteError(res, error, 'PUT /roles/:id', 'Gagal memperbarui peran.');
   }
 });
 
@@ -174,18 +176,18 @@ router.put('/:id', async (req: AuthRequest, res) => {
 router.delete('/:id', async (req: AuthRequest, res) => {
   try {
     const role = await prisma.role.findUnique({ where: { id: req.params.id as string } });
-    if (!role) return res.status(404).json({ error: 'Role tidak ditemukan.' });
-    if (role.isSystem) return res.status(400).json({ error: 'Role bawaan tidak dapat dihapus.' });
+    if (!role) return res.status(404).json({ error: 'Peran tidak ditemukan.' });
+    if (role.isSystem) return res.status(400).json({ error: 'Peran bawaan tidak dapat dihapus.' });
     const inUse = await prisma.user.count({ where: { role: role.key } });
     if (inUse > 0) {
-      return res.status(400).json({ error: `Role masih dipakai ${inUse} user. Pindahkan user ke role lain dulu.` });
+      return res.status(400).json({ error: `Peran masih dipakai ${inUse} pengguna. Pindahkan pengguna ke peran lain dulu.` });
     }
     await prisma.role.delete({ where: { id: role.id } });
     invalidatePermissionCache();
     logger.info({ roleKey: role.key, by: req.user!.userId }, 'RBAC role deleted');
     res.json({ success: true });
   } catch (error) {
-    return handleRouteError(res, error, 'DELETE /roles/:id', 'Gagal menghapus role.');
+    return handleRouteError(res, error, 'DELETE /roles/:id', 'Gagal menghapus peran.');
   }
 });
 

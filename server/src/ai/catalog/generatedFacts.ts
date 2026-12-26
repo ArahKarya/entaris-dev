@@ -22,12 +22,12 @@ interface ApprovalFact {
 /** A new gated type does not compile until it is described here. */
 const APPROVAL_FACTS: Record<'PurchaseOrder' | GatedDocumentType, ApprovalFact> = {
   PurchaseOrder: {
-    tools: ['po_create', 'po_submit'], when: 'bila grand total mencapai ambang aturan approval yang aktif, juga bagi pemegang `approval.bypass`',
-    until: 'PO tetap Draft dengan `approvalStatus` Pending', effect: 'Draf menjadi Submitted, tanpa GL', resubmit: false,
+    tools: ['po_create', 'po_submit'], when: 'bila grand total mencapai ambang aturan persetujuan yang aktif, juga bagi pemegang `approval.bypass`',
+    until: 'PO tetap Draft dengan `approvalStatus` Pending', effect: 'Draft menjadi Submitted, tanpa jurnal', resubmit: false,
   },
   PurchaseInvoice: {
     tools: ['pi_create'],
-    effect: 'Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice',
+    effect: 'Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Utang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice',
     resubmit: true,
   },
   ProductionRun: { tools: ['prod_draft_post'], effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
@@ -36,7 +36,7 @@ const APPROVAL_FACTS: Record<'PurchaseOrder' | GatedDocumentType, ApprovalFact> 
     tools: ['do_create'], when: 'hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`',
     effect: 'Surat Jalan dibuat (stok keluar)', resubmit: false,
   },
-  PurchaseReturn: { tools: ['pret_create'], effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
+  PurchaseReturn: { tools: ['pret_create'], effect: 'Retur diposting seperti `pret_create` (stok keluar, utang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
   ProductionRunEdit: { tools: ['prod_run_update'], effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
   PurchaseInvoiceRevisePrice: { tools: ['pi_revise_price'], effect: 'Harga direvisi dengan satu jurnal selisih', resubmit: false },
   SalesInvoiceCloseRemainder: { tools: ['si_close_remainder'], effect: 'Sisa tagihan ditutup sebesar yang disimpan saat diajukan', resubmit: false },

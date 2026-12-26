@@ -79,7 +79,7 @@ export function validateTool(
   }
   if (Array.isArray(t.roles)) {
     for (const r of t.roles) {
-      if (!ctx.validRoles.has(r)) errors.push(`${at}: role '${r}' TIDAK terdaftar`);
+      if (!ctx.validRoles.has(r)) errors.push(`${at}: peran '${r}' TIDAK terdaftar`);
     }
   }
   if (t.handler && !HANDLER_RE.test(t.handler)) {

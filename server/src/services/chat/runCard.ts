@@ -6,6 +6,8 @@ import type { ApprovalRequest } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { CONFIRM_SELF } from '../../mcp/constants';
 import { readOriginStates } from '../../mcp/originState';
+import { requestTitle } from '../../mcp/requestTitle';
+import type { Language } from '../../utils/language';
 import type { QueuedToolPayload } from '../../mcp/queue';
 import { decideApproval, type DecideApprovalResult } from '../approvalDecision';
 import { readSameRequests } from '../approvalRequestList';
@@ -25,20 +27,21 @@ async function requestOfSession(userId: string, sessionId: string, requestId: st
 }
 
 /** What the card shows: the summary the server made (mcp/requestSummary.ts), without the raw arguments. */
-export async function readRunCard(userId: string, sessionId: string, requestId: string) {
+export async function readRunCard(userId: string, sessionId: string, requestId: string, lang: Language = 'id') {
   const request = await requestOfSession(userId, sessionId, requestId);
   if (!request) return null;
   const [stateOf, sameOf] = await Promise.all([readOriginStates([request]), readSameRequests(prisma, [request])]);
   const { id, documentType, documentNumber, status, amount, amountState, requestedBy, requiredRole, requester, via, confirmMode, expiresAt } = request;
   return {
     id, documentType, documentNumber, status, amount, amountState, requestedBy, requiredRole, requester, via, confirmMode, expiresAt,
-    payload: shownPayload(request), ...stateOf(id), ...sameOf(id),
+    payload: shownPayload(request, lang), ...stateOf(id), ...sameOf(id),
   };
 }
 
-function shownPayload(request: ApprovalRequest) {
-  const { confirm, summary, lastError, lastErrorAt, result } = (request.payload ?? {}) as unknown as Partial<QueuedToolPayload> & { lastError?: string; lastErrorAt?: string };
-  return { confirm, summary, lastError, lastErrorAt, ...(result ? { result: { status: result.status, approvalId: result.approvalId } } : {}) };
+function shownPayload(request: ApprovalRequest, lang: Language) {
+  const payload = (request.payload ?? {}) as unknown as Partial<QueuedToolPayload> & { lastError?: string; lastErrorAt?: string };
+  const { summary, lastError, lastErrorAt, result } = payload;
+  return { confirm: requestTitle(payload, lang), summary, lastError, lastErrorAt, ...(result ? { result: { status: result.status, approvalId: result.approvalId } } : {}) };
 }
 
 /** The press; null when the request is not one of this session. `via` is that of the pressing session: an agent is refused. */

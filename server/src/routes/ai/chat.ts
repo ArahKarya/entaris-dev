@@ -346,7 +346,7 @@ router.get('/sessions/:id/run/:requestId', async (req: AuthRequest, res) => {
   const userId = uid(req);
   if (!userId) return res.status(401).json({ error: 'unauthenticated' });
   try {
-    const card = await readRunCard(userId, param(req, 'id'), param(req, 'requestId'));
+    const card = await readRunCard(userId, param(req, 'id'), param(req, 'requestId'), requestLanguage(req) ?? 'id');
     if (!card) return res.status(404).json({ error: NOT_IN_SESSION });
     return res.json(translateFields(card, requestLanguage(req), ['message', 'lastError']));
   } catch (error) {

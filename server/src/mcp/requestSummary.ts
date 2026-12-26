@@ -8,7 +8,7 @@ import type { ToolDef, ToolParam } from '../ai/types';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
-import { CLEAR_ARG, clearableParams, clearedParams, clearedText, isEmptyArg } from './args';
+import { CLEAR_ARG, clearableParams, clearedParams, isEmptyArg } from './args';
 import { hashArgs } from './callLog';
 import { approvalIdempotencyKey, CLEARED } from './constants';
 import { labelArgs } from './docLabels';
@@ -16,6 +16,7 @@ import { ArgsError } from './execute';
 import { isEntityId } from './idShape';
 import { MASTER_DATA_TOOLS, oneLine, postingDay, type FamilySummary } from './requestFamilies';
 import { CONTENT_READERS, FAMILIES } from './requestFamilyTable';
+import { titleFrom, type TitleData } from './requestTitle';
 
 export type AmountState = 'rupiah' | 'tanpa_nilai' | 'tidak_diketahui';
 
@@ -45,9 +46,9 @@ export const WARNINGS = {
   kemungkinan_tagihan_ganda: 'Kemungkinan tagihan ganda. Periksa Invoice Pembelian Supplier ini sebelum membayar.',
   tanpa_jurnal: 'Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.',
   posting_berkala: 'Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.',
-  templat_nonaktif: 'Templat ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.',
-  baris_orang_lain: 'Sebagian baris draf diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draf opname.',
-  hitungan_dipastikan: 'Stok sebagian baris bergerak sesudah dihitung. Hitungannya hanya dipastikan masih benar, tidak dihitung ulang (`recheckedAt` di baris draf opname).',
+  templat_nonaktif: 'Template ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.',
+  baris_orang_lain: 'Sebagian baris draft diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draft Stok Opname.',
+  hitungan_dipastikan: 'Stok sebagian baris bergerak sesudah dihitung. Hitungannya hanya dipastikan masih benar, tidak dihitung ulang.',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
 } as const;
 export type WarningCode = keyof typeof WARNINGS;
@@ -110,9 +111,11 @@ export interface RequestDigest {
   /** What contentHash was read from; not stored. */
   content?: unknown;
   summary: RequestSummary;
+  /** What `summary.judul` is composed of, for a reader of another language (requestTitle.ts). */
+  title: TitleData;
 }
 
-type SummaryTool = Pick<ToolDef, 'name' | 'handler' | 'params'> & Partial<Pick<ToolDef, 'confirm_template'>>;
+type SummaryTool = Pick<ToolDef, 'name' | 'handler' | 'params'> & Partial<Pick<ToolDef, 'confirm_template' | 'confirm_template_en'>>;
 export interface Requester { id: string; role: string }
 
 const MAX_LINES = 30;
@@ -121,7 +124,7 @@ const MAX_FIELDS = 20;
 const MESSAGE_LINES = 5;
 /** A Telegram message holds 4096 characters. */
 const MESSAGE_LINE_CHARS = 300;
-/** Stands in a title for something the agent wrote. */
+/** Stands in a message for something the agent wrote. A title leaves it out. */
 export const AGENT_TEXT = '[teks agen]';
 
 /** A value of an argument that cannot carry free text; undefined when it can, or when it has none to show. */
@@ -174,12 +177,12 @@ async function showArgs(tool: SummaryTool, args: Record<string, unknown>): Promi
   return { safe, written, nested, unknown: unknownArgs(sent.filter(([n]) => !params.has(n))) };
 }
 
-/** The confirm template of the tool, filled in without a word of the agent and without a bare id. */
-function titleOf(tool: SummaryTool, safe: Record<string, unknown>): string {
-  return (tool.confirm_template ?? '').replace(/\{(\w+)\}/g, (_m, name: string) => {
-    const value = Object.hasOwn(safe, name) ? safe[name] : undefined;
-    return Array.isArray(value) ? String(value.length) : value === undefined ? '-' : String(value);
-  });
+/** What the title of the tool is filled in with: no word of the agent and no bare id. */
+function titleData(tool: SummaryTool, args: Record<string, unknown>, safe: Record<string, unknown>): TitleData {
+  const names = new Set([...(tool.confirm_template ?? '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]));
+  const cleared = clearedParams(tool, args);
+  const values = Object.entries(safe).filter(([name, value]) => names.has(name) && value !== AGENT_TEXT && value !== CLEARED);
+  return { values: Object.fromEntries(values.map(([name, value]) => [name, String(Array.isArray(value) ? value.length : value)])), ...(cleared.length ? { cleared } : {}) };
 }
 
 const warn = (codes: readonly WarningCode[]): RequestSummary['peringatan'] => [...new Set(codes)].map((code) => ({ code, message: WARNINGS[code] }));
@@ -225,14 +228,16 @@ export async function describeRequest(tool: SummaryTool, args: Record<string, un
   const known = new Set((tool.params ?? []).map((p) => p.name));
   const fields = Object.entries(safe).filter(([name, value]) => known.has(name) && !stated.has(name) && typeof value === 'string' && value !== AGENT_TEXT);
   const unknown = state === 'tidak_diketahui' || (state === 'rupiah' && !amount);
+  const title = titleData(tool, args, safe);
   return {
     amountState: unknown ? 'tidak_diketahui' : state,
     amount,
     contentHash: hash,
     content,
+    title,
     ...(hash && CONTENT_READERS[tool.name].sameButRounding ? { fixedContent: kept } : {}),
     summary: {
-      judul: titleOf(tool, safe) + clearedText(tool, args),
+      judul: titleFrom(tool, title, 'id'),
       ...rest,
       baris: lines.slice(0, MAX_LINES),
       ...(lines.length > MAX_LINES ? { barisLain: lines.length - MAX_LINES } : {}),

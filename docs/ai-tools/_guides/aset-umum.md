@@ -1,6 +1,6 @@
-Toolset **aset-umum** mengelola modul EAM (Enterprise Asset Management) / General Affairs (GA): master data EAM (cabang, cost center, kategori aset, tipe dokumen legal, kategori inventaris, lokasi), register aset fisik (kendaraan, gedung, peralatan, dan aset lain), dokumen legal & sertifikat beserta masa berlaku, inventaris sparepart/ATK milik GA, dan Permintaan Barang (MR) sparepart yang lahir dari work order atau berdiri sendiri. Seluruh data EAM terpisah dari modul akuntansi (Persediaan, Aset Tetap, Buku Besar): stok GA tidak menghasilkan jurnal dan tidak memengaruhi HPP/WAC. Bagian kendaraan, gedung & sewa, peralatan & kalibrasi, serta maintenance & work order dijelaskan pada bagian kedua panduan ini.
+Toolset **aset-umum** mengelola modul EAM (Enterprise Asset Management) / General Affairs (GA): master data EAM (cabang, cost center, kategori aset, tipe dokumen legal, kategori inventaris, lokasi), register aset fisik (kendaraan, gedung, peralatan, dan aset lain), dokumen legal & sertifikat beserta masa berlaku, inventaris sparepart/ATK milik GA, dan Permintaan Barang (MR) sparepart yang lahir dari work order atau berdiri sendiri. Seluruh data EAM terpisah dari modul akuntansi (Persediaan, Aset Tetap, Buku Besar): stok GA tidak menghasilkan jurnal dan tidak memengaruhi HPP/HPP rata-rata. Bagian kendaraan, gedung & sewa, peralatan & kalibrasi, serta maintenance & work order dijelaskan pada bagian kedua panduan ini.
 
-Semua tool bergrup `EAM` dan memakai modul RBAC `ga_master`, `ga_assets`, `ga_documents`, `ga_inventory`, dan `ga_material_request` (GET = izin `view`, selain GET = izin `edit`). Modul `ga_*` tidak ada di matriks izin bawaan (`DEFAULT_MATRIX`), sehingga secara bawaan hanya Admin (super-admin) yang lolos sampai Admin memberi izin lewat Pengaturan > Role.
+Semua tool bergrup `EAM` dan memakai modul RBAC `ga_master`, `ga_assets`, `ga_documents`, `ga_inventory`, dan `ga_material_request` (GET = izin `view`, selain GET = izin `edit`). Modul `ga_*` tidak ada di matriks izin bawaan (`DEFAULT_MATRIX`), sehingga secara bawaan hanya Admin (super-admin) yang lolos sampai Admin memberi izin lewat Pengaturan > Peran.
 
 ### Alur bisnis
 
@@ -41,14 +41,14 @@ DRAFT/SUBMITTED/APPROVED --cancel--> CANCELLED (final)
 APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 ```
 
-- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diedit (`gmr_update` mengganti seluruh daftar item).
-- Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): vendor, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
+- `gmr_create` / `gmr_create_from_wo` membuat DRAFT, `gmr_submit` mengajukannya; hanya DRAFT yang boleh diubah (`gmr_update` mengganti seluruh daftar item).
+- Setelah APPROVED, pengadaan dicatat per item (`gmr_procurement_update`): Supplier, harga satuan, nomor PO (catatan bebas, bukan PO ERP), status `REQUESTED -> QUOTED -> ORDERED` (atau `CANCELLED`).
 - `gmr_receive_item` menerima barang: stok GA bertambah di lokasi tujuan (mutasi `IN` referensi `MR_<kode>`), item menjadi `RECEIVED`, dan bila semua item `RECEIVED/CANCELLED` MR otomatis `FULFILLED`. Item MR yang belum tertaut ke item inventaris wajib diberi `inventoryItemId` atau `newItem {sku, categoryId}` (nama & satuan diambil dari MR).
 
 ### Aturan posting / efek
 
-- **Tidak ada jurnal GL** pada seluruh tool bagian ini. Stok GA hidup di tabel sendiri; Persediaan ERP (akun 1.4.0), HPP, dan WAC tidak tersentuh.
-- Satu-satunya jembatan ke keuangan: MR berstatus APPROVED atau FULFILLED yang belum dijurnal muncul di antrian **Tagihan EAM** (jenis `MATERIAL_REQUEST`; nilai = jumlah harga satuan x qty item) pada modul Pengajuan Pembayaran (`/payment-requests/eam`); setelah dibayar/dibukukan status MR menjadi `PAID`. Karena itu isi harga satuan (`gmr_procurement_update`) sebelum MR ditagihkan. Pembukuannya (JOURNAL: DR akun beban / CR Kas-Bank; atau PURCHASE_INVOICE: DR akun beban / CR Hutang Usaha akun AP terpetakan) dikerjakan di sana lewat `services/gaFinance.ts`, bukan di tool-tool ini. Lihat toolset **pengajuan-pembayaran**.
+- **Tidak ada jurnal buku besar** pada seluruh tool bagian ini. Stok GA hidup di tabel sendiri; Persediaan ERP (akun 1.4.0), HPP, dan HPP rata-rata tidak tersentuh.
+- Satu-satunya jembatan ke keuangan: MR berstatus APPROVED atau FULFILLED yang belum dijurnal muncul di antrian **Tagihan EAM** (jenis `MATERIAL_REQUEST`; nilai = jumlah harga satuan x qty item) pada modul Pengajuan Pembayaran (`/payment-requests/eam`); setelah dibayar/dibukukan status MR menjadi `PAID`. Karena itu isi harga satuan (`gmr_procurement_update`) sebelum MR ditagihkan. Pembukuannya (JOURNAL: DR akun beban / CR Kas-Bank; atau PURCHASE_INVOICE: DR akun beban / CR Utang Usaha akun AP terpetakan) dikerjakan di sana lewat `services/gaFinance.ts`, bukan di tool-tool ini. Lihat toolset **pengajuan-pembayaran**.
 - Profil keuangan/penyusutan aset (relasi `fixedAsset` pada aset) dikelola di modul Aset Tetap (toolset **akuntansi**); mendaftarkan aset EAM tidak membuat aset tetap maupun jurnal. `acquisitionCost` pada aset EAM hanya informasi.
 - Mutasi stok GA (`gi_movement_create`, `gi_stock_set`, `gmr_receive_item`) dinaikkan ke risiko `critical` karena memindahkan/menimpa stok fisik dan tidak punya pembatalan (koreksi = mutasi lain).
 
@@ -56,7 +56,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 - Tidak memakai `ApprovalRequest`/`needsApproval`. Persetujuan MR (`gmr_approve`, `gmr_reject`) hanyalah transisi status oleh siapa pun yang punya izin `edit` pada modul `ga_material_request`; tidak ada capability khusus dan tidak ada larangan pemohon menyetujui MR miliknya sendiri. Keduanya `critical`: lewat AIRA menunggu di Persetujuan pada level Standar, dan langsung dijalankan pada level Langsung.
 - Tidak ada capability `doc.cancel` pada tool bagian ini; `gmr_cancel` dan penghapusan cukup izin `edit` modulnya.
-- Tool tulis lain di toolset ini: di level Standar draf dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
+- Tool tulis lain di toolset ini: di level Standar draft dan langkah ringan langsung, sisanya menunggu di Persetujuan; di level Langsung semuanya dijalankan pada panggilan itu juga, sebatas izin peran.
 
 ### Jebakan umum
 

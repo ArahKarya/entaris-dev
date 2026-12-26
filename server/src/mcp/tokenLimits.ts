@@ -110,7 +110,7 @@ function assertLimits(t: TokenLimits, now: Date): void {
   }
   if (!t.allUsers && t.allowedUserIds.length === 0) refuse('Pilih minimal satu pengguna, atau centang "Semua pengguna AIRA".', TOKEN_PEOPLE_REQUIRED);
   if (t.allUsers && t.allowedUserIds.length > 0) refuse('Pilih penggunanya satu per satu, atau semua pengguna AIRA, bukan keduanya.');
-  if (t.tokenKind === 'banyak_orang' && t.defaultActorUserId) refuse('Token untuk banyak orang tidak punya aktor default: tiap panggilannya wajib bertanda tangan.');
+  if (t.tokenKind === 'banyak_orang' && t.defaultActorUserId) refuse('Token untuk banyak orang tidak punya aktor bawaan: tiap panggilannya wajib bertanda tangan.');
 }
 
 /** Limits of a new token: narrow unless chosen otherwise, valid for 180 days. */
@@ -167,7 +167,7 @@ export async function assertDefaultActorCovered(t: TokenLimits, db: Db): Promise
   const user = await db.user.findUnique({ where: { id: t.defaultActorUserId }, select: { id: true, role: true, isServiceAccount: true } });
   const refusal = user ? await personRefusal(t, user, db) : 'actor_not_allowed';
   if (!refusal || refusal === 'actor_not_confirmed') return;
-  throw new BusinessError('Aktor default token ini tidak termasuk orang yang dipilih. Pilih juga orangnya, atau kosongkan aktor default.', TOKEN_LIMITS_INVALID);
+  throw new BusinessError('Aktor bawaan token ini tidak termasuk orang yang dipilih. Pilih juga orangnya, atau kosongkan aktor bawaan.', TOKEN_LIMITS_INVALID);
 }
 
 export async function superAdminsAmong(ids: readonly string[], db: Db): Promise<Set<string>> {
