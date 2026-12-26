@@ -12,21 +12,56 @@ export interface TabsListProps extends React.ComponentPropsWithoutRef<typeof Tab
   variant?: TabsVariant;
 }
 
+/** The element that scrolls the strip sideways: the list itself or a wrapper around it. */
+function sidewaysScroller(list: HTMLElement): HTMLElement | null {
+  for (let el: HTMLElement | null = list; el && el.id !== 'main-content'; el = el.parentElement) {
+    if (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX)) return el;
+  }
+  return null;
+}
+
+/** Room kept beside the active tab, so the next one shows that there is more. */
+const PEEK = 24;
+
+/** Scrolls only the strip, never the page. */
+function showActiveTab(list: HTMLElement) {
+  const tab = [...list.querySelectorAll<HTMLElement>('[role="tab"][data-state="active"]')].at(0);
+  const scroller = tab && sidewaysScroller(list);
+  if (!tab || !scroller) return;
+  const tabBox = tab.getBoundingClientRect();
+  const box = scroller.getBoundingClientRect();
+  if (tabBox.left < box.left) scroller.scrollLeft += tabBox.left - box.left - PEEK;
+  else if (tabBox.right > box.right) scroller.scrollLeft += tabBox.right - box.right + PEEK;
+}
+
 export const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, TabsListProps>(
-  ({ className, variant = 'segmented', ...props }, ref) => (
-    <TabsVariantContext.Provider value={variant}>
-      <TabsPrimitive.List
-        ref={ref}
-        className={cn(
-          variant === 'segmented'
-            ? 'inline-flex h-9 items-center gap-1 rounded-md bg-muted p-1 text-muted-foreground'
-            : 'flex h-10 items-end gap-4 overflow-x-auto border-b border-border text-muted-foreground',
-          className,
-        )}
-        {...props}
-      />
-    </TabsVariantContext.Provider>
-  ),
+  ({ className, variant = 'segmented', ...props }, ref) => {
+    const listRef = React.useRef<HTMLDivElement | null>(null);
+    React.useImperativeHandle(ref, () => listRef.current as HTMLDivElement);
+    // On load (a link can open a later tab), on every change of tab, and when tabs are added.
+    React.useEffect(() => {
+      const list = listRef.current;
+      if (!list) return;
+      showActiveTab(list);
+      const changed = new MutationObserver(() => showActiveTab(list));
+      changed.observe(list, { subtree: true, childList: true, attributeFilter: ['data-state'] });
+      return () => changed.disconnect();
+    }, []);
+    return (
+      <TabsVariantContext.Provider value={variant}>
+        <TabsPrimitive.List
+          ref={listRef}
+          className={cn(
+            variant === 'segmented'
+              ? 'inline-flex h-9 items-center gap-1 rounded-md bg-muted p-1 text-muted-foreground'
+              : 'flex h-10 items-end gap-4 overflow-x-auto border-b border-border text-muted-foreground',
+            className,
+          )}
+          {...props}
+        />
+      </TabsVariantContext.Provider>
+    );
+  },
 );
 TabsList.displayName = TabsPrimitive.List.displayName;
 
