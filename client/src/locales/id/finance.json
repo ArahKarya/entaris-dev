@@ -1466,6 +1466,7 @@
       "section": "Alokasi ke Invoice",
       "legend": "Invoice yang dilunasi",
       "fifoHint": "Diisi otomatis mulai dari Invoice tertua. Ubah nominal atau centang untuk memilih sendiri.",
+      "invoiceHint": "Untuk Invoice ini, mengikuti jumlah pembayaran. Ubah nominal atau centang untuk memilih sendiri.",
       "manualHint": "Dipilih manual. Hanya Invoice dan nominal di daftar ini yang dilunasi.",
       "refill": "Isi ulang dari Invoice tertua",
       "rowSelect": "Lunasi {{number}}",

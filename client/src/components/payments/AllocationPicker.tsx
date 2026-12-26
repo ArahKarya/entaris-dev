@@ -20,14 +20,15 @@ import {
 } from '@/lib/paymentAllocation';
 
 export type AllocationSide = 'receivable' | 'payable';
+export type AllocationMode = 'fifo' | 'invoice' | 'manual';
 
 interface AllocationPickerProps {
   invoices: readonly OpenInvoiceRow[];
   paymentDate: string;
   amount: number;
   lines: AllocationLines;
-  /** False while the lines follow the oldest-first proposal. */
-  manual: boolean;
+  /** Whether the lines follow the oldest-first proposal or the Invoice the form was opened from, or were typed. */
+  mode: AllocationMode;
   summary: AllocationSummary;
   side: AllocationSide;
   onLinesChange: (lines: AllocationLines) => void;
@@ -35,7 +36,7 @@ interface AllocationPickerProps {
 }
 
 export function AllocationPicker({
-  invoices, paymentDate, amount, lines, manual, summary, side, onLinesChange, onRefill,
+  invoices, paymentDate, amount, lines, mode, summary, side, onLinesChange, onRefill,
 }: AllocationPickerProps) {
   const { t } = useTranslation('finance');
   const invalid = invalidAllocationIds(invoices, lines, paymentDate);
@@ -55,10 +56,10 @@ export function AllocationPicker({
         <div>
           <p className="text-sm font-medium text-foreground">{t('paymentModal.allocation.legend')}</p>
           <p className="text-xs text-muted-foreground">
-            {manual ? t('paymentModal.allocation.manualHint') : t('paymentModal.allocation.fifoHint')}
+            {t(`paymentModal.allocation.${mode}Hint`)}
           </p>
         </div>
-        {manual && (
+        {mode !== 'fifo' && (
           <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={onRefill}>
             <RefreshCw aria-hidden /> {t('paymentModal.allocation.refill')}
           </Button>

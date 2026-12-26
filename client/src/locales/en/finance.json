@@ -1466,6 +1466,7 @@
       "section": "Allocation to Invoices",
       "legend": "Invoices this payment settles",
       "fifoHint": "Filled in automatically from the oldest Invoice. Change an amount or tick a box to choose yourself.",
+      "invoiceHint": "For this Invoice, following the payment amount. Change an amount or tick a box to choose yourself.",
       "manualHint": "Chosen manually. Only the Invoices and amounts in this list are settled.",
       "refill": "Refill from the oldest Invoice",
       "rowSelect": "Settle {{number}}",

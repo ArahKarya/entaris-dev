@@ -68,8 +68,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [refundSourcePaymentId, setRefundSourcePaymentId] = useState<string>('');
   const [error, setError] = useState('');
   const [savedId, setSavedId] = useState<string | null>(null);
-  // Receive / Pay allocation (PR-8.P7): null = follow the oldest-first proposal; set once the user edits.
+  // Receive / Pay allocation (PR-8.P7): null = follow the proposal; set once the user edits.
   const [manualLines, setManualLines] = useState<AllocationLines | null>(null);
+  // The proposal goes to the Invoice the form was opened from, else oldest first.
+  const [ownInvoice, setOwnInvoice] = useState<{ id: string; outstanding: number } | null>(null);
   const [depositChosen, setDepositChosen] = useState(false);
   // Shown after a PAYMENT_OVERPAYMENT refusal even when the form's own estimate saw no excess.
   const [serverOverpayment, setServerOverpayment] = useState(false);
@@ -92,7 +94,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setRefundSourcePaymentId('');
       setError('');
       setSavedId(null);
-      setManualLines(forInvoice ? { [forInvoice.id]: forInvoice.outstanding } : null);
+      setManualLines(null);
+      setOwnInvoice(forInvoice ? { id: forInvoice.id, outstanding: forInvoice.outstanding } : null);
       setDepositChosen(false);
       setServerOverpayment(false);
       setSavedDeposit(null);
@@ -104,6 +107,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   // A new party or payment type starts again from the proposal.
   const resetAllocation = () => {
     setManualLines(null);
+    setOwnInvoice(null);
     setDepositChosen(false);
     setServerOverpayment(false);
   };
@@ -193,7 +197,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
   const numAmount = Number(amount) || 0;
 
-  const allocationLines: AllocationLines = manualLines ?? fifoAllocations(openInvoices ?? [], numAmount, date);
+  const proposedLines: AllocationLines = ownInvoice
+    ? { [ownInvoice.id]: Math.min(numAmount, ownInvoice.outstanding) }
+    : fifoAllocations(openInvoices ?? [], numAmount, date);
+  const allocationLines: AllocationLines = manualLines ?? proposedLines;
   const allocationSummary = summarizeAllocation({
     amount: numAmount,
     lines: allocationLines,
@@ -483,14 +490,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
               paymentDate={date}
               amount={numAmount}
               lines={allocationLines}
-              manual={manualLines !== null}
+              mode={manualLines ? 'manual' : ownInvoice ? 'invoice' : 'fifo'}
               summary={allocationSummary}
               side={isReceive ? 'receivable' : 'payable'}
               onLinesChange={(lines) => {
                 setManualLines(lines);
                 setError('');
               }}
-              onRefill={() => setManualLines(null)}
+              onRefill={() => {
+                setManualLines(null);
+                setOwnInvoice(null);
+              }}
             />
           )}
 
