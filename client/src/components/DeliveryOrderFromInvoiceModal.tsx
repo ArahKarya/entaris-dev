@@ -165,10 +165,10 @@ const DeliveryOrderFromInvoiceModal: React.FC<Props> = ({
                 )}
               </p>
               <TableRegion label={t('deliveryOrderFromInvoiceModal.items.tableLabel')}>
-                <table className="w-full min-w-[420px] text-sm">
+                <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase text-muted-foreground">
-                      <th scope="col" className="w-8 px-4 py-2 text-left">#</th>
+                      <th scope="col" className="w-8 px-4 py-2 text-left max-sm:hidden">#</th>
                       <th scope="col" className="px-3 py-2 text-left">{t('deliveryOrderFromInvoiceModal.columns.itemName')}</th>
                       <th scope="col" className="w-24 px-3 py-2 text-right">{t('deliveryOrderFromInvoiceModal.columns.qty')}</th>
                       <th scope="col" className="w-16 px-3 py-2 text-center">{t('deliveryOrderFromInvoiceModal.columns.unit')}</th>
@@ -177,7 +177,7 @@ const DeliveryOrderFromInvoiceModal: React.FC<Props> = ({
                   <tbody>
                     {inventoryLines.map((it, idx) => (
                       <tr key={it.id} className="border-b border-border last:border-0">
-                        <td className="px-4 py-2 text-center text-xs text-muted-foreground">{idx + 1}</td>
+                        <td className="px-4 py-2 text-center text-xs text-muted-foreground max-sm:hidden">{idx + 1}</td>
                         <td className="px-3 py-2 text-sm text-foreground">{it.itemName}</td>
                         <td className="px-3 py-2 text-right text-xs tabular-nums text-foreground">
                           {Number(it.quantity).toLocaleString(LOCALE, { maximumFractionDigits: 3 })}

@@ -856,5 +856,18 @@
     "mergeLabel": "Merge attachments",
     "print": "Print PDF",
     "printSettlement": "Settlement PDF"
+  },
+  "salesReturn": {
+    "docTitle": "Credit note {{number}}",
+    "title": "CREDIT NOTE",
+    "subtitle": "Sales Return",
+    "invoice": "Source Invoice",
+    "invoiceDate": "Invoice Date",
+    "adjustment": "Share of the invoice discount/other costs",
+    "total": "RETURN TOTAL",
+    "settlement": "Settlement",
+    "arReduced": "Taken off invoice {{invoice}}: {{amount}}",
+    "credit": "Kept as customer credit: {{amount}}",
+    "reason": "Return Reason"
   }
 }

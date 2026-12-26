@@ -149,9 +149,6 @@
   "src/components/PaymentModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 9
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/components/ProductionDetailDrawer.tsx": {
@@ -186,12 +183,12 @@
   },
   "src/components/QuotationDetailDrawer.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "src/components/QuotationModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     }
   },
   "src/components/ReconciliationModal.tsx": {

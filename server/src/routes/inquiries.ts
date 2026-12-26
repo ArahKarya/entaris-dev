@@ -287,9 +287,9 @@ router.patch('/:id/status', async (req, res) => {
 });
 
 // GET /:id/convert-payload
-// Returns prefilled data for QuotationModal. Auto-creates a Customer Party
-// if the inquiry was logged for a prospect (no partyId yet) so the modal
-// can submit immediately.
+// Prefill data for a quotation. For a prospect (no partyId yet) it adds the Customer at once, which
+// the AIRA tool relies on. The form asks with createCustomer=false: partyId stays null and the
+// Customer is added when the quotation is saved (POST /quotations with inquiryId).
 router.get('/:id/convert-payload', async (req: AuthRequest, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -308,7 +308,7 @@ router.get('/:id/convert-payload', async (req: AuthRequest, res) => {
       // Resolve party — auto-create if prospect-only
       let partyId = inquiry.partyId;
       let partyName = inquiry.party?.name ?? inquiry.prospectName;
-      if (!partyId) {
+      if (!partyId && req.query.createCustomer !== 'false') {
         const newParty = await tx.party.create({
           data: {
             name: inquiry.prospectName,

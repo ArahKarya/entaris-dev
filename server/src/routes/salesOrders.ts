@@ -26,6 +26,7 @@ import {
 import Decimal from 'decimal.js';
 import { computeTotals, lineAmount } from '../services/salesDocTotals';
 import { assertStockUnits } from '../services/inventory/stockUnit';
+import { salesOrderProformaDeposits } from '../services/salesOrderProformaDeposits';
 
 const router = Router();
 
@@ -142,20 +143,24 @@ router.get('/:id', async (req, res) => {
       },
     });
     if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
+    const { counted, shared } = await salesOrderProformaDeposits(prisma, so);
+    const depositPayments = [...so.depositPayments, ...counted];
     // Ringkasan uang muka: total DP diterima (net refund) untuk SO ini + sisa
     // tagihan vs grand total. Helper untuk panel progress di UI.
-    const depositReceived = so.depositPayments.reduce(
+    const depositReceived = depositPayments.reduce(
       (sum, p) => sum + (Number(p.amount) - Number(p.refundedAmount)),
       0,
     );
     // Uang muka yang sudah dipakai ke invoice (aplikasi deposit non-cancel).
-    const depositApplied = so.depositPayments.reduce(
+    const depositApplied = depositPayments.reduce(
       (sum, p) => sum + (p.customerDepositApplications ?? []).reduce((a, x) => a + Number(x.appliedAmount), 0),
       0,
     );
     const grandTotal = Number(so.grandTotal);
     res.json({
       ...so,
+      depositPayments,
+      sharedProformaDeposits: shared,
       depositSummary: {
         received: depositReceived,
         applied: depositApplied,

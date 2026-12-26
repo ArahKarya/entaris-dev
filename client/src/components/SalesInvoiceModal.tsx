@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { AlertCircle, FileText, Image as ImageIcon, Paperclip, Plus, Truck, X, AlertTriangle } from 'lucide-react';
 import { useTranslation, Trans } from 'react-i18next';
+import { toast } from 'sonner';
 import { formatRupiah, LOCALE } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -27,9 +28,11 @@ import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLi
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
+import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { cardsBelowXl as cards } from './sales-a/line-cards';
 
 
 const MAX_ATTACHMENTS = 5;
@@ -167,7 +170,8 @@ const SalesInvoiceModal: React.FC<{
       }
       return invoice;
     },
-    onSuccess: () => {
+    onSuccess: (invoice: { invoiceNumber?: string }) => {
+      toast.success(t('salesInvoiceModal.saved', { number: invoice?.invoiceNumber ?? '' }));
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
@@ -390,7 +394,9 @@ const SalesInvoiceModal: React.FC<{
   const canSubmit = partyId && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
     && !hasOrphanInventory && lateNotes.length === 0;
 
-  const handleSave = () =>
+  const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
+  const handleSave = () => confirmFree(items, save);
+  const save = () =>
     mutation.mutate({
       date: invoiceDate, dueDate, partyId, notes, terms,
       customerRefNo: customerRefNo || null,
@@ -413,8 +419,10 @@ const SalesInvoiceModal: React.FC<{
   const sectionLabel = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
   return (
+    <>
+    {freeItemsDialog}
     <Dialog open={isOpen} onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
-      <DialogContent className={`${formDialogClass} sm:max-w-5xl`}>
+      <DialogContent className={`${formDialogClass} sm:max-w-5xl xl:max-w-6xl`}>
         <form
           noValidate
           onSubmit={(e) => { e.preventDefault(); if (canSubmit) handleSave(); }}
@@ -539,22 +547,22 @@ const SalesInvoiceModal: React.FC<{
               </div>
 
               <TableRegion label={t('salesInvoiceModal.itemsTableLabel')}>
-                <table className="w-full min-w-[1040px] text-sm">
-                  <thead>
+                <table className={cards.table}>
+                  <thead className={cards.head}>
                     <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <th scope="col" className="w-8 px-4 py-3 text-left">#</th>
-                      <th scope="col" className="min-w-[240px] px-4 py-3 text-left">{t('salesInvoiceModal.columns.itemName')}</th>
-                      <th scope="col" className="w-28 min-w-[112px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.qty')}</th>
-                      <th scope="col" className="w-32 min-w-[112px] px-3 py-3 text-left">{t('salesInvoiceModal.columns.unit')}</th>
-                      <th scope="col" className="w-36 min-w-[130px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.unitPrice')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.discountPct')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>
-                      <th scope="col" className="w-28 min-w-[96px] px-3 py-3 text-right">{t('salesInvoiceModal.columns.pphPct')}</th>
-                      <th scope="col" className="w-36 min-w-[130px] px-4 py-3 text-right">{t('salesInvoiceModal.columns.amount')}</th>
+                      <th scope="col" className="w-8 px-2 py-3 text-left">#</th>
+                      <th scope="col" className="min-w-[224px] px-2 py-3 text-left">{t('salesInvoiceModal.columns.itemName')}</th>
+                      <th scope="col" className="w-32 min-w-[130px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.qty')}</th>
+                      <th scope="col" className="w-28 min-w-[104px] px-2 py-3 text-left">{t('salesInvoiceModal.columns.unit')}</th>
+                      <th scope="col" className="w-36 min-w-[150px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.unitPrice')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.discountPct')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.pphPct')}</th>
+                      <th scope="col" className="w-32 min-w-[120px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.amount')}</th>
                       <th scope="col" className="w-12 px-2 py-3"><span className="sr-only">{t('salesInvoiceModal.columns.actions')}</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className={cards.body}>
                     {items.map((item, idx) => (
                       <InvoiceLineRow
                         key={item.id}
@@ -563,6 +571,7 @@ const SalesInvoiceModal: React.FC<{
                         items={items}
                         canRemove={items.length > 1}
                         lineAmount={lineTotal(item)}
+                        rateMissing={freeAsked && !!item.itemName && !(item.rate > 0)}
                         inventoryOptions={inventoryOptions}
                         serviceOptions={serviceOptions}
                         updateItem={updateItem}
@@ -757,6 +766,7 @@ const SalesInvoiceModal: React.FC<{
         </form>
       </DialogContent>
     </Dialog>
+    </>
   );
 };
 

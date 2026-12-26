@@ -5,6 +5,7 @@
  * describe exactly the rows the list shows.
  */
 import { Prisma, QuotationStatus } from '@prisma/client';
+import { validUntilFloor } from './quotationValidity';
 import { firstString, parseDateParam, type SortSpec, localDayRange } from '../utils/listQuery';
 
 export const QUOTATION_SORT_FIELDS = ['date', 'quotationNumber', 'customer', 'validUntil', 'grandTotal'] as const;
@@ -69,7 +70,7 @@ export function quotationOrderBy(sort: SortSpec<QuotationSortField>): Prisma.Quo
 /** Same rule as the row indicator: sent, not yet expired, valid ≤ 3 days more. */
 export function expiringSoonWhere(now: Date): Prisma.QuotationWhereInput {
   const limit = new Date(now.getTime() + EXPIRING_SOON_DAYS * 86_400_000);
-  return { status: QuotationStatus.Sent, validUntil: { gte: now, lte: limit } };
+  return { status: QuotationStatus.Sent, validUntil: { gte: validUntilFloor(now), lte: limit } };
 }
 
 /** Accepted but not yet turned into a sales invoice. */

@@ -89,3 +89,10 @@ describe('InvoiceDOPicker', () => {
     expect(onToggleSelect).toHaveBeenCalledWith('do-1');
   });
 });
+
+// UI audit 38: below the desktop width a line is a card, where the headers are hidden.
+it('every field cell names itself on a card', () => {
+  renderRows([base]);
+  const labels = [...document.querySelectorAll('td[data-label]')].map((td) => td.getAttribute('data-label'));
+  expect(labels).toEqual(['Nama Barang / Jasa', 'Qty', 'Satuan', 'Harga Satuan', 'Diskon %', 'PPN %', 'PPh %', 'Jumlah']);
+});

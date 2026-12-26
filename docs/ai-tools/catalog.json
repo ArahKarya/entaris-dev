@@ -6231,7 +6231,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "attachments",
-      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
+      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -6253,6 +6253,7 @@
             "quotation",
             "proforma_invoice",
             "sales_order",
+            "sales_return",
             "purchase_order",
             "delivery_order",
             "goods_receipt",
@@ -6270,7 +6271,7 @@
             "report_aging",
             "report_daily"
           ],
-          "description": "Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily."
+          "description": "Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, sales_return, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily."
         },
         {
           "name": "docId",
@@ -6294,7 +6295,7 @@
         "att_list"
       ],
       "safeNonGet": true,
-      "doc": "### doc_pdf_get\n\n**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.\n\n- **Risk:** `read`, dijalankan langsung (POST murni baca)\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)\n- **Catatan akses:** Mengikuti hak atas dokumennya: izin lihat modul dokumen itu (laporan: modul Laporan). Pengajuan pembayaran juga bagi pengaju, atasannya, dan penyetujunya. Dicek ulang atas nama pengguna saat PDF dirender.\n- **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |\n| `docId` | body | `string` | ya | Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging hari ini), 'Customer@YYYY-MM-DD'/'Supplier@YYYY-MM-DD' (aging per tanggal). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"doc_pdf_get\",\n  \"args\": {\n    \"docType\": \"quotation\",\n    \"docId\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.>\"\n}\n```\n\n**Isi hasil:** {url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.\n\n**Tool terkait:** [`att_download_link`](sistem.md#att_download_link), [`att_upload`](sistem.md#att_upload), [`att_list`](sistem.md#att_list)\n",
+      "doc": "### doc_pdf_get\n\n**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, sales_return (nota retur penjualan), purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.\n\n- **Risk:** `read`, dijalankan langsung (POST murni baca)\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `attachments` / `view`)\n- **Catatan akses:** Mengikuti hak atas dokumennya: izin lihat modul dokumen itu (laporan: modul Laporan). Pengajuan pembayaran juga bagi pengaju, atasannya, dan penyetujunya. Dicek ulang atas nama pengguna saat PDF dirender.\n- **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `sales_return`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, sales_return, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |\n| `docId` | body | `string` | ya | Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging hari ini), 'Customer@YYYY-MM-DD'/'Supplier@YYYY-MM-DD' (aging per tanggal). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"doc_pdf_get\",\n  \"args\": {\n    \"docType\": \"quotation\",\n    \"docId\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.>\"\n}\n```\n\n**Isi hasil:** {url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.\n\n**Tool terkait:** [`att_download_link`](sistem.md#att_download_link), [`att_upload`](sistem.md#att_upload), [`att_list`](sistem.md#att_list)\n",
       "example": {
         "tool": "doc_pdf_get",
         "args": {
@@ -20467,7 +20468,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu.",
+      "desc": "Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -20475,7 +20476,8 @@
         "Viewer"
       ],
       "input": {
-        "id": "string"
+        "id": "string",
+        "createCustomer": "enum"
       },
       "params": [
         {
@@ -20484,6 +20486,17 @@
           "type": "string",
           "required": true,
           "description": "ID inquiry."
+        },
+        {
+          "name": "createCustomer",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "true",
+            "false"
+          ],
+          "description": "'false' = hanya membaca, tanpa membuat pelanggan. Bawaan: pelanggan dibuat bila prospek belum terdaftar."
         }
       ],
       "output": {
@@ -20507,7 +20520,7 @@
         "quot_create",
         "inq_link"
       ],
-      "doc": "### inq_convert_payload\n\n**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)\n- **Catatan akses:** Risiko direklasifikasi dari read (GET yang bermutasi).\n- **Handler:** `GET /api/inquiries/:id/convert-payload` (src/routes/inquiries.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID inquiry. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inq_convert_payload\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Siapkan konversi inquiry <id> ke penawaran (dapat membuat pelanggan baru dari prospek)?\"\n}\n```\n\n**Isi hasil:** { inquiryId, inquiryNumber, partyId, partyName, items[] (mode structured), itemsText, notes } untuk diisi ke quot_create.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Efek samping: membuat master Pelanggan baru dan mengisi inquiry.partyId bila prospek belum terdaftar.\n\n**Teks konfirmasi:** Siapkan konversi inquiry {id} ke penawaran (dapat membuat pelanggan baru dari prospek)?\n\n**Error umum**\n\n- 400: inquiry sudah dikonversi.\n- 400: inquiry berstatus Hilang/Ditutup tidak bisa dikonversi.\n\n**Tool terkait:** [`quot_create`](#quot_create), [`inq_link`](#inq_link)\n",
+      "doc": "### inq_convert_payload\n\n**Ringkasan:** Menyiapkan data awal pembuatan penawaran dari inquiry. PERHATIAN: walau metode GET, endpoint ini MEMUTASI data — bila inquiry berupa prospek tanpa partyId, otomatis dibuat master Pelanggan baru (Party Customer) dan inquiry ditautkan ke pelanggan itu. Dengan createCustomer=false tidak ada yang dibuat atau diubah: partyId bisa null, lalu isi inquiryId di quot_create.\n\n- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant, Viewer (modul `quotation` / `view`)\n- **Catatan akses:** Risiko direklasifikasi dari read (GET yang bermutasi).\n- **Handler:** `GET /api/inquiries/:id/convert-payload` (src/routes/inquiries.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID inquiry. |\n| `createCustomer` | query | enum: `true`, `false` | tidak | 'false' = hanya membaca, tanpa membuat pelanggan. Bawaan: pelanggan dibuat bila prospek belum terdaftar. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inq_convert_payload\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil di level Standar (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Siapkan konversi inquiry <id> ke penawaran (dapat membuat pelanggan baru dari prospek)?\"\n}\n```\n\n**Isi hasil:** { inquiryId, inquiryNumber, partyId, partyName, items[] (mode structured), itemsText, notes } untuk diisi ke quot_create.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Efek samping: membuat master Pelanggan baru dan mengisi inquiry.partyId bila prospek belum terdaftar.\n\n**Teks konfirmasi:** Siapkan konversi inquiry {id} ke penawaran (dapat membuat pelanggan baru dari prospek)?\n\n**Error umum**\n\n- 400: inquiry sudah dikonversi.\n- 400: inquiry berstatus Hilang/Ditutup tidak bisa dikonversi.\n\n**Tool terkait:** [`quot_create`](#quot_create), [`inq_link`](#inq_link)\n",
       "example": {
         "tool": "inq_convert_payload",
         "args": {
@@ -36961,7 +36974,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "proforma_invoice",
-      "desc": "Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit.",
+      "desc": "Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -36996,7 +37009,7 @@
         "400: validUntil sudah lewat.",
         "400: minimal satu item."
       ],
-      "doc": "### proforma_send\n\n**Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit.\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)\n- **Handler:** `PATCH /api/proforma-invoices/:id/send` (src/routes/proformaInvoices.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID proforma. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"proforma_send\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Proforma berstatus Sent.>\"\n}\n```\n\n**Isi hasil:** Proforma berstatus Sent.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.\n\n**Teks konfirmasi:** Tandai proforma {id} sebagai terkirim ke pelanggan?\n\n**Error umum**\n\n- 400: hanya Draft yang bisa dikirim.\n- 400: validUntil sudah lewat.\n- 400: minimal satu item.\n",
+      "doc": "### proforma_send\n\n**Ringkasan:** Menandai proforma invoice terkirim ke pelanggan (Draft -> Sent). Setelah itu tidak bisa diedit. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant (modul `proforma_invoice` / `edit`)\n- **Handler:** `PATCH /api/proforma-invoices/:id/send` (src/routes/proformaInvoices.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID proforma. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"proforma_send\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Proforma berstatus Sent.>\"\n}\n```\n\n**Isi hasil:** Proforma berstatus Sent.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok/piutang. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.\n\n**Teks konfirmasi:** Tandai proforma {id} sebagai terkirim ke pelanggan?\n\n**Error umum**\n\n- 400: hanya Draft yang bisa dikirim.\n- 400: validUntil sudah lewat.\n- 400: minimal satu item.\n",
       "example": {
         "tool": "proforma_send",
         "args": {
@@ -37414,7 +37427,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server.",
+      "desc": "Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari inquiry: isi inquiryId; inquiry langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi pelanggan saat penawaran disimpan.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -37424,6 +37437,7 @@
         "date": "date",
         "validUntil": "string",
         "partyId": "string",
+        "inquiryId": "string",
         "items": "array<object>",
         "notes": "string",
         "potongan": "number",
@@ -37445,14 +37459,21 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tanggal berlaku-sampai (YYYY-MM-DD); penawaran Sent yang lewat tanggal ini otomatis Expired oleh job harian."
+          "description": "Tanggal berlaku-sampai (YYYY-MM-DD), hari itu masih berlaku; penawaran Sent otomatis Expired sejak hari berikutnya."
         },
         {
           "name": "partyId",
           "in": "body",
           "type": "string",
-          "required": true,
-          "description": "ID pelanggan/vendor (Party)."
+          "required": false,
+          "description": "ID pelanggan (Party). Wajib, kecuali inquiryId diisi: kosong = pelanggan inquiry itu, atau pelanggan baru dari data prospeknya."
+        },
+        {
+          "name": "inquiryId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "ID inquiry yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya."
         },
         {
           "name": "items",
@@ -37615,29 +37636,29 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft.",
+      "postingEffect": "Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft; dengan inquiryId juga tautan inquiry dan, bila perlu, master Pelanggan baru.",
       "confirm_template": "Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?",
       "prerequisites": [
         "Tahun fiskal terbuka pada tanggal penawaran.",
-        "Pelanggan terdaftar."
+        "Pelanggan terdaftar, atau inquiryId diisi."
       ],
       "errors": [
         "400: format tanggal tidak valid.",
         "400: validasi body (minimal satu item).",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 INQUIRY_NOT_CONVERTIBLE: inquiry sudah dikonversi, Hilang atau Ditutup; muat ulang inquiry itu."
       ],
       "related": [
         "quot_send",
         "quot_update"
       ],
-      "doc": "### quot_create\n\n**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server.\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)\n- **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)\n- **Handler:** `POST /api/quotations` (src/routes/quotations.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |\n| `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); penawaran Sent yang lewat tanggal ini otomatis Expired oleh job harian. |\n| `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |\n| `items` | body | `array<object>` | ya | Baris penawaran: itemType product\\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |\n| `items[].itemName` | body | `string` | ya |  |\n| `items[].itemType` | body | enum: `product`, `service` | tidak |  |\n| `items[].inventoryItemId` | body | `uuid` | tidak |  |\n| `items[].warehouseId` | body | `uuid` | tidak | multi-warehouse: source for SI, destination for PI |\n| `items[].serviceItemId` | body | `uuid` | tidak |  |\n| `items[].accountId` | body | `uuid` | tidak |  |\n| `items[].quantity` | body | `number` | ya |  |\n| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |\n| `items[].rate` | body | `number` | ya |  |\n| `items[].discount` | body | `number` | tidak | persen diskon per baris |\n| `items[].taxPct` | body | `number` | tidak | PPN % per baris |\n| `items[].pphPct` | body | `number` | tidak | PPh % per baris |\n| `items[].description` | body | `string` | tidak |  |\n| `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |\n| `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 \"loaded margin\" reports. |\n| `notes` | body | `string` | tidak | Catatan bebas. |\n| `potongan` | body | `number` | tidak | Potongan nominal tingkat dokumen. |\n| `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif). |\n| `labelPotongan` | body | `string` | tidak |  |\n| `labelBiaya` | body | `string` | tidak |  |\n| `terms` | body | `string` | tidak |  |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"quot_create\",\n  \"args\": {\n    \"date\": \"2026-01-31\",\n    \"validUntil\": \"<validUntil>\",\n    \"partyId\": \"<id>\",\n    \"items\": [\n      {\n        \"itemName\": \"<itemName>\",\n        \"quantity\": 1,\n        \"rate\": 1\n      }\n    ]\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).>\"\n}\n```\n\n**Isi hasil:** Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft.\n\n**Teks konfirmasi:** Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?\n\n**Prasyarat**\n\n- Tahun fiskal terbuka pada tanggal penawaran.\n- Pelanggan terdaftar.\n\n**Error umum**\n\n- 400: format tanggal tidak valid.\n- 400: validasi body (minimal satu item).\n- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif\n- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.\n\n**Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)\n",
+      "doc": "### quot_create\n\n**Ringkasan:** Membuat penawaran harga (nomor QO otomatis, status Draft, non-binding). Memuat baris barang/jasa, potongan, biaya lain, syarat; total dihitung server. Dari inquiry: isi inquiryId; inquiry langsung ditautkan dan berstatus Dikonversi, dan prospek yang belum terdaftar dibuat jadi pelanggan saat penawaran disimpan.\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)\n- **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)\n- **Handler:** `POST /api/quotations` (src/routes/quotations.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |\n| `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD), hari itu masih berlaku; penawaran Sent otomatis Expired sejak hari berikutnya. |\n| `partyId` | body | `string` | tidak | ID pelanggan (Party). Wajib, kecuali inquiryId diisi: kosong = pelanggan inquiry itu, atau pelanggan baru dari data prospeknya. |\n| `inquiryId` | body | `string` | tidak | ID inquiry yang dijadikan penawaran. Jangan panggil inq_link lagi sesudahnya. |\n| `items` | body | `array<object>` | ya | Baris penawaran: itemType product\\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. |\n| `items[].itemName` | body | `string` | ya |  |\n| `items[].itemType` | body | enum: `product`, `service` | tidak |  |\n| `items[].inventoryItemId` | body | `uuid` | tidak |  |\n| `items[].warehouseId` | body | `uuid` | tidak | multi-warehouse: source for SI, destination for PI |\n| `items[].serviceItemId` | body | `uuid` | tidak |  |\n| `items[].accountId` | body | `uuid` | tidak |  |\n| `items[].quantity` | body | `number` | ya |  |\n| `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |\n| `items[].rate` | body | `number` | ya |  |\n| `items[].discount` | body | `number` | tidak | persen diskon per baris |\n| `items[].taxPct` | body | `number` | tidak | PPN % per baris |\n| `items[].pphPct` | body | `number` | tidak | PPh % per baris |\n| `items[].description` | body | `string` | tidak |  |\n| `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |\n| `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 \"loaded margin\" reports. |\n| `notes` | body | `string` | tidak | Catatan bebas. |\n| `potongan` | body | `number` | tidak | Potongan nominal tingkat dokumen. |\n| `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif). |\n| `labelPotongan` | body | `string` | tidak |  |\n| `labelBiaya` | body | `string` | tidak |  |\n| `terms` | body | `string` | tidak |  |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"quot_create\",\n  \"args\": {\n    \"date\": \"2026-01-31\",\n    \"validUntil\": \"<validUntil>\",\n    \"items\": [\n      {\n        \"itemName\": \"<itemName>\",\n        \"quantity\": 1,\n        \"rate\": 1\n      }\n    ]\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).>\"\n}\n```\n\n**Isi hasil:** Quotation yang dibuat (id, quotationNumber, status Draft, items, subtotal, grandTotal).\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok/WAC. Hanya dokumen Quotation berstatus Draft; dengan inquiryId juga tautan inquiry dan, bila perlu, master Pelanggan baru.\n\n**Teks konfirmasi:** Buat penawaran untuk pelanggan {partyId}, berlaku sampai {validUntil}?\n\n**Prasyarat**\n\n- Tahun fiskal terbuka pada tanggal penawaran.\n- Pelanggan terdaftar, atau inquiryId diisi.\n\n**Error umum**\n\n- 400: format tanggal tidak valid.\n- 400: validasi body (minimal satu item).\n- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif\n- 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.\n- 400 INQUIRY_NOT_CONVERTIBLE: inquiry sudah dikonversi, Hilang atau Ditutup; muat ulang inquiry itu.\n\n**Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)\n",
       "example": {
         "tool": "quot_create",
         "args": {
           "date": "2026-01-31",
           "validUntil": "<validUntil>",
-          "partyId": "<id>",
           "items": [
             {
               "itemName": "<itemName>",
@@ -37974,7 +37995,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "quotation",
-      "desc": "Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat.",
+      "desc": "Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -38006,10 +38027,10 @@
       "confirm_template": "Tandai penawaran {id} sebagai terkirim ke pelanggan?",
       "errors": [
         "400: hanya Draft yang bisa dikirim.",
-        "400: validUntil sudah lewat.",
+        "400: validUntil sudah lewat (hari terakhirnya sendiri masih boleh).",
         "400: minimal satu item."
       ],
-      "doc": "### quot_send\n\n**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat.\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)\n- **Handler:** `PATCH /api/quotations/:id/send` (src/routes/quotations.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID penawaran. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"quot_send\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Quotation berstatus Sent.>\"\n}\n```\n\n**Isi hasil:** Quotation berstatus Sent.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.\n\n**Teks konfirmasi:** Tandai penawaran {id} sebagai terkirim ke pelanggan?\n\n**Error umum**\n\n- 400: hanya Draft yang bisa dikirim.\n- 400: validUntil sudah lewat.\n- 400: minimal satu item.\n",
+      "doc": "### quot_send\n\n**Ringkasan:** Menandai penawaran Draft sebagai Sent (terkirim ke pelanggan). Harus memuat minimal satu item dan validUntil belum lewat. Aplikasi tidak mengirim apa pun: PDF-nya dikirim sendiri (doc_pdf_get).\n\n- **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant (modul `quotation` / `edit`)\n- **Handler:** `PATCH /api/quotations/:id/send` (src/routes/quotations.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID penawaran. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"quot_send\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<Quotation berstatus Sent.>\"\n}\n```\n\n**Isi hasil:** Quotation berstatus Sent.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok. Status Draft -> Sent (sentAt terisi); setelah itu tidak bisa diedit.\n\n**Teks konfirmasi:** Tandai penawaran {id} sebagai terkirim ke pelanggan?\n\n**Error umum**\n\n- 400: hanya Draft yang bisa dikirim.\n- 400: validUntil sudah lewat (hari terakhirnya sendiri masih boleh).\n- 400: minimal satu item.\n",
       "example": {
         "tool": "quot_send",
         "args": {
@@ -42635,7 +42656,7 @@
       "output": {
         "salesOrder": "object"
       },
-      "outputSummary": "SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct}.",
+      "outputSummary": "SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct} (termasuk uang muka lewat Proforma Invoice dari penawaran yang sama; baris itu membawa proformaInvoice) + sharedProformaDeposits {deposits, otherOrders} bila penawaran itu punya beberapa Sales Order aktif: uang mukanya belum dihitung ke salah satunya.",
       "handler": "GET /api/sales-orders/:id",
       "permAction": "view",
       "enabled": true,
@@ -42644,7 +42665,7 @@
       "errors": [
         "400: Sales Order tidak ditemukan."
       ],
-      "doc": "### so_get\n\n**Ringkasan:** Detail satu Sales Order: baris + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)\n- **Handler:** `GET /api/sales-orders/:id` (src/routes/salesOrders.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID Sales Order. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"so_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, rema>\"\n}\n```\n\n**Isi hasil:** SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct}.\n\n**Error umum**\n\n- 400: Sales Order tidak ditemukan.\n",
+      "doc": "### so_get\n\n**Ringkasan:** Detail satu Sales Order: baris + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)\n- **Handler:** `GET /api/sales-orders/:id` (src/routes/salesOrders.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | ID Sales Order. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"so_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, rema>\"\n}\n```\n\n**Isi hasil:** SalesOrder lengkap + depositSummary {received, applied, depositRemaining, grandTotal, remaining, pct} (termasuk uang muka lewat Proforma Invoice dari penawaran yang sama; baris itu membawa proformaInvoice) + sharedProformaDeposits {deposits, otherOrders} bila penawaran itu punya beberapa Sales Order aktif: uang mukanya belum dihitung ke salah satunya.\n\n**Error umum**\n\n- 400: Sales Order tidak ditemukan.\n",
       "example": {
         "tool": "so_get",
         "args": {
@@ -43466,7 +43487,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_return",
-      "desc": "Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice.",
+      "desc": "Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -43507,9 +43528,10 @@
           "enum": [
             "Draft",
             "Submitted",
-            "Cancelled"
+            "Cancelled",
+            "PendingApproval"
           ],
-          "description": "Status retur."
+          "description": "Status retur; PendingApproval = pengajuan retur yang belum diputuskan."
         },
         {
           "name": "partyId",
@@ -43557,7 +43579,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status.",
+      "outputSummary": "{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status. PendingApproval: returnNumber null, ditambah requestStatus, requestedAt, requestedBy, viaAira.",
       "handler": "GET /api/sales-returns",
       "permAction": "view",
       "enabled": true,
@@ -43565,9 +43587,10 @@
       "phase": 1,
       "related": [
         "sret_get",
-        "sret_eligible"
+        "sret_eligible",
+        "appr_request_get"
       ],
-      "doc": "### sret_list\n\n**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)\n- **Handler:** `GET /api/sales-returns` (src/routes/salesReturns.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `page` | query | `number` | tidak | Nomor halaman. |\n| `limit` | query | `number` | tidak | Baris per halaman (maks 200). |\n| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status retur. |\n| `partyId` | query | `uuid` | tidak | ID pelanggan. |\n| `salesInvoiceId` | query | `uuid` | tidak | ID invoice asal retur. |\n| `startDate` | query | `date` | tidak | Tanggal awal. |\n| `endDate` | query | `date` | tidak | Tanggal akhir. |\n| `search` | query | `string` | tidak | Cari nomor retur / pelanggan / nomor invoice. |\n| `sort` | query | `string` | tidak | date \\| returnNumber \\| customer \\| totalReturn; awalan '-' = menurun. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"sret_list\",\n  \"args\": {\n    \"page\": 1,\n    \"limit\": 1\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, sta>\"\n}\n```\n\n**Isi hasil:** { data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status.\n\n**Tool terkait:** [`sret_get`](#sret_get), [`sret_eligible`](#sret_eligible)\n",
+      "doc": "### sret_list\n\n**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, pelanggan, invoice asal, rentang tanggal, pencarian nomor retur/pelanggan/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.\n\n- **Risk:** `read`, dijalankan langsung\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)\n- **Handler:** `GET /api/sales-returns` (src/routes/salesReturns.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `page` | query | `number` | tidak | Nomor halaman. |\n| `limit` | query | `number` | tidak | Baris per halaman (maks 200). |\n| `status` | query | enum: `Draft`, `Submitted`, `Cancelled`, `PendingApproval` | tidak | Status retur; PendingApproval = pengajuan retur yang belum diputuskan. |\n| `partyId` | query | `uuid` | tidak | ID pelanggan. |\n| `salesInvoiceId` | query | `uuid` | tidak | ID invoice asal retur. |\n| `startDate` | query | `date` | tidak | Tanggal awal. |\n| `endDate` | query | `date` | tidak | Tanggal akhir. |\n| `search` | query | `string` | tidak | Cari nomor retur / pelanggan / nomor invoice. |\n| `sort` | query | `string` | tidak | date \\| returnNumber \\| customer \\| totalReturn; awalan '-' = menurun. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"sret_list\",\n  \"args\": {\n    \"page\": 1,\n    \"limit\": 1\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"status\": 200,\n  \"data\": \"<{ data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, sta>\"\n}\n```\n\n**Isi hasil:** { data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status. PendingApproval: returnNumber null, ditambah requestStatus, requestedAt, requestedBy, viaAira.\n\n**Tool terkait:** [`sret_get`](#sret_get), [`sret_eligible`](#sret_eligible), [`appr_request_get`](persetujuan.md#appr_request_get)\n",
       "example": {
         "tool": "sret_list",
         "args": {

@@ -7,6 +7,9 @@ import '@/i18n';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 
+const { success } = vi.hoisted(() => ({ success: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success, error: vi.fn() } }));
+
 import SalesInvoiceModal from './SalesInvoiceModal';
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -31,11 +34,14 @@ function open(isWapu = false, notes = [note('a', 60), note('b', 40)]) {
     return { data: { data: [] } };
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const prefill = { doId: 'a', partyId: 'p-1' };
+  const form = (isOpen: boolean) => (
     <QueryClientProvider client={qc}>
-      <SalesInvoiceModal isOpen onClose={() => undefined} prefillFromDO={{ doId: 'a', partyId: 'p-1' }} />
-    </QueryClientProvider>,
+      <SalesInvoiceModal isOpen={isOpen} onClose={() => undefined} prefillFromDO={prefill} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(form(true));
+  return { reopen: () => { rerender(form(false)); rerender(form(true)); } };
 }
 
 const discount = () => screen.getByRole('textbox', { name: 'Nilai potongan' });
@@ -87,5 +93,36 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     await waitFor(() => expect(discount()).toHaveValue('600.000'));
     await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('5580000'));
     expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('59: a form opened again does not mark an empty price before the user could type it', async () => {
+    const { reopen } = open(false, [{ ...note('a', 60), salesOrder: null, items: [{ ...note('a', 60).items[0]!, salesOrderItem: null }] }] as never);
+    await screen.findByText('Beras');
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Kembali' }));
+    const rate = () => screen.findByRole('textbox', { name: 'Harga satuan baris 1' });
+    expect(await rate()).toHaveAttribute('aria-invalid', 'true');
+    reopen();
+    expect(await rate()).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('59 and 51: asks before a line at Rp 0 is saved, marks the price on the way back, and names the saved Invoice', async () => {
+    const delivery = { ...note('a', 60), salesOrder: null };
+    open(false, [{ ...delivery, items: [{ ...delivery.items[0]!, salesOrderItem: null }] }] as never);
+    await screen.findByText('Beras');
+    const rate = screen.getByRole('textbox', { name: 'Harga satuan baris 1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Harga masih Rp 0. Simpan sebagai barang gratis?');
+    expect(dialog).toHaveTextContent('Beras');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Kembali' }));
+    expect(post).not.toHaveBeenCalled();
+    expect(rate).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Simpan Invoice' }));
+    post.mockResolvedValue({ data: { id: 'si-1', invoiceNumber: 'SI-1' } });
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Ya, simpan gratis' }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith('Invoice SI-1 tersimpan.'));
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });

@@ -194,3 +194,54 @@ describe('PaymentModal allocation picker', () => {
     await waitFor(() => expect(get.mock.calls.filter(([url]) => url === `/parties/${customer.id}/open-invoices`).length).toBeGreaterThan(reads));
   });
 });
+
+describe('51: opened from an unpaid Invoice', () => {
+  const openFromInvoice = async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PaymentModal isOpen onClose={vi.fn()} forInvoice={{ id: 'inv-b', partyId: customer.id, outstanding: 5_000_000 }} /></QueryClientProvider>);
+    await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
+    await waitFor(() => expect(screen.getByRole('option', { name: /1\.1\.2/ })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(tf('paymentModal.chooseAccount')), { target: { value: CASH.id } });
+  };
+  const typeAmount = (value: number) => fireEvent.change(screen.getByLabelText(tf('paymentModal.amount')), { target: { value: String(value) } });
+  const savedBody = async () => {
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    return post.mock.calls[0]![1];
+  };
+
+  it('has the party, the open amount and that Invoice filled in', async () => {
+    await openFromInvoice();
+    expect(await savedBody()).toMatchObject({ partyId: customer.id, amount: 5_000_000, paymentType: 'Receive', allocations: [{ invoiceId: 'inv-b', amount: 5_000_000 }] });
+  });
+
+  it('a partial payment stays on that Invoice, not on an older one', async () => {
+    await openFromInvoice();
+    typeAmount(2_000_000);
+    expect(amountInput('INV-A').value).toBe('');
+    expect(amountInput('INV-B').value).toBe('2.000.000');
+    expect(await savedBody()).toMatchObject({ amount: 2_000_000, allocations: [{ invoiceId: 'inv-b', amount: 2_000_000 }] });
+  });
+
+  it('never takes more than the Invoice has open', async () => {
+    await openFromInvoice();
+    typeAmount(6_000_000);
+    expect(amountInput('INV-A').value).toBe('');
+    expect(amountInput('INV-B').value).toBe('5.000.000');
+  });
+
+  it('a line the user typed no longer follows the amount', async () => {
+    await openFromInvoice();
+    fireEvent.change(amountInput('INV-B'), { target: { value: '1000000' } });
+    typeAmount(3_000_000);
+    expect(amountInput('INV-B').value).toBe('1.000.000');
+  });
+
+  it('refilling goes to the oldest Invoice first', async () => {
+    await openFromInvoice();
+    fireEvent.click(screen.getByRole('button', { name: tf('paymentModal.allocation.refill') }));
+    typeAmount(2_000_000);
+    expect(amountInput('INV-A').value).toBe('2.000.000');
+    expect(amountInput('INV-B').value).toBe('');
+  });
+});

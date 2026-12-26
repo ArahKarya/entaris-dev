@@ -20,6 +20,7 @@ export const PDF_READ_TOOLS: Record<PdfKind, string> = {
   quotation: 'quot_get',
   proforma_invoice: 'proforma_get',
   sales_order: 'so_get',
+  sales_return: 'sret_get',
   purchase_order: 'po_get',
   delivery_order: 'do_get',
   goods_receipt: 'gr_get',

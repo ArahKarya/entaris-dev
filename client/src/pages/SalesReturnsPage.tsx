@@ -1,12 +1,12 @@
 /**
- * Sales returns (/sales-returns). Returns have no detail view yet, so rows are not clickable;
- * the source invoice number opens the invoice drawer.
+ * Sales returns (/sales-returns): those that wait for approval first, then the posted ones. The return
+ * number opens its detail with the credit note, the source invoice number the invoice drawer.
  */
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Ban, Plus } from 'lucide-react';
+import { Ban, Eye, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { cap, can } from '@/lib/permissions';
@@ -15,6 +15,8 @@ import { statusOptions } from '@/lib/status';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
+import { SalesReturnDetailDrawer } from '@/components/sales-return/SalesReturnDetailDrawer';
+import { WaitingSalesReturns } from '@/components/sales-return/WaitingSalesReturns';
 import {
   DataTable,
   DocumentLink,
@@ -84,6 +86,7 @@ export default function SalesReturnsPage() {
   const [density, setDensity] = useTableDensity();
   const [modalOpen, setModalOpen] = useState(false);
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<{ id: string; returnNumber: string } | null>(null);
   // Set when the cancel failed for insufficient stock (the goods were sold again):
   // inventory.negative_stock may force it with a reason.
@@ -145,7 +148,7 @@ export default function SalesReturnsPage() {
         sortDescFirst: true,
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-0.5">
-            <span className="num font-mono text-xs font-medium text-foreground">{row.original.returnNumber}</span>
+            <DocumentLink focusable onClick={() => setDetailId(row.original.id)}>{row.original.returnNumber}</DocumentLink>
             {/* Mobile: customer + date stacked here because their columns are hidden. */}
             <span className="max-w-44 truncate text-sm font-medium text-foreground sm:hidden">
               {row.original.customer?.name ?? '—'}
@@ -219,13 +222,14 @@ export default function SalesReturnsPage() {
       {
         id: 'actions',
         header: () => <span className="sr-only">{t('salesReturnsPage.columns.actions')}</span>,
-        meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
+        meta: { align: 'right', hideBelow: 'sm', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => {
           const r = row.original;
           return (
             <RowActions
               label={t('salesReturnsPage.rowActions', { number: r.returnNumber })}
               actions={[
+                { label: t('salesReturnsPage.detailAction'), icon: Eye, onSelect: () => setDetailId(r.id) },
                 {
                   label: t('salesReturnsPage.cancelAction'),
                   icon: Ban,
@@ -256,6 +260,8 @@ export default function SalesReturnsPage() {
           )
         }
       />
+
+      <WaitingSalesReturns />
 
       <div className="space-y-3">
         <FilterBar
@@ -333,6 +339,12 @@ export default function SalesReturnsPage() {
               })
             : undefined
         }
+      />
+      <SalesReturnDetailDrawer
+        returnId={detailId}
+        onClose={() => setDetailId(null)}
+        onCancel={canCancel ? (target) => { setDetailId(null); setCancelTarget(target); } : undefined}
+        onOpenInvoice={canOpenInvoice ? (id) => { setDetailId(null); setInvoiceId(id); } : undefined}
       />
       <InvoiceDetailDrawer type="sales" invoiceId={invoiceId} onClose={() => setInvoiceId(null)} />
     </div>

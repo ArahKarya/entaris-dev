@@ -88,7 +88,8 @@
     "depositAppErrorHints": {
       "periodClosed": "Tahun buku tanggal aplikasi ini sudah ditutup; buka kembali tahun bukunya dulu.",
       "periodLocked": "Periode tanggal aplikasi ini sudah dikunci; buka kunci periodenya dulu."
-    }
+    },
+    "receivePayment": "Terima Pembayaran"
   },
   "invoiceDOPicker": {
     "fromDO": "Dari Surat Jalan",
@@ -283,7 +284,8 @@
       "incomplete": "Lengkapi customer dan minimal 1 item untuk melanjutkan"
     },
     "saving": "Menyimpan…",
-    "save": "Simpan Invoice"
+    "save": "Simpan Invoice",
+    "saved": "Invoice {{number}} tersimpan."
   },
   "salesInvoicesPage": {
     "export": {
@@ -801,7 +803,8 @@
       "confirm": "Paksa Batalkan",
       "reasonLabel": "Alasan pembatalan paksa",
       "reasonPlaceholder": "Tuliskan alasan (min 10 karakter)…"
-    }
+    },
+    "detailAction": "Lihat detail"
   },
   "salesReturnModal": {
     "title": "Retur Penjualan Baru",
@@ -951,7 +954,9 @@
       "subtotal": "Subtotal",
       "overDeliveredTitle": "Terkirim melebihi pesanan SO",
       "overDelivered": "+{{qty}} lebih",
-      "fullyDelivered": "Terkirim penuh"
+      "fullyDelivered": "Terkirim penuh",
+      "deliveredShort": "Terkirim {{qty}}",
+      "remainingShort": "Sisa"
     },
     "totals": {
       "subtotal": "Subtotal",
@@ -978,7 +983,9 @@
       "errors": {
         "amountPositive": "Jumlah uang muka harus > 0.",
         "accountRequired": "Pilih akun kas/bank."
-      }
+      },
+      "viaProforma": "lewat {{number}}",
+      "shared": "Uang muka {{payments}} dibayar lewat Proforma dari penawaran yang sama, dan penawaran itu juga punya {{orders}}. Karena itu belum dihitung di sini; terapkan ke Invoice yang tepat lewat Uang Muka Customer."
     },
     "fields": {
       "date": "Tanggal"
@@ -1246,7 +1253,7 @@
   "quotationDetailDrawer": {
     "notFound": "Penawaran tidak ditemukan.",
     "toast": {
-      "sent": "Penawaran dikirim.",
+      "sent": "Penawaran ditandai terkirim.",
       "accepted": "Penawaran ditandai diterima.",
       "rejected": "Penawaran ditandai ditolak.",
       "cancelled": "Penawaran dibatalkan.",
@@ -1254,7 +1261,7 @@
       "invoiceCreated": "Invoice Penjualan {{number}} dibuat."
     },
     "errors": {
-      "sendFailed": "Gagal mengirim.",
+      "sendFailed": "Gagal menandai terkirim.",
       "acceptFailed": "Gagal accept.",
       "rejectFailed": "Gagal reject.",
       "cancelFailed": "Gagal cancel.",
@@ -1278,23 +1285,13 @@
     },
     "items": {
       "title": "Item",
-      "tableLabel": "Item penawaran",
-      "item": "Item",
-      "qty": "Qty",
-      "price": "Harga",
-      "total": "Total"
-    },
-    "summary": {
-      "subtotal": "Subtotal",
-      "discount": "Potongan",
-      "otherCosts": "Biaya Lain",
-      "grandTotal": "Grand Total"
+      "tableLabel": "Item penawaran"
     },
     "actions": {
       "delete": "Hapus",
       "cancel": "Batalkan",
       "edit": "Edit",
-      "send": "Kirim",
+      "send": "Tandai terkirim",
       "reject": "Tolak",
       "accept": "Diterima",
       "createSalesOrder": "Buat Sales Order",
@@ -1303,9 +1300,9 @@
     },
     "confirm": {
       "send": {
-        "title": "Kirim Penawaran",
-        "description": "Kirim penawaran {{number}} ke customer? Setelah dikirim, penawaran tidak bisa diedit.",
-        "confirm": "Ya, Kirim"
+        "title": "Tandai penawaran terkirim?",
+        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, penawaran tidak bisa diedit.",
+        "confirm": "Tandai terkirim"
       },
       "accept": {
         "title": "Tandai Diterima",
@@ -1329,7 +1326,8 @@
         "reasonLabel": "Alasan penolakan",
         "reasonPlaceholder": "Mis: Customer minta harga lebih rendah, beralih ke kompetitor..."
       }
-    }
+    },
+    "stockGoodsNext": "Barang stok ditagih dari Surat Jalan: buat Sales Order dulu, kirim barangnya, lalu buat Invoice dari Surat Jalan itu."
   },
   "quotationModal": {
     "defaults": {
@@ -1403,6 +1401,12 @@
     "footer": {
       "total": "Total: {{amount}}",
       "incomplete": "Lengkapi customer dan minimal 1 item."
+    },
+    "fromInquiry": {
+      "title": "Dari inquiry {{number}}",
+      "asked": "Yang diminta: {{text}}",
+      "newCustomer": "{{name}} belum ada di daftar mitra. Data Customer baru dibuat saat penawaran disimpan, atau pilih Customer yang sudah ada.",
+      "customerPlaceholder": "Customer baru: {{name}}"
     }
   },
   "quotationsPage": {
@@ -1446,7 +1450,7 @@
       "ofIssued_other": "dari {{formatted}} diterbitkan"
     },
     "title": "Penawaran",
-    "description": "Kelola dokumen penawaran ke customer dan konversi ke Invoice Penjualan.",
+    "description": "Kelola penawaran ke customer dan lanjutkan ke Sales Order, atau langsung ke Invoice untuk jasa.",
     "exportExcel": "Ekspor Excel",
     "create": "Buat Penawaran",
     "search": {
@@ -1796,7 +1800,8 @@
     "totalQty": "Total Qty",
     "paidPercent": "Persentase terbayar",
     "payment": "Pembayaran",
-    "arAdjustment": "Penyesuaian piutang"
+    "arAdjustment": "Penyesuaian piutang",
+    "free": "Tidak ada tagihan (Rp 0)"
   },
   "proformaModal": {
     "defaults": {
@@ -1936,17 +1941,7 @@
     },
     "items": {
       "title": "Item",
-      "tableLabel": "Item proforma",
-      "item": "Item",
-      "qty": "Qty",
-      "price": "Harga",
-      "total": "Total"
-    },
-    "summary": {
-      "subtotal": "Subtotal",
-      "discount": "Potongan",
-      "otherCosts": "Biaya Lain",
-      "grandTotal": "Total"
+      "tableLabel": "Item proforma"
     },
     "payment": {
       "billed": "Jumlah Ditagih",
@@ -1956,7 +1951,7 @@
     },
     "actions": {
       "edit": "Edit",
-      "send": "Kirim",
+      "send": "Tandai terkirim",
       "cancel": "Batalkan",
       "delete": "Hapus",
       "convertToInvoice": "Konversi ke Invoice"
@@ -1969,16 +1964,16 @@
       "applyDeposit": "Ada DP {{amount}} yang belum diterapkan. Terapkan lewat menu Uang Muka Customer ke invoice ini."
     },
     "errors": {
-      "sendFailed": "Gagal mengirim proforma.",
+      "sendFailed": "Gagal menandai proforma terkirim.",
       "cancelFailed": "Gagal membatalkan proforma.",
       "deleteFailed": "Gagal menghapus proforma.",
       "convertFailed": "Gagal mengonversi proforma ke invoice."
     },
     "confirm": {
       "send": {
-        "title": "Kirim proforma?",
-        "description": "Proforma {{number}} ditandai terkirim ke customer dan tidak bisa diedit lagi.",
-        "confirm": "Kirim"
+        "title": "Tandai proforma terkirim?",
+        "description": "Aplikasi tidak mengirim apa pun ke Customer: unduh PDF {{number}} lalu kirim sendiri. Setelah ditandai, proforma tidak bisa diedit.",
+        "confirm": "Tandai terkirim"
       },
       "convert": {
         "title": "Konversi ke Invoice?",
@@ -1996,7 +1991,8 @@
         "description": "Draft proforma dihapus permanen.",
         "confirm": "Hapus"
       }
-    }
+    },
+    "stockGoodsNext": "Barang stok ditagih dari Surat Jalan: kirim barangnya lewat Sales Order, lalu buat Invoice dari Surat Jalan itu."
   },
   "sourceTotals": {
     "quotation": "Total Penawaran {{number}}",
@@ -2004,5 +2000,51 @@
     "part": "Bagian yang ditagih di sini",
     "higher": "Lebih tinggi {{amount}} dari dokumen asal.",
     "lower": "Lebih rendah {{amount}} dari dokumen asal."
+  },
+  "salesDoc": {
+    "item": "Item",
+    "qty": "Qty",
+    "price": "Harga",
+    "amount": "Total",
+    "priceEach": "@ {{price}}",
+    "totals": "Rincian total",
+    "subtotal": "Subtotal",
+    "vat": "PPN",
+    "pph": "PPh",
+    "discount": "Potongan",
+    "otherCosts": "Biaya Lain",
+    "grandTotal": "Grand Total",
+    "downloadForCustomer": "Unduh PDF untuk dikirim"
+  },
+  "freeItems": {
+    "title": "Harga masih Rp 0. Simpan sebagai barang gratis?",
+    "description": "Belum ada harga untuk: {{items}}. Kalau disimpan, barang ini tidak ditagih ke Customer.",
+    "confirm": "Ya, simpan gratis",
+    "back": "Kembali"
+  },
+  "salesReturnDetail": {
+    "title": "Retur Penjualan",
+    "loading": "Memuat…",
+    "notFound": "Retur tidak ditemukan.",
+    "lines": "Barang yang diretur",
+    "restocked": "masuk stok",
+    "notRestocked": "tidak masuk stok",
+    "reason": "Alasan",
+    "notes": "Catatan",
+    "journal": "Jurnal",
+    "debit": "Debit",
+    "creditSide": "Kredit",
+    "pdf": "Nota Kredit PDF"
+  },
+  "waitingReturns": {
+    "title_one": "{{count}} retur menunggu persetujuan",
+    "title_other": "{{count}} retur menunggu persetujuan",
+    "description": "Belum bernomor dan belum mengubah stok, piutang, atau jurnal.",
+    "requested": "Diajukan {{name}}, {{date}}",
+    "requestedAira": "Diajukan {{name}} lewat AIRA, {{date}}",
+    "returnDate": "tanggal retur {{date}}",
+    "open": "Buka pengajuan",
+    "more_one": "{{count}} pengajuan lain ada di halaman Persetujuan.",
+    "more_other": "{{count}} pengajuan lain ada di halaman Persetujuan."
   }
 }

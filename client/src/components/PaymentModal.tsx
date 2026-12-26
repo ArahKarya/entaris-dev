@@ -45,9 +45,11 @@ interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultType?: PaymentType;
+  /** Opened from this unpaid Invoice: its party, what is left of it, and the money allocated to it. */
+  forInvoice?: { id: string; partyId: string; outstanding: number } | null;
 }
 
-const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultType = 'Receive' }) => {
+const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultType = 'Receive', forInvoice = null }) => {
   const { t } = useTranslation('finance');
   const today = todayLocal();
 
@@ -66,8 +68,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [refundSourcePaymentId, setRefundSourcePaymentId] = useState<string>('');
   const [error, setError] = useState('');
   const [savedId, setSavedId] = useState<string | null>(null);
-  // Receive / Pay allocation (PR-8.P7): null = follow the oldest-first proposal; set once the user edits.
+  // Receive / Pay allocation (PR-8.P7): null = follow the proposal; set once the user edits.
   const [manualLines, setManualLines] = useState<AllocationLines | null>(null);
+  // The proposal goes to the Invoice the form was opened from, else oldest first.
+  const [ownInvoice, setOwnInvoice] = useState<{ id: string; outstanding: number } | null>(null);
   const [depositChosen, setDepositChosen] = useState(false);
   // Shown after a PAYMENT_OVERPAYMENT refusal even when the form's own estimate saw no excess.
   const [serverOverpayment, setServerOverpayment] = useState(false);
@@ -80,8 +84,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     if (isOpen) {
       setPaymentType(defaultType);
       setDate(todayLocal());
-      setPartyId('');
-      setAmount('');
+      setPartyId(forInvoice?.partyId ?? '');
+      setAmount(forInvoice?.outstanding ?? '');
       setAccountId('');
       setSplitMode(false);
       setSplits([{ accountId: '', amount: '', notes: '' }]);
@@ -91,15 +95,19 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setError('');
       setSavedId(null);
       setManualLines(null);
+      setOwnInvoice(forInvoice ? { id: forInvoice.id, outstanding: forInvoice.outstanding } : null);
       setDepositChosen(false);
       setServerOverpayment(false);
       setSavedDeposit(null);
     }
-  }, [isOpen, defaultType]);
+    // The Invoice as it was when the form opened: a refetch must not undo what was typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, defaultType, forInvoice?.id]);
 
   // A new party or payment type starts again from the proposal.
   const resetAllocation = () => {
     setManualLines(null);
+    setOwnInvoice(null);
     setDepositChosen(false);
     setServerOverpayment(false);
   };
@@ -189,7 +197,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
   const numAmount = Number(amount) || 0;
 
-  const allocationLines: AllocationLines = manualLines ?? fifoAllocations(openInvoices ?? [], numAmount, date);
+  const proposedLines: AllocationLines = ownInvoice
+    ? { [ownInvoice.id]: Math.min(numAmount, ownInvoice.outstanding) }
+    : fifoAllocations(openInvoices ?? [], numAmount, date);
+  const allocationLines: AllocationLines = manualLines ?? proposedLines;
   const allocationSummary = summarizeAllocation({
     amount: numAmount,
     lines: allocationLines,
@@ -217,6 +228,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['sales-invoice-detail'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoice-detail'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });
@@ -477,14 +490,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
               paymentDate={date}
               amount={numAmount}
               lines={allocationLines}
-              manual={manualLines !== null}
+              mode={manualLines ? 'manual' : ownInvoice ? 'invoice' : 'fifo'}
               summary={allocationSummary}
               side={isReceive ? 'receivable' : 'payable'}
               onLinesChange={(lines) => {
                 setManualLines(lines);
                 setError('');
               }}
-              onRefill={() => setManualLines(null)}
+              onRefill={() => {
+                setManualLines(null);
+                setOwnInvoice(null);
+              }}
             />
           )}
 

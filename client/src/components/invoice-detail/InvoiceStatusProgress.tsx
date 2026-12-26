@@ -68,7 +68,7 @@ export function InvoiceStatusProgress({
           />
         </div>
         <div className="flex justify-between text-xs text-muted-foreground">
-          <span>{paidPct}% terbayar</span>
+          <span>{grandTotal === 0 ? i18n.t('sales:invoiceExtras.free') : `${paidPct}% terbayar`}</span>
           {outstanding > 0 && <span className="font-medium text-danger-text">Sisa: {formatRupiah(outstanding)}</span>}
         </div>
         {settled > 0 && (

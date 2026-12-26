@@ -7,6 +7,7 @@ import QuotationPDF from '../lib/pdf/QuotationPDF';
 import ProformaInvoicePDF from '../lib/pdf/ProformaInvoicePDF';
 import SalesOrderPDF from '../lib/pdf/SalesOrderPDF';
 import PurchaseOrderPDF from '../lib/pdf/PurchaseOrderPDF';
+import SalesReturnPDF from '../lib/pdf/SalesReturnPDF';
 import DeliveryOrderPDF from '../lib/pdf/DeliveryOrderPDF';
 import GoodsReceiptPDF from '../lib/pdf/GoodsReceiptPDF';
 import WarehouseTransferPDF from '../lib/pdf/WarehouseTransferPDF';
@@ -24,6 +25,7 @@ export type PdfKind =
   | 'quotation'
   | 'proforma_invoice'
   | 'sales_order'
+  | 'sales_return'
   | 'purchase_order'
   | 'delivery_order'
   | 'goods_receipt'
@@ -138,6 +140,8 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
     }
     case 'sales_order':
       return { element: <SalesOrderPDF so={p} company={company as never} />, fileName: `${p.soNumber}.pdf` };
+    case 'sales_return':
+      return { element: <SalesReturnPDF doc={p} company={company} />, fileName: `${p.returnNumber}.pdf` };
     case 'purchase_order':
       return { element: <PurchaseOrderPDF po={p} company={company as never} />, fileName: `${p.poNumber}.pdf` };
     case 'delivery_order': {

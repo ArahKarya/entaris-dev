@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { startOfBusinessDay } from '../../utils/businessDate';
 import {
   buildQuotationWhere,
   DEFAULT_QUOTATION_SORT,
@@ -109,11 +110,11 @@ describe('quotationOrderBy', () => {
 });
 
 describe('expiringSoonWhere', () => {
-  it('matches sent quotations valid for at most 3 more days', () => {
+  it('matches sent quotations valid for at most 3 more days, the last day itself included', () => {
     const now = new Date('2026-10-03T00:00:00.000Z');
     expect(expiringSoonWhere(now)).toEqual({
       status: 'Sent',
-      validUntil: { gte: now, lte: new Date('2026-10-06T00:00:00.000Z') },
+      validUntil: { gte: startOfBusinessDay('2026-10-03'), lte: new Date('2026-10-06T00:00:00.000Z') },
     });
   });
 });

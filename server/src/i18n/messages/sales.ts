@@ -83,6 +83,7 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Tanggal berlaku-sampai sudah lewat. Edit dulu sebelum mengirim.": "The valid-until date has passed. Edit it before sending.",
   "Gagal mengirim penawaran.": "Failed to send the quotation.",
   "Hanya status Sent yang bisa di-Accept. Status saat ini: {0}.": "Only Sent quotations can be accepted. Current status: {0}.",
+  "Inquiry {0} sudah punya penawaran atau sudah ditutup.": "Inquiry {0} already has a quotation or is closed.",
   "Penawaran sudah kadaluarsa. Buat penawaran baru.": "Quotation has expired. Create a new quotation.",
   "Gagal menerima penawaran.": "Failed to accept the quotation.",
   "Hanya status Sent yang bisa di-Reject. Status saat ini: {0}.": "Only Sent quotations can be rejected. Current status: {0}.",

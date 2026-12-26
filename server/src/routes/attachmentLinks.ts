@@ -69,6 +69,7 @@ const PDF_MODULE: Record<PdfKind, string> = {
   quotation: 'quotation',
   proforma_invoice: 'proforma_invoice',
   sales_order: 'sales_order',
+  sales_return: 'sales_return',
   purchase_order: 'purchase_order',
   delivery_order: 'delivery_order',
   goods_receipt: 'goods_receipt',

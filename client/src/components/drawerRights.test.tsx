@@ -48,7 +48,7 @@ beforeAll(stubRadixDom);
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const cases: { name: string; ui: ReactElement; doc: object; module: string; caps?: string[]; actions: RegExp[] }[] = [
-  { name: 'quotation, draft', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Draft', validUntil: base.date }, module: 'quotation', actions: [/^Edit/, /^Kirim/, /^Hapus/] },
+  { name: 'quotation, draft', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Draft', validUntil: base.date }, module: 'quotation', actions: [/^Edit/, /^Tandai terkirim/, /^Hapus/] },
   { name: 'quotation, sent', ui: <QuotationDetailDrawer quotationId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, quotationNumber: 'QO-1', status: 'Sent', validUntil: base.date }, module: 'quotation', caps: ['doc.cancel'], actions: [/^Tolak|^Ditolak/, /^Setuju|^Diterima|^Terima/, /^Batalkan/] },
   { name: 'inquiry', ui: <InquiryDetailDrawer inquiryId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, inquiryNumber: 'INQ-1', status: 'Baru', contactName: 'Uji', items: [] }, module: 'quotation', actions: [/^Edit/, /^Hapus/, /^Diproses/, /^Tutup/, /^Tandai Hilang/, /^Buat Penawaran/] },
   { name: 'sales order', ui: <SalesOrderDetailDrawer soId="d-1" onClose={noop} onEdit={noop} />, doc: { ...base, soNumber: 'SO-1', status: 'Draft', deliveryOrders: [], depositPayments: [] }, module: 'sales_order', actions: [/^Edit/, /^Submit/, /^Batalkan/] },

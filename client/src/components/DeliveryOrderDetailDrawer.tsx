@@ -228,31 +228,35 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                 <div className="border-b border-border px-6 py-4">
                   <h3 className={sectionTitle}><Package size={10} aria-hidden /> {t('deliveryOrderDetailDrawer.items.title', { count: items.length })}</h3>
                   <TableRegion label={t('deliveryOrderDetailDrawer.items.tableLabel')}>
-                    <table className="w-full min-w-[480px] text-sm">
+                    <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          <th scope="col" className="w-8 px-3 py-2.5 text-left">#</th>
-                          <th scope="col" className="w-20 px-3 py-2.5 text-left">{t('deliveryOrderDetailDrawer.columns.code')}</th>
+                          <th scope="col" className="w-8 px-3 py-2.5 text-left max-sm:hidden">#</th>
+                          <th scope="col" className="w-20 px-3 py-2.5 text-left max-sm:hidden">{t('deliveryOrderDetailDrawer.columns.code')}</th>
                           <th scope="col" className="px-3 py-2.5 text-left">{t('deliveryOrderDetailDrawer.columns.name')}</th>
-                          <th scope="col" className="px-3 py-2.5 text-left">{t('deliveryOrderDetailDrawer.columns.warehouse')}</th>
+                          <th scope="col" className="px-3 py-2.5 text-left max-sm:hidden">{t('deliveryOrderDetailDrawer.columns.warehouse')}</th>
                           <th scope="col" className="w-20 px-3 py-2.5 text-right">{t('deliveryOrderDetailDrawer.columns.qty')}</th>
-                          <th scope="col" className="w-16 px-3 py-2.5 text-center">{t('deliveryOrderDetailDrawer.columns.unit')}</th>
+                          <th scope="col" className="w-16 px-3 py-2.5 text-center max-sm:hidden">{t('deliveryOrderDetailDrawer.columns.unit')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {items.map((it: any, idx: number) => (
                           <tr key={it.id ?? idx} className={cn('border-b border-border last:border-0', idx % 2 === 1 && 'bg-muted/30')}>
-                            <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{idx + 1}</td>
-                            <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{it.inventoryItem?.code ?? '—'}</td>
+                            <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{idx + 1}</td>
+                            <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground max-sm:hidden">{it.inventoryItem?.code ?? '—'}</td>
                             <td className="px-3 py-2.5">
-                              <p className="text-sm font-medium text-foreground">{it.itemName}</p>
+                              <p className="break-words text-sm font-medium text-foreground">{it.itemName}</p>
+                              <p className="text-xs text-muted-foreground sm:hidden">
+                                {[it.inventoryItem?.code, it.warehouse?.name].filter(Boolean).join(' · ')}
+                              </p>
                               {it.description && <p className="text-xs text-muted-foreground">{it.description}</p>}
                             </td>
-                            <td className="px-3 py-2.5 text-xs text-muted-foreground">{it.warehouse?.name ?? '—'}</td>
+                            <td className="px-3 py-2.5 text-xs text-muted-foreground max-sm:hidden">{it.warehouse?.name ?? '—'}</td>
                             <td className="px-3 py-2.5 text-right text-xs font-medium tabular-nums text-foreground">
                               {Number(it.quantity).toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
+                              <span className="sm:hidden"> {it.unit}</span>
                             </td>
-                            <td className="px-3 py-2.5 text-center text-xs text-muted-foreground">{it.unit}</td>
+                            <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{it.unit}</td>
                           </tr>
                         ))}
                       </tbody>
