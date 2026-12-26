@@ -23,6 +23,7 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
 import { cap } from '@/lib/permissions';
+import { toastDownloadError } from '@/lib/downloadError';
 import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
@@ -122,7 +123,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
       URL.revokeObjectURL(url);
       toast.success(t('salesOrderDetailDrawer.toast.pdfReady', { count: attachments.length }));
     } catch (err: any) {
-      toast.error(err?.message || t('salesOrderDetailDrawer.toast.pdfFailed'));
+      toastDownloadError(err, err?.message || t('salesOrderDetailDrawer.toast.pdfFailed'));
     } finally {
       setIsDownloading(false);
     }

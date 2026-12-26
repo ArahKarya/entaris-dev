@@ -31,6 +31,16 @@ describe('PDFDownloadButton', () => {
     expect(await screen.findByRole('button', { name: 'Cetak PDF' })).toBeEnabled();
   });
 
+  it('offers a reload when the PDF part of the app is gone after a release', async () => {
+    const gone = new TypeError('Failed to fetch dynamically imported module: /assets/InvoicePDF-Ab12.js');
+    render(<PDFDownloadButton build={() => Promise.reject(gone)} fileName="x.pdf" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Unduh PDF' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining('Muat ulang halaman'),
+      expect.objectContaining({ action: expect.objectContaining({ label: 'Muat ulang' }) }),
+    ));
+  });
+
   it('says so when the PDF could not be made', async () => {
     toBlob.mockRejectedValue(new Error('offline'));
     const onDownloaded = vi.fn();

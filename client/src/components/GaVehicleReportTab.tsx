@@ -13,6 +13,7 @@ import { tEam } from '@/components/ga/eam-i18n';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatPercent, formatRupiah } from '@/lib/format';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
+import { toastDownloadError } from '@/lib/downloadError';
 import { renderPdfBlob } from '@/lib/pdf/renderPdf';
 import { Button } from '@/components/ui/button';
 import { DataTable, StatCard, StatusBadge } from '@/components/shared';
@@ -165,8 +166,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
     setBusy(true);
     try {
       downloadBlob(await renderPdf(), `${t('fleetReport.vehicle.filePrefix')}_${report.asset.code}_${period.startDate}_${period.endDate}.pdf`);
-    } catch {
-      toast.error(t('fleetReport.vehicle.pdfFailed'));
+    } catch (error) {
+      toastDownloadError(error, t('fleetReport.vehicle.pdfFailed'));
     } finally {
       setBusy(false);
     }
@@ -184,8 +185,8 @@ export default function GaVehicleReportTab({ assetId }: { assetId: string }) {
         return;
       }
       w.addEventListener('load', () => w.print());
-    } catch {
-      toast.error(t('fleetReport.vehicle.printFailed'));
+    } catch (error) {
+      toastDownloadError(error, t('fleetReport.vehicle.printFailed'));
     } finally {
       setBusy(false);
     }

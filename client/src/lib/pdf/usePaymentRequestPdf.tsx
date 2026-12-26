@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toastDownloadError } from '../downloadError';
 import api from '../api';
 import { useCompanyPDF } from './useCompanyPDF';
 import type { PaymentRequestPDFData } from './PaymentRequestPDF';
@@ -51,7 +51,7 @@ export function usePaymentRequestPdf() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : pdfT()('paymentRequest.buildFailed'));
+      toastDownloadError(err, err instanceof Error && err.message ? err.message : pdfT()('paymentRequest.buildFailed'));
     } finally {
       setBusy(null);
     }

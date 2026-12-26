@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { FileDown } from 'lucide-react';
-import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Button, type ButtonProps } from '@/components/ui/button';
+import { toastDownloadError } from '@/lib/downloadError';
 import { downloadBlob, renderPdfBlob, type BuildPdf } from '@/lib/pdf/renderPdf';
 
 interface Props {
@@ -29,7 +29,7 @@ export default function PDFDownloadButton({ build, fileName, label, busyLabel, c
       onDownloaded?.();
     } catch (error) {
       console.error('Making a PDF failed:', error);
-      toast.error(t('pdfButton.failed'));
+      toastDownloadError(error, t('pdfButton.failed'));
     } finally {
       setBusy(false);
     }

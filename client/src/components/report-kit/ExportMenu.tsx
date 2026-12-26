@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Download, FileDown, Printer } from 'lucide-react';
-import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { toastDownloadError } from '@/lib/downloadError';
 import { downloadBlob, renderPdfBlob, type BuildPdf } from '@/lib/pdf/renderPdf';
 
 export interface ExportPdf {
@@ -34,7 +34,7 @@ export function ExportMenu({ onExcel, pdf, print = true, disabled }: ExportMenuP
       await task();
     } catch (error) {
       console.error(`Report ${kind} export failed:`, error);
-      toast.error(errorText);
+      toastDownloadError(error, errorText);
     } finally {
       setBusy(null);
     }

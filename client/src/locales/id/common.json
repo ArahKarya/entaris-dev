@@ -298,6 +298,7 @@
     "validShort": "Berlaku",
     "nearShort": "Dekat tempo"
   },
+  "appPartFailed": "Aplikasi baru saja diperbarui atau koneksi terputus. Muat ulang halaman, lalu coba lagi.",
   "pdfButton": {
     "download": "Unduh PDF",
     "generating": "Membuat PDF…",

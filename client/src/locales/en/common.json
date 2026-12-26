@@ -298,6 +298,7 @@
     "validShort": "Valid",
     "nearShort": "Due soon"
   },
+  "appPartFailed": "The app was just updated or the connection dropped. Reload the page, then try again.",
   "pdfButton": {
     "download": "Download PDF",
     "generating": "Generating PDF…",

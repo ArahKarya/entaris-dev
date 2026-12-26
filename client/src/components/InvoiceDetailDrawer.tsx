@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, LoadError, LoadingState, withValidDates } from '@/components/shared';
 import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
+import { toastDownloadError } from '@/lib/downloadError';
 import { renderPdfBlob } from '../lib/pdf/renderPdf';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { computeDeductions } from '../lib/invoiceDeductions';
@@ -357,7 +358,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       URL.revokeObjectURL(url);
       toast.success(t('invoiceDetailDrawer.toast.mergedReady'));
     } catch (err: any) {
-      toast.error(err?.message || t('invoiceDetailDrawer.toast.mergeFailed'));
+      toastDownloadError(err, err?.message || t('invoiceDetailDrawer.toast.mergeFailed'));
     } finally {
       setIsMerging(false);
     }

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog, DataTable, RowActions } from '@/components/shared';
 import { Panel } from '@/components/inventory/dashboard-kit';
+import { toastDownloadError } from '@/lib/downloadError';
 import { renderPdfBlob } from '@/lib/pdf/renderPdf';
 import type { InspectionPdfAsset, InspectionPdfPhoto } from '@/lib/pdf/InspectionDetailPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
@@ -215,7 +216,7 @@ export function InspectionSection({ assetId, canEdit, pdfAsset }: InspectionSect
       });
       downloadBlob(blob, `${t('vehicleSections.inspections.filePrefix')}_${pdfAsset.noPlat || pdfAsset.code}_${String(insp.tanggal ?? '').slice(0, 10)}.pdf`);
     } catch (e) {
-      toast.error(apiError(e, t('vehicleSections.inspections.pdfFailed')));
+      toastDownloadError(e, apiError(e, t('vehicleSections.inspections.pdfFailed')));
     } finally {
       setPdfBusy(null);
     }
