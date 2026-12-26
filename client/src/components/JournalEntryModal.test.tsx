@@ -165,3 +165,19 @@ describe('JournalEntryModal: accounts and status before posting (100)', () => {
     expect(await screen.findByText('Periode s.d. 31 Jan 2026 sudah dikunci. Butuh hak Jurnal ke akun kontrol.')).toBeInTheDocument();
   });
 });
+
+it('leaves inactive accounts out and names a missing right as a possible reason (100)', async () => {
+  get.mockImplementation(async (url: string) => ({
+    data: url === '/coa/flat' ? [{ id: 'a3', partyRole: null }]
+      : [...coa, { id: 'a9', accountNumber: '6.99', name: 'Beban Sewa Lama', isGroup: false, isActive: false }],
+  }));
+  renderModal();
+  fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+  const search = (await screen.findAllByRole('combobox')).find((el) => el.tagName === 'INPUT')!;
+  fireEvent.change(search, { target: { value: 'sewa' } });
+  expect(await screen.findByText('6.20 - Beban Sewa Kendaraan')).toBeInTheDocument();
+  expect(screen.queryByText('6.99 - Beban Sewa Lama')).toBeNull();
+  fireEvent.change(search, { target: { value: 'petty' } });
+  const control = (await screen.findByText('1.1.1 - Petty Cash')).closest('[role="option"]')!;
+  await waitFor(() => expect(control).toHaveTextContent('akun kontrol/pajak, lewat modulnya atau butuh hak khusus'));
+});

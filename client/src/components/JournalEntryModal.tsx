@@ -20,6 +20,7 @@ interface Account {
   accountNumber: string;
   name: string;
   isGroup: boolean;
+  isActive?: boolean;
 }
 
 /** GET /coa/flat?rule=manual_journal. */
@@ -105,7 +106,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
   const accountOptions: PickerOption[] = useMemo(() => {
     const allowed = postable && new Map(postable.map((a) => [a.id, a]));
-    return (accounts ?? []).map((acc: Account): PickerOption => {
+    return (accounts ?? []).filter((acc: Account) => acc.isActive !== false).map((acc: Account): PickerOption => {
       const option = { value: acc.id, label: `${acc.accountNumber} - ${acc.name}` };
       if (!allowed || (allowed.has(acc.id) && !allowed.get(acc.id)?.partyRole)) return option;
       return { ...option, disabled: true, hint: t(allowed.has(acc.id) ? 'journalEntryModal.partyAccount' : 'journalEntryModal.controlAccount') };

@@ -667,6 +667,7 @@
     "month": "Period month",
     "monthHint": "Default: the previous (completed) month.",
     "monthError": "The month must use the YYYY-MM format.",
+    "monthFuture": "Not due yet: this month has not started. Pick the current month or an earlier one.",
     "post": "Post depreciation",
     "summary": "Preview summary for {{month}}",
     "stats": {
@@ -1215,7 +1216,7 @@
     "posting": "Posting…",
     "post": "Post to General Ledger",
     "empty": "Fill in debit and credit",
-    "controlAccount": "control account, use its module",
+    "controlAccount": "control/tax account, use its module or needs a special right",
     "partyAccount": "needs a Customer/Supplier, use its module"
   },
   "journalPreview": {

@@ -667,6 +667,7 @@
     "month": "Bulan periode",
     "monthHint": "Bawaan: bulan sebelumnya (sudah selesai).",
     "monthError": "Format bulan harus YYYY-MM.",
+    "monthFuture": "Belum waktunya: bulan ini belum tiba. Pilih bulan berjalan atau sebelumnya.",
     "post": "Posting penyusutan",
     "summary": "Ringkasan pratinjau {{month}}",
     "stats": {
@@ -1215,7 +1216,7 @@
     "posting": "Memposting…",
     "post": "Posting ke Buku Besar",
     "empty": "Isi debit dan kredit",
-    "controlAccount": "akun kontrol, lewat modulnya",
+    "controlAccount": "akun kontrol/pajak, lewat modulnya atau butuh hak khusus",
     "partyAccount": "perlu Customer/Supplier, lewat modulnya"
   },
   "journalPreview": {

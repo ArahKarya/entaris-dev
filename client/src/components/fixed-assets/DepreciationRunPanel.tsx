@@ -10,13 +10,14 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { todayLocal } from '@/lib/date';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog, DataTable, EmptyState, Field, StatCard } from '@/components/shared';
 import { JournalPreview } from './JournalPreview';
 import { apiError } from './errors';
-import { MONTH_PATTERN, groupPreviewByCategory, monthLabel } from './fixed-asset-utils';
+import { MONTH_PATTERN, depreciationEntryState, groupPreviewByCategory, monthLabel } from './fixed-asset-utils';
 import type { BulkDepreciationResponse, BulkPreviewItem } from './types';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
@@ -91,6 +92,8 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
   }
 
   const validMonth = MONTH_PATTERN.test(month);
+  const today = todayLocal();
+  const notDueYet = validMonth && depreciationEntryState({ isPosted: false, periodDate: month }, today) === 'future';
 
   // Dry run is read-only server-side; keep it from refiring on focus.
   const previewQuery = useQuery({
@@ -148,11 +151,12 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
             <Field
               label={t('depreciationRunPanel.month')}
               hint={t('depreciationRunPanel.monthHint')}
-              error={!validMonth ? t('depreciationRunPanel.monthError') : undefined}
+              error={!validMonth ? t('depreciationRunPanel.monthError') : notDueYet ? t('depreciationRunPanel.monthFuture') : undefined}
               className="w-full sm:w-56"
             >
               <Input
                 type="month"
+                max={today.slice(0, 7)}
                 value={draft}
                 onChange={(e) => commitDraft(e.target.value)}
                 disabled={postMut.isPending}
@@ -161,7 +165,7 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
             <Button
               className="sm:mt-7"
               onClick={() => setConfirmOpen(true)}
-              disabled={!hasItems || previewQuery.isFetching}
+              disabled={!hasItems || notDueYet || previewQuery.isFetching}
               loading={postMut.isPending}
             >
               <Play aria-hidden />
@@ -185,7 +189,6 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
           loading={loading}
           value={preview ? formatRupiah(preview.totalAmount, { compact: true }) : '—'}
           valueTitle={preview ? formatRupiah(preview.totalAmount) : undefined}
-          hint={preview ? formatRupiah(preview.totalAmount) : undefined}
         />
         <StatCard
           label={t('depreciationRunPanel.stats.categories')}
