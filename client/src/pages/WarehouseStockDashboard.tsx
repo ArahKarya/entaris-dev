@@ -14,7 +14,7 @@ import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, formatUnitCost } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { CATEGORY_ORDER, categoryGroupLabel } from '@/lib/stockCategories';
+import { KNOWN_CATEGORIES, categoryDisplayName, categoryGroupLabel, compareCategories, sortCategories } from '@/lib/stockCategories';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { useCompanySettings } from '@/contexts/CompanySettingsContext';
@@ -70,9 +70,6 @@ interface StockRow extends SnapshotItem {
 }
 
 const FILTER_KEYS = ['warehouse', 'date', 'category', 'stock'] as const;
-/** Category filter values (group labels from lib/stockCategories, matched against row.categoryLabel). */
-const CATEGORY_VALUES = [...CATEGORY_ORDER, 'Lainnya'];
-const CATEGORY_RANK = new Map(CATEGORY_VALUES.map((c, i) => [c, i]));
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Today as a local calendar date (YYYY-MM-DD), not the UTC day. */
@@ -99,7 +96,7 @@ function toRows(snapshot: StockSnapshotResponse | undefined): StockRow[] {
       }))
       .sort(
         (a, b) =>
-          (CATEGORY_RANK.get(a.categoryLabel) ?? 99) - (CATEGORY_RANK.get(b.categoryLabel) ?? 99) || b.qty - a.qty,
+          compareCategories(a.categoryLabel, b.categoryLabel) || b.qty - a.qty,
       ),
   );
 }
@@ -128,11 +125,12 @@ function StockQty({ row }: { row: StockRow }) {
 
 export const WarehouseStockDashboard = () => {
   const { t } = useTranslation('dashboard');
+  // Loads the category names (categoryDisplayName).
+  useTranslation('inventory');
   const stockFilter = [
     { value: 'negative', label: t('warehouseStock.negativeStock') },
     { value: 'positive', label: t('warehouseStock.positiveStock') },
   ];
-  const categoryOptions = CATEGORY_VALUES.map((c) => ({ value: c, label: c === 'Lainnya' ? t('warehouseStock.otherCategory') : c }));
   const list = useListState({ filters: FILTER_KEYS });
   const [density, setDensity] = useTableDensity();
   const [isDownloading, setIsDownloading] = useState(false);
@@ -164,6 +162,8 @@ export const WarehouseStockDashboard = () => {
   const snapshot = snapshotQuery.data;
 
   const allRows = useMemo(() => toRows(snapshot), [snapshot]);
+  const categoryOptions = sortCategories([...KNOWN_CATEGORIES, ...allRows.map((r) => r.categoryLabel)])
+    .map((c) => ({ value: c, label: categoryDisplayName(c) }));
   const rows = useMemo(() => {
     const q = search.toLowerCase();
     return allRows.filter(
@@ -215,7 +215,7 @@ export const WarehouseStockDashboard = () => {
               <p className="truncate text-xs text-muted-foreground">
                 <span className="font-mono">{r.code}</span>
                 {/* Mobile: category (and warehouse) stacked here because their columns are hidden. */}
-                <span className="lg:hidden"> · {r.categoryLabel}</span>
+                <span className="lg:hidden"> · {categoryDisplayName(r.categoryLabel)}</span>
                 {showWarehouseColumn && <span className="md:hidden"> · {r.warehouseCode}</span>}
               </p>
             </div>
@@ -224,14 +224,15 @@ export const WarehouseStockDashboard = () => {
       },
       {
         id: 'category',
-        accessorFn: (r) => CATEGORY_RANK.get(r.categoryLabel) ?? 99,
+        accessorFn: (r) => r.categoryLabel,
+        sortingFn: (a, b) => compareCategories(a.original.categoryLabel, b.original.categoryLabel),
         header: t('widgetsShared.category'),
         enableSorting: true,
         meta: {
           hideBelow: 'lg',
           cellClassName: 'whitespace-nowrap text-muted-foreground',
         },
-        cell: ({ row }) => row.original.categoryLabel,
+        cell: ({ row }) => categoryDisplayName(row.original.categoryLabel),
       },
       {
         id: 'warehouse',

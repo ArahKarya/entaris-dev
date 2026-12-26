@@ -1,6 +1,6 @@
 import React from 'react';
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
-import { groupByCategory } from '../stockCategories';
+import { categoryDisplayName, groupByCategory } from '../stockCategories';
 import { C, FOOTER_SPACE } from './theme';
 import { pdfDate, pdfDateTime, pdfFixed, pdfNum, pdfRp, pdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader } from './kit';
@@ -173,7 +173,7 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
                       <View key={`${w.code}-${group.label}`}>
                         <View style={S.catHeaderRow} wrap={false}>
                           <Text style={S.catHeaderText}>
-                            {group.label.toUpperCase()}  ({t('common.itemCount', { count: group.rows.length })})
+                            {categoryDisplayName(group.label).toUpperCase()}  ({t('common.itemCount', { count: group.rows.length })})
                           </Text>
                           <Text style={[S.catSubtotal, { color: groupVal < 0 ? C.red : C.dark }]}>{idr(groupVal)}</Text>
                         </View>

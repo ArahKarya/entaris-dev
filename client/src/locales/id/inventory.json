@@ -424,7 +424,9 @@
     "other": "Lainnya",
     "rawMaterial": "Bahan Baku",
     "semiFinished": "Barang Setengah Jadi",
-    "supplies": "Perlengkapan"
+    "supplies": "Perlengkapan",
+    "tradingGoods": "Barang Dagang",
+    "packaging": "Kemasan"
   },
   "stockMovementModal": {
     "actions": {

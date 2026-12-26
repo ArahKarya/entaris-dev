@@ -424,7 +424,9 @@
     "other": "Other",
     "rawMaterial": "Raw materials",
     "semiFinished": "Semi-finished goods",
-    "supplies": "Supplies"
+    "supplies": "Supplies",
+    "tradingGoods": "Trading goods",
+    "packaging": "Packaging"
   },
   "stockMovementModal": {
     "actions": {
