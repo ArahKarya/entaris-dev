@@ -13,11 +13,12 @@ describe('buildAuditLogWhere', () => {
     });
   });
 
-  it('searches entity id', () => {
-    expect(buildAuditLogWhere({ search: 'abc' })).toEqual({
-      ok: true,
-      where: { entityId: { contains: 'abc', mode: 'insensitive' } },
-    });
+  it('searches the entity id and the document numbers of the stored values (45)', () => {
+    const built = buildAuditLogWhere({ search: 'PI-1' });
+    const or = built.ok ? (built.where.OR as unknown[]) : [];
+    expect(or[0]).toEqual({ entityId: { contains: 'PI-1', mode: 'insensitive' } });
+    expect(or).toContainEqual({ newValues: { path: ['documentNumber'], string_contains: 'PI-1', mode: 'insensitive' } });
+    expect(or).toContainEqual({ oldValues: { path: ['invoiceNumber'], string_contains: 'PI-1', mode: 'insensitive' } });
   });
 
   it('uses business-day boundaries for dates', () => {

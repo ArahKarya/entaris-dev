@@ -275,7 +275,7 @@
     "totalActivity": "Total activity",
     "loginCount_one": "{{formatted}} sign-in",
     "loginCount_other": "{{formatted}} sign-ins",
-    "searchEntityId": "Search entity ID",
+    "searchEntityId": "Search document number or ID",
     "allActions": "All actions",
     "allUsers": "All users",
     "allEntities": "All entities",
@@ -303,7 +303,8 @@
       "ipAddress": "IP address",
       "oldValues": "Old values",
       "newValues": "New values",
-      "fileName": "audit-trail"
+      "fileName": "audit-trail",
+      "documentNumber": "Document number"
     },
     "repairs": {
       "tabs": {

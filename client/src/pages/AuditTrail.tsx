@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatDateTime, formatNumber } from '@/lib/format';
-import { auditActionLabel, auditActionTone, formatRelativeTime } from '@/lib/auditDiff';
+import { auditActionLabel, auditActionTone, auditDocumentNumber, auditEntityLabel, formatRelativeTime } from '@/lib/auditDiff';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -120,7 +120,18 @@ export const AuditTrail = () => {
     [facets, t],
   );
   const userOptions = useMemo(() => (facets?.users ?? []).map((u) => ({ value: u.id, label: u.fullName })), [facets]);
-  const entityOptions = useMemo(() => (facets?.entityTypes ?? []).map((e) => ({ value: e, label: e })), [facets]);
+  // One entity can be stored under several names ('user', 'users'): the filter matches a part of the name,
+  // so the shortest one finds them all.
+  const entityOptions = useMemo(() => {
+    const byLabel = new Map<string, string[]>();
+    for (const type of facets?.entityTypes ?? []) byLabel.set(auditEntityLabel(type), [...(byLabel.get(auditEntityLabel(type)) ?? []), type]);
+    return [...byLabel].flatMap(([label, types]) => {
+      const [shortest] = [...types].sort((a, b) => a.length - b.length);
+      const same = types.every((type) => type.toLowerCase().includes(shortest.toLowerCase()));
+      return same ? [{ value: shortest, label }] : types.map((type) => ({ value: type, label: `${label} (${type})` }));
+    }).sort((a, b) => a.label.localeCompare(b.label));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- labels are translated inside; recompute on language change
+  }, [facets, t]);
 
   const total = logsQuery.data?.total;
   const summary = summaryQuery.data;
@@ -138,7 +149,8 @@ export const AuditTrail = () => {
           [t('auditTrail.export.email')]: l.user?.email ?? '—',
           [t('auditTrail.export.action')]: auditActionLabel(l.action),
           [t('auditTrail.export.actionCode')]: l.action,
-          [t('auditTrail.export.entity')]: l.entityType,
+          [t('auditTrail.export.entity')]: auditEntityLabel(l.entityType),
+          [t('auditTrail.export.documentNumber')]: auditDocumentNumber(l) ?? '—',
           [t('auditTrail.export.entityId')]: l.entityId,
           [t('auditTrail.export.ipAddress')]: l.ipAddress ?? '—',
           [t('auditTrail.export.oldValues')]: l.oldValues ? JSON.stringify(l.oldValues) : '—',
@@ -169,7 +181,7 @@ export const AuditTrail = () => {
             </time>
             <span className="num text-xs text-muted-foreground">{formatDateTime(row.original.createdAt)}</span>
             {/* Mobile: entity stacked here because its column is hidden. */}
-            <span className="max-w-40 truncate text-xs text-foreground sm:hidden">{row.original.entityType}</span>
+            <span className="max-w-40 truncate text-xs text-foreground sm:hidden">{auditDocumentNumber(row.original) ?? auditEntityLabel(row.original.entityType)}</span>
           </div>
         ),
       },
@@ -201,7 +213,10 @@ export const AuditTrail = () => {
         meta: { hideBelow: 'sm', cellClassName: 'min-w-0 max-w-64' },
         cell: ({ row }) => (
           <div className="min-w-0">
-            <p className="truncate text-foreground">{row.original.entityType}</p>
+            <p className="truncate text-foreground">
+              {auditEntityLabel(row.original.entityType)}
+              {auditDocumentNumber(row.original) && <span className="num"> · {auditDocumentNumber(row.original)}</span>}
+            </p>
             <p className="truncate font-mono text-xs text-muted-foreground" title={row.original.entityId}>
               {row.original.entityId}
             </p>
@@ -220,7 +235,7 @@ export const AuditTrail = () => {
         meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
         cell: ({ row }) => (
           <RowActions
-            label={t('auditTrail.rowActions', { entity: row.original.entityType, time: formatDateTime(row.original.createdAt) })}
+            label={t('auditTrail.rowActions', { entity: auditEntityLabel(row.original.entityType), time: formatDateTime(row.original.createdAt) })}
             actions={[{ label: t('auditTrail.viewDetail'), icon: Eye, onSelect: () => openDetail(row.original.id) }]}
           />
         ),

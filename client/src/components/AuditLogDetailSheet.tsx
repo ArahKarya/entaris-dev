@@ -9,6 +9,8 @@ import { formatDateTime } from '@/lib/format';
 import {
   auditActionLabel,
   auditActionTone,
+  auditDocumentNumber,
+  auditEntityLabel,
   diffAuditValues,
   formatAuditValue,
   formatRelativeTime,
@@ -133,7 +135,7 @@ export default function AuditLogDetailSheet({ open, log, loading, error, onClose
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
       <SheetContent size="md">
         <SheetHeader>
-          <SheetTitle>{log ? `${auditActionLabel(log.action)} · ${log.entityType}` : t('auditLog.detailTitle')}</SheetTitle>
+          <SheetTitle>{log ? [auditActionLabel(log.action), auditEntityLabel(log.entityType), auditDocumentNumber(log)].filter(Boolean).join(' · ') : t('auditLog.detailTitle')}</SheetTitle>
           <SheetDescription>
             {log ? `${formatRelativeTime(log.createdAt)} · ${formatDateTime(log.createdAt)}` : t('auditLog.loadingEntry')}
           </SheetDescription>
@@ -157,7 +159,7 @@ export default function AuditLogDetailSheet({ open, log, loading, error, onClose
                   {log.user?.fullName ?? '—'}
                   {log.user?.email && <span className="block text-xs text-muted-foreground">{log.user.email}</span>}
                 </Detail>
-                <Detail label={t('auditLog.fields.entity')}>{log.entityType}</Detail>
+                <Detail label={t('auditLog.fields.entity')}>{auditEntityLabel(log.entityType)}</Detail>
                 <Detail label={t('auditLog.fields.entityId')}>
                   <span className="break-all font-mono text-xs">{log.entityId}</span>
                 </Detail>

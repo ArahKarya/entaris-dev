@@ -7,7 +7,7 @@ import i18n from '@/i18n';
 import { LOCALE } from '@/lib/format';
 import type commonId from '@/locales/id/common.json';
 
-type AuditTextKey = Exclude<keyof (typeof commonId)['auditDiff'], 'actions'>;
+type AuditTextKey = Exclude<keyof (typeof commonId)['auditDiff'], 'actions' | 'entities'>;
 
 const tr = (key: AuditTextKey): string => i18n.t(`auditDiff.${key}`, { ns: 'common' });
 
@@ -116,6 +116,12 @@ const ACTION_KEYS: Record<string, keyof (typeof commonId)['auditDiff']['actions'
   FIX_ALE_SYNC: 'fixAleSync',
   FIX_ACCOUNT_BALANCE_DRIFT: 'fixAccountBalanceDrift',
   FIX_ORPHAN_ALE: 'fixOrphanAle',
+  APPROVE: 'approve', REJECT: 'reject', RETURN: 'return', REQUEST_REVISION: 'requestRevision', RESUBMIT: 'resubmit', WITHDRAW: 'withdraw', RESOLVE_CHECK: 'resolveCheck',
+  RUN_REQUEST: 'runRequest', SUBMIT: 'submit', CANCEL: 'cancel', PAY: 'pay', CANCEL_PAYMENT: 'cancelPayment', POST: 'post',
+  APPROVAL_WITHDRAW: 'withdraw', APPROVAL_RESOLVE_CHECK: 'resolveCheck', APPROVAL_SELF_DECISION: 'selfDecision', AIRA_SWITCH_CHANGED: 'airaSwitch',
+  SET_CUTOVER_DATE: 'setCutover', OPENING_THROUGH_LOCK: 'openingThroughLock', CANCEL_ASSET_REGISTRATION: 'cancelAsset', CONFIRM_LEGACY_ASSET: 'confirmLegacyAsset',
+  GR_OVER_RECEIPT_BYPASS: 'overReceipt', GR_PO_LINE_WITHOUT_ITEM: 'receiptWithoutItem', PI_MATCH_OVERRIDE: 'matchOverride', PRODUCTION_COST_ADHOC: 'costAdhoc',
+  MCP_CALL_RESOLVE: 'mcpResolve', SERVICE_ACCOUNT_CREATED: 'serviceAccount', OAUTH_CLIENT_APPROVED: 'oauthApproved',
 };
 
 export function auditActionLabel(action: string): string {
@@ -123,16 +129,52 @@ export function auditActionLabel(action: string): string {
   return key ? i18n.t(`auditDiff.actions.${key}`, { ns: 'common' }) : action;
 }
 
+type EntityKey = keyof (typeof commonId)['auditDiff']['entities'];
+/** Names a service or a data repair stores, for the same thing the address of a route names in plural. */
+const ENTITY_KEYS: Record<string, EntityKey> = {
+  user: 'users', auth: 'auth', companysettings: 'settings', approvalrequest: 'approvals', party: 'parties', account: 'coa', journalentry: 'journals', payment: 'payments',
+  salesinvoice: 'sales', purchaseinvoice: 'purchase', purchaseinvoicerevision: 'purchase', purchaseorderitem: 'purchase_orders', deliveryorder: 'delivery_orders',
+  stockmovement: 'stock_movement', inventoryitem: 'item', productionrun: 'production', fixedasset: 'fixed_assets', customerdepositapplication: 'customer_deposits',
+  repairrun: 'repair', repairdecision: 'repair', databaseconstraint: 'repair', chat_session: 'chat', aira_switches: 'ai', mcp_calls: 'ai', mcp_oauth_clients: 'oauth',
+  employeeadvanceopening: 'payment_requests', project_guarantee: 'project_guarantees', projectguarantee: 'project_guarantees',
+};
+
+/** What an audit row is about, in the interface language; an entity this screen does not know stays as stored. */
+export function auditEntityLabel(entityType: string): string {
+  const name = entityType.toLowerCase().replace(/-/g, '_');
+  const key = ENTITY_KEYS[name] ?? name;
+  return /^\w+$/.test(key) && i18n.exists(`common:auditDiff.entities.${key}`) ? i18n.t(`auditDiff.entities.${key as EntityKey}`, { ns: 'common' }) : entityType;
+}
+
+const NUMBER_FIELD = /^(documentNumber|number|(invoice|payment|entry|po|stt|so|do|quotation|proforma|return|transfer|run|draft|opname|movement|inquiry|asset|guarantee|account)Number|code)$/;
+
+/** The document number in the stored values, which people know a document by; undefined when there is none. */
+export function auditDocumentNumber(log: { oldValues: unknown; newValues: unknown }): string | undefined {
+  for (const values of [log.newValues, log.oldValues]) {
+    if (!isPlainObject(values)) continue;
+    const field = Object.keys(values).find((key) => NUMBER_FIELD.test(key) && typeof values[key] === 'string' && values[key]);
+    if (field) return values[field] as string;
+  }
+  return undefined;
+}
+
 export type AuditActionTone = 'success' | 'info' | 'danger' | 'neutral' | 'warning';
 
 export function auditActionTone(action: string): AuditActionTone {
   switch (action) {
     case 'CREATE':
+    case 'APPROVE':
       return 'success';
     case 'UPDATE':
       return 'info';
     case 'DELETE':
+    case 'REJECT':
+    case 'CANCEL':
+    case 'CANCEL_PAYMENT':
       return 'danger';
+    case 'RETURN':
+    case 'REQUEST_REVISION':
+      return 'warning';
     case 'LOGIN':
       return 'neutral';
     default:

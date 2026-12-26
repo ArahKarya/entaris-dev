@@ -275,7 +275,7 @@
     "totalActivity": "Jumlah Aktivitas",
     "loginCount_one": "{{formatted}} kali masuk",
     "loginCount_other": "{{formatted}} kali masuk",
-    "searchEntityId": "Cari ID entitas",
+    "searchEntityId": "Cari nomor dokumen atau ID",
     "allActions": "Semua aksi",
     "allUsers": "Semua pengguna",
     "allEntities": "Semua entitas",
@@ -303,7 +303,8 @@
       "ipAddress": "Alamat IP",
       "oldValues": "Nilai Lama",
       "newValues": "Nilai Baru",
-      "fileName": "jejak-audit"
+      "fileName": "jejak-audit",
+      "documentNumber": "Nomor dokumen"
     },
     "repairs": {
       "tabs": {

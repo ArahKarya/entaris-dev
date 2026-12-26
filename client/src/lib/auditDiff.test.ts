@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { auditActionLabel, auditActionTone, diffAuditValues, formatAuditValue, formatRelativeTime } from './auditDiff';
+import i18n from '@/i18n';
+import { auditActionLabel, auditActionTone, auditDocumentNumber, auditEntityLabel, diffAuditValues, formatAuditValue, formatRelativeTime } from './auditDiff';
 
 describe('diffAuditValues', () => {
   it('returns nothing without values', () => {
@@ -60,5 +61,24 @@ describe('audit action labels', () => {
     expect(auditActionLabel('CUSTOM')).toBe('CUSTOM');
     expect(auditActionTone('DELETE')).toBe('danger');
     expect(auditActionTone('FIX_X')).toBe('warning');
+  });
+});
+
+describe('names on the audit trail (45)', () => {
+  it('names actions and entities in both languages; an unknown one stays as stored', async () => {
+    const shown = () => [
+      auditActionLabel('APPROVE'), auditActionLabel('SET_CUTOVER_DATE'), auditActionLabel('BARU'),
+      ...['fixed-assets', 'ga', 'ai', 'user', 'users', 'CompanySettings', 'it-lain', 'constructor'].map(auditEntityLabel),
+    ];
+    expect(shown()).toEqual(['Setujui', 'Tetapkan tanggal cut-over', 'BARU', 'Aset tetap', 'Aset dan pemeliharaan', 'AIRA', 'Pengguna', 'Pengguna', 'Pengaturan', 'it-lain', 'constructor']);
+    await i18n.changeLanguage('en');
+    expect(shown().slice(0, 5)).toEqual(['Approve', 'Set cut-over date', 'BARU', 'Fixed assets', 'Assets and maintenance']);
+    await i18n.changeLanguage('id');
+  });
+
+  it('finds the document number people know, in the new values before the old', () => {
+    expect(auditDocumentNumber({ newValues: { id: 'x', invoiceNumber: 'PI-1' }, oldValues: { invoiceNumber: 'PI-0' } })).toBe('PI-1');
+    expect(auditDocumentNumber({ newValues: { ok: true, documentNumber: null }, oldValues: { code: 'BRS' } })).toBe('BRS');
+    expect(auditDocumentNumber({ newValues: null, oldValues: 'x' })).toBeUndefined();
   });
 });

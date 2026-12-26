@@ -5,6 +5,7 @@ import { AuthRequest } from './auth';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { redactForStorage } from '../utils/redact';
+import { auditedStep, decidedDocument } from './auditAction';
 import { captureBeforeSnapshot } from './auditSnapshot';
 
 // Synchronous audit trail (E7-R11): a 2xx mutation answered with res.json is held until its
@@ -12,8 +13,6 @@ import { captureBeforeSnapshot } from './auditSnapshot';
 // Fail-open (owner decision #2): when the write fails the response still goes out and the failure
 // is logged with the request id. audit_trail itself is append-only (trigger, migration
 // 20261106000000_audit_trail_append_only). Mutations answered with send/end/204 are not audited.
-
-const ACTIONS: Record<string, string> = { POST: 'CREATE', PUT: 'UPDATE', PATCH: 'UPDATE', DELETE: 'DELETE' };
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
@@ -40,23 +39,26 @@ export interface AuditInput {
   originalUrl: string;
   body: unknown;
   before: { id: string | null; snapshot: unknown } | null;
+  /** The document a decided request is about (decidedDocument). */
+  document?: { documentType: string; documentNumber: string | null } | null;
   ip: string | undefined;
   userAgent: string | undefined;
 }
 
 /** The audit_trail row for one audited response (pure). */
 export function buildAuditData(input: AuditInput): Prisma.AuditLogUncheckedCreateInput {
-  const { user, body, before } = input;
+  const { user, body, before, document } = input;
+  const step = auditedStep(input.method, input.originalUrl);
   // '/api/sales/invoices' → 'sales'
   const segments = input.originalUrl.replace(/^\/api\//, '').split('/').filter(Boolean);
   const bodyId = body && typeof body === 'object' ? (body as { id?: unknown }).id : undefined;
   return {
     userId: user.userId,
-    action: ACTIONS[input.method],
+    action: step?.action ?? input.method,
     entityType: segments[0] || 'unknown',
-    entityId: bodyId ? String(bodyId) : (before?.id ?? 'N/A'),
+    entityId: step?.requestId ?? (bodyId ? String(bodyId) : (before?.id ?? step?.id ?? 'N/A')),
     oldValues: (before?.snapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-    newValues: redactForStorage(body) as Prisma.InputJsonValue,
+    newValues: redactForStorage(document && body && typeof body === 'object' ? { ...body, ...document } : body) as Prisma.InputJsonValue,
     ipAddress: input.ip,
     userAgent: input.userAgent,
     // Agent (MCP) or demo-generator actions: mark via so the audit trail shows the origin.
@@ -83,7 +85,8 @@ export const auditTrailMiddleware = async (req: AuthRequest, res: Response, next
   res.setHeader('X-Request-Id', requestId);
 
   const user = req.user;
-  if (!user || !ACTIONS[req.method]) return next();
+  const step = auditedStep(req.method, req.originalUrl);
+  if (!user || !step) return next();
 
   // Before-state for registered documents/masters (never throws; null on skip).
   const before = await captureBeforeSnapshot(req.method, req.originalUrl);
@@ -113,8 +116,9 @@ export const auditTrailMiddleware = async (req: AuthRequest, res: Response, next
 
     const persist = async () => {
       try {
+        const document = step.requestId ? await decidedDocument(step.requestId) : null;
         const data = buildAuditData({
-          user, method: req.method, originalUrl: req.originalUrl, body, before,
+          user, method: req.method, originalUrl: req.originalUrl, body, before, document,
           ip: req.ip, userAgent: req.headers['user-agent'],
         });
         await prisma.auditLog.create({ data });
