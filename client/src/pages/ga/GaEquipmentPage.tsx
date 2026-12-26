@@ -75,6 +75,12 @@ function toForm(e: EquipmentData | null | undefined): EquipForm {
   };
 }
 
+/** Fresh server data in a form that is being filled in: typed fields stay, the others follow the server. */
+function mergeForm(typed: EquipForm, before: EquipForm, fresh: EquipForm): EquipForm {
+  const keys = Object.keys(fresh) as Array<keyof EquipForm>;
+  return Object.fromEntries(keys.map((k) => [k, typed[k] === before[k] ? fresh[k] : typed[k]])) as unknown as EquipForm;
+}
+
 const equipKey = (id: string | null) => ['ga-equipment', id];
 const fetchEquipment = async (id: string) => (await api.get<EquipmentData | null>(`/ga/equipment/assets/${id}`)).data ?? null;
 
@@ -333,14 +339,12 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
   const queryClient = useQueryClient();
   const [form, setForm] = useState<EquipForm>(() => toForm(query.data ?? null));
   const [dirty, setDirty] = useState(false);
-  // Reset the form whenever fresh server data arrives (render-phase sync).
+  // Fresh server data goes into the form (render-phase sync), without the fields the user has typed: a new
+  // calibration log also loads the equipment again.
   const [syncedData, setSyncedData] = useState(query.data);
-  if (query.data !== syncedData) {
+  if (query.data !== undefined && query.data !== syncedData) {
     setSyncedData(query.data);
-    if (query.data !== undefined) {
-      setForm(toForm(query.data));
-      setDirty(false);
-    }
+    setForm(dirty ? mergeForm(form, toForm(syncedData), toForm(query.data)) : toForm(query.data));
   }
 
   const set = (k: keyof EquipForm, v: string) => {
@@ -350,7 +354,7 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
 
   const save = useMutation({
     mutationFn: () =>
-      api.put(`/ga/equipment/assets/${assetId}`, {
+      api.put<EquipmentData>(`/ga/equipment/assets/${assetId}`, {
         maxCapacity: numOrNull(form.maxCapacity),
         unit: form.unit || null,
         accuracy: numOrNull(form.accuracy),
@@ -360,8 +364,11 @@ function EquipmentDataSection({ assetId, canEdit, query }: EquipmentDataSectionP
         lastCalibratedAt: form.lastCalibratedAt || null,
         notes: form.notes || null,
       }),
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       toast.success(t('equipment.data.saved'));
+      // The server may keep the date of a newer calibration log instead of the typed one.
+      setForm(toForm(data));
+      setDirty(false);
       queryClient.invalidateQueries({ queryKey: equipKey(assetId) });
     },
     onError: (e) => toast.error(apiErrorMessage(e, t('equipment.data.saveFailed'))),
