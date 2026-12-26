@@ -14,7 +14,9 @@
 // A counterpart is placed by its effective cash flow category (services/coa/reportAttributes.ts),
 // except that every line of a journal holding a fixed-asset account (fixedAssetAccountIds) is
 // investing, the gain or loss on a disposal included (G-51); a CASH-mapped account is never the
-// fixed asset. The detail is one row per counterpart account and section. A counterpart without a
+// fixed asset. The detail is one row per counterpart account and section; the disposal journals of
+// registered assets are one row together (kind assetSale, the cash received), not cost, accumulated
+// depreciation and gain apart. A counterpart without a
 // usable category (none, NON_CASH, or CASH on an account not mapped as cash) stays in operating and
 // is listed in meta.review. difference = opening + net change - closing is 0 unless a journal on cash
 // is unbalanced per document or a close journal touches cash.
@@ -43,10 +45,13 @@ export interface FlowAccount {
 
 /** One counterpart account in a section; `name` and `amount` are the fields the old report had. */
 export interface CashFlowDetail {
-  accountId: string;
+  /** Null on the assetSale row, which stands for several accounts. */
+  accountId: string | null;
   accountNumber: string;
   name: string;
   amount: number;
+  /** Only on the row of the asset disposals (always in investing). */
+  kind?: 'assetSale';
 }
 
 /** A counterpart placed in operating for want of a usable cash flow category. */
@@ -92,6 +97,8 @@ export interface ClassifyInput {
   cashJournalLines: ReadonlyMap<string, Movement>;
   /** The part of cashJournalLines in journals that also hold a fixed-asset account. */
   fixedAssetJournalLines: ReadonlyMap<string, Movement>;
+  /** The part of fixedAssetJournalLines in the disposal journals of registered assets. */
+  assetSaleLines?: ReadonlyMap<string, Movement>;
   accounts: ReadonlyMap<string, FlowAccount>;
   categoryOf: (accountId: string) => CashFlowCategory | null;
 }
@@ -99,6 +106,8 @@ export interface ClassifyInput {
 export interface Classified {
   totals: Record<FlowSection, Decimal>;
   details: Record<FlowSection, Array<{ account: FlowAccount; amount: Decimal }>>;
+  /** Cash of the asset disposals, inside totals.investing and not in its details. */
+  assetSale: Decimal;
   review: Array<{ account: FlowAccount; amount: Decimal; category: CashFlowCategory | null }>;
 }
 
@@ -107,6 +116,7 @@ export function classifyCashFlow(input: ClassifyInput): Classified {
   const totals: Record<FlowSection, Decimal> = { operating: ZERO, investing: ZERO, financing: ZERO };
   const details: Classified['details'] = { operating: [], investing: [], financing: [] };
   const review: Classified['review'] = [];
+  let assetSale: Decimal = ZERO;
   const add = (section: FlowSection, account: FlowAccount, amount: Decimal) => {
     if (amount.isZero()) return;
     totals[section] = totals[section].add(amount);
@@ -115,8 +125,11 @@ export function classifyCashFlow(input: ClassifyInput): Classified {
   for (const [accountId, lines] of input.cashJournalLines) {
     if (input.cashIds.has(accountId)) continue;
     const account = input.accounts.get(accountId) ?? { id: accountId, accountNumber: '', name: accountId };
-    const fixedPart = received(input.fixedAssetJournalLines.get(accountId));
-    const rest = received(lines).sub(fixedPart);
+    const fixedAll = received(input.fixedAssetJournalLines.get(accountId));
+    const salePart = received(input.assetSaleLines?.get(accountId));
+    assetSale = assetSale.add(salePart);
+    const fixedPart = fixedAll.sub(salePart);
+    const rest = received(lines).sub(fixedAll);
     const category = input.categoryOf(accountId);
     const section = category ? SECTION_OF[category] : undefined;
     // One row per counterpart account and section: an INVESTING account keeps both parts in one row.
@@ -132,7 +145,7 @@ export function classifyCashFlow(input: ClassifyInput): Classified {
     compareAccountNumber(a.account.accountNumber, b.account.accountNumber);
   for (const section of FLOW_SECTIONS) details[section].sort(byNumber);
   review.sort(byNumber);
-  return { totals, details, review };
+  return { totals: { ...totals, investing: totals.investing.add(assetSale) }, details, assetSale, review };
 }
 
 const sumBalances = (rows: ReadonlyMap<string, { balance: Decimal }>): Decimal =>
@@ -162,6 +175,14 @@ async function fixedAssetAccountIds(db: Db): Promise<Set<string>> {
   return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => (a.accumulatedDepAccountId ? [a.assetAccountId, a.accumulatedDepAccountId] : [a.assetAccountId]))]);
 }
 
+/** The disposal journals of the registered assets. */
+async function disposalJournalIds(db: Db): Promise<string[]> {
+  const sold = await db.fixedAsset.findMany({
+    where: { disposalJournalEntryId: { not: null } }, select: { disposalJournalEntryId: true },
+  });
+  return sold.flatMap((a) => (a.disposalJournalEntryId ? [a.disposalJournalEntryId] : []));
+}
+
 /** The cash flow report of the inclusive business days start..end. */
 export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): Promise<CashFlowReport> {
   const cashIds = await systemAccounts.getCashAccountIds(db);
@@ -184,10 +205,16 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
     ? await accountMovements(db, range, { excludeSourceTypes: FLOW_EXCLUDED, inDocumentsTouching: [cashIds, fixedIds] })
     : new Map<string, Movement>();
 
-  const { totals, details, review } = classifyCashFlow({
+  const saleJournals = fixedIds.length > 0 ? await disposalJournalIds(db) : [];
+  const assetSaleLines = saleJournals.length > 0
+    ? await accountMovements(db, range, { excludeSourceTypes: FLOW_EXCLUDED, inDocumentsTouching: [cashIds, fixedIds], journalIds: saleJournals })
+    : new Map<string, Movement>();
+
+  const { totals, details, assetSale, review } = classifyCashFlow({
     cashIds: cashSet,
     cashJournalLines,
     fixedAssetJournalLines,
+    assetSaleLines,
     accounts: new Map(rows.map((a) => [a.id, a])),
     categoryOf: (id) => attributes.get(id)?.cashFlowCategory.value ?? null,
   });
@@ -199,6 +226,9 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
   const detail = (d: { account: FlowAccount; amount: Decimal }): CashFlowDetail => ({
     accountId: d.account.id, accountNumber: d.account.accountNumber, name: d.account.name, amount: money(d.amount),
   });
+  const saleRow: CashFlowDetail[] = assetSale.isZero()
+    ? []
+    : [{ accountId: null, accountNumber: '', name: 'Penjualan aset tetap', amount: money(assetSale), kind: 'assetSale' }];
   return {
     startDate: range.start,
     endDate: range.end,
@@ -206,7 +236,7 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
     investing: money(totals.investing),
     financing: money(totals.financing),
     netChange: money(netChange),
-    details: { operating: details.operating.map(detail), investing: details.investing.map(detail), financing: details.financing.map(detail) },
+    details: { operating: details.operating.map(detail), investing: [...details.investing.map(detail), ...saleRow], financing: details.financing.map(detail) },
     openingCash: money(openingCash),
     openingBalanceEntries: money(openingBalanceEntries),
     closingCash: money(closingCash),

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -59,6 +59,19 @@ describe('CashFlow page (E2-R20)', () => {
     renderPage(report({ closingCash: 985, difference: -13 }));
     expect(within(await footerRow(/^(Selisih|Difference) \(/)).getByText(/13/)).toBeTruthy();
     expect((await screen.findByRole('alert')).textContent).toMatch(/13/);
+  });
+
+  it('98: an account line opens its ledger, an asset sale is one line, and the net change is in Indonesian', async () => {
+    renderPage(report({ investing: 100, netChange: 572, closingCash: 1072, details: {
+      ...report().details, investing: [{ accountId: null, accountNumber: '', name: 'Penjualan aset tetap', amount: 100, kind: 'assetSale' }],
+    } }));
+    fireEvent.click(await screen.findByRole('button', { name: /Piutang Usaha/ }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Piutang Usaha');
+    expect(get).toHaveBeenCalledWith(expect.stringContaining('ledger-detail'), expect.objectContaining({ params: expect.objectContaining({ startDate: '2413-06-01', endDate: '2413-06-30' }) }));
+    expect(screen.getByText('Penjualan Aset Tetap')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Penjualan Aset/ })).toBeNull();
+    expect(screen.getByText('Perubahan Kas Bersih (Kenaikan/Penurunan)')).toBeInTheDocument();
+    expect(screen.queryByText(/Net Change/i)).toBeNull();
   });
 
   it('explains opening balance journals inside the range and counterparts without a category', async () => {

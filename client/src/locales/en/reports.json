@@ -242,13 +242,14 @@
     "differenceNotice": "Opening cash plus the change in cash does not equal closing cash (difference {{amount}}). A cash journal is unbalanced or a closing journal touches a cash account; check the cash account ledger.",
     "openingEntriesNotice": "Opening cash includes {{amount}} from opening balance journals booked in this period; those journals are not counted as cash flows.",
     "reviewNotice": "Counterpart accounts without a cash flow category are placed in operating activities: {{accounts}}. Set their category in the Chart of Accounts.",
-    "netChange": "Net Change",
-    "netChangeRow": "Net Change (Increase/Decrease in Cash)",
+    "netChange": "Net Change in Cash",
+    "netChangeRow": "Net Change in Cash (Increase/Decrease)",
     "caption": "Cash flow statement, {{period}}",
     "excel": {
       "category": "Category",
-      "netChange": "NET CHANGE"
-    }
+      "netChange": "NET CHANGE IN CASH"
+    },
+    "assetSale": "Fixed Asset Sales"
   },
   "ledgerBook": {
     "title": "General Ledger",
@@ -321,6 +322,18 @@
       "inputVat": "Input VAT (Rp)",
       "vatDiff": "VAT Difference (Rp)",
       "pph": "PPh (Rp)"
+    },
+    "openSales": "View Sales Invoices {{month}}",
+    "openPurchases": "View Purchase Invoices {{month}}",
+    "check": {
+      "title": "Check against the VAT accounts",
+      "kind": "VAT type",
+      "report": "This report",
+      "ledger": "General Ledger",
+      "difference": "Difference",
+      "noAccount": "No account mapped in System Accounts",
+      "inputNote": "Input VAT in this report is computed from the Purchase Invoices. Purchase VAT is currently booked into cost or stock value, not into the Input VAT account, so a difference on that line is expected. Ask the accountant before crediting it.",
+      "outputNote": "An output VAT difference usually comes from sales returns or manual journals on the VAT account; this report counts Sales Invoices only."
     }
   },
   "trialBalance": {
@@ -735,6 +748,7 @@
       "quarter": "This quarter",
       "year": "This year",
       "today": "Today",
+      "yesterday": "Yesterday",
       "lastMonthEnd": "End of last month",
       "lastQuarterEnd": "End of last quarter",
       "lastYearEnd": "End of last year"

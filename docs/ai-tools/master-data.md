@@ -178,11 +178,11 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 {
   "ok": true,
   "status": 200,
-  "data": "<Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCusto>"
+  "data": "<Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHuta>"
 }
 ```
 
-**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
+**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
 
 ### party_delete
 

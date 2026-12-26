@@ -242,13 +242,14 @@
     "differenceNotice": "Saldo kas awal ditambah perubahan kas tidak sama dengan saldo kas akhir (selisih {{amount}}). Ada jurnal kas yang tidak seimbang atau jurnal tutup buku yang menyentuh akun kas; periksa buku besar akun kas.",
     "openingEntriesNotice": "Saldo kas awal termasuk {{amount}} dari jurnal saldo awal yang dibukukan dalam periode ini; jurnal itu tidak dihitung sebagai arus kas.",
     "reviewNotice": "Akun lawan tanpa kategori arus kas dimasukkan ke aktivitas operasi: {{accounts}}. Atur kategorinya di Bagan Akun.",
-    "netChange": "Net Change",
-    "netChangeRow": "Net Change (Kenaikan/Penurunan Kas)",
+    "netChange": "Perubahan Kas Bersih",
+    "netChangeRow": "Perubahan Kas Bersih (Kenaikan/Penurunan)",
     "caption": "Laporan arus kas, {{period}}",
     "excel": {
       "category": "Kategori",
-      "netChange": "NET CHANGE"
-    }
+      "netChange": "PERUBAHAN KAS BERSIH"
+    },
+    "assetSale": "Penjualan Aset Tetap"
   },
   "ledgerBook": {
     "title": "Buku Besar",
@@ -321,6 +322,18 @@
       "inputVat": "PPN Masukan (Rp)",
       "vatDiff": "Selisih PPN (Rp)",
       "pph": "PPh (Rp)"
+    },
+    "openSales": "Lihat Invoice Penjualan {{month}}",
+    "openPurchases": "Lihat Invoice Pembelian {{month}}",
+    "check": {
+      "title": "Cek terhadap akun PPN",
+      "kind": "Jenis PPN",
+      "report": "Laporan ini",
+      "ledger": "Buku Besar",
+      "difference": "Selisih",
+      "noAccount": "Akun belum dipetakan di Akun Sistem",
+      "inputNote": "PPN Masukan di laporan ini dihitung dari Invoice Pembelian. Saat ini PPN pembelian masuk ke biaya atau nilai persediaan, bukan ke akun PPN Masukan, jadi selisih di baris itu wajar. Tanyakan ke akuntan sebelum mengkreditkannya.",
+      "outputNote": "Selisih PPN Keluaran biasanya berasal dari retur penjualan atau jurnal manual di akun PPN; laporan ini hanya menghitung Invoice Penjualan."
     }
   },
   "trialBalance": {
@@ -735,6 +748,7 @@
       "quarter": "Kuartal ini",
       "year": "Tahun ini",
       "today": "Hari ini",
+      "yesterday": "Kemarin",
       "lastMonthEnd": "Akhir bulan lalu",
       "lastQuarterEnd": "Akhir kuartal lalu",
       "lastYearEnd": "Akhir tahun lalu"

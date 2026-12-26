@@ -53,6 +53,20 @@ describe('classifyCashFlow (E2-R20)', () => {
     expect(r.review).toEqual([]);
   });
 
+  it('98: the disposal of a registered asset is one row with the cash received; the section total stays', () => {
+    const sale: Array<[string, ReturnType<typeof mv>]> = [['bank', mv(100, 0)], ['accum', mv(40, 0)], ['asset', mv(0, 120)], ['gain', mv(0, 20)]];
+    const purchase = 30;
+    const all: Array<[string, ReturnType<typeof mv>]> = [['bank', mv(100, purchase)], ['accum', mv(40, 0)], ['asset', mv(purchase, 120)], ['gain', mv(0, 20)]];
+    const r = classifyCashFlow({
+      cashIds: new Set(['bank']), cashJournalLines: new Map(all), fixedAssetJournalLines: new Map(all), assetSaleLines: new Map(sale),
+      accounts, categoryOf: (id) => categories[id] ?? null,
+    });
+    expect(r.assetSale.toFixed(2)).toBe('100.00');
+    expect(amounts(r.details.investing)).toEqual([['asset', '-30.00']]);
+    expect(r.totals.investing.toFixed(2)).toBe('70.00');
+    expect(r.totals.operating.isZero()).toBe(true);
+  });
+
   it('splits one account between a fixed-asset journal and its other cash journals', () => {
     const r = classify([['gain', mv(0, 25)]], [['gain', mv(0, 20)]]);
     expect(amounts(r.details.investing)).toEqual([['gain', '20.00']]);

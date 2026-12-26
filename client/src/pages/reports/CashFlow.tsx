@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRightLeft, Banknote, Building2, TrendingUp, Wallet } from 'lucide-react';
@@ -7,6 +7,7 @@ import { formatRupiah } from '@/lib/format';
 import { exportToExcel } from '@/lib/exportExcel';
 import { CashFlowPDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
+import LedgerDetailDrawer from '@/components/reports/LedgerDetailDrawer';
 import {
   ExportMenu,
   ReportFilters,
@@ -21,10 +22,12 @@ import {
 } from '@/components/report-kit';
 
 interface CashFlowItem {
-  accountId?: string;
+  accountId?: string | null;
   accountNumber?: string;
   name: string;
   amount: number;
+  /** The disposals of registered assets, one row for the cash received. */
+  kind?: 'assetSale';
 }
 
 /** GET /reports/cash-flow: from the ledger of the CASH accounts (E2-R20). */
@@ -53,6 +56,8 @@ const CashFlow: React.FC = () => {
   const columns = [{ key: 'amount', label: t('reportsShared.amountRp') }];
   const { startDate, endDate, setRange } = useReportRange();
   const company = useCompanyPDF();
+  const [ledgerOf, setLedgerOf] = useState<CashFlowItem | null>(null);
+  const itemName = (item: CashFlowItem) => (item.kind === 'assetSale' ? t('cashFlow.assetSale') : item.name);
 
   const { data, isLoading, isError, refetch } = useQuery<CashFlowData>({
     queryKey: ['report-cash-flow', startDate, endDate],
@@ -83,7 +88,7 @@ const CashFlow: React.FC = () => {
     const rows: object[] = [];
     for (const s of sections) {
       for (const item of s.items) {
-        rows.push(row(s.label, item.name, item.amount));
+        rows.push(row(s.label, itemName(item), item.amount));
       }
       rows.push(row(s.label, t('cashFlow.subtotal', { label: s.label }), s.value));
     }
@@ -97,7 +102,14 @@ const CashFlow: React.FC = () => {
   const rows: ReportRow[] = sections.flatMap<ReportRow>((s) => [
     { key: `${s.key}-head`, kind: 'section', label: s.label },
     ...(s.items.length > 0
-      ? s.items.map<ReportRow>((item, idx) => ({ key: `${s.key}-${idx}`, label: item.name, code: item.accountNumber, values: [item.amount] }))
+      ? s.items.map<ReportRow>((item, idx) => ({
+        key: `${s.key}-${idx}`,
+        label: itemName(item),
+        code: item.accountNumber,
+        values: [item.amount],
+        onSelect: item.accountId ? () => setLedgerOf(item) : undefined,
+        selectLabel: t('trialBalance.viewLedger', { name: item.name }),
+      }))
       : [{ key: `${s.key}-empty`, kind: 'note' as const, label: t('cashFlow.noMovement') }]),
     { key: `${s.key}-subtotal`, kind: 'subtotal', label: t('cashFlow.subtotal', { label: s.label }), values: [s.value] },
   ]);
@@ -112,74 +124,85 @@ const CashFlow: React.FC = () => {
   const period = periodLabel({ startDate, endDate });
 
   return (
-    <ReportPage
-      title={t('cashFlow.title')}
-      description={t('cashFlow.description')}
-      period={period}
-      actions={
-        <ExportMenu
-          disabled={isLoading || isError}
-          onExcel={handleExport}
-          pdf={{
-            fileName: `Arus-Kas-${startDate}-sd-${endDate}.pdf`,
-            render: () => (
-              <CashFlowPDF
-                company={company}
-                period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
-                operating={data?.operating ?? 0}
-                investing={data?.investing ?? 0}
-                financing={data?.financing ?? 0}
-                netChange={netChange}
-                operatingItems={(data?.details?.operating ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                investingItems={(data?.details?.investing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                financingItems={(data?.details?.financing ?? []).map((it) => ({ description: it.name, amount: it.amount }))}
-                openingBalance={openingCash}
-                closingBalance={closingCash}
-                difference={difference}
-              />
-            ),
-          }}
-        />
-      }
-      filters={
-        <>
-          <ReportFilters mode="range" value={{ startDate, endDate }} onChange={setRange} />
-          {!isLoading && !isError && difference !== 0 && (
-            <ReportNotice>{t('cashFlow.differenceNotice', { amount: formatRupiah(difference, { negative: 'parens' }) })}</ReportNotice>
-          )}
-          {!isLoading && !isError && openingEntries !== 0 && (
-            <ReportNotice tone="info">{t('cashFlow.openingEntriesNotice', { amount: formatRupiah(openingEntries, { negative: 'parens' }) })}</ReportNotice>
-          )}
-          {!isLoading && !isError && review.length > 0 && (
-            <ReportNotice tone="info">
-              {t('cashFlow.reviewNotice', { accounts: review.map((r) => r.accountNumber || r.name).join(', ') })}
-            </ReportNotice>
-          )}
-        </>
-      }
-      summary={
-        <ReportSummaryCards
-          loading={isLoading}
-          items={[
-            { label: t('cashFlow.openingCash'), value: openingCash, icon: Wallet },
-            ...sections.map((s) => ({ label: s.label, value: s.value, icon: s.icon })),
-            { label: t('cashFlow.netChange'), value: netChange, icon: ArrowRightLeft },
-            { label: t('cashFlow.closingCash'), value: closingCash, icon: Wallet },
-          ]}
-        />
-      }
-    >
-      <ReportState isLoading={isLoading} isError={isError} onRetry={() => refetch()}>
-        <ReportTable
-          caption={t('cashFlow.caption', { period })}
-          columns={columns}
-          labelHeader={t('reportsShared.description')}
-          codeHeader={t('reportsShared.accountNumber')}
-          rows={rows}
-          footer={footer}
-        />
-      </ReportState>
-    </ReportPage>
+    <>
+      <ReportPage
+        title={t('cashFlow.title')}
+        description={t('cashFlow.description')}
+        period={period}
+        actions={
+          <ExportMenu
+            disabled={isLoading || isError}
+            onExcel={handleExport}
+            pdf={{
+              fileName: `Arus-Kas-${startDate}-sd-${endDate}.pdf`,
+              render: () => (
+                <CashFlowPDF
+                  company={company}
+                  period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
+                  operating={data?.operating ?? 0}
+                  investing={data?.investing ?? 0}
+                  financing={data?.financing ?? 0}
+                  netChange={netChange}
+                  operatingItems={(data?.details?.operating ?? []).map((it) => ({ description: itemName(it), amount: it.amount }))}
+                  investingItems={(data?.details?.investing ?? []).map((it) => ({ description: itemName(it), amount: it.amount }))}
+                  financingItems={(data?.details?.financing ?? []).map((it) => ({ description: itemName(it), amount: it.amount }))}
+                  openingBalance={openingCash}
+                  closingBalance={closingCash}
+                  difference={difference}
+                />
+              ),
+            }}
+          />
+        }
+        filters={
+          <>
+            <ReportFilters mode="range" value={{ startDate, endDate }} onChange={setRange} />
+            {!isLoading && !isError && difference !== 0 && (
+              <ReportNotice>{t('cashFlow.differenceNotice', { amount: formatRupiah(difference, { negative: 'parens' }) })}</ReportNotice>
+            )}
+            {!isLoading && !isError && openingEntries !== 0 && (
+              <ReportNotice tone="info">{t('cashFlow.openingEntriesNotice', { amount: formatRupiah(openingEntries, { negative: 'parens' }) })}</ReportNotice>
+            )}
+            {!isLoading && !isError && review.length > 0 && (
+              <ReportNotice tone="info">
+                {t('cashFlow.reviewNotice', { accounts: review.map((r) => r.accountNumber || r.name).join(', ') })}
+              </ReportNotice>
+            )}
+          </>
+        }
+        summary={
+          <ReportSummaryCards
+            loading={isLoading}
+            items={[
+              { label: t('cashFlow.openingCash'), value: openingCash, icon: Wallet },
+              ...sections.map((s) => ({ label: s.label, value: s.value, icon: s.icon })),
+              { label: t('cashFlow.netChange'), value: netChange, icon: ArrowRightLeft },
+              { label: t('cashFlow.closingCash'), value: closingCash, icon: Wallet },
+            ]}
+          />
+        }
+      >
+        <ReportState isLoading={isLoading} isError={isError} onRetry={() => refetch()}>
+          <ReportTable
+            caption={t('cashFlow.caption', { period })}
+            columns={columns}
+            labelHeader={t('reportsShared.description')}
+            codeHeader={t('reportsShared.accountNumber')}
+            rows={rows}
+            footer={footer}
+          />
+        </ReportState>
+      </ReportPage>
+
+      <LedgerDetailDrawer
+        isOpen={ledgerOf !== null}
+        onClose={() => setLedgerOf(null)}
+        accountId={ledgerOf?.accountId ?? null}
+        accountName={ledgerOf?.name ?? ''}
+        startDate={startDate}
+        endDate={endDate}
+      />
+    </>
   );
 };
 

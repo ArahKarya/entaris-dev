@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { focusRing } from '@/components/ui/styles';
@@ -132,6 +133,7 @@ export function ReportTable({
         </th>
         {columns.map((col, i) => {
           const value = row.values?.[i];
+          const link = row.valueLinks?.[i];
           return (
             <td
               key={col.key}
@@ -142,7 +144,17 @@ export function ReportTable({
                 typeof value === 'number' && value === 0 && zero === 'dash' && 'text-muted-foreground',
               )}
             >
-              {formatAmount(value, zero)}
+              {link ? (
+                <Link
+                  to={link.to}
+                  aria-label={`${link.label}: ${formatAmount(value, zero)}`}
+                  className={cn('-mx-1 inline-flex items-center rounded-sm px-1 text-primary underline-offset-2 hover:underline max-sm:min-h-11', focusRing)}
+                >
+                  {formatAmount(value, zero)}
+                </Link>
+              ) : (
+                formatAmount(value, zero)
+              )}
             </td>
           );
         })}
