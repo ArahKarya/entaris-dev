@@ -68,6 +68,13 @@ const TYPE_META: Record<string, { icon: LucideIcon; tone: Tone }> = {
   approval_approved: { icon: CheckCheck, tone: 'success' },
   approval_rejected: { icon: Ban, tone: 'danger' },
   approval_revision: { icon: FileWarning, tone: 'warning' },
+  payment_request_pending: { icon: ClipboardCheck, tone: 'warning' },
+  payment_request_approved: { icon: CheckCheck, tone: 'success' },
+  payment_request_rejected: { icon: Ban, tone: 'danger' },
+  payment_request_revision: { icon: FileWarning, tone: 'warning' },
+  payment_request_paid: { icon: CreditCard, tone: 'success' },
+  payment_request_cancelled: { icon: Ban, tone: 'info' },
+  payment_request_settlement_due: { icon: CalendarClock, tone: 'warning' },
   aira_daily_summary: { icon: Bot, tone: 'info' },
   aira_monitor: { icon: Bot, tone: 'warning' },
   approval_failed: { icon: FileWarning, tone: 'warning' },
@@ -156,7 +163,7 @@ export const NotificationBell = () => {
   });
 
   const unreadCount: number = unreadData?.count || 0;
-  const notifications: Notification[] = (list.data?.data || []).slice(0, LIST_LIMIT);
+  const notifications: Notification[] = ((list.data?.data || []) as Notification[]).slice(0, LIST_LIMIT).map(inAppNotice);
   const badge = unreadCount > 9 ? '9+' : String(unreadCount);
   const triggerLabel =
     unreadCount > 0 ? t('notificationBell.triggerUnread', { count: unreadCount }) : t('notificationBell.triggerNone');
@@ -177,7 +184,7 @@ export const NotificationBell = () => {
         {unreadCount > 0 && (
           <span
             aria-hidden
-            className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[0.625rem] leading-none font-semibold text-danger-foreground ring-2 ring-card"
+            className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[0.625rem] leading-none font-semibold text-danger-foreground ring-2 ring-card"
           >
             {badge}
           </span>
