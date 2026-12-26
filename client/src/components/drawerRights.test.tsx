@@ -84,6 +84,18 @@ describe('detail panels (31)', () => {
     expect(names().some((n) => /Uang Muka/.test(n!))).toBe(true);
   });
 
+  it('a sales invoice without a delivery order offers one only to who may make it', async () => {
+    const goods = { ...invoice, items: [{ ...line, inventoryItemId: 'i-1' }] };
+    signInAs({ view: VIEW, edit: ['sales_invoice'] });
+    open(<InvoiceDetailDrawer type="sales" invoiceId="d-1" onClose={noop} />, goods);
+    expect(await screen.findByText('Invoice ini belum punya Surat Jalan.')).toBeInTheDocument();
+    expect(names()).not.toContain('Buat Surat Jalan');
+    cleanup();
+    signInAs({ view: VIEW, edit: ['delivery_order'] });
+    open(<InvoiceDetailDrawer type="sales" invoiceId="d-1" onClose={noop} />, goods);
+    expect(await screen.findByRole('button', { name: 'Buat Surat Jalan' })).toBeInTheDocument();
+  });
+
   it('a delivery order links to its invoice only for who may open invoices (32), and offers the upload box to editors', async () => {
     const doc = { ...base, doNumber: 'SJ-1', status: 'Submitted', invoice: { id: 's-1', invoiceNumber: 'INV-9' }, salesInvoice: { id: 's-1', invoiceNumber: 'INV-9' }, invoices: [{ id: 's-1', invoiceNumber: 'INV-9' }] };
     signInAs({ edit: ['delivery_order'] });

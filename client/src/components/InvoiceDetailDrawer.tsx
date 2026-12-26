@@ -425,7 +425,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   items={items}
                   isSales={isSales}
                   hasPerItemPph={hasPerItemPph}
-                  onCreateDO={() => setCreateDOOpen(true)}
+                  onCreateDO={can('delivery_order', 'edit') ? () => setCreateDOOpen(true) : undefined}
                 />
 
                 {/* Fixed asset lines and their assets (purchase only; `fixedAssets` on GET /:id, E8-R4) */}
