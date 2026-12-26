@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FollowupList } from '@/components/crm/FollowupList';
 import { RadarTable } from '@/components/crm/RadarTable';
+import { LIST_PARAM } from '@/hooks/useListState';
 import { useSalesUsers } from '@/lib/crm';
 
 const TABS = ['followups', 'radar'] as const;
@@ -51,6 +52,7 @@ export default function CrmFollowups() {
     const next = new URLSearchParams(params);
     if (value === fallback) next.delete(key);
     else next.set(key, value);
+    next.delete(LIST_PARAM.page);
     setParams(next, { replace: true });
   };
 

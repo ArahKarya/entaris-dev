@@ -60,7 +60,13 @@
       "description": "Follow-up baru muncul sendiri dari Inquiry, Quotation terkirim, dan riwayat order Customer."
     },
     "error": "Daftar tindak lanjut gagal dimuat.",
-    "retry": "Coba lagi"
+    "retry": "Coba lagi",
+    "searchPlaceholder": "Cari nama, nomor, atau catatan",
+    "itemLabel": "tindak lanjut",
+    "noMatch": {
+      "title": "Tidak ada hasil",
+      "description": "Tidak ada tindak lanjut yang cocok dengan pencarian ini."
+    }
   },
   "radar": {
     "intro": "Customer dengan pola order berulang. Siklus memakai angka yang diatur per Customer, atau rata-rata jarak invoice bila minimal {{min}} invoice. Telat bila lewat siklus x {{factor}}.",

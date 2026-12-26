@@ -2,7 +2,7 @@
  * Follow-up list (CRM F1): compact rows that work on a phone. Each row offers WhatsApp, Log, and a
  * menu with done / snooze / open. Inquiry and Quotation open in their existing drawers.
  */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -14,13 +14,25 @@ import { can } from '@/lib/permissions';
 import { addDaysIso, crmKeys, FOLLOWUP_KINDS, localToday, whatsappUrl, type FollowupItem, type FollowupKind, type FollowupResult } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { EmptyState, LoadingState, RowActions, type RowAction } from '@/components/shared';
+import { EmptyState, FilterBar, LoadingState, Pagination, RowActions, type RowAction } from '@/components/shared';
+import { useListState } from '@/hooks/useListState';
 import InquiryDetailDrawer from '@/components/InquiryDetailDrawer';
 import QuotationDetailDrawer from '@/components/QuotationDetailDrawer';
 import { ActivityDialog } from './ActivityDialog';
 import { SnoozeDialog } from './SnoozeDialog';
 
 const RADAR_PAUSE_DAYS = 30;
+/** `kind` lives in the URL like search and page, so returning from a customer shows the same rows. */
+const FILTER_KEYS = ['kind'] as const;
+
+/** The matching items, most urgent first. The search looks where the row shows text. */
+function matching(items: readonly FollowupItem[], search: string): FollowupItem[] {
+  const q = search.trim().toLowerCase();
+  const texts = (i: FollowupItem) => [i.partyName, i.documentNumber, i.title, i.note, i.ownerName, i.phone];
+  return items
+    .filter((i) => !q || texts(i).some((text) => text?.toLowerCase().includes(q)))
+    .sort((a, b) => b.overdueDays - a.overdueDays || a.partyName.localeCompare(b.partyName));
+}
 
 interface FollowupListProps {
   ownerParam: string;
@@ -37,7 +49,8 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canEdit = can('crm', 'edit');
-  const [kind, setKind] = useState<FollowupKind | 'all'>('all');
+  const list = useListState({ filters: FILTER_KEYS });
+  const kind = FOLLOWUP_KINDS.find((k) => k === list.filters.kind) ?? 'all';
   const [logTarget, setLogTarget] = useState<FollowupItem | null>(null);
   const [snoozeTarget, setSnoozeTarget] = useState<FollowupItem | null>(null);
   const [inquiryId, setInquiryId] = useState<string | null>(null);
@@ -74,14 +87,10 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
     onError: () => toast.error(t('followups.toast.failed')),
   });
 
-  const items = useMemo(() => {
-    const all = query.data?.items ?? [];
-    const filtered = kind === 'all' ? all : all.filter((i) => i.kind === kind);
-    return [...filtered].sort((a, b) => b.overdueDays - a.overdueDays || a.partyName.localeCompare(b.partyName));
-  }, [query.data, kind]);
-
-  const counts = query.data?.counts;
-  const total = query.data?.items.length ?? 0;
+  const found = matching(query.data?.items ?? [], list.search);
+  const countOf = (value: FollowupKind | 'all') => (value === 'all' ? found.length : found.filter((i) => i.kind === value).length);
+  const shown = kind === 'all' ? found : found.filter((i) => i.kind === kind);
+  const items = shown.slice((list.page - 1) * list.pageSize, list.page * list.pageSize);
 
   const actionsFor = (item: FollowupItem): RowAction[] => [
     {
@@ -139,9 +148,10 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
 
   return (
     <div className="space-y-3">
+      <FilterBar list={list} searchPlaceholder={t('followups.searchPlaceholder')} />
       <div role="group" aria-label={t('followups.filterLabel')} className="flex flex-wrap gap-1.5">
         {(['all', ...FOLLOWUP_KINDS] as const).map((value) => {
-          const count = value === 'all' ? total : (counts?.[value] ?? 0);
+          const count = countOf(value);
           const active = kind === value;
           return (
             <Button
@@ -150,7 +160,7 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
               size="sm"
               variant={active ? 'secondary' : 'outline'}
               aria-pressed={active}
-              onClick={() => setKind(value)}
+              onClick={() => list.setFilter('kind', value === 'all' ? '' : value)}
               title={value === 'all' ? undefined : t(`kindHints.${value}`)}
             >
               {value === 'all' ? t('followups.filterAll') : t(`kinds.${value}`)}
@@ -160,8 +170,11 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
         })}
       </div>
 
-      {items.length === 0 ? (
-        <EmptyState title={t('followups.empty.title')} description={t('followups.empty.description')} />
+      {shown.length === 0 ? (
+        <EmptyState
+          title={t(list.search ? 'followups.noMatch.title' : 'followups.empty.title')}
+          description={t(list.search ? 'followups.noMatch.description' : 'followups.empty.description')}
+        />
       ) : (
         <ul aria-label={t('followups.listLabel')} className="divide-y divide-border rounded-md border border-border bg-card">
           {items.map((item) => {
@@ -220,6 +233,17 @@ export function FollowupList({ ownerParam }: FollowupListProps) {
             );
           })}
         </ul>
+      )}
+      {shown.length > 0 && (
+        <Pagination
+          page={list.page}
+          pageSize={list.pageSize}
+          total={shown.length}
+          onPageChange={list.setPage}
+          onPageSizeChange={list.setPageSize}
+          pageSizeOptions={list.pageSizeOptions}
+          itemLabel={t('followups.itemLabel')}
+        />
       )}
 
       <ActivityDialog
