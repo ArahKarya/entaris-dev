@@ -209,6 +209,8 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Setiap baris retur merujuk tepat satu baris: baris Invoice atau baris STT.": "Each return line refers to exactly one line: an Invoice line or a goods receipt line.",
   "Alasan retur maksimal 500 karakter.": "The return reason is at most 500 characters.",
   "Gagal mengambil data retur pembelian.": "Failed to load purchase returns.",
+  "Parameter kind harus invoice atau receipt.": "Parameter kind must be invoice or receipt.",
+  "Gagal mengambil daftar sumber retur.": "Failed to load the documents to return.",
   "Invoice pembelian atau STT tidak ditemukan.": "Purchase invoice or goods receipt not found.",
   "Gagal mengambil baris yang bisa diretur.": "Failed to load the lines that can be returned.",
   "Gagal mengambil detail retur pembelian.": "Failed to load the purchase return.",

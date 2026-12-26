@@ -933,4 +933,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Gagal menyimpan saldo awal kasbon.": "Failed to save the employee advance opening balance.",
   "Gagal membatalkan saldo awal kasbon.": "Failed to cancel the employee advance opening balance.",
   "Jenis uang muka dan perjalanan dinas selalu wajib dipertanggungjawabkan.": "Advance and business trip types always require a settlement.",
+  // payment list filters (S14 #15): services/paymentWhere.ts
+  "Tipe pembayaran tidak dikenal.": "Unknown payment type.",
+  "Status pembayaran tidak dikenal.": "Unknown payment status.",
 };
