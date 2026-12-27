@@ -513,7 +513,6 @@ router.get('/yield-trend', async (_req, res) => {
       ORDER BY 1 ASC
     `;
 
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     const byKey = new Map(
       rows.map((r) => [
         `${r.month.getFullYear()}-${r.month.getMonth()}`,
@@ -521,13 +520,13 @@ router.get('/yield-trend', async (_req, res) => {
       ])
     );
 
-    const months: Array<{ label: string; avgYield: number; runCount: number }> = [];
+    const months: Array<{ month: string; avgYield: number; runCount: number }> = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const key = `${d.getFullYear()}-${d.getMonth()}`;
       const entry = byKey.get(key);
       months.push({
-        label: monthNames[d.getMonth()],
+        month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
         avgYield: entry ? Math.round(entry.avg * 100) / 100 : 0,
         runCount: entry ? entry.count : 0,
       });

@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/format';
 import type { ProductionRunPDFProps } from '../../lib/pdf/ProductionRunPDF';
 import type { useCompanyPDF } from '../../lib/pdf/useCompanyPDF';
 
@@ -23,7 +24,7 @@ export function buildPdfProps(run: any, company: ReturnType<typeof useCompanyPDF
   const allItems: any[] = run.items ?? [];
   const mapItem = (line: any) => {
     const batchRef = line.sourceMovement
-      ? `${line.sourceMovement.referenceNumber || line.sourceMovement.movementNumber} (${new Date(line.sourceMovement.date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' })})`
+      ? `${line.sourceMovement.referenceNumber || line.sourceMovement.movementNumber} (${formatDate(line.sourceMovement.date)})`
       : null;
     return {
       code: line.item?.code ?? null,

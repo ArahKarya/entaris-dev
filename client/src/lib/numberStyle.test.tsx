@@ -52,6 +52,13 @@ describe('English', () => {
     expect(text).not.toMatch(/Rp \d+\.\d{3}/);
   });
 
+  it('the yield chart names its months in English', async () => {
+    get.mockResolvedValue({ data: { months: [{ month: '2026-10', avgYield: 61, runCount: 2 }], overallAvg: 61, latest: 61, deltaPct: 0 } });
+    const { default: YieldTrendChart } = await import('@/components/widgets/YieldTrendChart');
+    show(<YieldTrendChart />);
+    expect(await screen.findByText('Oct')).toBeInTheDocument();
+  });
+
   it('the payment block of an invoice has no Indonesian text', async () => {
     const { InvoiceStatusProgress } = await import('@/components/invoice-detail/InvoiceStatusProgress');
     show(<InvoiceStatusProgress isSales status="PartiallyPaid" isOverdue paidAmount={3000} grandTotal={10000} paidPct={30} outstanding={7000} paidFromCash={2000} paidFromDeposit={1000} />);

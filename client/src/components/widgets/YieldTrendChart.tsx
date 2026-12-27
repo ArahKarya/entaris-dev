@@ -4,14 +4,15 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { Minus, Percent, TrendingDown, TrendingUp } from 'lucide-react';
 import api from '../../lib/api';
 import { cn } from '@/lib/utils';
-import { formatNumber } from '@/lib/format';
+import { formatMonthShort, formatNumber } from '@/lib/format';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 import { ChartFrame } from '../dashboard-kit/ChartFrame';
 import { AXIS_TICK, GRID_STROKE, TOOLTIP_STYLE } from '../dashboard-kit/chart-theme';
 import { useChartAnimation } from '@/contexts/motion-context';
 
 interface YieldTrendMonth {
-  label: string;
+  /** "2026-10" */
+  month: string;
   avgYield: number;
   runCount: number;
 }
@@ -71,18 +72,18 @@ export default function YieldTrendChart() {
             table={{
               caption: t('yieldTrend.caption'),
               columns: [t('monthlyProfit.month'), t('productionDeepDive.yieldPct'), t('productionDeepDive.runCount')],
-              rows: data.months.map((m) => [m.label, pct2(m.avgYield), String(m.runCount)]),
+              rows: data.months.map((m) => [formatMonthShort(m.month), pct2(m.avgYield), String(m.runCount)]),
             }}
           >
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.months} margin={{ top: 10, right: 8, left: -12, bottom: 0 }} accessibilityLayer={false}>
                 <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
-                <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} />
+                <XAxis dataKey="month" tickFormatter={formatMonthShort} tick={AXIS_TICK} tickLine={false} axisLine={false} />
                 <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
                 <Tooltip
                   contentStyle={TOOLTIP_STYLE}
                   formatter={(v) => [`${pct2(Number(v))}%`, t('yieldTrend.yield')]}
-                  labelFormatter={(label, payload) => t('yieldTrend.tooltipLabel', { label, count: payload?.[0]?.payload?.runCount ?? 0 })}
+                  labelFormatter={(label, payload) => t('yieldTrend.tooltipLabel', { label: formatMonthShort(String(label)), count: payload?.[0]?.payload?.runCount ?? 0 })}
                 />
                 {data.overallAvg > 0 && (
                   <ReferenceLine

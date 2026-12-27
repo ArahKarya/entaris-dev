@@ -220,6 +220,12 @@ function monthShort(d: Date): string {
   return df({ month: 'short' }).format(d);
 }
 
+/** "Okt" / "Oct" of a month like "2026-10" (or a date in it). */
+export function formatMonthShort(value: string): string {
+  const d = parseDate(/^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value);
+  return d ? monthShort(d) : EMPTY_VALUE;
+}
+
 /**
  * Compact period labels:
  *   same month → "1–15 Okt 2026"
