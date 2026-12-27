@@ -81,13 +81,13 @@ router.get('/pending', async (req, res) => {
     const notes = await prisma.deliveryOrder.findMany({
       where: { partyId, status: 'Submitted', invoiceId: null },
       include: {
-        // salesOrderItem → harga jual & diskon dari SO, supaya baris invoice
+        // salesOrderItem → harga jual, diskon & PPh dari SO, supaya baris invoice
         // dari Surat Jalan terisi otomatis (bukan rate 0).
         items: {
           orderBy: { id: 'asc' },
           include: {
             inventoryItem: true,
-            salesOrderItem: { select: { rate: true, discount: true } },
+            salesOrderItem: { select: { rate: true, discount: true, pphPct: true } },
             stockMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
           },
         },

@@ -108,7 +108,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 9. **Paging opsional**: `cdep_list` dan `svc_list` berperilaku berbeda dengan/tanpa `page` (tanpa page = semua baris `{data}` tanpa total).
 10. **Tahun fiskal**: pembuatan dokumen bernomor (QO, PSN, INQ, DO, SI, RN, JV) butuh tahun fiskal terbuka pada tanggal dokumen.
 11. **Tutup sisa kecil** (`si_close_remainder`): sisa tagihan yang tidak akan dibayar Customer (selisih transfer, pembulatan) ditutup dengan Penyesuaian Piutang ARJ seluruhnya, paling banyak batas perusahaan (`closeRemainderLimit` di `si_get`, bawaan Rp 10.000); di atas batas ditolak `AR_ADJUSTMENT_ABOVE_LIMIT`. Kirim `amount` = sisa yang dilihat pengguna agar pembayaran yang masuk bersamaan tidak ikut ditutup. Selama penyesuaian aktif, `si_cancel` dan `sret_create` atas Invoice itu ditolak; batalkan penyesuaiannya dulu.
-12. **Tarif pajak**: PPN (`taxPct`) bisa per baris dan per dokumen; PPh per baris (`pphPct`) didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
+12. **Tarif pajak**: PPN (`taxPct`) bisa per baris dan per dokumen; PPh per baris (`pphPct`) ada di penawaran, SO, proforma, dan invoice, jadi bawa dari dokumen ke dokumen (dari SJ: `salesOrderItem.pphPct` di `do_pending`); di invoice didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
 
 ### Peta istilah
 
@@ -1956,7 +1956,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_pending
 
-**Ringkasan:** Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice.
+**Ringkasan:** Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice. PPh per baris: teruskan salesOrderItem.pphPct ke pphPct baris invoice.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
@@ -1986,11 +1986,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrd>"
+  "data": "<Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount,pphPct}, customer, s>"
 }
 ```
 
-**Isi hasil:** Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).
+**Isi hasil:** Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount,pphPct}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).
 
 **Error umum**
 
@@ -2786,7 +2786,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); proforma Sent yang lewat tanggal ini tampil sebagai Expired. |
 | `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
-| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris. |
+| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris; pphPct dari tiap baris SO. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -4112,7 +4112,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
-| `items` | body | `array<object>` | ya | Baris invoice: itemType product\|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch). |
+| `items` | body | `array<object>` | ya | Baris invoice: itemType product\|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch). Dari SJ ber-SO: pphPct = salesOrderItem.pphPct di do_pending. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -4463,13 +4463,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
 | `customerRefNo` | body | `string` | tidak | No. PO / referensi Customer. |
 | `quotationId` | body | `string` | tidak | ID penawaran asal (opsional). |
-| `items` | body | `array<object>` | ya | Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount (amount dihitung server). |
+| `items` | body | `array<object>` | ya | Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount, pphPct (amount dihitung server). |
 | `items[].inventoryItemId` | body | `string` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
+| `items[].pphPct` | body | `number` | tidak | PPh % per baris, mengurangi total. Dari penawaran: bawa items[].pphPct penawaran; bila tidak dikirim, server memakai PPh baris penawaran (quotationId) dengan barang atau nama yang sama. |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -4523,6 +4524,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: tidak ada tahun fiskal aktif.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.
 
 **Tool terkait:** [`so_submit`](#so_submit), [`so_update`](#so_update)
 
@@ -4608,7 +4610,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### so_get
 
-**Ringkasan:** Detail satu Sales Order: baris + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).
+**Ringkasan:** Detail satu Sales Order: baris (termasuk pphPct) + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)
@@ -4818,6 +4820,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
+| `items[].pphPct` | body | `number` | tidak | PPh % per baris, mengurangi total. Tidak dikirim = tetap seperti di baris SO dengan barang atau nama yang sama; 0 = tanpa PPh. |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -4867,6 +4870,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: SO yang sudah Submitted tidak bisa diubah — batalkan dulu bila perlu.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.
 
 ### sret_cancel
 

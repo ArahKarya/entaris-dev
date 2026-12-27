@@ -3704,7 +3704,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice.",
+      "desc": "Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice. PPh per baris: teruskan salesOrderItem.pphPct ke pphPct baris invoice.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3727,7 +3727,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).",
+      "outputSummary": "Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount,pphPct}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).",
       "handler": "GET /api/delivery-orders/pending",
       "permAction": "view",
       "enabled": true,
@@ -12521,7 +12521,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_order",
-      "desc": "Detail satu Sales Order: baris + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).",
+      "desc": "Detail satu Sales Order: baris (termasuk pphPct) + qty terkirim, DO terkait (beserta invoice-nya), penawaran asal, dan ringkasan uang muka (diterima, terpakai, sisa, persen).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -29577,6 +29577,13 @@
               "required": false
             },
             {
+              "name": "pphPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPh % per baris, mengurangi total. Dari penawaran: bawa items[].pphPct penawaran; bila tidak dikirim, server memakai PPh baris penawaran (quotationId) dengan barang atau nama yang sama."
+            },
+            {
               "name": "amount",
               "in": "body",
               "type": "number",
@@ -29590,7 +29597,7 @@
               "required": false
             }
           ],
-          "description": "Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount (amount dihitung server)."
+          "description": "Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount, pphPct (amount dihitung server)."
         },
         {
           "name": "notes",
@@ -29642,7 +29649,8 @@
         "400: validasi body.",
         "400: tidak ada tahun fiskal aktif.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh."
       ],
       "related": [
         "so_submit",
@@ -30241,7 +30249,7 @@
               "description": "the sales line for Phase 6 \"loaded margin\" reports."
             }
           ],
-          "description": "Baris invoice: itemType product|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch)."
+          "description": "Baris invoice: itemType product|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch). Dari SJ ber-SO: pphPct = salesOrderItem.pphPct di do_pending."
         },
         {
           "name": "dueDate",
@@ -37807,7 +37815,7 @@
               "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris; pphPct dari tiap baris SO."
         },
         {
           "name": "notes",
@@ -38763,6 +38771,13 @@
               "required": false
             },
             {
+              "name": "pphPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPh % per baris, mengurangi total. Tidak dikirim = tetap seperti di baris SO dengan barang atau nama yang sama; 0 = tanpa PPh."
+            },
+            {
               "name": "amount",
               "in": "body",
               "type": "number",
@@ -38821,7 +38836,8 @@
       "errors": [
         "400: SO yang sudah Submitted tidak bisa diubah — batalkan dulu bila perlu.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh."
       ]
     },
     {

@@ -5,6 +5,7 @@
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { resolveLinePph, type PphLine } from '../services/salesOrderPph';
 import { mayCompare, updateCall, type Call, type UpdateCall } from './presentValues';
 import { ids, oneLine, warehouseNames } from './requestFamilies';
 
@@ -66,6 +67,16 @@ function toLine(row: Row, priceColumn: string | null, warehouses: Map<string, st
   return Object.fromEntries(Object.entries(line).filter(([, value]) => value !== undefined));
 }
 
+/** The requested lines as the route will store them: an order line without pphPct keeps the PPh it has. */
+function asStored(resource: string, now: readonly Row[], next: readonly Row[]): Row[] {
+  if (resource !== 'sales-orders') return [...next];
+  try {
+    return resolveLinePph(next.map((row) => ({ ...row, itemName: words(row.itemName) ?? '' }) as Row & PphLine), now as unknown as (Row & PphLine)[]);
+  } catch {
+    return [...next]; // the route refuses these lines: shown as they were sent
+  }
+}
+
 /** Marks the lines that have no equal on the other side; two equal lines need two there. */
 function marked(lines: readonly ComparedLine[], others: readonly ComparedLine[]): ComparedLine[] {
   const left = others.map((line) => JSON.stringify(line));
@@ -84,7 +95,7 @@ async function readLines({ delegate, resource, id, args }: UpdateCall): Promise<
   const document = await delegate.findUnique({ where: { id }, select: { [LINES]: true } });
   if (!document) return undefined;
   const now = document[LINES] as Row[];
-  const next = requested.filter((row): row is Row => typeof row === 'object' && row !== null);
+  const next = asStored(resource, now, requested.filter((row): row is Row => typeof row === 'object' && row !== null));
   const [warehouses, items] = await Promise.all([
     warehouseNames(ids([...now, ...next].map((row) => idOf(row.warehouseId)))),
     prisma.inventoryItem.findMany({ where: { id: { in: ids(next.map((row) => idOf(row.inventoryItemId))) } }, select: { id: true, unit: true } }),

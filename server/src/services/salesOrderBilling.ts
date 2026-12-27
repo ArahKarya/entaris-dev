@@ -1,6 +1,7 @@
 /**
  * What a Sales Order hands to the Invoice of its delivery notes (UI audit finding 5): its PPN rate and
- * the part of its header discount and other charges that belongs to the goods delivered. The invoice
+ * the part of its header discount and other charges that belongs to the goods delivered. PPh is per line
+ * and comes with the note's line (salesOrderItem.pphPct of GET /delivery-orders/pending). The invoice
  * form fills these in (client mirror: components/sales-a/sales-order-share.ts); nothing here posts.
  */
 import type { Prisma } from '@prisma/client';

@@ -14,6 +14,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { submitDeliveryOrderInTx } from '../services/deliveryOrderSubmit';
 import { recomputeDeliveredQtyInTx } from '../services/salesOrderDelivery';
 import { assertQuotationLinkable, resolveSalesOrderQuotationId } from '../services/salesDocumentLinks';
+import { quotationPphLines, resolveLinePph } from '../services/salesOrderPph';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -35,13 +36,14 @@ const router = Router();
 
 type SalesOrderLineInput = {
   inventoryItemId?: string | null; itemName: string; quantity: number; unit: string;
-  rate: number; discount: number; description?: string | null;
+  rate: number; discount: number; pphPct: number; description?: string | null;
 };
 
 /**
  * Lines and totals of a Sales Order, computed here: a line `amount` sent by the client is ignored.
- * The header PPN % applies to every line before the header discount, the formula of the Invoice
- * (services/salesDocTotals.ts, E4-R12, owner decision #32), so the Sales Order equals its Invoice.
+ * The header PPN % applies to every line before the header discount and PPh is per line, the formula of
+ * the Invoice (services/salesDocTotals.ts, E4-R12, owner decision #32), so the Sales Order equals its
+ * Invoice.
  */
 function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan: number; biayaLain: number; taxPct: number }) {
   const lines = body.items.map((i) => ({
@@ -51,10 +53,11 @@ function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan
     unit: i.unit,
     rate: i.rate,
     discount: i.discount,
+    pphPct: i.pphPct,
     amount: lineAmount(i.quantity, i.rate, i.discount).toNumber(),
     description: i.description ?? null,
   }));
-  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct })), body.potongan, body.biayaLain);
+  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct, pphPct: l.pphPct })), body.potongan, body.biayaLain);
   return { lines, subtotal: totals.subtotal, grandTotal: totals.grandTotal };
 }
 
@@ -180,8 +183,9 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateSalesOrderSchema, req.body, res);
   if (!body) return;
   try {
-    const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals(body);
     const result = await prisma.$transaction(async (tx) => {
+      const items = resolveLinePph(body.items, await quotationPphLines(tx, body.quotationId));
+      const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals({ ...body, items });
       await assertStockUnits(tx, lines);
       const date = new Date(body.date);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
@@ -223,13 +227,13 @@ router.put('/:id', async (req: AuthRequest, res) => {
   const body = validateBody(UpdateSalesOrderSchema, req.body, res);
   if (!body) return;
   try {
-    const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals(body);
     const result = await prisma.$transaction(async (tx) => {
       const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
       if (so.status !== 'Draft') {
         throw new BusinessError('Sales Order yang sudah dikonfirmasi tidak bisa diubah. Batalkan dulu bila perlu.');
       }
+      const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals({ ...body, items: resolveLinePph(body.items, so.items) });
       await assertStockUnits(tx, lines);
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: so.id } });

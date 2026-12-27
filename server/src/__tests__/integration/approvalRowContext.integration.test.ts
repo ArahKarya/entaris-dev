@@ -134,6 +134,10 @@ d('what an approver reads', () => {
       { nama: 'Dedak', qty: '5', satuan: 'Kg', harga: '2000.00' },
     ]);
     expect(await comparisonFor(stranger)).toEqual({ notCompared: ['items'] });
+    // The request does not name the PPh, so the route keeps it: not shown as a change.
+    await tx.salesOrderItem.updateMany({ where: { salesOrderId: so.id, itemName: 'Dedak' }, data: { pphPct: 2 } });
+    const { now, next } = (await comparisonFor(boss)).lines!;
+    for (const side of [now, next]) expect(side).toContainEqual({ nama: 'Dedak', qty: '5', satuan: 'Kg', harga: '2000.00', pph: '2' });
   });
 
   it2('the audit trail finds a row by the number of its document (45)', async (tx) => {

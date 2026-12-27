@@ -351,6 +351,8 @@ model SalesOrderItem {
   unit               String
   rate               Decimal             @db.Decimal(15, 2)
   discount           Decimal             @default(0) @db.Decimal(5, 2)
+  // PPh of the line; PPN stays one rate per order (SalesOrder.taxPct).
+  pphPct             Decimal             @default(0) @map("pph_pct") @db.Decimal(5, 2)
   amount             Decimal             @db.Decimal(15, 2)
   description        String?
   // Akumulasi qty yang sudah dikirim via DO (multiple DO bisa link ke 1 SO item).
