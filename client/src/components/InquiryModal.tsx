@@ -307,11 +307,11 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                         <Input value={it.itemName} onChange={(e) => updateItem(idx, 'itemName', e.target.value)}
                           placeholder={t('inquiryModal.items.itemPlaceholder')} />
                       </Field>
-                      <Field label={t('inquiryModal.items.qty')} className="col-span-4 md:col-span-2">
+                      <Field label={t('inquiryModal.items.qty')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.001" value={it.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                           className="h-10 text-right tabular-nums md:h-9" />
                       </Field>
-                      <Field label={t('inquiryModal.items.unit')} className="col-span-4 md:col-span-2">
+                      <Field label={t('inquiryModal.items.unit')} className="col-span-6 md:col-span-2">
                         {(control) => (
                           <Select value={it.unit} onValueChange={(v) => updateItem(idx, 'unit', v)}>
                             <SelectTrigger {...control}><SelectValue /></SelectTrigger>
@@ -321,11 +321,11 @@ const InquiryModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                           </Select>
                         )}
                       </Field>
-                      <Field label={t('inquiryModal.items.estimatedPrice')} className="col-span-4 md:col-span-3">
+                      <Field label={t('inquiryModal.items.estimatedPrice')} className="col-span-10 md:col-span-3">
                         <NumberInput step="0.01" value={it.estimatedPrice} onChange={(e) => updateItem(idx, 'estimatedPrice', e.target.value)}
                           placeholder="0" className="h-10 text-right tabular-nums md:h-9" />
                       </Field>
-                      <div className="col-span-12 flex justify-end md:col-span-1">
+                      <div className="col-span-2 flex justify-end md:col-span-1">
                         {items.length > 1 && (
                           <Button type="button" variant="ghost" size="icon-touch"
                             className="text-danger-text md:size-9"

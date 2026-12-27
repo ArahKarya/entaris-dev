@@ -413,11 +413,11 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                           </div>
                         )}
                       </Field>
-                      <Field label={t('quotationModal.items.qty')} className="col-span-4 md:col-span-2">
+                      <Field label={t('quotationModal.items.qty')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.001" min={0} value={it.quantity || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value) || 0)} />
                       </Field>
-                      <Field label={t('quotationModal.items.unit')} className="col-span-4 md:col-span-2">
+                      <Field label={t('quotationModal.items.unit')} className="col-span-6 md:col-span-2">
                         {() => (
                           <StockUnitField
                             aria-label={t('quotationModal.items.unitLabel', { n: idx + 1 })}
@@ -435,22 +435,19 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                           </StockUnitField>
                         )}
                       </Field>
-                      <Field label={t('quotationModal.items.rate')} className="col-span-4 md:col-span-3">
+                      <Field label={t('quotationModal.items.rate')} className="col-span-6 md:col-span-3">
                         <NumberInput step="0.01" min={0} value={it.rate || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'rate', Number(e.target.value) || 0)} />
                       </Field>
-                    </div>
-
-                    <div className="grid grid-cols-12 gap-2">
-                      <Field label={t('quotationModal.items.discountPct')} className="col-span-4 md:col-span-2">
+                      <Field label={t('quotationModal.items.discountPct')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.01" min={0} max={100} value={it.discount || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'discount', Math.min(100, Number(e.target.value) || 0))} />
                       </Field>
-                      <Field label={t('quotationModal.items.vatPct')} className="col-span-4 md:col-span-2">
+                      <Field label={t('quotationModal.items.vatPct')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.01" min={0} max={100} value={it.taxPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
                       </Field>
-                      <Field label={t('quotationModal.items.pphPct')} className="col-span-4 md:col-span-2">
+                      <Field label={t('quotationModal.items.pphPct')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.01" min={0} max={100} value={it.pphPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'pphPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
                       </Field>

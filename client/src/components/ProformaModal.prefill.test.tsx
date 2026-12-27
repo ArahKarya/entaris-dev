@@ -63,3 +63,11 @@ describe('ProformaModal: prefill dari Sales Order tanpa akun pendapatan', () => 
     ]);
   });
 });
+
+it('gives quantity and price of a line half the width of a phone, so long numbers are not cut (2, 38, 117)', async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><ProformaModal isOpen onClose={vi.fn()} editTarget={fromSalesOrder} /></QueryClientProvider>);
+  const numbers = (await screen.findAllByRole('textbox')).filter((el) => el.getAttribute('inputmode') === 'decimal' && el.closest('[class*="col-span-"]'));
+  expect(numbers.length).toBeGreaterThanOrEqual(10);
+  expect(numbers.filter((el) => !el.closest('[class*="col-span-"]')!.classList.contains('col-span-6'))).toEqual([]);
+});
