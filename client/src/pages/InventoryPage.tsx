@@ -77,7 +77,7 @@ const LIST_KEYS = [
 ];
 
 export function InventoryPage() {
-  const { t } = useTranslation('inventory');
+  const { t } = useTranslation(['inventory', 'common']);
   const [searchParams, setSearchParams] = useSearchParams();
   const canViewProduction = can('production');
   const rawTab = searchParams.get(TAB_PARAM) as Tab | null;
@@ -170,8 +170,15 @@ export function InventoryPage() {
         return;
       }
     } catch { /* server tetap menolak duplikat (409) */ }
-    setEditProdRun(run);
-    setProductionModalOpen(true);
+    // The form saves everything it holds, and a list row has no costs, machines, processes or downtime:
+    // it only opens with the run as stored.
+    try {
+      const { data } = await api.get<ProductionRunRow>(`/inventory/production-runs/${run.id}`);
+      setEditProdRun(data);
+      setProductionModalOpen(true);
+    } catch (err) {
+      toast.error(errorMessage(err, t('common:errors.loadFailed')));
+    }
   }, [t]);
   const askCancelRun = useCallback((run: ProductionRunRow) => setCancelProdTarget(run.id), []);
   const openServiceEdit = useCallback((svc: ServiceItemRow) => setServiceModal({ edit: svc }), []);
