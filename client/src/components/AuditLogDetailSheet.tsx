@@ -128,7 +128,7 @@ function DiffList({ rows }: { rows: DiffRow[] }) {
 }
 
 export default function AuditLogDetailSheet({ open, log, loading, error, onClose }: AuditLogDetailSheetProps) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'common']);
   const rows = log ? diffAuditValues(log.oldValues, log.newValues) : [];
   const hasBefore = log ? log.oldValues !== null && log.oldValues !== undefined : false;
   return (
@@ -137,7 +137,7 @@ export default function AuditLogDetailSheet({ open, log, loading, error, onClose
         <SheetHeader>
           <SheetTitle>{log ? [auditActionLabel(log.action), auditEntityLabel(log.entityType), auditDocumentNumber(log)].filter(Boolean).join(' · ') : t('auditLog.detailTitle')}</SheetTitle>
           <SheetDescription>
-            {log ? `${formatRelativeTime(log.createdAt)} · ${formatDateTime(log.createdAt)}` : t('auditLog.loadingEntry')}
+            {log ? `${formatRelativeTime(log.createdAt)} · ${formatDateTime(log.createdAt)}` : error ? t('common:errors.loadFailed') : t('auditLog.loadingEntry')}
           </SheetDescription>
         </SheetHeader>
         {/* Focusable so the scrollable body works by keyboard (no other focusable content inside). */}

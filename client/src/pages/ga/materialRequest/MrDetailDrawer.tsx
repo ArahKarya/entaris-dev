@@ -56,7 +56,7 @@ function Detail({ label, children, wide }: { label: string; children: ReactNode;
 }
 
 export function MrDetailDrawer({ id, canEdit, canViewWorkOrder, requesterName, onClose }: MrDetailDrawerProps) {
-  const { t } = useTranslation('eam');
+  const { t } = useTranslation(['eam', 'common']);
   const queryClient = useQueryClient();
   const [receiveItem, setReceiveItem] = useState<MrItemDetail | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -108,7 +108,7 @@ export function MrDetailDrawer({ id, canEdit, canViewWorkOrder, requesterName, o
             ) : (
               <>
                 <SheetTitle>{t('materialRequest.detail.title')}</SheetTitle>
-                <SheetDescription className="sr-only">{t('materialRequest.detail.loading')}</SheetDescription>
+                <SheetDescription className="sr-only">{query.isError ? t('common:errors.loadFailed') : t('materialRequest.detail.loading')}</SheetDescription>
               </>
             )}
           </SheetHeader>

@@ -27,7 +27,7 @@ interface Props {
 }
 
 const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'common']);
   const isOpen = quotationId !== null;
 
   const queryClient = useQueryClient();
@@ -161,7 +161,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
         <SheetContent size="md">
           <SheetHeader>
             <SheetTitle>{t('quotationDetailDrawer.title')}</SheetTitle>
-            <SheetDescription className="font-mono">{q ? q.quotationNumber : t('quotationDetailDrawer.loading')}</SheetDescription>
+            <SheetDescription className="font-mono">{q ? q.quotationNumber : error ? t('common:errors.loadFailed') : t('quotationDetailDrawer.loading')}</SheetDescription>
           </SheetHeader>
 
           <SheetBody className="space-y-4">

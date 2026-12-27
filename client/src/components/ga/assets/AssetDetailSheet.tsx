@@ -93,6 +93,13 @@ export function AssetDetailSheet({ assetId, fallback, onClose, onQr, onDocuments
                     </li>
                   ))}
                 </ul>
+              ) : detailQuery.isError && !detailQuery.data ? (
+                <LoadError
+                  error={detailQuery.error}
+                  onRetry={() => detailQuery.refetch()}
+                  compact
+                  description={t('assets.detail.loadErrorDescription')}
+                />
               ) : (
                 <div className="flex items-center gap-3 rounded-md border border-dashed border-border px-3 py-2.5 text-sm text-muted-foreground">
                   <AssetThumb alt="" />

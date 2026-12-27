@@ -161,7 +161,7 @@ export const COAPage = () => {
       />
 
       <div className="space-y-3">
-        <CoaToolbar view={view} counts={counts} total={total} disabled={!ready || total === 0} />
+        <CoaToolbar view={view} counts={coaQuery.data ? counts : null} total={total} disabled={!ready || total === 0} />
 
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {ready &&

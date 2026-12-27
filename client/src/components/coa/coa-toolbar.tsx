@@ -13,7 +13,8 @@ import type { CoaView } from './use-coa-view';
 
 export interface CoaToolbarProps {
   view: CoaView;
-  counts: Record<string, number>;
+  /** Null while the accounts are not known: a dash, not 0. */
+  counts: Record<string, number> | null;
   total: number;
   disabled?: boolean;
 }
@@ -21,11 +22,11 @@ export interface CoaToolbarProps {
 export function CoaToolbar({ view, counts, total, disabled }: CoaToolbarProps) {
   const { t } = useTranslation('finance');
   const chips = [
-    { value: '', label: t('coaToolbar.all'), count: total },
+    { value: '', label: t('coaToolbar.all'), count: counts && total },
     ...ROOT_TYPES.map((type) => ({
       value: type,
       label: rootTypeLabel(type),
-      count: counts[type] ?? 0,
+      count: counts && (counts[type] ?? 0),
     })),
   ];
 
@@ -78,7 +79,7 @@ export function CoaToolbar({ view, counts, total, disabled }: CoaToolbarProps) {
             >
               {chip.label}
               <span className={cn('num rounded-sm px-1.5 text-[11px]', active ? 'bg-card/70' : 'bg-muted')}>
-                {formatNumber(chip.count)}
+                {chip.count === null ? '—' : formatNumber(chip.count)}
               </span>
             </button>
           );

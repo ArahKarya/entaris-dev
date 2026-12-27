@@ -34,7 +34,7 @@ interface Props {
 }
 
 const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'common']);
   const isOpen = proformaId !== null;
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -140,7 +140,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
         <SheetContent size="md">
           <SheetHeader>
             <SheetTitle>{t('proformaDetailDrawer.title')}</SheetTitle>
-            <SheetDescription className="font-mono">{p ? p.proformaNumber : t('proformaDetailDrawer.loading')}</SheetDescription>
+            <SheetDescription className="font-mono">{p ? p.proformaNumber : error ? t('common:errors.loadFailed') : t('proformaDetailDrawer.loading')}</SheetDescription>
           </SheetHeader>
 
           <SheetBody className="space-y-4">

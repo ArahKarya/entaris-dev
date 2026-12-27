@@ -29,7 +29,7 @@ interface Props {
 }
 
 const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'common']);
   const { t: tc } = useTranslation('crm');
   const showCrm = can('crm', 'view');
   const canEdit = can('quotation', 'edit');
@@ -97,7 +97,7 @@ const InquiryDetailDrawer: React.FC<Props> = ({ inquiryId, onClose, onEdit }) =>
           <SheetHeader>
             <SheetTitle>{t('inquiryDetailDrawer.title')}</SheetTitle>
             <SheetDescription className={q ? 'font-mono text-xs' : 'sr-only'}>
-              {q ? q.inquiryNumber : t('inquiryDetailDrawer.loadingDetail')}
+              {q ? q.inquiryNumber : error ? t('common:errors.loadFailed') : t('inquiryDetailDrawer.loadingDetail')}
             </SheetDescription>
           </SheetHeader>
 

@@ -108,7 +108,7 @@ function Journal({ journal }: { journal: NonNullable<SalesReturnDetail['journal'
 }
 
 export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCancel }: Props) {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'common']);
   const company = useCompanyPDF();
   const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['sales-returns', 'detail', returnId],
@@ -123,7 +123,7 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
       <SheetContent size="md">
         <SheetHeader>
           <SheetTitle>{t('salesReturnDetail.title')}</SheetTitle>
-          <SheetDescription className="font-mono">{doc?.returnNumber ?? t('salesReturnDetail.loading')}</SheetDescription>
+          <SheetDescription className="font-mono">{doc?.returnNumber ?? (error ? t('common:errors.loadFailed') : t('salesReturnDetail.loading'))}</SheetDescription>
         </SheetHeader>
         <SheetBody className="space-y-4">
           {isLoading ? (

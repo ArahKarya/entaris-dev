@@ -101,7 +101,7 @@ export function WorkOrderDetailSheet({
   canViewMr,
   assigneeName,
 }: WorkOrderDetailSheetProps) {
-  const { t } = useTranslation('eam');
+  const { t } = useTranslation(['eam', 'common']);
   const queryClient = useQueryClient();
   const [sub, setSub] = useState<SubForm>(null);
   const [closeConfirm, setCloseConfirm] = useState(false);
@@ -176,7 +176,7 @@ export function WorkOrderDetailSheet({
             ) : (
               <>
                 <SheetTitle>{t('workOrder.detail.title')}</SheetTitle>
-                <SheetDescription className="sr-only">{t('workOrder.detail.loading')}</SheetDescription>
+                <SheetDescription className="sr-only">{query.isError ? t('common:errors.loadFailed') : t('workOrder.detail.loading')}</SheetDescription>
               </>
             )}
           </SheetHeader>

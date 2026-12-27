@@ -37,7 +37,7 @@ interface Props {
 }
 
 const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'common']);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const company = useCompanyPDF();
@@ -275,7 +275,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <SheetTitle>{t('salesOrderDetailDrawer.title')}</SheetTitle>
-                <SheetDescription className="font-mono">{so ? so.soNumber : t('salesOrderDetailDrawer.loading')}</SheetDescription>
+                <SheetDescription className="font-mono">{so ? so.soNumber : error ? t('common:errors.loadFailed') : t('salesOrderDetailDrawer.loading')}</SheetDescription>
               </div>
               {so && so.status !== 'Cancelled' && (
                 <Button

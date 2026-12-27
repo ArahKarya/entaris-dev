@@ -183,6 +183,7 @@ const DRAWERS: Drawer[] = [
   ['Transfer', () => import('@/components/WarehouseTransferDrawer'), 'default', { transferId: 'x' }],
   ['Surat jalan sementara', () => import('@/components/TemporaryDeliveryNoteDrawer'), 'default', { noteId: 'x' }],
   ['Pembayaran', () => import('@/components/PaymentDetailDrawer'), 'default', { paymentId: 'x' }],
+  ['Retur penjualan', () => import('@/components/sales-return/SalesReturnDetailDrawer'), 'SalesReturnDetailDrawer', { returnId: 'x' }],
   ['Retur pembelian', () => import('@/components/purchase/PurchaseReturnDetailDrawer'), 'PurchaseReturnDetailDrawer', { returnId: 'x' }],
   ['Pengajuan', () => import('./PaymentRequestDetail'), 'PaymentRequestDetailPage', {}],
   ['Draft buku kas', () => import('./CashBookDraftReview'), 'CashBookDraftReview', {}],
@@ -200,6 +201,7 @@ describe('a document that could not be read is not "not found"', { timeout: 30_0
     await openDrawer(drawer);
     expect((await screen.findAllByText(/gagal dimuat/i, {}, WAIT)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/tidak ditemukan/i)).toBeNull();
+    expect(screen.queryByText(/^Memuat/)).toBeNull();
     const before = get.mock.calls.length;
     fireEvent.click(screen.getAllByRole('button', { name: 'Coba lagi' })[0]);
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before));
@@ -210,5 +212,29 @@ describe('a document that could not be read is not "not found"', { timeout: 30_0
     await openDrawer(drawer);
     expect((await screen.findAllByText(/tidak ditemukan/i, {}, WAIT)).length).toBeGreaterThan(0);
     cleanup();
+  });
+});
+
+describe('a panel that opens with the row of its list', { timeout: 30_000 }, () => {
+  it.each([
+    ['Aset tetap', () => import('@/components/fixed-assets/FixedAssetDetailSheet'), 'FixedAssetDetailSheet', { assetId: 'x', fallback: { id: 'x', assetNumber: 'FA-1', name: 'Truk', status: 'Active', category: 'Kendaraan' } }],
+    ['Aset EAM', () => import('@/components/ga/assets/AssetDetailSheet'), 'AssetDetailSheet', { assetId: 'x', fallback: { id: 'x', code: 'A-1', name: 'Truk', status: 'active' } }],
+  ] as Drawer[])('%s: says which part failed, and can be tried again', async (...drawer) => {
+    await openDrawer(drawer);
+    expect(await screen.findByText(/Data gagal dimuat/, {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByText('Truk')).toBeInTheDocument();
+    expect(screen.queryByText(/Belum ada foto/)).toBeNull();
+    expect(document.querySelector('.animate-pulse')).toBeNull();
+    const before = get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }));
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('Bagan akun: the type chips do not count zero accounts', async () => {
+    const { COAPage } = await import('./COAPage');
+    show(<COAPage />);
+    await screen.findAllByText(/gagal dimuat/i, {}, WAIT);
+    expect(screen.getByRole('button', { name: /^Aset/ })).toHaveTextContent('—');
+    expect(screen.queryByRole('button', { name: /^(Semua|Aset|Liabilitas|Ekuitas|Pendapatan|Beban)\s*0$/ })).toBeNull();
   });
 });

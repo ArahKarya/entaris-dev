@@ -243,7 +243,9 @@ export function FixedAssetDetailSheet({
                   </div>
                 )}
                 {arrears.failed && <p className="mt-2 text-sm text-muted-foreground">{t('fixedAssetDetailSheet.arrears.failed')}</p>}
-                {!detailQuery.data ? (
+                {!detailQuery.data && detailQuery.isError ? (
+                  <LoadError error={detailQuery.error} onRetry={() => detailQuery.refetch()} compact />
+                ) : !detailQuery.data ? (
                   <Skeleton className="mt-2 h-32 w-full" />
                 ) : entries.length === 0 ? (
                   <p className="mt-2 text-sm text-muted-foreground">{t('fixedAssetDetailSheet.schedule.empty')}</p>

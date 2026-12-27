@@ -61,7 +61,7 @@ const isCancellableRefund = (p: { paymentType: string; status: string; sourcePay
   (p.paymentType === 'CustomerRefund' || p.paymentType === 'VendorRefund') && p.status === 'Submitted' && !!p.sourcePaymentId;
 
 const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
-  const { t } = useTranslation('finance');
+  const { t } = useTranslation(['finance', 'common']);
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -152,9 +152,9 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
       <DetailSheet
         open={!!paymentId}
         onClose={onClose}
-        title={payment?.paymentNumber ?? t('paymentDetailDrawer.loadingTitle')}
+        title={payment?.paymentNumber ?? (isError ? t('paymentDetailDrawer.description') : t('paymentDetailDrawer.loadingTitle'))}
         badge={payment && <StatusBadge status={payment.status} docType="payment" />}
-        description={payment ? t('paymentDetailDrawer.description') : t('paymentDetailDrawer.loadingDescription')}
+        description={payment ? t('paymentDetailDrawer.description') : isError ? t('common:errors.loadFailed') : t('paymentDetailDrawer.loadingDescription')}
         footer={canCancelRefund ? (
           <Button variant="danger" className="h-11 sm:h-9" onClick={() => setConfirmCancelRefund(true)}>
             {t('paymentDetailDrawer.cancelRefund.button')}

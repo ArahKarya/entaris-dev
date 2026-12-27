@@ -45,7 +45,7 @@ const fmtPct = (v: number | string | null | undefined): string =>
 const SHIFT_VALUES = new Set(['1', '2', '3']);
 
 export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCancel, canEdit, onEdit }: Props) {
-  const { t } = useTranslation('production');
+  const { t } = useTranslation(['production', 'common']);
   const { data: run, isLoading, error, refetch } = useQuery({
     queryKey: ['production-run-detail', runId],
     queryFn: () => api.get(`/inventory/production-runs/${runId}`).then(r => r.data),
@@ -95,7 +95,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
           <div className="flex flex-wrap items-center gap-2">
             <SheetTitle className="flex items-center gap-2">
               <Package className="size-5 text-primary" aria-hidden />
-              {run?.runNumber ?? t('productionDetailDrawer.loading')}
+              {run?.runNumber ?? (error ? t('common:errors.loadFailed') : t('productionDetailDrawer.loading'))}
             </SheetTitle>
             {run && (
               <StatusBadge
