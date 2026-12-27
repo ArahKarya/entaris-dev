@@ -2,7 +2,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Response } from 'express';
 
-const { rights } = vi.hoisted(() => ({ rights: { counter: { stock_opname_draft: 'edit' }, clerk: { stock_opname: 'edit' }, reader: { stock_opname: 'view' }, none: {} } as Record<string, Record<string, string>> }));
+const { rights } = vi.hoisted(() => {
+  // utils/auth stops the process without it.
+  process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
+  return { rights: { counter: { stock_opname_draft: 'edit' }, clerk: { stock_opname: 'edit' }, reader: { stock_opname: 'view' }, none: {} } as Record<string, Record<string, string>> };
+});
 vi.mock('../../services/permissionService', () => ({
   can: async (role: string, module: string, action: string) => (action === 'view' ? !!rights[role][module] : rights[role][module] === 'edit'),
   hasCap: async () => false,
