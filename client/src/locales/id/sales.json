@@ -174,7 +174,7 @@
   },
   "invoiceRevisePriceDialog": {
     "title": "Revisi Harga Invoice",
-    "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Utang ke Supplier ikut disesuaikan.",
+    "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Hutang ke Supplier ikut disesuaikan.",
     "fields": {
       "rate": "Harga",
       "discount": "Diskon %",
@@ -197,8 +197,8 @@
     "title": "Pratinjau dari server",
     "loading": "Menghitung…",
     "refused": "Revisi ini akan ditolak",
-    "note": "Dihitung server dengan stok dan sisa utang saat ini; belum ada yang disimpan.",
-    "creditNote": "Penurunan melebihi sisa utang: {{amount}} menjadi kredit Supplier di Uang Muka Pembelian, bisa dipakai di Invoice lain atau di-refund.",
+    "note": "Dihitung server dengan stok dan sisa hutang saat ini; belum ada yang disimpan.",
+    "creditNote": "Penurunan melebihi sisa hutang: {{amount}} menjadi kredit Supplier di Uang Muka Pembelian, bisa dipakai di Invoice lain atau di-refund.",
     "rows": {
       "totalDelta": "Selisih Invoice",
       "toStock": "Ke Persediaan (barang masih di stok)",
@@ -206,7 +206,7 @@
       "toLineAccounts": "Ke akun baris jasa",
       "toCredit": "Menjadi kredit Supplier (Uang Muka)",
       "grandTotal": "Total Invoice baru",
-      "outstanding": "Sisa utang baru"
+      "outstanding": "Sisa hutang baru"
     }
   },
   "invoiceRevisionHistory": {
@@ -1632,7 +1632,7 @@
   },
   "partiesPage": {
     "title": "Customer & Supplier",
-    "description": "Kelola data mitra bisnis, saldo piutang, dan utang usaha.",
+    "description": "Kelola data mitra bisnis, saldo piutang, dan hutang usaha.",
     "exportExcel": "Ekspor Excel",
     "import": "Impor",
     "addPartner": "Tambah Mitra",
@@ -1648,7 +1648,7 @@
     "outstanding": {
       "overpaid": "Lebih bayar",
       "receivable": "Piutang",
-      "payable": "Utang"
+      "payable": "Hutang"
     },
     "toast": {
       "deactivated": "Mitra dinonaktifkan karena memiliki transaksi terkait.",
@@ -1687,7 +1687,7 @@
       "countHint": "{{customers}} Customer · {{suppliers}} Supplier",
       "receivable": "Total Piutang",
       "customerDepositHint": "UM Customer {{amount}}",
-      "payable": "Total Utang",
+      "payable": "Total Hutang",
       "supplierDepositHint": "UM Supplier {{amount}}",
       "withBalance": "Mitra dengan Saldo",
       "inactiveHint": "{{total}} nonaktif"

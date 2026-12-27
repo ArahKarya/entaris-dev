@@ -85,7 +85,7 @@ Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): ist
 | Uang muka dari customer | Uang Muka Customer | Customer Deposit |
 | Uang muka ke supplier | Uang Muka Supplier | Supplier Deposit |
 | Piutang | Piutang | Receivables |
-| Utang | Utang | Payables |
+| Hutang (bukan "Utang") | Hutang | Payables |
 | Pembayaran | Pembayaran | Payment |
 | Pengajuan pembayaran | Pengajuan Pembayaran | Payment Request |
 | Bagan akun | Bagan Akun | Chart of Accounts |
@@ -110,7 +110,7 @@ Istilah baku Indonesia mengikuti keputusan pemilik produk (10 Oktober 2026): ist
 | Permintaan dari agen | Permintaan AIRA | AIRA request |
 | Sisa yang belum dibayar | Sisa tagihan | Outstanding |
 | Hak akses | Peran | Role |
-| Kewajiban di neraca | Liabilitas | Liabilities |
+| Kewajiban di neraca (bukan "Kewajiban") | Liabilitas | Liabilities |
 | Stok opname | Stok Opname | Stock Count |
 | Transfer gudang | Transfer Stok | Stock Transfer |
 | Produksi | Produksi | Production |

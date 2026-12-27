@@ -60,7 +60,7 @@ Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capabi
 ### Aturan posting
 
 `appr_approve` sendiri tidak punya jurnal tetap; efeknya mengikuti dokumen yang dieksekusi:
-- Invoice Pembelian dari STT: DR Utang Belum Tagih (akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) / CR Utang Usaha 2.1.1; selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar; stok tidak dibuat ulang. Baris jasa/biaya tanpa STT: DR akun barisnya sendiri. Tanpa STT tidak ada yang didebit ke Persediaan.
+- Invoice Pembelian dari STT: DR Hutang Belum Tagih (akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) / CR Hutang Usaha 2.1.1; selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar; stok tidak dibuat ulang. Baris jasa/biaya tanpa STT: DR akun barisnya sendiri. Tanpa STT tidak ada yang didebit ke Persediaan.
 - Produksi: stok bahan keluar dan hasil masuk dengan HPP rata-rata; tanpa jurnal penjualan.
 - Retur penjualan dan Surat Jalan: mutasi stok dengan HPP.
 - PO, `appr_reject`, `appr_request_revision`, `appr_resubmit`, `appr_request_create`, dan semua tool aturan: tidak ada efek jurnal/stok.

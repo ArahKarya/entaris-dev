@@ -28,14 +28,14 @@
     "status": "Status"
   },
   "agingSummary": {
-    "title": "Umur Piutang & Utang",
+    "title": "Umur Piutang & Hutang",
     "ar": "Piutang (AR)",
-    "ap": "Utang (AP)",
-    "detailLabel": "Rincian umur piutang dan utang",
-    "caption": "Umur piutang dan utang per kelompok hari",
+    "ap": "Hutang (AP)",
+    "detailLabel": "Rincian umur piutang dan hutang",
+    "caption": "Umur piutang dan hutang per kelompok hari",
     "age": "Umur",
     "receivable": "Piutang",
-    "payable": "Utang",
+    "payable": "Hutang",
     "asOf": "Per {{date}}",
     "needsReview": "Perlu diperiksa"
   },
@@ -118,8 +118,8 @@
   "financialRatios": {
     "title": "Rasio Keuangan",
     "currentRatio": "Rasio lancar",
-    "debtToEquity": "Utang terhadap ekuitas",
-    "debtToAsset": "Utang terhadap aset",
+    "debtToEquity": "Hutang terhadap ekuitas",
+    "debtToAsset": "Hutang terhadap aset",
     "balanceSheet": "Neraca",
     "healthy": ", sehat",
     "attention": ", perlu perhatian",
@@ -169,7 +169,7 @@
     "cashBank": "Kas & Bank",
     "periodEndBalance": "saldo akhir periode, paling lambat hari ini",
     "receivables": "Piutang Usaha",
-    "payables": "Utang Usaha",
+    "payables": "Hutang Usaha",
     "inventoryValue": "Persediaan (Buku Besar)",
     "supplierDeposit": "Uang Muka Supplier",
     "inventoryValueHint": "saldo akhir periode, termasuk barang terkirim yang belum ditagih"
@@ -211,7 +211,7 @@
     "empty": "Tidak ada Invoice jatuh tempo",
     "listLabel": "Daftar Invoice jatuh tempo",
     "receivable": "Piutang",
-    "payable": "Utang"
+    "payable": "Hutang"
   },
   "pendingDo": {
     "title": "Surat Jalan Belum Difakturkan",
@@ -444,7 +444,7 @@
     },
     "financialRatios": {
       "name": "Rasio Keuangan",
-      "description": "Rasio lancar, utang terhadap ekuitas, dan utang terhadap aset"
+      "description": "Rasio lancar, hutang terhadap ekuitas, dan hutang terhadap aset"
     },
     "monthlyProfit": {
       "name": "Tren Laba Bulanan",
@@ -455,8 +455,8 @@
       "description": "Kas masuk, keluar, dan arus bersih bulan ini"
     },
     "agingSummary": {
-      "name": "Ringkasan Umur Piutang & Utang",
-      "description": "Umur piutang dan utang per kelompok hari"
+      "name": "Ringkasan Umur Piutang & Hutang",
+      "description": "Umur piutang dan hutang per kelompok hari"
     },
     "cashPosition": {
       "name": "Posisi Kas & Bank",
@@ -621,15 +621,15 @@
     "activeCustomers": "Customer Aktif",
     "activeSuppliers": "Supplier Aktif",
     "totalReceivables": "Total Piutang",
-    "totalPayables": "Total Utang",
+    "totalPayables": "Total Hutang",
     "customerDeposit": "UM Customer",
     "supplierDeposit": "UM Supplier",
     "agingAr": "Umur Piutang",
-    "agingAp": "Umur Utang",
+    "agingAp": "Umur Hutang",
     "topAr": "Top 10 Piutang Customer",
-    "topAp": "Top 10 Utang Supplier",
+    "topAp": "Top 10 Hutang Supplier",
     "overdueAr": "Invoice Piutang Jatuh Tempo",
-    "overdueAp": "Invoice Utang Jatuh Tempo",
+    "overdueAp": "Invoice Hutang Jatuh Tempo",
     "recentPayments": "Pembayaran Terakhir",
     "noPayments": "Belum ada pembayaran.",
     "paymentNo": "No. Pembayaran",

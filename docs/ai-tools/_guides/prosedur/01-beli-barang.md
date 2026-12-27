@@ -19,7 +19,7 @@ Barang persediaan dibeli dari Supplier, diterima di gudang, ditagih, lalu dibaya
 
 **Cara lanjut**
 
-- Belum tahu sampai mana: `po_get` memuat STT-nya, `gr_pending` (`partyId`) baris STT yang belum ditagih, `pi_get` sisa utangnya.
+- Belum tahu sampai mana: `po_get` memuat STT-nya, `gr_pending` (`partyId`) baris STT yang belum ditagih, `pi_get` sisa hutangnya.
 - Harga di atas PO: `pi_create` minta `matchOverrideReason`, atau catatan penyetujunya. Tanyakan alasannya kepada pengguna.
 
 **Membatalkan**

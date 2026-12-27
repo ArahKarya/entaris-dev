@@ -345,7 +345,7 @@ describe('laporan (docId = parameter)', () => {
   (hasBundleR ? it : it.skip)('merender PDF nyata untuk 6 laporan', async () => {
     const bodies: Record<string, unknown> = {
       'profit-loss': PL_BODY,
-      'balance-sheet': { assets: [{ name: 'Kas', balance: 9000000 }], liabilities: [{ name: 'Utang Usaha', balance: 2000000 }], equity: [{ name: 'Modal', balance: 7000000 }], totalAssets: 9000000, totalLiabilities: 2000000, totalEquity: 7000000 },
+      'balance-sheet': { assets: [{ name: 'Kas', balance: 9000000 }], liabilities: [{ name: 'Hutang Usaha', balance: 2000000 }], equity: [{ name: 'Modal', balance: 7000000 }], totalAssets: 9000000, totalLiabilities: 2000000, totalEquity: 7000000 },
       'trial-balance': {
         rows: [
           { accountNumber: '1.1', name: 'Kas', openingDebit: 5000000, openingCredit: 0, debit: 4000000, credit: 0, closingDebit: 9000000, closingCredit: 0 },

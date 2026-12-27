@@ -504,7 +504,7 @@ export const RefundVendorDepositSchema = z
     notes: z.string().optional().nullable(),
   })
   .refine((d) => d.offsetAmount + d.cashAmount > 0, {
-    message: 'Masukkan jumlah offset utang atau refund kas minimal salah satu.',
+    message: 'Masukkan jumlah offset hutang atau refund kas minimal salah satu.',
   })
   .refine((d) => d.cashAmount === 0 || !!d.cashAccountId, {
     message: 'Pilih akun kas/bank untuk refund kas.',

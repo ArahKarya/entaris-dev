@@ -31,7 +31,7 @@ describe('partyLineProblem', () => {
     const p = partyLineProblem(line('p-1', 'Supplier'), undefined, 'strict');
     expect(p).toEqual({
       code: 'PARTY_NOT_ALLOWED',
-      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Utang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
+      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Hutang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
     });
   });
 

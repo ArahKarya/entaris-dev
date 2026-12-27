@@ -40,7 +40,7 @@ const isRealDate = (v: string): boolean => DATE_RE.test(v) && !Number.isNaN(Date
 export const REPORT_SPEC_HELP = {
   range: 'docId periode: "YYYY-MM-DD..YYYY-MM-DD" (tanggal mulai..akhir)',
   asOf: 'docId tanggal: "YYYY-MM-DD"',
-  aging: 'docId: "Customer" (umur piutang) atau "Supplier" (umur utang), posisi hari ini; "Customer@YYYY-MM-DD" untuk posisi akhir tanggal itu',
+  aging: 'docId: "Customer" (umur piutang) atau "Supplier" (umur hutang), posisi hari ini; "Customer@YYYY-MM-DD" untuk posisi akhir tanggal itu',
 } as const;
 
 function rangeQuery(spec: string): string | null {
@@ -95,7 +95,7 @@ export const PDF_DOCS: Record<PdfKind, { path: (id: string) => string | null; la
   report_balance_sheet: { path: reportPath('/api/reports/balance-sheet', asOfQuery('date')), label: 'Neraca', hint: REPORT_SPEC_HELP.asOf },
   report_trial_balance: { path: reportPath('/api/reports/trial-balance', rangeQuery), label: 'Neraca Saldo', hint: REPORT_SPEC_HELP.range },
   report_cash_flow: { path: reportPath('/api/reports/cash-flow', rangeQuery), label: 'Arus Kas', hint: REPORT_SPEC_HELP.range },
-  report_aging: { path: reportPath('/api/reports/aging', agingQuery), label: 'Umur Piutang-Utang', hint: REPORT_SPEC_HELP.aging },
+  report_aging: { path: reportPath('/api/reports/aging', agingQuery), label: 'Umur Piutang-Hutang', hint: REPORT_SPEC_HELP.aging },
   report_daily: { path: reportPath('/api/reports/daily', asOfQuery('date')), label: 'Laporan Harian', hint: REPORT_SPEC_HELP.asOf },
 };
 

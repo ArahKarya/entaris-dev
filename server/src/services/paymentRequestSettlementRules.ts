@@ -210,7 +210,7 @@ export function advanceMoveLines(move: AdvanceMove, narration: string): Settleme
 }
 
 const lateWarning = (l: LateExpense): string =>
-  `Belanja bulan ${l.month} dibebankan pada ${l.bookedDay}, terlambat ${l.months} bulan, karena akun sistem Utang Reimburse Karyawan belum dipetakan.`;
+  `Belanja bulan ${l.month} dibebankan pada ${l.bookedDay}, terlambat ${l.months} bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.`;
 
 export interface SettlementJournalInput extends SettlementAccounts {
   lines: readonly SettlementLineInput[];
@@ -245,7 +245,7 @@ function settlementProblems(input: SettlementJournalInput, realized: Decimal, mo
     [usesCash && isExpense(cashAccountId), 'Akun kas/bank tidak boleh sama dengan akun biaya.'],
     [usesCash && cashAccountId !== null && advanceAccounts.includes(cashAccountId), 'Akun kas/bank tidak boleh sama dengan akun Uang Muka Karyawan.'],
     [advanceAccounts.some(isExpense), 'Akun biaya tidak boleh sama dengan akun Uang Muka Karyawan.'],
-    [isExpense(reimburseAccountId), 'Akun biaya tidak boleh sama dengan akun Utang Reimburse Karyawan.'],
+    [isExpense(reimburseAccountId), 'Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.'],
   ];
   const failed = (list: Array<[boolean, string]>) => list.filter(([bad]) => bad).map(([, message]) => message);
   return [...new Set([...failed(checks), ...lineProblems(input.lines, input.settlementDay), ...failed(accountChecks)])];

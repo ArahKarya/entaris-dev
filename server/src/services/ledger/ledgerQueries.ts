@@ -268,7 +268,7 @@ export async function partyBalancesAsOf(
     const types = await db.account.findMany({ where: { id: { in: [...accountIds] } }, select: { rootType: true }, distinct: ['rootType'] });
     if (types.length > 1) {
       throw new BusinessError(
-        'Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan utang terpisah.',
+        'Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan hutang terpisah.',
         LEDGER_PARTY_MIXED_ROOT_TYPES,
       );
     }

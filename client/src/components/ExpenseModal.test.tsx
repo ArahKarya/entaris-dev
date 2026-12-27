@@ -44,7 +44,7 @@ beforeEach(() => {
   const accounts = [
     { id: 'exp', accountNumber: '6.16', name: 'Beban Perbaikan', accountType: 'EXPENSE', isGroup: false },
     { id: 'cash', accountNumber: '1.1.1', name: 'Kas Kecil', accountType: 'ASSET', isGroup: false },
-    { id: 'ap', accountNumber: '2.1.1', name: 'Utang Usaha', accountType: 'LIABILITY', isGroup: false, partyRole: 'AP' },
+    { id: 'ap', accountNumber: '2.1.1', name: 'Hutang Usaha', accountType: 'LIABILITY', isGroup: false, partyRole: 'AP' },
   ];
   // GET /coa/flat?rule=payment_account lists the CASH-mapped accounts only (E2-R19).
   get.mockImplementation(async (_url: string, config?: { params?: { rule?: string } }) => ({

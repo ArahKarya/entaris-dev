@@ -200,7 +200,7 @@
       "truckRefaksi": "truk {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Harga Rata² / kg",
       "avgPriceHint": "grand total ÷ kg diterima",
-      "supplierPayables": "Utang Berjalan Supplier",
+      "supplierPayables": "Hutang Berjalan Supplier",
       "unpaidInvoices_one": "{{count}} Invoice belum lunas",
       "unpaidInvoices_other": "{{count}} Invoice belum lunas",
       "deposit": "Uang muka",

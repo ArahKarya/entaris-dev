@@ -29,7 +29,7 @@ export function isRootType(value: string): value is RootType {
 
 /**
  * Root type implied by the first segment of an account number (the server derives it from the
- * same table, lib/accountRules.ts): 1 Aset, 2 Kewajiban, 3 Ekuitas, 4 + 7 Pendapatan, 5, 6, 8 Beban.
+ * same table, lib/accountRules.ts): 1 Aset, 2 Liabilitas, 3 Ekuitas, 4 + 7 Pendapatan, 5, 6, 8 Beban.
  * Null when not derivable.
  */
 export function rootTypeFromNumber(accountNumber: string): RootType | null {

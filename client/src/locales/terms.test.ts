@@ -11,7 +11,7 @@ const flat = (tree: Tree, path = ''): [string, string][] =>
   Object.entries(tree).flatMap(([key, value]) => (typeof value === 'string' ? [[path + key, value] as [string, string]] : flat(value, `${path}${key}.`)));
 
 const FORBIDDEN: Record<'id' | 'en', RegExp> = {
-  id: /\b(pelanggan|pemasok|vendor|draf|hutang\w*|inquiry|approval|cut-over|kadaluarsa|supir|bpb|statement|di-void|void|bypass|inventori|audit trail|dashboard|aging|settlement|wac|gl|loaded|on track)\b/i,
+  id: /\b(pelanggan|pemasok|vendor|draf|utang\w*|kewajiban|inquiry|approval|cut-over|kadaluarsa|supir|bpb|statement|di-void|void|bypass|inventori|audit trail|dashboard|aging|settlement|wac|gl|loaded|on track)\b/i,
   en: /\b(vendor|cut-over|audit log|wac|gl|stts?|bpb|loaded cogs|uang muka|accounts payable|voided)\b/i,
 };
 

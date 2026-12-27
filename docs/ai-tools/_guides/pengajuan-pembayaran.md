@@ -42,10 +42,10 @@ Langkah: `payreq_settlement_save` (draft realisasi) → `payreq_settlement_submi
 
 | Peristiwa | Debit | Kredit |
 |-----------|-------|--------|
-| `payreq_approve` persetujuan terakhir REIMBURSEMENT (akrual, lihat di bawah) | Akun biaya per baris (dikelompokkan per akun) | Utang Reimburse Karyawan |
-| `payreq_pay` REIMBURSEMENT yang sudah diakrualkan | Utang Reimburse Karyawan | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_approve` persetujuan terakhir REIMBURSEMENT (akrual, lihat di bawah) | Akun biaya per baris (dikelompokkan per akun) | Hutang Reimburse Karyawan |
+| `payreq_pay` REIMBURSEMENT yang sudah diakrualkan | Hutang Reimburse Karyawan | Kas/Bank (akun CASH) yang dipilih |
 | `payreq_pay` jenis biasa (REIMBURSEMENT tanpa akrual, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
-| `payreq_pay` untuk Invoice Pembelian (`purchaseInvoiceId`) | Utang Usaha | Kas/Bank (akun CASH); Payment `PAY-…` dialokasikan ke Invoice itu |
+| `payreq_pay` untuk Invoice Pembelian (`purchaseInvoiceId`) | Hutang Usaha | Kas/Bank (akun CASH); Payment `PAY-…` dialokasikan ke Invoice itu |
 | `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (batalkan jurnal pembayaran) | (batalkan jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
@@ -54,10 +54,10 @@ Langkah: `payreq_settlement_save` (draft realisasi) → `payreq_settlement_submi
 | R = A | tanpa baris kas | — |
 | `payreq_settlement_cancel_posting` | (void semua jurnal pertanggungjawaban) | (void semua jurnal pertanggungjawaban) |
 | `eambill_pay` method JOURNAL | Akun beban | Kas/Bank (lunas) |
-| `eambill_pay` method PURCHASE_INVOICE | Akun beban | Utang Usaha (akun AP terpetakan di Akun Sistem, bawaan 2.1.1; dilunasi lewat modul Pembayaran) |
+| `eambill_pay` method PURCHASE_INVOICE | Akun beban | Hutang Usaha (akun AP terpetakan di Akun Sistem, bawaan 2.1.1; dilunasi lewat modul Pembayaran) |
 | `eambill_cancel` | batalkan jurnal / batalkan Invoice | — |
 
-**Akrual reimbursement.** Bila akun sistem Utang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`) dipetakan, persetujuan terakhir jenis REIMBURSEMENT membukukan satu jurnal per bulan belanja (`expenseDate`): bertanggal akhir bulan itu, dan bulan persetujuan bertanggal hari persetujuan. Bulan yang dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan hari asal di narasi, dan Keuangan mendapat notifikasi. Contoh: belanja 25 Sep, disetujui 2 Okt, dibayar 5 Okt: beban 30 Sep, kas keluar 5 Okt, utang 0. `payreq_get` lalu memuat `accrual` (`account`, `payFrom`) dan jurnal `ACCRUAL` di `journals`. Akibatnya:
+**Akrual reimbursement.** Bila akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`) dipetakan, persetujuan terakhir jenis REIMBURSEMENT membukukan satu jurnal per bulan belanja (`expenseDate`): bertanggal akhir bulan itu, dan bulan persetujuan bertanggal hari persetujuan. Bulan yang dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan hari asal di narasi, dan Keuangan mendapat notifikasi. Contoh: belanja 25 Sep, disetujui 2 Okt, dibayar 5 Okt: beban 30 Sep, kas keluar 5 Okt, hutang 0. `payreq_get` lalu memuat `accrual` (`account`, `payFrom`) dan jurnal `ACCRUAL` di `journals`. Akibatnya:
 - Semua baris wajib punya akun biaya sejak tahap Keuangan, dan akunnya tidak bisa diganti sesudah dibukukan (`PR_ACCRUED`).
 - `payreq_pay` sebelum `accrual.payFrom` ditolak `PAYMENT_BEFORE_ACCRUAL`.
 - `payreq_cancel_payment` hanya membatalkan jurnal pembayaran; akrualnya tetap. `payreq_cancel` membatalkan semua jurnal akrual, atau ditolak bila periodenya tertutup atau terkunci.
@@ -69,10 +69,10 @@ Tanpa akrual (akun belum dipetakan, ada baris tanpa tanggal, atau disetujui sebe
 | Bulan belanja | Tanggal beban | Kredit |
 |---------------|---------------|--------|
 | Sama dengan bulan `settlementDate` | `settlementDate` | Uang Muka Karyawan, kelebihannya Kas/Bank |
-| Sebelumnya, berakhir pada atau sesudah tanggal bayar uang muka | Akhir bulan belanja | Uang Muka Karyawan; kelebihannya Utang Reimburse Karyawan, dibayar di `settlementDate` |
-| Berakhir sebelum uang muka dibayar | Akhir bulan belanja | Utang Reimburse Karyawan, ditutup uang muka di tanggal bayar |
+| Sebelumnya, berakhir pada atau sesudah tanggal bayar uang muka | Akhir bulan belanja | Uang Muka Karyawan; kelebihannya Hutang Reimburse Karyawan, dibayar di `settlementDate` |
+| Berakhir sebelum uang muka dibayar | Akhir bulan belanja | Hutang Reimburse Karyawan, ditutup uang muka di tanggal bayar |
 
-Tanpa pemetaan akun sistem Utang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`), belanja sebelum uang muka dibayar dibebankan di tanggal bayar dan kelebihan belanja di `settlementDate`; pratinjau memberi `warnings` "terlambat n bulan". Baris berakun aset tetap tidak dipecah ke dua jurnal, supaya asetnya bisa ditautkan utuh: uang muka menutupnya lebih dulu, dan bila tidak cukup, baris itu dibukukan utuh di `settlementDate`. Bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan "(periode asal YYYY-MM-DD)" di narasi, dan Keuangan mendapat notifikasi. Pengajuan lama yang barisnya tanpa tanggal memakai `settlementDate`.
+Tanpa pemetaan akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`), belanja sebelum uang muka dibayar dibebankan di tanggal bayar dan kelebihan belanja di `settlementDate`; pratinjau memberi `warnings` "terlambat n bulan". Baris berakun aset tetap tidak dipecah ke dua jurnal, supaya asetnya bisa ditautkan utuh: uang muka menutupnya lebih dulu, dan bila tidak cukup, baris itu dibukukan utuh di `settlementDate`. Bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan "(periode asal YYYY-MM-DD)" di narasi, dan Keuangan mendapat notifikasi. Pengajuan lama yang barisnya tanpa tanggal memakai `settlementDate`.
 
 Bila akun Uang Muka Karyawan dipindah beserta saldonya sesudah uang muka dibayar, setiap jurnal mengkredit akun yang memegang uang muka itu pada tanggal jurnalnya. Untuk jurnal yang bertanggal sebelum hari pemindahan, ada satu jurnal tambahan di hari pemindahan (Dr akun lama / Cr akun baru, "Koreksi pindah akun uang muka"). Jurnal itu ikut di pratinjau dan `journals` dengan `advanceAmount` 0, dan ikut batal.
 
@@ -93,7 +93,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 ### Membayar Invoice Pembelian lewat pengajuan
 
-- **Kapan**: tagihannya sudah dicatat sebagai Invoice Pembelian dan pembayarannya perlu persetujuan. Bebannya sudah dibukukan di Invoice, jadi pengajuan ini hanya melunasi utang.
+- **Kapan**: tagihannya sudah dicatat sebagai Invoice Pembelian dan pembayarannya perlu persetujuan. Bebannya sudah dibukukan di Invoice, jadi pengajuan ini hanya melunasi hutang.
 - **Cara**: `payreq_create` jenis VENDOR_PAYMENT dengan `payeeKind` VENDOR, `partyId` Supplier Invoice itu, `purchaseInvoiceId` (dari `pi_list`), `invoiceAmount` maksimal sisa Invoice, dan `lines` []. Nomor tagihan, tanggal belanja, dan akun biaya tidak diperlukan. Pengaju butuh izin melihat Invoice Pembelian (`PR_INVOICE_FORBIDDEN`). Satu Invoice boleh dibayar bertahap lewat beberapa pengajuan; `warnings` menyebut pengajuan lain untuk Invoice yang sama.
 - **Pemeriksaan sisa**: saat disimpan, diajukan, disetujui Keuangan, dan dibayar. Invoice yang sudah lunas ditolak `PR_INVOICE_NOT_OPEN`; sisa yang lebih kecil dari nominal ditolak `PR_INVOICE_OVER_OUTSTANDING`. Pengajuan yang sudah APPROVED tidak bisa diubah: pengaju membatalkannya lalu mengajukan sebesar sisanya.
 - **Bayar**: `payreq_pay` membuat Payment `PAY-…` dan jurnalnya; `payreq_get` memuatnya di `payment` dan `journalEntry`. Jangan mencatatnya lagi lewat `pay_record`.
@@ -102,7 +102,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 ### Jebakan umum
 
 - **Lampiran** (nota/kuitansi): dari panel chat atau di bawah ±180 KB lewat `payreq_attachment_add`; lebih besar (foto dari HP) lewat `att_upload_link` dengan `referenceType` `payment_request` (bukti pertanggungjawaban: `payment_request_settlement`), hanya oleh pengajunya dan selama masih bisa diubah. Jenis yang mewajibkan lampiran gagal di `payreq_submit` bila belum ada.
-- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka dan pengajuan untuk Invoice Pembelian); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Utang Usaha, Persediaan, Utang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6), atau utang reimburse karyawan; akun aset tetap (1.6.x) boleh untuk membeli aset. Akun yang tidak boleh ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Akun bawaan jenis yang tidak boleh dipakai ditolak saat jenisnya disimpan ("Akun biaya bawaan jenis pengajuan"); jenis lama yang masih memakainya tidak menahan pengaju: baris pengajuan atau pertanggungjawaban dibiarkan kosong, Keuangan mengisinya, dan Admin mengganti akun bawaan lewat `payreqtype_update`. Membayar Invoice Pembelian memakai `pay_record` atau pengajuan dengan `purchaseInvoiceId`, bukan baris biaya.
+- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka dan pengajuan untuk Invoice Pembelian); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6), atau hutang reimburse karyawan; akun aset tetap (1.6.x) boleh untuk membeli aset. Akun yang tidak boleh ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Akun bawaan jenis yang tidak boleh dipakai ditolak saat jenisnya disimpan ("Akun biaya bawaan jenis pengajuan"); jenis lama yang masih memakainya tidak menahan pengaju: baris pengajuan atau pertanggungjawaban dibiarkan kosong, Keuangan mengisinya, dan Admin mengganti akun bawaan lewat `payreqtype_update`. Membayar Invoice Pembelian memakai `pay_record` atau pengajuan dengan `purchaseInvoiceId`, bukan baris biaya.
 - **Tanggal belanja wajib saat diajukan** (`PR_EXPENSE_DATE_REQUIRED`): `payreq_submit` jenis REIMBURSEMENT, VENDOR_PAYMENT, OTHER, dan `payreq_settlement_submit` semua jenis menolak baris tanpa `expenseDate`. Draft boleh disimpan tanpa tanggal; rencana uang muka dan perjalanan tidak memerlukannya.
 - **Status stale**: perubahan status bersamaan menghasilkan "Status pengajuan sudah berubah, muat ulang"; ambil ulang `payreq_get` sebelum mencoba lagi.
 - **Self-approval**: pengaju yang juga atasan/Keuangan tetap tidak boleh memutuskan atau membayar pengajuannya sendiri.
@@ -131,11 +131,11 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | Rincian biaya | `PaymentRequestLine` (`expenseAccountId`, `category`) |
 | Verifikasi Keuangan | `payreq_set_accounts`, izin `payment_request` ubah |
 | Uang Muka Karyawan | akun sistem 1.5.6 (`EMPLOYEE_ADVANCE`) |
-| Utang Reimburse Karyawan | akun sistem `EMPLOYEE_REIMBURSE_PAYABLE` (tanpa bawaan) |
+| Hutang Reimburse Karyawan | akun sistem `EMPLOYEE_REIMBURSE_PAYABLE` (tanpa bawaan) |
 | Pertanggungjawaban uang muka | `settlementStatus` `OPEN` / `SUBMITTED` / `PENDING_FINANCE` / `REVISION` / `SETTLED` |
 | Sisa / kurang bayar | mode `RETURN` / `REIMBURSE` (R < A / R > A); `EXACT` bila sama |
 | Tagihan EAM | antrean `GaBill` (`VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`) |
 | Pajak kendaraan / STNK / KIR | `VEHICLE_TAX` |
 | MR (Permintaan Barang) sparepart | `MATERIAL_REQUEST` |
-| Utang Usaha | akun 2.1.1 |
+| Hutang Usaha | akun 2.1.1 |
 | Aturan direktur | `ApprovalRule` documentType `PaymentRequest` |

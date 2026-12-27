@@ -2019,7 +2019,7 @@
         },
         "PURCHASE_INVOICE": {
           "title": "Invoice Pembelian",
-          "description": "Ditagih Supplier, masuk utang usaha"
+          "description": "Ditagih Supplier, masuk hutang usaha"
         }
       },
       "journalPosted": "Jurnal diposting.",
@@ -2047,7 +2047,7 @@
       "preview": "Pratinjau jurnal",
       "pickExpense": "(pilih akun beban)",
       "pickCash": "(pilih kas/bank)",
-      "payables": "Utang Usaha (akun terpetakan)",
+      "payables": "Hutang Usaha (akun terpetakan)",
       "postJournal": "Posting Jurnal",
       "createInvoice": "Buat Invoice",
       "billDueDate": "Jatuh tempo pajak: {{date}}",

@@ -168,7 +168,7 @@
   "bulkExpenseModal": {
     "accountType": {
       "EXPENSE": "Beban / Biaya",
-      "LIABILITY": "Utang",
+      "LIABILITY": "Hutang",
       "ASSET": "Aset",
       "EQUITY": "Ekuitas",
       "REVENUE": "Pendapatan"
@@ -549,7 +549,7 @@
   "coaTree": {
     "rootType": {
       "ASSET": "Aset",
-      "LIABILITY": "Kewajiban",
+      "LIABILITY": "Liabilitas",
       "EQUITY": "Ekuitas",
       "REVENUE": "Pendapatan",
       "EXPENSE": "Beban"
@@ -761,7 +761,7 @@
   "expenseModal": {
     "accountType": {
       "EXPENSE": "Beban / Biaya",
-      "LIABILITY": "Utang",
+      "LIABILITY": "Hutang",
       "ASSET": "Aset",
       "EQUITY": "Ekuitas",
       "REVENUE": "Pendapatan"
@@ -778,7 +778,7 @@
     "done": "Selesai",
     "date": "Tanggal",
     "debitAccount": "Akun Pengeluaran (Debit)",
-    "debitAccountHint": "Contoh: Beban Listrik, Beban Gaji, Utang Usaha, dll.",
+    "debitAccountHint": "Contoh: Beban Listrik, Beban Gaji, Hutang Usaha, dll.",
     "debitPlaceholder": "Pilih Akun Pengeluaran",
     "creditAccount": "Dibayar Dari (Kredit)",
     "creditPlaceholder": "Pilih Akun Kas/Bank",
@@ -1233,7 +1233,7 @@
     "loadFailed": "Gagal memuat saldo awal akun.",
     "cutoverDerived": "Tanggal saldo awal belum tersimpan; dipakai awal tahun buku terbuka paling awal ({{date}}) dan tersimpan saat saldo awal pertama diposting.",
     "legacy": "Akun ini masih punya jurnal saldo awal lama tanpa kunci. Minta akuntan menjalankan audit saldo awal; saldo awal belum bisa diubah sebelum itu.",
-    "blocked": "Akun ini tidak bisa diberi saldo awal di sini ({{code}}). Saldo awal piutang, utang, dan uang muka diisi per pihak; persediaan lewat impor stok awal.",
+    "blocked": "Akun ini tidak bisa diberi saldo awal di sini ({{code}}). Saldo awal piutang, hutang, dan uang muka diisi per pihak; persediaan lewat impor stok awal.",
     "sameDay": "Pada tanggal saldo awal sudah ada saldo awal yang dicatat dengan cara lain ({{journals}}); nilainya ikut dihitung.",
     "throughLock": "Tembus kunci periode",
     "lockReason": "Alasan",
@@ -1273,10 +1273,10 @@
     "reference": "Referensi transfer",
     "referenceHint": "Opsional, mis. no. bukti transfer.",
     "closedYearNote": "Tanggal di tahun buku yang sudah ditutup akan ditolak.",
-    "payFrom": "Mulai {{date}}, tanggal utang reimburse dibukukan.",
+    "payFrom": "Mulai {{date}}, tanggal hutang reimburse dibukukan.",
     "cancel": "Batal",
     "submit": "Bayar & Posting",
-    "payable": "Utang Usaha · {{number}}"
+    "payable": "Hutang Usaha · {{number}}"
   },
   "duplicateBills": {
     "title": "Mungkin tagihan ganda",
@@ -1292,7 +1292,7 @@
       "invoice": "Invoice Pembelian"
     },
     "title": "Invoice Pembelian",
-    "hint": "Bebannya sudah dicatat di Invoice, jadi pengajuan ini hanya melunasi utang.",
+    "hint": "Bebannya sudah dicatat di Invoice, jadi pengajuan ini hanya melunasi hutang.",
     "invoice": "Invoice yang dibayar",
     "option": "{{date}} · sisa {{outstanding}}",
     "placeholder": "Pilih Invoice…",
@@ -1311,7 +1311,7 @@
   "paymentDetailDrawer": {
     "type": {
       "Receive": "Terima Pembayaran",
-      "Pay": "Bayar Utang",
+      "Pay": "Bayar Hutang",
       "VendorDeposit": "Uang Muka Supplier",
       "Expense": "Pengeluaran",
       "Transfer": "Pemindahbukuan",
@@ -1363,7 +1363,7 @@
       "salesInvoice": "Invoice Penjualan",
       "purchaseInvoice": "Invoice Pembelian",
       "openingReceivable": "Saldo awal piutang",
-      "openingPayable": "Saldo awal utang",
+      "openingPayable": "Saldo awal hutang",
       "openingUnassigned": "Saldo awal (belum diarahkan)"
     },
     "journal": {
@@ -1407,7 +1407,7 @@
     },
     "title": {
       "receive": "Terima Pembayaran",
-      "pay": "Bayar Utang"
+      "pay": "Bayar Hutang"
     },
     "draftUnsaved": "Draft • belum disimpan",
     "save": "Simpan",
@@ -1434,10 +1434,10 @@
     "openInvoices_other": "{{count}} Invoice terbuka, total <num>{{total}}</num>",
     "openInvoicesList": "Daftar Invoice terbuka",
     "nonInvoiceReceivable": "Saldo piutang tanpa Invoice (saldo awal): <num>{{amount}}</num>",
-    "nonInvoicePayable": "Saldo utang tanpa Invoice (saldo awal): <num>{{amount}}</num>",
+    "nonInvoicePayable": "Saldo hutang tanpa Invoice (saldo awal): <num>{{amount}}</num>",
     "fillFullAmount": "Isi jumlah lunaskan semua ({{amount}})",
     "noReceivable": "Tidak ada piutang untuk Customer ini.",
-    "noPayable": "Tidak ada utang untuk Supplier ini.",
+    "noPayable": "Tidak ada hutang untuk Supplier ini.",
     "cashAccount": "Akun Kas/Bank",
     "chooseAccount": "Pilih Akun",
     "split": {
@@ -1480,7 +1480,7 @@
       "rowInvalid": "Nominal Invoice tidak boleh melebihi sisa tagihannya, dan Invoice bertanggal sesudah tanggal pembayaran tidak bisa dilunasi.",
       "allocated": "Teralokasi ke Invoice",
       "toOpeningReceivable": "Ke saldo piutang tanpa Invoice",
-      "toOpeningPayable": "Ke saldo utang tanpa Invoice",
+      "toOpeningPayable": "Ke saldo hutang tanpa Invoice",
       "excess": "Kelebihan bayar",
       "overAmount": "Alokasi melebihi jumlah pembayaran sebesar {{amount}}.",
       "staleList": "Daftar Invoice terbuka sudah dimuat ulang. Periksa lagi alokasinya lalu simpan.",
@@ -2009,7 +2009,7 @@
       "cashIn": "Kas masuk",
       "receive": "Terima Pembayaran",
       "cashOut": "Kas keluar",
-      "pay": "Bayar Utang",
+      "pay": "Bayar Hutang",
       "expense": "Catat Pengeluaran",
       "bulkExpense": "Input Banyak Pengeluaran",
       "supplierDeposit": "Uang Muka Supplier",
@@ -2786,8 +2786,8 @@
         "description": "Akun kas, bank, dan setara kas untuk transaksi pembayaran"
       },
       "receivablesPayables": {
-        "title": "Piutang & Utang",
-        "description": "Akun piutang usaha, utang usaha, dan penyisihannya"
+        "title": "Piutang & Hutang",
+        "description": "Akun piutang usaha, hutang usaha, dan penyisihannya"
       },
       "inventory": {
         "title": "Persediaan & HPP",
@@ -2819,7 +2819,7 @@
       },
       "accruals": {
         "title": "Akrual & Dibayar Dimuka",
-        "description": "Akun biaya dibayar dimuka, utang beban akrual, dan utang reimburse karyawan"
+        "description": "Akun biaya dibayar dimuka, hutang beban akrual, dan hutang reimburse karyawan"
       },
       "fx": {
         "title": "Selisih Kurs",
@@ -2982,7 +2982,7 @@
       "OPENING": "Aset sudah dimiliki sebelum tanggal saldo awal, dan harga serta akumulasinya sudah ada di buku besar. Tidak ada jurnal baru."
     },
     "counterAccount": "Akun lawan",
-    "counterHint": "Kas, bank, atau utang leasing/bank. Utang Usaha tidak bisa dipilih.",
+    "counterHint": "Kas, bank, atau hutang leasing/bank. Hutang Usaha tidak bisa dipilih.",
     "costVatHint": "Isi tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak dapat dikreditkan.",
     "invoiceCostHint": "Paling banyak {{amount}}, yang dibukukan Invoice dan belum didaftarkan.",
     "purchaseInvoice": "Invoice Pembelian",

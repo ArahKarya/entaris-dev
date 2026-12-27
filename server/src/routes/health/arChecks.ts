@@ -106,8 +106,8 @@ export async function checkApSubledgerVsGl(): Promise<CheckResult> {
     name: 'AP vs Subledger',
     status: rows.length > 0 ? 'warning' : 'ok',
     message: rows.length > 0
-      ? `${rows.length} Supplier: saldo Utang di Buku Besar berbeda dengan sisa tagihan invoice`
-      : 'Saldo Utang di Buku Besar sama dengan sisa tagihan invoice per Supplier',
+      ? `${rows.length} Supplier: saldo Hutang di Buku Besar berbeda dengan sisa tagihan invoice`
+      : 'Saldo Hutang di Buku Besar sama dengan sisa tagihan invoice per Supplier',
     count: rows.length,
     details: detailRows(rows, '(tanpa Supplier)'),
     fixable: false,

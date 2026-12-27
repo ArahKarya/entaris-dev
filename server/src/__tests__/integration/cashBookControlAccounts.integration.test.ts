@@ -355,7 +355,7 @@ d('payment request "Pembayaran Vendor" to 2.1.1 (regression, PAYMENT_REQUEST_RUL
       const verify = await callRoute(paymentRequestsRouter, 'put', '/:id/accounts', {
         ...finance, params: { id: pending.id }, body: { lineAccounts: [{ id: pending.lines[0]!.id, expenseAccountId: b.apId }] },
       });
-      expect(verify).toMatchObject({ status: 400, body: { code: 'ACCOUNT_CONTROL', error: expect.stringContaining('akun kontrol Utang Usaha') } });
+      expect(verify).toMatchObject({ status: 400, body: { code: 'ACCOUNT_CONTROL', error: expect.stringContaining('akun kontrol Hutang Usaha') } });
       expect((await tx.paymentRequestLine.findUniqueOrThrow({ where: { id: pending.lines[0]!.id } })).expenseAccountId).toBeNull();
 
       // A line that already holds 2.1.1 (set before the rule) is refused when paid.

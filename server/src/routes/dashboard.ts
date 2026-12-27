@@ -333,7 +333,7 @@ router.get('/aging-summary', async (req, res) => {
     ] as const);
     return res.json(agingWidgetView(ar, ap, requestLanguage(req)));
   } catch (error) {
-    return handleRouteError(res, error, 'GET /dashboard/aging-summary', 'Gagal mengambil umur piutang dan utang.');
+    return handleRouteError(res, error, 'GET /dashboard/aging-summary', 'Gagal mengambil umur piutang dan hutang.');
   }
 });
 

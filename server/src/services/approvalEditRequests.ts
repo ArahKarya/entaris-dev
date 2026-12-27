@@ -290,7 +290,7 @@ function creditRows(body: InvBody): ComparisonRow[] {
   const credit = round(num(body.previewToCredit), 2);
   return [{
     label: 'Menjadi kredit Supplier', before: 0, after: credit, kind: 'currency', changed: credit !== 0,
-    note: 'Bagian penurunan yang melebihi sisa utang saat diajukan; persetujuan ditolak bila sisa utang berubah dan kreditnya ikut berubah.',
+    note: 'Bagian penurunan yang melebihi sisa hutang saat diajukan; persetujuan ditolak bila sisa hutang berubah dan kreditnya ikut berubah.',
   }];
 }
 

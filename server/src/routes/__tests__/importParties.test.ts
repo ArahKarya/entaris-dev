@@ -22,15 +22,20 @@ describe('party import rows', () => {
   });
 
   it.each([
-    ['Piutang', 'AR'], ['hutang', 'AP'], ['receivable', 'AR'], ['PAYABLE', 'AP'],
+    ['Piutang', 'AR'], ['hutang', 'AP'], ['receivable', 'AR'], ['PAYABLE', 'AP'], ['Utang', 'AP'],
   ])('arahSaldo %s sets %s on a Both party', (word, kind) => {
     expect(one({ name: 'D', partyType: 'Both', openingBalance: '10', arah_saldo: word }).rows[0].openings).toEqual({ [kind]: '10' });
     expect(one({ name: 'D', partyType: 'Both', openingBalance: '10', direction: word }).rows[0].openings).toEqual({ [kind]: '10' });
   });
 
+  it('the words named in the refusal are accepted', () => {
+    const words = one({ name: 'D', partyType: 'Both', openingBalance: '10', arahSaldo: 'kredit' }).errors[0].message.match(/Gunakan: (\w+) atau (\w+)/)!.slice(1);
+    expect(words.map((arahSaldo) => one({ name: 'D', partyType: 'Both', openingBalance: '10', arahSaldo }).errors)).toEqual([[], []]);
+  });
+
   it('refuses a direction the party type does not have, and an unknown word', () => {
     const customerPayable = one({ name: 'E', partyType: 'Customer', openingBalance: '10', arahSaldo: 'Hutang' });
-    expect(customerPayable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION', message: expect.stringContaining('Customer tidak punya utang') });
+    expect(customerPayable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION', message: expect.stringContaining('Customer tidak punya hutang') });
     const supplierReceivable = one({ name: 'E', partyType: 'Supplier', piutang: '10' });
     expect(supplierReceivable.errors[0]).toMatchObject({ code: 'PARTY_OPENING_DIRECTION' });
     expect(one({ name: 'E', partyType: 'Both', openingBalance: '10', arahSaldo: 'kredit' }).errors[0].message).toContain('arahSaldo "kredit"');
@@ -38,6 +43,8 @@ describe('party import rows', () => {
 
   it('the old piutang / hutang columns state the amount and the direction; a conflict is a row error', () => {
     expect(one({ name: 'F', partyType: 'Both', hutang: '700' }).rows[0].openings).toEqual({ AP: '700' });
+    expect(one({ name: 'F', partyType: 'Supplier', utang: '700' }).rows[0].openings).toEqual({ AP: '700' });
+    expect(one({ name: 'F', partyType: 'Both', piutang: '5', utang: '7' }).errors).toHaveLength(1);
     expect(one({ name: 'F', partyType: 'Both', piutang: '0', hutang: '700' }).rows[0].openings).toEqual({ AP: '700' });
     expect(one({ name: 'F', partyType: 'Both', piutang: '5', hutang: '7' }).errors).toHaveLength(1);
     expect(one({ name: 'F', partyType: 'Both', piutang: '5', arahSaldo: 'Hutang' }).errors).toHaveLength(1);

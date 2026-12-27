@@ -559,7 +559,7 @@
         },
         "legacy-stt-cancel": {
           "title": "STT yang dibatalkan dengan cara lama",
-          "hint": "Jurnal STT ini dibatalkan dengan jurnal pembalik -CXL dan belum dipasangkan. Kelas B (barisnya di buku besar ikut batal) membuat saldo Persediaan dan Utang Belum Ditagih selisih sebesar nilai STT. Jalankan skrip e1-stt-cancel-model setelah akuntan menyetujui CSV-nya."
+          "hint": "Jurnal STT ini dibatalkan dengan jurnal pembalik -CXL dan belum dipasangkan. Kelas B (barisnya di buku besar ikut batal) membuat saldo Persediaan dan Hutang Belum Ditagih selisih sebesar nilai STT. Jalankan skrip e1-stt-cancel-model setelah akuntan menyetujui CSV-nya."
         },
         "system-accounts": {
           "title": "Akun sistem tutup buku",
@@ -578,8 +578,8 @@
           "hint": "Saldo Uang Muka Customer ini di Buku Besar berbeda dengan sisa uang mukanya (saldo hari ini). Koreksi lewat dokumen atau jurnal; selisih lama sudah tercatat sebagai selisih awal."
         },
         "ap-subledger": {
-          "title": "Utang sesuai Invoice",
-          "hint": "Saldo Utang Supplier ini di Buku Besar berbeda dengan sisa tagihan Invoice dan saldo awal utangnya (saldo hari ini). Koreksi lewat dokumen atau jurnal; selisih lama sudah tercatat sebagai selisih awal."
+          "title": "Hutang sesuai Invoice",
+          "hint": "Saldo Hutang Supplier ini di Buku Besar berbeda dengan sisa tagihan Invoice dan saldo awal hutangnya (saldo hari ini). Koreksi lewat dokumen atau jurnal; selisih lama sudah tercatat sebagai selisih awal."
         },
         "inventory-vs-gl": {
           "title": "Persediaan sesuai buku besar",
@@ -602,8 +602,8 @@
           "hint": "Saldo uang muka karyawan di Buku Besar per akhir tahun berbeda dengan uang muka per karyawan (Pengajuan Dana dan Buku Kas). Koreksi lewat pertanggungjawaban atau Buku Kas; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat sebagai selisih awal."
         },
         "reimbursement-payable-register": {
-          "title": "Utang reimburse karyawan sesuai Buku Besar",
-          "hint": "Saldo utang reimburse karyawan di Buku Besar per akhir tahun berbeda dengan reimbursement yang sudah disetujui dan belum dibayar. Koreksi lewat Pengajuan Pembayaran; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat sebagai selisih awal."
+          "title": "Hutang reimburse karyawan sesuai Buku Besar",
+          "hint": "Saldo hutang reimburse karyawan di Buku Besar per akhir tahun berbeda dengan reimbursement yang sudah disetujui dan belum dibayar. Koreksi lewat Pengajuan Pembayaran; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat sebagai selisih awal."
         },
         "recurring-backlog": {
           "title": "Transaksi berulang belum diposting",

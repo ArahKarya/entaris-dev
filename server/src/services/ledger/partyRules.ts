@@ -52,7 +52,7 @@ export const PARTY_TYPE_OF_ROLE: Readonly<Record<PartyRole, 'Customer' | 'Suppli
 /** Indonesian role names for messages (each has an exact i18n entry). */
 const ROLE_LABELS: Readonly<Record<PartyRole, string>> = {
   AR: 'Piutang Usaha',
-  AP: 'Utang Usaha',
+  AP: 'Hutang Usaha',
   CUSTOMER_DEPOSIT: 'Uang Muka Customer',
   VENDOR_DEPOSIT: 'Uang Muka Supplier',
 };
@@ -249,7 +249,7 @@ export function partyLineProblem(line: PartyLineInput, role: PartyRole | undefin
     if (!line.partyId) return null;
     return {
       code: PARTY_NOT_ALLOWED,
-      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Utang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
+      message: 'Pihak hanya boleh diisi di baris akun Piutang Usaha, Hutang Usaha, atau Uang Muka; kosongkan pihak di baris ini.',
     };
   }
   const expected = PARTY_TYPE_OF_ROLE[role];

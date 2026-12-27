@@ -113,14 +113,14 @@
     "errorFailed": "Gagal memproses refund/offset.",
     "errorTotal": "Total offset + kas harus > 0 dan ≤ sisa.",
     "errorCashAccount": "Pilih akun kas/bank untuk refund kas.",
-    "errorOffsetExceeds": "Offset ({{offset}}) melebihi total utang ke Supplier ({{payable}}).",
+    "errorOffsetExceeds": "Offset ({{offset}}) melebihi total hutang ke Supplier ({{payable}}).",
     "title": "Refund / Offset Uang Muka Supplier",
     "submit": "Proses",
     "submitting": "Memproses…",
     "remainingDeposit": "Sisa Uang Muka",
-    "payableToSupplier": "Utang ke Supplier",
+    "payableToSupplier": "Hutang ke Supplier",
     "date": "Tanggal",
-    "offsetLabel": "Potong Utang (Invoice terlama dulu)",
+    "offsetLabel": "Potong Hutang (Invoice terlama dulu)",
     "max": "Maks: {{amount}}",
     "cashLabel": "Refund Kas dari Supplier (masuk ke Bank)",
     "rest": "Sisa: {{amount}}",
@@ -229,13 +229,13 @@
     "poCost": "Harga PO / satuan (setelah diskon)",
     "poCostHint": "Harga PO per {{unit}} setelah diskon, sebelum PPN. Harga sementara ini dikoreksi otomatis saat Invoice Pembelian dibuat.",
     "title": "Buat STT",
-    "description": "Penerimaan barang dari Supplier: stok bertambah dan utang dicatat.",
+    "description": "Penerimaan barang dari Supplier: stok bertambah dan hutang dicatat.",
     "submit": "Simpan STT",
     "date": "Tanggal",
     "supplier": "Supplier",
     "supplierPlaceholder": "Pilih Supplier",
     "customerOwned": "Barang Titipan Customer (Jasa Repros)",
-    "customerOwnedHint": "Barang milik Customer untuk diproses ulang. Hanya kuantitas yang dicatat, tanpa nilai persediaan atau utang, dan tidak bisa dijadikan Invoice Pembelian. Tagih jasanya lewat Invoice Penjualan (baris jasa).",
+    "customerOwnedHint": "Barang milik Customer untuk diproses ulang. Hanya kuantitas yang dicatat, tanpa nilai persediaan atau hutang, dan tidak bisa dijadikan Invoice Pembelian. Tagih jasanya lewat Invoice Penjualan (baris jasa).",
     "poOptional": "PO (opsional)",
     "poNotApplicable": "Tidak berlaku untuk barang titipan",
     "loadingPOLines": "Memuat baris PO…",
@@ -635,9 +635,9 @@
       "createReturn": "Buat retur"
     },
     "title": "Invoice Pembelian",
-    "description": "Kelola Invoice pembelian dan utang ke Supplier.",
+    "description": "Kelola Invoice pembelian dan hutang ke Supplier.",
     "export": "Ekspor Excel",
-    "payPayables": "Bayar Utang",
+    "payPayables": "Bayar Hutang",
     "create": "Buat Invoice",
     "tabsLabel": "Tampilan Invoice pembelian",
     "tabs": {
@@ -648,7 +648,7 @@
       "label": "Ringkasan Invoice sesuai filter",
       "count": "Jumlah Invoice",
       "countHint": "Nilai {{amount}}",
-      "outstanding": "Total Utang",
+      "outstanding": "Total Hutang",
       "paid": "Lunas",
       "paidHint": "Invoice dibayar penuh",
       "overdue": "Lewat Jatuh Tempo",
@@ -799,7 +799,7 @@
       "receiptNone": "Tidak ada STT yang masih punya sisa belum ditagih."
     },
     "supplier": "Supplier:",
-    "outstanding": "Sisa utang Invoice:",
+    "outstanding": "Sisa hutang Invoice:",
     "loading": "Memuat baris…",
     "table": {
       "label": "Baris yang bisa diretur",
@@ -809,7 +809,7 @@
         "receipt": "Qty diterima"
       },
       "remaining": "Sisa bisa diretur",
-      "unitValue": "Nilai utang / satuan",
+      "unitValue": "Nilai hutang / satuan",
       "returnQty": "Qty retur",
       "returnQtyFor": "Qty retur {{name}}",
       "max": "Maksimal {{qty}} {{unit}}",
@@ -824,10 +824,10 @@
     },
     "summary": {
       "total": "Nilai retur (perkiraan)",
-      "apReduce": "Mengurangi utang Invoice",
+      "apReduce": "Mengurangi hutang Invoice",
       "credit": "Menjadi kredit Supplier (Uang Muka Pembelian)",
-      "accrualReduce": "Mengurangi Utang Pembelian Belum Ditagih",
-      "note": "Barang keluar dengan harga rata-rata saat diposting; selisihnya terhadap nilai utang dicatat ke Selisih Harga Pembelian."
+      "accrualReduce": "Mengurangi Hutang Pembelian Belum Ditagih",
+      "note": "Barang keluar dengan harga rata-rata saat diposting; selisihnya terhadap nilai hutang dicatat ke Selisih Harga Pembelian."
     },
     "errors": {
       "noSource": "Pilih Invoice atau STT dulu.",
@@ -847,7 +847,7 @@
   },
   "purchaseReturnList": {
     "title": "Retur Pembelian",
-    "description": "Barang yang dikembalikan ke Supplier: mengurangi stok, utang, atau menjadi kredit Supplier.",
+    "description": "Barang yang dikembalikan ke Supplier: mengurangi stok, hutang, atau menjadi kredit Supplier.",
     "create": "Buat Retur",
     "searchLabel": "Cari retur pembelian",
     "searchPlaceholder": "Cari nomor retur, Supplier, Invoice, atau STT",
@@ -859,7 +859,7 @@
       "supplier": "Supplier",
       "source": "Sumber",
       "total": "Nilai Retur",
-      "apReduced": "Kurangi Utang",
+      "apReduced": "Kurangi Hutang",
       "credit": "Kredit Supplier",
       "status": "Status",
       "actions": "Aksi"
@@ -876,7 +876,7 @@
     },
     "confirm": {
       "title": "Batalkan retur {{number}}?",
-      "description": "Barang masuk kembali ke stok, utang Invoice naik lagi, dan kredit Supplier dilepas. Ditolak bila kredit itu sudah dipakai atau di-refund.",
+      "description": "Barang masuk kembali ke stok, hutang Invoice naik lagi, dan kredit Supplier dilepas. Ditolak bila kredit itu sudah dipakai atau di-refund.",
       "confirm": "Batalkan Retur",
       "cancel": "Kembali",
       "reasonLabel": "Alasan pembatalan",
@@ -898,8 +898,8 @@
     "creditDoc": "Kredit Supplier",
     "amountsTitle": "Nilai",
     "amounts": {
-      "apReduced": "Mengurangi utang Invoice",
-      "accrualReduced": "Mengurangi Utang Pembelian Belum Ditagih",
+      "apReduced": "Mengurangi hutang Invoice",
+      "accrualReduced": "Mengurangi Hutang Pembelian Belum Ditagih",
       "credit": "Kredit Supplier (Uang Muka Pembelian)",
       "inventoryCredit": "Nilai persediaan keluar",
       "variance": "Selisih Harga Pembelian"
@@ -909,7 +909,7 @@
     "columns": {
       "item": "Item",
       "qty": "Qty",
-      "apAmount": "Nilai utang",
+      "apAmount": "Nilai hutang",
       "outValue": "Nilai keluar",
       "account": "Akun",
       "debit": "Debit",

@@ -28,7 +28,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   },
   AP: {
     key: 'AP',
-    label: 'Utang Usaha',
+    label: 'Hutang Usaha',
     description: 'Dikredit otomatis saat Invoice Pembelian diposting',
     multiAccount: false,
     required: true,
@@ -315,7 +315,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   },
   ACCRUED_EXPENSE: {
     key: 'ACCRUED_EXPENSE',
-    label: 'Utang Beban Akrual',
+    label: 'Hutang Beban Akrual',
     description: 'Liabilitas: beban yang sudah terjadi tapi belum dibayar',
     multiAccount: false,
     required: false,
@@ -326,7 +326,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   // unmapped a reimbursement stays an expense on its payment day.
   EMPLOYEE_REIMBURSE_PAYABLE: {
     key: 'EMPLOYEE_REIMBURSE_PAYABLE',
-    label: 'Utang Reimburse Karyawan',
+    label: 'Hutang Reimburse Karyawan',
     description: 'Belanja karyawan yang belum diganti perusahaan; pakai akun khusus, tidak dibagi dengan peran lain',
     multiAccount: false,
     required: false,
@@ -415,7 +415,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
   // Pembelian (STT/PI flow)
   ACCRUED_PAYABLE: {
     key: 'ACCRUED_PAYABLE',
-    label: 'Utang Belum Tagih',
+    label: 'Hutang Belum Tagih',
     description: 'Barang yang sudah diterima tetapi Invoice-nya belum ada. Dikredit saat STT diposting, didebit saat Invoice Pembelian diposting.',
     multiAccount: false,
     required: false,

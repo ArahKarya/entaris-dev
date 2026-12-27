@@ -65,7 +65,7 @@ describe('PurchaseReturnModal', () => {
     expect(get).toHaveBeenCalledWith('/purchase/returns/eligible/pi-1');
 
     fireEvent.change(await qtyInput(), { target: { value: '500' } });
-    expect(screen.getByText(/Mengurangi utang Invoice/).parentElement).toHaveTextContent(/2\.500\.000/);
+    expect(screen.getByText(/Mengurangi hutang Invoice/).parentElement).toHaveTextContent(/2\.500\.000/);
     expect(screen.queryByText(/Menjadi kredit Supplier/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Alasan' }), { target: { value: 'basah' } });
@@ -113,7 +113,7 @@ describe('PurchaseReturnModal', () => {
     renderModal({ kind: 'receipt', sourceId: 'gr-1' });
     expect(await screen.findByText(/600 kg sudah ditagih di PI-202611-0001/)).toBeInTheDocument();
     fireEvent.change(await qtyInput(), { target: { value: '100' } });
-    expect(screen.getByText(/Mengurangi Utang Pembelian Belum Ditagih/).parentElement).toHaveTextContent(/500\.000/);
+    expect(screen.getByText(/Mengurangi Hutang Pembelian Belum Ditagih/).parentElement).toHaveTextContent(/500\.000/);
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toEqual({

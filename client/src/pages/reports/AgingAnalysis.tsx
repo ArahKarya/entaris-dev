@@ -63,7 +63,7 @@ const bucketValues = (b: AgingBuckets) => [b.current, b.d1to30, b.d31to60, b.d61
 const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
   const { t } = useTranslation('reports');
   const { date, setDate } = useReportAsOf();
-  // Judul = label registry rute (Umur Piutang / Umur Utang); nama file ekspor tetap.
+  // Judul = label registry rute (Umur Piutang / Umur Hutang); nama file ekspor tetap.
   const isCustomer = type === 'Customer';
   const title = isCustomer ? t('agingAnalysis.titleAr') : t('agingAnalysis.titleAp');
   const exportName = isCustomer ? 'Aging Piutang' : 'Aging Hutang';

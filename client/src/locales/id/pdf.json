@@ -414,9 +414,9 @@
     },
     "aging": {
       "titleCustomer": "UMUR PIUTANG",
-      "titleSupplier": "UMUR UTANG",
+      "titleSupplier": "UMUR HUTANG",
       "docRefCustomer": "Umur Piutang",
-      "docRefSupplier": "Umur Utang",
+      "docRefSupplier": "Umur Hutang",
       "partner": "Nama Mitra",
       "current": "Belum JT",
       "unaged": "Penyesuaian & Selisih Buku Besar",
@@ -448,8 +448,8 @@
     "purchases": {
       "title": "PEMBELIAN",
       "spend": "Total Belanja",
-      "newPayables": "Utang Baru",
-      "outstanding": "Sisa Utang",
+      "newPayables": "Hutang Baru",
+      "outstanding": "Sisa Hutang",
       "empty": "Tidak ada pembelian hari ini"
     },
     "invoiceNo": "No. Invoice",
@@ -500,10 +500,10 @@
       "fullList": "Hanya saldo terbesar yang dicetak. Daftar lengkap: Laporan > Umur Piutang."
     },
     "payables": {
-      "title": "UTANG USAHA",
-      "total": "Total Utang",
-      "empty": "Tidak ada utang",
-      "fullList": "Hanya saldo terbesar yang dicetak. Daftar lengkap: Laporan > Umur Utang."
+      "title": "HUTANG USAHA",
+      "total": "Total Hutang",
+      "empty": "Tidak ada hutang",
+      "fullList": "Hanya saldo terbesar yang dicetak. Daftar lengkap: Laporan > Umur Hutang."
     },
     "aging": {
       "overdue": "Jatuh Tempo",

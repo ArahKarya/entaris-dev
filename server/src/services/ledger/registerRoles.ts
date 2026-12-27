@@ -40,5 +40,5 @@ export const REGISTER_HINTS: Readonly<Record<RegisterAccountRole, string>> = {
   ACCUM_DEPRECIATION: 'Penyusutan hanya lewat modul Aset Tetap.',
   PROJECT_GUARANTEE: 'Setoran dan penyelesaian jaminan hanya lewat modul Uang Jaminan Proyek.',
   EMPLOYEE_ADVANCE: 'Uang muka karyawan hanya lewat Pengajuan Pembayaran, baris kasbon Buku Kas, atau saldo awal per karyawan.',
-  EMPLOYEE_REIMBURSE_PAYABLE: 'Utang reimburse karyawan hanya lewat Pengajuan Pembayaran.',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang reimburse karyawan hanya lewat Pengajuan Pembayaran.',
 };

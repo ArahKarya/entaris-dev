@@ -222,7 +222,7 @@ export const DENY_RULES: DenyRule[] = [
     category: 'destruktif-sistem',
     exact: ['POST /api/payment-requests/advances/openings', 'POST /api/payment-requests/advances/openings/:id/cancel'],
     reason:
-      'Menetapkan siapa yang menanggung saldo Uang Muka Karyawan (1.5.6) dari sebelum go-live, atau membatalkannya. Penetapan utang seseorang hanya oleh manusia pemegang journal.control di Entaris; agen cukup membaca payreq_advances_ledger.',
+      'Menetapkan siapa yang menanggung saldo Uang Muka Karyawan (1.5.6) dari sebelum go-live, atau membatalkannya. Penetapan hutang seseorang hanya oleh manusia pemegang journal.control di Entaris; agen cukup membaca payreq_advances_ledger.',
   },
   {
     id: 'repair-run-history',

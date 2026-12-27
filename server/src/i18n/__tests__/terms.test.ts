@@ -7,7 +7,7 @@ import { NOTIFICATION_MESSAGES } from '../messages/notifications';
 import { MESSAGE_DICTIONARIES } from '../translateMessage';
 
 /** One word for one thing (UI/UX 84), as on the screens: client/src/locales/terms.test.ts, list in docs/i18n/README.md. */
-const OLD_ID = /\b(pelanggan|pemasok|draf|hutang\w*|kadaluarsa|supir|bpb|di-void|inventori|pergerakan|equitas)\b/i;
+const OLD_ID = /\b(pelanggan|pemasok|draf|utang\w*|kewajiban|kadaluarsa|supir|bpb|di-void|inventori|pergerakan|equitas)\b/i;
 /** Words that are also codes or field names in tool texts, so only messages are held to them. */
 const OLD_ID_MESSAGE = /\b(vendor|inquiry|cut-over|audit trail|dashboard|aging|settlement|wac|statement|role)\b/i;
 const OLD_EN = /\b(vendor|cut-over|audit log|wac|stts?|bpb|uang muka|accounts payable|voided)\b/i;

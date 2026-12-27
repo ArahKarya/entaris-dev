@@ -84,7 +84,7 @@ export const ACQUISITION_COUNTER_RULE: PostableRule = {
   allowRoles: ['CASH'],
   allowControl: false,
   alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES],
-  controlHint: 'Pilih akun Kas & Bank, atau akun utang selain Utang Usaha (misalnya utang leasing atau bank).',
+  controlHint: 'Pilih akun Kas & Bank, atau akun hutang selain Hutang Usaha (misalnya hutang leasing atau bank).',
 };
 
 /** What a linked acquisition says about the months that can no longer be posted. */
@@ -147,7 +147,7 @@ export function acquisitionInputOf(body: AcquisitionRequest): AcquisitionInput {
   };
   switch (body.acquisitionSource) {
     case 'NEW_JOURNAL':
-      if (!body.counterAccountId) throw new BusinessError('Akun lawan (kas, bank, atau utang) wajib dipilih untuk jurnal perolehan.');
+      if (!body.counterAccountId) throw new BusinessError('Akun lawan (kas, bank, atau hutang) wajib dipilih untuk jurnal perolehan.');
       return { source: 'NEW_JOURNAL', counterAccountId: body.counterAccountId };
     case 'LINK_JOURNAL':
       if (!body.acquisitionJournalEntryId) throw new BusinessError('Jurnal perolehan yang ditautkan wajib dipilih.');

@@ -25,7 +25,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Customer & Supplier
 | `party_search` | Daftar/cari mitra (mode daftar atau picker) | read |
 | `party_get` | Detail satu mitra + saldo tersimpan | read |
 | `party_summary` | KPI agregat dengan filter yang sama seperti daftar | read |
-| `party_dashboard` | Total piutang, utang, uang muka, mitra teratas | read |
+| `party_dashboard` | Total piutang, hutang, uang muka, mitra teratas | read |
 | `party_similar` | Cek duplikat berdasar nama | read |
 | `party_create` | Mitra baru | write |
 | `party_update` | Ubah data/status mitra | write |
@@ -37,7 +37,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 - **Jenis mitra** (`partyType`): `Customer`, `Supplier`, `Both`. Filter `type=Customer` atau `Supplier` ikut menyertakan mitra bertipe `Both`; `type=Both` hanya yang bertipe `Both`.
 - **Saldo tersimpan** (cache di record mitra, diperbarui saat transaksi diposting, bukan dihitung ulang tiap query):
-  - `outstandingAmount`: sisa piutang (Customer) atau sisa utang (Supplier) dari Invoice belum lunas.
+  - `outstandingAmount`: sisa piutang (Customer) atau sisa hutang (Supplier) dari Invoice belum lunas.
   - `depositBalance`: saldo uang muka yang kita bayarkan ke Supplier (Uang Muka Pembelian, akun 1.3).
   - `customerDepositBalance`: saldo uang muka yang diterima dari Customer.
   - `openingOutstanding`: saldo awal hasil impor/setup.
@@ -59,7 +59,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 - Membuat mitra dengan nama yang hampir sama (mis. "PT Maju" vs "PT. Maju") menimbulkan dua saldo terpisah. Selalu panggil `party_similar` sebelum `party_create`.
 - `party_update` mengirim hanya field yang diubah. Mengosongkan kolom hanya lewat `kosongkan` (mis. `["email"]`); `email: ""` dianggap tidak dikirim. `isActive=false` bukan penghapusan.
 - `party_delete` pada mitra bertransaksi hanya menonaktifkan; jangan menyimpulkan data hilang. Mitra yang dinonaktifkan masih tampil dengan filter `isActive=false`.
-- `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total utang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
+- `outstandingAmount` hanya satu kolom per mitra. `party_dashboard` menghitung mitra bertipe `Both` pada kedua sisi (total piutang dan total hutang), sehingga angkanya bisa terhitung ganda. Untuk rincian per sisi gunakan laporan umur (`rpt_aging`, `type` Customer atau Supplier).
 - Format email harus valid (kosong diperbolehkan); selain itu respons 400 dengan pesan validasi.
 
 ### Peta istilah
@@ -70,7 +70,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 | Supplier / Supplier | Supplier |
 | Customer & Supplier | Both |
 | Mitra / Pihak | Party |
-| Saldo piutang/utang | `outstandingAmount` |
+| Saldo piutang/hutang | `outstandingAmount` |
 | Uang muka Supplier | `depositBalance` (Supplier Uang muka) |
 | Uang muka Customer | `customerDepositBalance` (Customer Uang muka) |
 | WAPU | Wajib Pungut (`isWapu`) |
@@ -153,7 +153,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_dashboard
 
-**Ringkasan:** Dasbor mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total utang (sisi utang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (utang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
+**Ringkasan:** Dasbor mitra. Total dan daftar teratas mencakup SEMUA mitra yang bersaldo, termasuk yang nonaktif dan mitra demo; hanya jumlah mitra (totalCustomers, totalSuppliers) yang menghitung mitra aktif saja. Isi: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
@@ -182,7 +182,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 }
 ```
 
-**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi utang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
+**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers (mitra aktif), totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
 
 ### party_delete
 
@@ -373,7 +373,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_summary
 
-**Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/utang, total uang muka.
+**Ringkasan:** KPI ringkas daftar mitra dengan filter yang sama seperti party_search mode daftar (type, search, isActive, hasOutstanding): jumlah mitra, total piutang/hutang, total uang muka.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `parties` / `view`)
@@ -412,7 +412,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 }
 ```
 
-**Isi hasil:** Agregat KPI mitra (jumlah per tipe, totalReceivable dari sisi piutang, totalPayable dari sisi utang, total uang muka, jumlah mitra bersaldo).
+**Isi hasil:** Agregat KPI mitra (jumlah per tipe, totalReceivable dari sisi piutang, totalPayable dari sisi hutang, total uang muka, jumlah mitra bersaldo).
 
 **Error umum**
 
@@ -420,7 +420,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 ### party_update
 
-**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak Invoice berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau utang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
+**Ringkasan:** Ubah data mitra (nama, tipe, kontak, NPWP, isWapu, isActive). Parsial: hanya field yang dikirim berubah; phone/email/address/taxId dihapus dengan argumen kosongkan. Perhatian: isWapu/taxId memengaruhi perlakuan pajak Invoice berikutnya; isActive=false menyembunyikan dari pilihan transaksi baru. Ganti partyType yang melepas sisi piutang atau hutang ditolak selama sisi itu masih dipakai (menambah sisi, mis. Customer ke Customer & Supplier, selalu boleh).
 
 - **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -468,14 +468,14 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 
 **Isi hasil:** Record mitra terbaru.
 
-**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung; memengaruhi Invoice BARU (pajak WAPU, status aktif). Invoice lama tidak diubah. Ganti tipe yang menambah sisi menghitung ulang saldo piutang/utang pihak (receivableOutstanding, payableOutstanding) dari dokumen sisi itu.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok langsung; memengaruhi Invoice BARU (pajak WAPU, status aktif). Invoice lama tidak diubah. Ganti tipe yang menambah sisi menghitung ulang saldo piutang/hutang pihak (receivableOutstanding, payableOutstanding) dari dokumen sisi itu.
 
 **Teks konfirmasi:** Ubah data {id}
 
 **Error umum**
 
 - 404: data pihak tidak ditemukan
-- 400 PARTY_TYPE_HAS_BALANCE: ganti tipe melepas sisi (piutang atau utang) yang masih punya saldo, saldo awal, uang muka, invoice yang belum dibatalkan, atau baris Buku Besar; atau memindahkan saldo awal yang belum diarahkan
+- 400 PARTY_TYPE_HAS_BALANCE: ganti tipe melepas sisi (piutang atau hutang) yang masih punya saldo, saldo awal, uang muka, invoice yang belum dibatalkan, atau baris Buku Besar; atau memindahkan saldo awal yang belum diarahkan
 
 **Tool terkait:** [`party_get`](#party_get)
 

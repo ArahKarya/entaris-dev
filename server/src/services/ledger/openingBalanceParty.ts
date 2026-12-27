@@ -242,7 +242,7 @@ function legacyReview(partyName: string, kind: OpeningPartyKind, detail: string)
 }
 
 const undirectedReview = (partyName: string, kind: OpeningPartyKind, undirected: Decimal): BusinessError =>
-  legacyReview(partyName, kind, `saldo awal ${undirected.toFixed(2)} yang belum diarahkan ke piutang atau utang`);
+  legacyReview(partyName, kind, `saldo awal ${undirected.toFixed(2)} yang belum diarahkan ke piutang atau hutang`);
 
 function inUse(partyName: string, kind: OpeningPartyKind): BusinessError {
   return new BusinessError(

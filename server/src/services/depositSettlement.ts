@@ -188,7 +188,7 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     notThisType: 'Pembayaran bukan tipe Uang Muka Supplier.',
     partyMismatch: 'Uang muka dan invoice harus dari supplier yang sama.',
     invoiceNotFound: 'Invoice pembelian tidak ditemukan.',
-    offsetShort: (rest) => `Utang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${rest}.`,
+    offsetShort: (rest) => `Hutang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${rest}.`,
     lockInvoice: async (tx, invoiceId) => {
       await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${invoiceId} FOR UPDATE`;
     },

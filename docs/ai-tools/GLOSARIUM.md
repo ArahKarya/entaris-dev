@@ -14,10 +14,10 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **SI / Invoice Penjualan** | Tagihan ke Customer; DR Piutang 1.2.1 / CR Penjualan 4.1 | `SalesInvoice` |
 | **Retur Penjualan** | Pengembalian barang dari Customer (dapat restock) | `SalesReturn` |
 | **PO** | Purchase Order / Pesanan Pembelian — perencanaan, tanpa jurnal/stok | `PurchaseOrder` |
-| **STT / BPB** | **Surat Tanda Terima / Bukti Penerimaan Barang** (Goods Receipt): stok masuk + akrual utang (DR Persediaan 1.4.0 / CR Utang Belum Tagih, akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) | `GoodsReceipt` |
-| **PI / Invoice Pembelian** | Invoice Supplier: harga aktual, selisih harga (5.11), utang riil (2.1.1) | `PurchaseInvoice` |
+| **STT / BPB** | **Surat Tanda Terima / Bukti Penerimaan Barang** (Goods Receipt): stok masuk + akrual hutang (DR Persediaan 1.4.0 / CR Hutang Belum Tagih, akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) | `GoodsReceipt` |
+| **PI / Invoice Pembelian** | Invoice Supplier: harga aktual, selisih harga (5.11), hutang riil (2.1.1) | `PurchaseInvoice` |
 | **Uang muka** | Pembayaran di muka. Customer: `CustomerDeposit`; Supplier: `VendorDeposit` (akun 1.3); karyawan: akun 1.5.6 | deposit |
-| **Pembayaran / Payment** | Penerimaan (Receive: DR Kas/Bank / CR Piutang) atau pembayaran (Pay: DR Utang / CR Kas/Bank) | `Payment` |
+| **Pembayaran / Payment** | Penerimaan (Receive: DR Kas/Bank / CR Piutang) atau pembayaran (Pay: DR Hutang / CR Kas/Bank) | `Payment` |
 | **Pengajuan Pembayaran** | Permintaan pembayaran internal (karyawan/Supplier) yang diverifikasi atasan -> Keuangan -> dibayar | `PaymentRequest`, `/payment-requests` |
 | **Pertanggungjawaban uang muka** | Penyelesaian (settlement) realisasi biaya vs uang muka | `PaymentRequest settlement` |
 | **Tagihan EAM** | Antrian tagihan aset (pajak kendaraan, servis, MR sparepart) yang diposting lewat Pengajuan Pembayaran | `/payment-requests/eam` |
@@ -36,8 +36,8 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **JV** | Journal Voucher / jurnal; manual harus seimbang (debit = kredit) |
 | **GL** | General Ledger / Buku Besar |
 | **DR / CR** | Debit / Kredit |
-| **Piutang (1.2.1) / Utang Usaha (2.1.1)** | AR / AP dagang |
-| **Utang Belum Tagih (2.2.3)** | Akrual penerimaan barang yang belum difakturkan |
+| **Piutang (1.2.1) / Hutang Usaha (2.1.1)** | AR / AP dagang |
+| **Hutang Belum Tagih (2.2.3)** | Akrual penerimaan barang yang belum difakturkan |
 | **WAC / HPP** | Weighted Average Cost (biaya rata-rata tertimbang) / Harga Pokok Penjualan (COGS, akun 5) |
 | **Selisih Harga Pembelian (5.11)** | Variance harga STT (provisional) vs PI (aktual) |
 | **Tahun buku** | Fiscal year; penutupan memindah laba ke Laba Ditahan (3.2) |

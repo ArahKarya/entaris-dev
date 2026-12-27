@@ -66,8 +66,8 @@ export async function agingVsGlCheck(tx: Tx, day: Day): Promise<CheckResult> {
     name: AGING_VS_GL_CHECK,
     status: rows.length > 0 ? 'warning' : 'ok',
     message: rows.length > 0
-      ? `${rows.length} mitra: umur piutang atau utang (Invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Utang di Buku Besar`
-      : 'Umur Piutang dan Utang per mitra sama dengan Buku Besar',
+      ? `${rows.length} mitra: umur piutang atau hutang (Invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar`
+      : 'Umur Piutang dan Hutang per mitra sama dengan Buku Besar',
     count: rows.length,
     details: rows.slice(0, DETAIL_LIMIT).map(({ side, p }) => ({
       side: SIDE_CODE[side],

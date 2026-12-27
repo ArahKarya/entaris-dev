@@ -119,7 +119,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Gagal mengambil data cash flow.": "Failed to load cash flow data.",
   "Gagal menghitung rasio keuangan.": "Failed to compute financial ratios.",
   "Gagal mengambil data profit bulanan.": "Failed to load monthly profit data.",
-  "Gagal mengambil umur piutang dan utang.": "Failed to load aging data.",
+  "Gagal mengambil umur piutang dan hutang.": "Failed to load aging data.",
   "Gagal mengambil data posisi kas.": "Failed to load the cash position.",
   "Gagal mengambil data supplier teratas.": "Failed to load top suppliers.",
   "{0} jurnal tidak seimbang (debit ≠ kredit)": "{0} journals are not balanced (debit ≠ credit)",
@@ -139,11 +139,11 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "{0} Customer: saldo uang muka tersimpan berbeda dengan sisa uang muka": "{0} Customers: the stored deposit balance differs from the remaining deposits",
   "Saldo uang muka tersimpan sama dengan sisa uang muka per Customer": "The stored deposit balance matches the remaining deposits for every Customer",
   // health check: AP vs subledger (party sides, E2-R13 / PR-5.10)
-  "{0} Supplier: saldo Utang di Buku Besar berbeda dengan sisa tagihan invoice": "{0} Suppliers: the Payable balance in the General Ledger differs from the invoices' outstanding amount",
-  "Saldo Utang di Buku Besar sama dengan sisa tagihan invoice per Supplier": "The Payable balance in the General Ledger matches the invoices' outstanding amount for every Supplier",
+  "{0} Supplier: saldo Hutang di Buku Besar berbeda dengan sisa tagihan invoice": "{0} Suppliers: the Payable balance in the General Ledger differs from the invoices' outstanding amount",
+  "Saldo Hutang di Buku Besar sama dengan sisa tagihan invoice per Supplier": "The Payable balance in the General Ledger matches the invoices' outstanding amount for every Supplier",
   // partial billing (E5-R12): health checks of unbilled payables and Supplier deposits, routes/health/purchaseChecks.ts
-  "{0} Supplier: saldo Utang Belum Ditagih di Buku Besar berbeda dengan STT yang belum ditagih": "{0} Suppliers: the Unbilled Payable balance in the General Ledger differs from the goods receipts not billed yet",
-  "Saldo Utang Belum Ditagih di Buku Besar sama dengan STT yang belum ditagih per Supplier": "The Unbilled Payable balance in the General Ledger matches the goods receipts not billed yet for every Supplier",
+  "{0} Supplier: saldo Hutang Belum Ditagih di Buku Besar berbeda dengan STT yang belum ditagih": "{0} Suppliers: the Unbilled Payable balance in the General Ledger differs from the goods receipts not billed yet",
+  "Saldo Hutang Belum Ditagih di Buku Besar sama dengan STT yang belum ditagih per Supplier": "The Unbilled Payable balance in the General Ledger matches the goods receipts not billed yet for every Supplier",
   "{0} Supplier: saldo Uang Muka Pembelian di Buku Besar atau saldo uang muka tersimpan berbeda dengan sisa uang muka": "{0} Suppliers: the Supplier Deposit balance in the General Ledger or the stored deposit balance differs from the remaining deposits",
   "Saldo Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan sama dengan sisa uang muka per Supplier": "The Supplier Deposit balance in the General Ledger and the stored deposit balance match the remaining deposits for every Supplier",
   // health check: ledger rows vs fiscal year (E2-R5)
@@ -202,8 +202,8 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // health checks: reports agree (E2-R17..R20, PR-9.X1), routes/health/reportChecks.ts
   "{0} perbandingan laporan keuangan tidak cocok (Neraca, Laba Rugi, Arus Kas)": "{0} financial report comparisons do not match (Balance Sheet, Profit and Loss, Cash Flow)",
   "Neraca seimbang, Laba Rugi tahun berjalan dan Arus Kas cocok dengan Neraca": "The Balance Sheet balances, and the current-year Profit and Loss and the Cash Flow match the Balance Sheet",
-  "{0} mitra: umur piutang atau utang (Invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Utang di Buku Besar": "{0} parties: the aging (invoices + opening balance + adjustments) differs from the receivable/payable in the General Ledger",
-  "Umur Piutang dan Utang per mitra sama dengan Buku Besar": "The receivable and payable aging of every party matches the General Ledger",
+  "{0} mitra: umur piutang atau hutang (Invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar": "{0} parties: the aging (invoices + opening balance + adjustments) differs from the receivable/payable in the General Ledger",
+  "Umur Piutang dan Hutang per mitra sama dengan Buku Besar": "The receivable and payable aging of every party matches the General Ledger",
   "{0} invoice: sisa tagihan tersimpan berbeda dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian": "{0} invoices: the stored outstanding differs from the amount rebuilt from payments, deposits, returns and adjustments",
   "Sisa tagihan tersimpan semua invoice sama dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian": "The stored outstanding of every invoice matches the amount rebuilt from payments, deposits, returns and adjustments",
   "Pemeriksaan gagal dijalankan; lihat log server": "The check could not run; see the server log",
@@ -273,7 +273,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // party sides (E2-R13): party type change guard (services/ledger/partySides.ts, PR-5.10); side and hold names translate inside the pattern.
   "Tipe mitra tidak bisa diubah menjadi {0}: sisi {1} masih punya {2}. Selesaikan atau pindahkan lewat dokumen atau jurnal dulu.": "The partner type cannot be changed to {0}: the {1} side still has {2}. Settle it or move it with a document or a journal first.",
   "Piutang": "Receivable",
-  "Utang": "Payable",
+  "Hutang": "Payable",
   "saldo terutang": "an outstanding balance",
   "saldo awal": "an opening balance",
   "saldo awal yang belum diarahkan": "an opening balance not yet directed to a side",
@@ -514,7 +514,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "ID invoice harus UUID yang valid.": "Invoice ID must be a valid UUID.",
   "Masukkan jumlah offset piutang atau refund kas minimal salah satu.": "Enter at least one of receivable offset or cash refund amount.",
   "Pilih akun kas/bank untuk refund kas.": "Select a cash/bank account for the cash refund.",
-  "Masukkan jumlah offset utang atau refund kas minimal salah satu.": "Enter at least one of payable offset or cash refund amount.",
+  "Masukkan jumlah offset hutang atau refund kas minimal salah satu.": "Enter at least one of payable offset or cash refund amount.",
   "Pihak pemberi proyek wajib dipilih.": "The project owner party is required.",
   "Nama proyek wajib diisi.": "Project name is required.",
   "Jumlah jaminan harus lebih dari 0.": "Guarantee amount must be greater than 0.",

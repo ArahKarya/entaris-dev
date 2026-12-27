@@ -15,8 +15,8 @@ export async function checkReimbursePayableVsGl(now: Date = new Date()): Promise
     name: REIMBURSE_PAYABLE_VS_GL_CHECK,
     status: rows.length > 0 ? 'warning' : 'ok',
     message: rows.length > 0
-      ? `${rows.length} akun: saldo utang reimburse di Buku Besar berbeda dengan pengajuan yang belum dibayar`
-      : 'Saldo utang reimburse di Buku Besar sama dengan pengajuan yang belum dibayar',
+      ? `${rows.length} akun: saldo hutang reimburse di Buku Besar berbeda dengan pengajuan yang belum dibayar`
+      : 'Saldo hutang reimburse di Buku Besar sama dengan pengajuan yang belum dibayar',
     count: rows.length,
     details: rows.map((r) => ({
       account_number: r.accountNumber,

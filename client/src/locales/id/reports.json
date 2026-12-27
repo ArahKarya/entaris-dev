@@ -15,11 +15,11 @@
     "groups": {
       "finance": "Keuangan",
       "sales": "Penjualan & Piutang",
-      "purchasing": "Pembelian & Utang",
+      "purchasing": "Pembelian & Hutang",
       "production": "Produksi & Persediaan"
     },
     "descriptions": {
-      "daily": "Ringkasan lengkap aktivitas penjualan, pembelian, produksi, keuangan, piutang, utang, dan uang muka.",
+      "daily": "Ringkasan lengkap aktivitas penjualan, pembelian, produksi, keuangan, piutang, hutang, dan uang muka.",
       "trialBalance": "Verifikasi keseimbangan saldo debit dan kredit per akun.",
       "profitLoss": "Ringkasan pendapatan dan beban untuk menghitung laba bersih.",
       "balanceSheet": "Posisi keuangan aset, liabilitas, dan ekuitas perusahaan.",
@@ -29,8 +29,8 @@
       "agingAr": "Analisis umur piutang Customer berdasarkan tanggal jatuh tempo.",
       "receivableSchedule": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
       "profitabilityPerSku": "Margin per produk dari HPP yang diposting (nilai barang keluar Surat Jalan), dengan HPP rata-rata sekarang sebagai pembanding.",
-      "agingAp": "Analisis umur utang ke Supplier berdasarkan tanggal jatuh tempo.",
-      "payableSchedule": "Daftar utang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
+      "agingAp": "Analisis umur hutang ke Supplier berdasarkan tanggal jatuh tempo.",
+      "payableSchedule": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
       "poOutstanding": "Sisa Purchase Order yang belum diterima per item, nilai sisa, dan PO terlambat.",
       "supplierPerformance": "Ketepatan kirim, waktu tunggu, pemenuhan pesanan, dan selisih harga Invoice terhadap PO per Supplier.",
       "hpp": "HPP diposting, pendapatan DPP neto, dan margin kotor per produk, neto retur.",
@@ -124,16 +124,16 @@
     "itemLabel": "Invoice"
   },
   "payableSchedule": {
-    "title": "Jadwal Utang",
-    "description": "Daftar utang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
+    "title": "Jadwal Hutang",
+    "description": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
     "partyHeader": "Supplier",
-    "caption": "Jadwal utang per Invoice pembelian",
-    "empty": "Tidak ada utang yang belum dibayar.",
+    "caption": "Jadwal hutang per Invoice pembelian",
+    "empty": "Tidak ada hutang yang belum dibayar.",
     "summary": {
-      "total": "Total Utang",
+      "total": "Total Hutang",
       "dueSoon": "Segera (7 hari)"
     },
-    "fileName": "jadwal-utang"
+    "fileName": "jadwal-hutang"
   },
   "receivableSchedule": {
     "title": "Jadwal Piutang",
@@ -157,9 +157,9 @@
       "total": "Total"
     },
     "titleAr": "Umur Piutang",
-    "titleAp": "Umur Utang",
+    "titleAp": "Umur Hutang",
     "descriptionAr": "Analisis saldo tak tertagih per Customer",
-    "descriptionAp": "Analisis utang per Supplier",
+    "descriptionAp": "Analisis hutang per Supplier",
     "excel": {
       "name": "Nama Mitra",
       "current": "Belum Jatuh Tempo (Rp)",
@@ -199,16 +199,16 @@
       "section": "Seksi"
     },
     "assets": "Aset",
-    "liabilities": "Kewajiban",
+    "liabilities": "Liabilitas",
     "equity": "Ekuitas",
     "totalAssets": "Total Aset",
-    "totalLiabilities": "Total Kewajiban",
+    "totalLiabilities": "Total Liabilitas",
     "totalEquity": "Total Ekuitas",
     "totalPassiva": "Total Pasiva (L + E)",
     "unbalanced": "Terdapat selisih antara total Aktiva dan Pasiva. Periksa jurnal yang tidak seimbang.",
     "assetsCaption": "Aset per {{date}}",
-    "passivaCaption": "Kewajiban dan ekuitas per {{date}}",
-    "passivaHeader": "Kewajiban dan Ekuitas",
+    "passivaCaption": "Liabilitas dan ekuitas per {{date}}",
+    "passivaHeader": "Liabilitas dan Ekuitas",
     "noFiscalYear": "Tahun buku untuk tanggal ini belum dibuat. Laba Tahun Berjalan dihitung sejak {{date}}.",
     "equityMappingMissing": "Akun sistem Laba Ditahan atau Laba Tahun Berjalan belum dipetakan, sehingga barisnya ditampilkan di akhir Ekuitas. Atur di Pengaturan > Akun Sistem.",
     "unclassifiedNotice": "Akun berikut belum punya kelompok laporan (lancar / tidak lancar), sehingga tampil di grup Belum Diklasifikasi: {{accounts}}. Atur kelompoknya di Daftar Akun.",
@@ -383,7 +383,7 @@
       "item": "Item",
       "qty": "Qty",
       "remainingAr": "Sisa Piutang",
-      "remainingAp": "Sisa Utang",
+      "remainingAp": "Sisa Hutang",
       "unaged": "Penyesuaian & Selisih Buku Besar",
       "dpp": "DPP"
     },
@@ -410,12 +410,12 @@
       "empty": "Tidak ada piutang"
     },
     "payables": {
-      "title": "Utang Usaha",
-      "summary": "Ringkasan utang",
-      "total": "Total Utang",
+      "title": "Hutang Usaha",
+      "summary": "Ringkasan hutang",
+      "total": "Total Hutang",
       "count": "Jumlah Supplier",
-      "caption": "Umur utang per Supplier",
-      "empty": "Tidak ada utang"
+      "caption": "Umur hutang per Supplier",
+      "empty": "Tidak ada hutang"
     },
     "deposits": {
       "title": "Uang Muka Supplier",
@@ -449,7 +449,7 @@
       "title": "Pembelian",
       "summary": "Ringkasan pembelian",
       "spend": "Total Belanja",
-      "newAp": "Utang Baru",
+      "newAp": "Hutang Baru",
       "caption": "Invoice pembelian hari ini",
       "empty": "Tidak ada pembelian hari ini"
     },

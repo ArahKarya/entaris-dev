@@ -158,8 +158,8 @@ describe('settlement journals per expense month', () => {
     expect(p.problems).toEqual([]);
     expect(p.journals.map((j) => j.originDay)).toEqual(['2026-09-05', '2026-09-30', '2026-10-20']);
     expect(p.warnings).toEqual([
-      'Belanja bulan 2026-08 dibebankan pada 2026-09-05, terlambat 1 bulan, karena akun sistem Utang Reimburse Karyawan belum dipetakan.',
-      'Belanja bulan 2026-09 dibebankan pada 2026-10-20, terlambat 1 bulan, karena akun sistem Utang Reimburse Karyawan belum dipetakan.',
+      'Belanja bulan 2026-08 dibebankan pada 2026-09-05, terlambat 1 bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.',
+      'Belanja bulan 2026-09 dibebankan pada 2026-10-20, terlambat 1 bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.',
       '1 baris tanpa tanggal belanja dibebankan pada tanggal pertanggungjawaban.',
     ]);
     expect(net(p.journals.flatMap((j) => j.lines))).toEqual(net(p.lines));
@@ -169,7 +169,7 @@ describe('settlement journals per expense month', () => {
     const late = buildSettlementJournals({ ...input, settlementDay: '2026-10-01' });
     expect(late).toMatchObject({ ok: false, error: 'Tanggal belanja baris 3 (2026-10-02) tidak boleh sesudah tanggal pertanggungjawaban 2026-10-01.' });
     const payable = buildSettlementJournals({ ...input, lines: [{ ...lines[0]!, expenseAccountId: 'acc-reimb' }] });
-    expect(payable).toMatchObject({ ok: false, error: expect.stringMatching(/Utang Reimburse/) });
+    expect(payable).toMatchObject({ ok: false, error: expect.stringMatching(/Hutang Reimburse/) });
     const former = buildSettlementJournals({ ...input, formerAdvanceAccountIds: ['acc-adv-old'], lines: [{ ...lines[0]!, expenseAccountId: 'acc-adv-old' }] });
     expect(former).toMatchObject({ ok: false, error: expect.stringMatching(/Uang Muka Karyawan/) });
   });

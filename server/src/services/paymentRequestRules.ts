@@ -208,7 +208,7 @@ export function checkRequesterCancel(pr: Pick<PrRef, 'status' | 'requesterId'>, 
 export function checkCancelAccrued(pr: Pick<PrRef, 'status' | 'requesterId'>, actor: Actor, mayVoid: boolean): Check {
   if (pr.requesterId !== actor.id && !actor.isFinance) return fail('Hanya pengaju atau Keuangan yang dapat membatalkan pengajuan ini.');
   if (!mayVoid) {
-    return fail('Beban pengajuan ini sudah dibukukan sebagai utang reimburse. Minta Keuangan yang punya hak batal dokumen (doc.cancel) untuk membatalkannya.');
+    return fail('Beban pengajuan ini sudah dibukukan sebagai hutang reimburse. Minta Keuangan yang punya hak batal dokumen (doc.cancel) untuk membatalkannya.');
   }
   return pr.status === 'APPROVED' ? ok : fail('Pengajuan yang sudah dibayar, ditolak, atau dibatalkan tidak bisa dibatalkan.');
 }

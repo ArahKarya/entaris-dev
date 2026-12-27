@@ -2,7 +2,7 @@
 //
 // Opening columns (blank = not stated, the party's recorded opening stays; "0" = set it to zero):
 //   openingBalance (aliases outstandingAmount, saldoAwal, balance, snake_case) + arahSaldo
-//   (arah_saldo, direction: Piutang|Hutang|receivable|payable). The old piutang / hutang columns
+//   (arah_saldo, direction: Piutang|Hutang|Utang|receivable|payable). The old piutang / hutang (utang) columns
 //   state the amount and the direction at once. A Customer defaults to Piutang and a Supplier to
 //   Hutang; a Both party must say, one direction per row (a Both party with both sides is two rows).
 //   depositBalance: a Supplier's / Both party's Supplier deposit (a Customer's goes to its Customer
@@ -83,8 +83,8 @@ function parseDirection(cell: Cell | null): Direction | null {
   if (!cell) return null;
   const word = cell.raw.toLowerCase();
   if (word === 'piutang' || word === 'receivable') return 'RECEIVABLE';
-  if (word === 'hutang' || word === 'payable') return 'PAYABLE';
-  throw new RowError(`arahSaldo "${cell.raw}" tidak valid. Gunakan: Piutang atau Utang.`, PARTY_OPENING_DIRECTION);
+  if (word === 'hutang' || word === 'utang' || word === 'payable') return 'PAYABLE';
+  throw new RowError(`arahSaldo "${cell.raw}" tidak valid. Gunakan: Piutang atau Hutang.`, PARTY_OPENING_DIRECTION);
 }
 
 const positive = (c: Cell | null): boolean => !!c?.value && new Prisma.Decimal(c.value).gt(0);
@@ -93,12 +93,12 @@ const positive = (c: Cell | null): boolean => !!c?.value && new Prisma.Decimal(c
 function receivableOrPayable(r: Cells, numeric: Numeric, partyType: PartyKind): { amount: string; direction: Direction | null } | null {
   const generic = firstFilled(r, OPENING_KEYS);
   const piutang = firstFilled(r, ['piutang']);
-  const hutang = firstFilled(r, ['hutang']);
+  const hutang = firstFilled(r, ['hutang', 'utang']);
   const g = generic && amountOf(generic, numeric);
   let pi = piutang && amountOf(piutang, numeric);
   let hu = hutang && amountOf(hutang, numeric);
   if (positive(pi) && positive(hu)) {
-    throw new RowError('Kolom piutang dan utang terisi bersamaan. Satu baris untuk satu arah; pihak Both dengan dua sisi ditulis dua baris.', PARTY_OPENING_DIRECTION);
+    throw new RowError('Kolom piutang dan hutang terisi bersamaan. Satu baris untuk satu arah; pihak Both dengan dua sisi ditulis dua baris.', PARTY_OPENING_DIRECTION);
   }
   // A zero in the unused old column does not state a direction.
   if (positive(pi)) hu = null; else if (positive(hu)) pi = null;
@@ -106,7 +106,7 @@ function receivableOrPayable(r: Cells, numeric: Numeric, partyType: PartyKind): 
   const legacyDirection: Direction | null = legacy ? (legacy === pi ? 'RECEIVABLE' : 'PAYABLE') : null;
   const explicit = parseDirection(firstFilled(r, DIRECTION_KEYS));
   if (explicit && legacyDirection && explicit !== legacyDirection) {
-    throw new RowError('Kolom arahSaldo bertentangan dengan kolom piutang/utang pada baris yang sama.', PARTY_OPENING_DIRECTION);
+    throw new RowError('Kolom arahSaldo bertentangan dengan kolom piutang/hutang pada baris yang sama.', PARTY_OPENING_DIRECTION);
   }
   const stated = legacy ?? g;
   if (!stated) return null;
@@ -119,15 +119,15 @@ function receivableOrPayable(r: Cells, numeric: Numeric, partyType: PartyKind): 
   const hasPayable = partyType !== 'Customer';
   const checkDirection = new Prisma.Decimal(amount).gt(0) || !!explicit;
   if (direction === 'RECEIVABLE' && !hasReceivable && checkDirection) {
-    throw new RowError('Supplier tidak punya piutang. Pakai arahSaldo Utang, atau ubah partyType menjadi Both.', PARTY_OPENING_DIRECTION);
+    throw new RowError('Supplier tidak punya piutang. Pakai arahSaldo Hutang, atau ubah partyType menjadi Both.', PARTY_OPENING_DIRECTION);
   }
   if (direction === 'PAYABLE' && !hasPayable && checkDirection) {
-    throw new RowError('Customer tidak punya utang. Pakai arahSaldo Piutang, atau ubah partyType menjadi Both.', PARTY_OPENING_DIRECTION);
+    throw new RowError('Customer tidak punya hutang. Pakai arahSaldo Piutang, atau ubah partyType menjadi Both.', PARTY_OPENING_DIRECTION);
   }
   if (direction === null && partyType === 'Both') {
     // A zero says nothing about which side; only an amount needs the direction.
     if (!new Prisma.Decimal(amount).gt(0)) return null;
-    throw new RowError('Pihak Both wajib mengisi arahSaldo (Piutang atau Utang) bila saldo awal lebih dari nol.', PARTY_OPENING_DIRECTION);
+    throw new RowError('Pihak Both wajib mengisi arahSaldo (Piutang atau Hutang) bila saldo awal lebih dari nol.', PARTY_OPENING_DIRECTION);
   }
   return { amount, direction: direction ?? (partyType === 'Supplier' ? 'PAYABLE' : 'RECEIVABLE') };
 }

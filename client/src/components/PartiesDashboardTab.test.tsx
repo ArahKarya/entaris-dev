@@ -49,7 +49,7 @@ describe('PartiesDashboardTab aging', () => {
 
   it('has no adjustments row and shows no open balance when the side is all zero', async () => {
     renderTab();
-    const heading = await screen.findByRole('heading', { name: /umur utang|payable aging/i });
+    const heading = await screen.findByRole('heading', { name: /umur hutang|payable aging/i });
     const panel = heading.parentElement!.parentElement!;
     expect(within(panel).queryByText(/penyesuaian & selisih buku besar|adjustments & ledger difference/i)).toBeNull();
     expect(within(panel).getByText(/tidak ada saldo terbuka|no open balance/i)).toBeInTheDocument();

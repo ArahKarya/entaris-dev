@@ -58,7 +58,7 @@ function assertAccruable(lines: readonly PeriodExpenseLine[], payableAccountId: 
     if (!l.expenseAccountId) {
       throw new BusinessError(`Akun biaya baris ${i + 1} belum diisi. Keuangan wajib memilih akun sebelum reimbursement disetujui.`);
     }
-    if (l.expenseAccountId === payableAccountId) throw new BusinessError('Akun biaya tidak boleh sama dengan akun Utang Reimburse Karyawan.');
+    if (l.expenseAccountId === payableAccountId) throw new BusinessError('Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.');
     if (l.expenseDay && l.expenseDay > today) {
       throw new BusinessError(`Tanggal belanja baris ${i + 1} (${l.expenseDay}) sesudah hari ini (${today}). Kembalikan pengajuan untuk direvisi.`);
     }
@@ -153,7 +153,7 @@ export async function heldPayable(tx: Tx, requestId: string): Promise<HeldPayabl
 export function assertPayableOn(payable: HeldPayable, paymentDay: string): void {
   if (paymentDay < payable.payFrom) {
     throw new BusinessError(
-      `Tanggal bayar ${paymentDay} tidak boleh sebelum ${payable.payFrom}, tanggal utang reimburse pengajuan ini dibukukan.`,
+      `Tanggal bayar ${paymentDay} tidak boleh sebelum ${payable.payFrom}, tanggal hutang reimburse pengajuan ini dibukukan.`,
       PAYMENT_BEFORE_ACCRUAL,
     );
   }
@@ -172,9 +172,9 @@ export async function unaccruedWarnings(
     return ['Ada baris tanpa tanggal belanja, jadi beban pengajuan ini dibukukan pada tanggal bayar.'];
   }
   if (!(await resolveReimburseAccountId(tx))) {
-    return ['Akun sistem Utang Reimburse Karyawan belum dipetakan, jadi beban pengajuan ini dibukukan pada tanggal bayar, bukan di bulan belanjanya.'];
+    return ['Akun sistem Hutang Reimburse Karyawan belum dipetakan, jadi beban pengajuan ini dibukukan pada tanggal bayar, bukan di bulan belanjanya.'];
   }
   return pr.status === 'APPROVED'
-    ? ['Pengajuan ini disetujui tanpa jurnal utang reimburse, jadi bebannya dibukukan pada tanggal bayar.']
+    ? ['Pengajuan ini disetujui tanpa jurnal hutang reimburse, jadi bebannya dibukukan pada tanggal bayar.']
     : [];
 }

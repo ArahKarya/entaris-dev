@@ -52,10 +52,10 @@ export const ACCOUNT_ROLE_REQUIRED = 'ACCOUNT_ROLE_REQUIRED';
 const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   CASH: 'Kas & Bank',
   AR: 'Piutang Usaha',
-  AP: 'Utang Usaha',
+  AP: 'Hutang Usaha',
   VENDOR_DEPOSIT: 'Uang Muka Supplier',
   CUSTOMER_DEPOSIT: 'Uang Muka Customer',
-  ACCRUED_PAYABLE: 'Utang Belum Tagih',
+  ACCRUED_PAYABLE: 'Hutang Belum Tagih',
   INVENTORY: 'Persediaan',
   INVENTORY_ITEM: 'Persediaan item',
   TAX_INPUT: 'PPN Masukan',
@@ -66,7 +66,7 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   DEPRECIATION_EXPENSE: 'Beban Penyusutan',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
-  EMPLOYEE_REIMBURSE_PAYABLE: 'Utang Reimburse Karyawan',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
   ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
   INCOME_TAX: 'Pajak Penghasilan (PPh)',
   PREPAID_EXPENSE: 'Biaya Dibayar Dimuka',
@@ -241,7 +241,7 @@ export const OPENING_ACCOUNT_RULE: PostableRule = {
   rootTypes: ['ASSET', 'LIABILITY', 'EQUITY'],
   allowControl: false,
   alsoRestrict: [],
-  controlHint: 'Saldo awal piutang, utang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.',
+  controlHint: 'Saldo awal piutang, hutang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.',
 };
 
 /** Error code: the offset account of a manual stock movement sits in the inventory account group. */

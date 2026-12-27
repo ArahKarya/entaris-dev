@@ -237,7 +237,7 @@ describe('ApprovalDetailDialog: sales return', () => {
     expect(screen.getAllByText(/77\.920/).length).toBeGreaterThan(0);
     // The value moved since it was submitted.
     expect(screen.getByText(/Nilai saat diajukan: .*71\.920/)).toBeInTheDocument();
-    expect(screen.queryByText(/Utang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hutang Berjalan Supplier|Item Invoice/)).not.toBeInTheDocument();
   });
 
   it('names the warehouse the goods go back into, and warns when they left another one', () => {

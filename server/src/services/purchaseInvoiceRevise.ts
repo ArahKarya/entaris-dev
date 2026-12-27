@@ -249,7 +249,7 @@ export async function revisePurchaseInvoiceInTx(
   // the approver never saw: refused like a changed total.
   if (input.expectedToCredit != null && toCredit.minus(input.expectedToCredit).abs().gt(PREVIEW_TOLERANCE)) {
     throw new BusinessError(
-      `Revisi Invoice ${invoice.invoiceNumber} kini menjadi kredit Supplier Rp ${toCredit.toFixed(2)}, bukan Rp ${new Decimal(input.expectedToCredit).toFixed(2)} seperti saat diajukan (sisa utangnya berubah). Ajukan ulang revisinya.`,
+      `Revisi Invoice ${invoice.invoiceNumber} kini menjadi kredit Supplier Rp ${toCredit.toFixed(2)}, bukan Rp ${new Decimal(input.expectedToCredit).toFixed(2)} seperti saat diajukan (sisa hutangnya berubah). Ajukan ulang revisinya.`,
       REVISION_PREVIEW_CHANGED,
     );
   }
