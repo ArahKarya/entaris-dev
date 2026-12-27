@@ -61,9 +61,11 @@ const pay = (read: string, partyId: unknown, id: unknown, [paymentType, invoiceT
 const payInvoice: Flow = (d) => pay('pi_get', d.partyId, d.id, ['Pay', 'PurchaseInvoice', 'Hanya bila uangnya sudah dibayarkan ke Supplier.']);
 const collectInvoice: Flow = (d) => pay('si_get', d.partyId, d.id, ['Receive', 'SalesInvoice', 'Hanya bila uang dari Customer sudah diterima.']);
 
+/** do_pending and not do_get: only there a line has the price and PPh of its order. An approved so_generate_do does not say whose note it is. */
 const billDelivery: Flow = (d) => [
-  step('do_get', { id: d.id }, 'Baris Surat Jalan: deliveryOrderItemId = items[].id.'),
-  step('si_create', { partyId: d.partyId }, 'Menagih Surat Jalan ini secara utuh: satu baris per deliveryOrderItemId, dengan harga dari pesanan atau dari pengguna.'),
+  ...(str(d.partyId) ? [] : [step('do_get', { id: d.id }, 'Customer Surat Jalan ini: partyId.')]),
+  step('do_pending', { partyId: d.partyId }, `Cari Surat Jalan dengan id ${d.id}. Barisnya: deliveryOrderItemId = items[].id. Dari pesanan: rate, discount, dan pphPct ada di items[].salesOrderItem; taxPct, potongan, dan biayaLain di billingShare.`),
+  step('si_create', { partyId: d.partyId }, 'Menagih Surat Jalan ini secara utuh: satu baris per deliveryOrderItemId, dengan rate, discount, pphPct, dan taxPct dari do_pending. pphPct yang tidak dikirim dicatat 0. Tanpa pesanan: harga dan pajaknya dari pengguna.'),
 ];
 
 const postCashBook = submit('kas_draft_posting', 'Memposting draft ini, sesudah baris yang perlu ditinjau beres dan pengguna setuju.');

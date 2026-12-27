@@ -36,6 +36,14 @@ describe('suggestedSteps', () => {
     expect(after('po_submit', { data: { id: 'd1', status: 'Draft', approvalRequestId: 'r1' } })).toMatchObject([{ tool: 'appr_request_get', args: { id: 'r1' } }]);
   });
 
+  it.each(['so_generate_do', 'do_create'])('%s is billed from do_pending, where a line has the price and PPh of its order', (tool) => {
+    const [look, bill, ...rest] = after(tool, { status: 201, data: { id: 'd1', partyId: 'p1' } });
+    expect(rest).toEqual([]);
+    expect(look).toMatchObject({ tool: 'do_pending', args: { partyId: 'p1' } });
+    for (const word of ['d1', 'deliveryOrderItemId = items[].id', 'pphPct', 'billingShare']) expect(look.untuk).toContain(word);
+    expect(bill).toMatchObject({ tool: 'si_create', args: { partyId: 'p1' }, untuk: expect.stringContaining('pphPct') });
+  });
+
   it("nothing after a Customer's own goods, a refusal, an answer cut to text, or a tool without a chain", () => {
     expect(after('gr_create', { data: { id: 'd1', partyId: 'p1', isCustomerOwned: true } })).toEqual([]);
     expect(after('gr_create', { ok: false, data: { id: 'd1' } })).toEqual([]);
@@ -53,6 +61,9 @@ describe('suggestedSteps', () => {
   it('an approved one goes on from its document, or to the request it was passed on to', () => {
     expect(request({ status: 'Approved', documentId: 'd1' })).toMatchObject([{ tool: 'gr_get', args: { id: 'd1' } }, { tool: 'pi_create', args: { partyId: 'p1' } }]);
     expect(request({ status: 'Approved', documentType: 'ai_tool:do_create', payload: { result: { approvalId: 'r2' } } })).toMatchObject([{ tool: 'appr_request_get', args: { id: 'r2' } }]);
+    // so_generate_do is not told the Customer, so the note is read for it first.
+    const delivered = request({ status: 'Approved', documentType: 'ai_tool:so_generate_do', documentId: 'd1', payload: { args: { id: 'o1' } } });
+    expect(delivered).toMatchObject([{ tool: 'do_get', args: { id: 'd1' } }, { tool: 'do_pending', args: {} }, { tool: 'si_create', args: {} }]);
     // The payload of a document request is what the caller sent, so a `result` in it means nothing.
     expect(request({ status: 'Approved', documentType: 'PurchaseInvoice', documentId: 'd1', payload: { partyId: 'p1', result: { approvalId: 'r2' } } })).toMatchObject([{ tool: 'pi_get' }, { tool: 'pay_record', args: { partyId: 'p1' } }]);
     expect(request({ status: 'Approved', documentType: 'SalesReturn', documentId: 'd1' })).toEqual([]);

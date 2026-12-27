@@ -162,11 +162,11 @@ export function salesAccountsSql(): Prisma.Sql {
   return ordered([lines, services]);
 }
 
-/** Totals by the shared formula (computeTotals in salesDocTotals.ts) from the lines as stored, per document (CTE). */
-const sharedTotals = (name: string, table: string, fk: string, headerTaxPct: boolean): Prisma.Sql => {
+/** Totals by the shared formula (computeTotals in salesDocTotals.ts) from the lines as stored, per document (CTE). `linePph`: the lines have pph_pct. */
+const sharedTotals = (name: string, table: string, fk: string, { headerTaxPct, linePph }: { headerTaxPct: boolean; linePph: boolean }): Prisma.Sql => {
   const amount = lineAmount('l');
   const tax = headerTaxPct ? Prisma.sql`SUM(${amount}) * MAX(h.tax_pct) / 100` : Prisma.sql`SUM(${amount} * l.tax_pct / 100)`;
-  const pph = headerTaxPct ? Prisma.sql`0` : Prisma.sql`SUM(${amount} * l.pph_pct / 100)`;
+  const pph = linePph ? Prisma.sql`SUM(${amount} * l.pph_pct / 100)` : Prisma.sql`0`;
   const header = headerTaxPct ? Prisma.sql`JOIN sales_orders h ON h.id = l.${Prisma.raw(fk)}` : Prisma.empty;
   return Prisma.sql`${Prisma.raw(name)} AS (
     SELECT l.${Prisma.raw(fk)} AS id, SUM(${amount}) AS sub, ROUND(${tax}, 2) AS tax, ROUND(${pph}, 2) AS pph
@@ -195,9 +195,10 @@ export function negativeTotalSql(table: SalesDocTable): Prisma.Sql {
  * sales-totals: active invoices, Sales Orders, quotations and proformas with a negative grand total;
  * Sales Order lines whose stored amount is not qty x rate less discount; and Sales Orders,
  * quotations and proformas whose grand total changes under the shared formula of 8.V2 (PPN on the
- * lines before the header discount, owner decision #32).
+ * lines before the header discount, owner decision #32). `orderPph`: sales_order_items has pph_pct;
+ * data from before that column has no PPh on a Sales Order.
  */
-export function salesTotalsSql(): Prisma.Sql {
+export function salesTotalsSql({ orderPph }: { orderPph: boolean }): Prisma.Sql {
   const soLine = Prisma.sql`
     SELECT l.id AS key, so.so_number AS document, so.date AS "date", p.name AS party, ${money(Prisma.sql`${lineAmount('l')} - l.amount`)} AS amount,
            'so-line-amount-differs'::text AS cause,
@@ -219,9 +220,9 @@ export function salesTotalsSql(): Prisma.Sql {
        WHERE d.status::text <> 'Cancelled' AND ROUND(${calc}, 2) <> d.grand_total`;
   };
   return Prisma.sql`
-    WITH ${sharedTotals('so_t', 'sales_order_items', 'sales_order_id', true)},
-         ${sharedTotals('qt_t', 'quotation_items', 'quotation_id', false)},
-         ${sharedTotals('pf_t', 'proforma_invoice_items', 'proforma_id', false)}
+    WITH ${sharedTotals('so_t', 'sales_order_items', 'sales_order_id', { headerTaxPct: true, linePph: orderPph })},
+         ${sharedTotals('qt_t', 'quotation_items', 'quotation_id', { headerTaxPct: false, linePph: true })},
+         ${sharedTotals('pf_t', 'proforma_invoice_items', 'proforma_id', { headerTaxPct: false, linePph: true })}
     ${ordered([
       negativeTotalSql('sales_invoices'),
       negativeTotalSql('sales_orders'),

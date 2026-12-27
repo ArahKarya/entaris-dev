@@ -95,10 +95,18 @@ export class SearchingAgent {
     let learned = known;
     for (const { tool, args, untuk } of steps.slice(0, -1)) {
       if (!this.tools.get(tool)?.annotations?.readOnlyHint) throw new Error(`${tool} is not only a look at the data`);
-      learned = { ...learned, ...learn((await this.call(tool, args)).body.data, untuk, goal.untuk, line) };
+      learned = { ...learned, ...learn(meant((await this.call(tool, { ...fill(this.schemaOf(tool), learned), ...args })).body.data, untuk), untuk, goal.untuk, line) };
     }
     return this.call(goal.tool, { ...fill(this.schemaOf(goal.tool), learned), ...goal.args });
   }
+}
+
+/** The document a step is about: of a list, the one whose id the hint gives. */
+function meant(data: Rec | Rec[], hint: string): Rec {
+  if (!Array.isArray(data)) return data;
+  const row = data.find((r) => hint.includes(String(r.id)));
+  if (!row) throw new Error(`not in the list: ${hint}`);
+  return row;
 }
 
 /** The lines of a document under the name the hint gives their id, and what is left to pay of an invoice. */

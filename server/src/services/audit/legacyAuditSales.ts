@@ -91,12 +91,14 @@ export async function cogsQueue(tx: Tx): Promise<LegacyFinding[]> {
 /** sales-totals: one row per table with a CHECK of 8.V2. */
 export async function salesTotals(tx: Tx): Promise<LegacyFinding[]> {
   const out: LegacyFinding[] = [];
+  // Only the negative totals are read, and those do not depend on the PPh of an order.
+  const totals = salesTotalsSql({ orderPph: false });
   for (const { table, name } of SALES_DOC_TOTAL_CONSTRAINTS) {
     const [row] = await tx.$queryRaw<{ n: number; amount: string | null; validated: boolean | null }[]>`
       SELECT COUNT(*)::int AS n, SUM(t.grand_total)::text AS amount,
              (SELECT c.convalidated FROM pg_constraint c WHERE c.conname = ${name} AND c.conrelid = to_regclass(${table}::text)) AS validated
         FROM ${Prisma.raw(table)} t
-       WHERE t.id IN (SELECT f.key FROM (${salesTotalsSql()}) f WHERE f.cause = 'negative-total')`;
+       WHERE t.id IN (SELECT f.key FROM (${totals}) f WHERE f.cause = 'negative-total')`;
     const { n, amount, validated } = row!;
     out.push(finding(validated === null ? 'constraint-missing' : validated ? 'validated' : 'not-validated', {
       key: table, document: name, count: n, amount: amount ?? '0.00', detail: 'active document(s) with a negative total',

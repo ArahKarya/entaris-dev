@@ -50,6 +50,9 @@ const refName = (r: ColumnRef) => `${r.table}.${r.column}`;
 /** Supplier return credits (step 7); checked in deposits when the table is there. */
 export const PURCHASE_RETURN_CREDIT = col('purchase_returns', 'vendor_deposit_id');
 
+/** PPh per Sales Order line; without it the shared formula of an order has no PPh (sales-totals). */
+const SALES_ORDER_PPH = col('sales_order_items', 'pph_pct');
+
 /** Runs the queries in order and tags their rows with the section. */
 async function rowsOf(tx: Tx, section: SalesPaymentAuditSectionId, queries: readonly Prisma.Sql[]): Promise<SalesPaymentAuditRow[]> {
   const out: SalesPaymentAuditRow[] = [];
@@ -96,7 +99,7 @@ export const SALES_PAYMENT_AUDIT_SECTIONS: readonly SalesPaymentAuditSection[] =
     () => [salesAccountsSql()]),
   querySection('sales-totals', 'Negative totals, Sales Order line amounts, totals changed by the shared formula (decision #32)',
     [col('sales_orders', 'grand_total'), col('quotation_items', 'pph_pct'), col('proforma_invoice_items', 'pph_pct'), col('proforma_invoices', 'grand_total')],
-    () => [salesTotalsSql()]),
+    (ctx) => [salesTotalsSql({ orderPph: ctx.has(SALES_ORDER_PPH) })], [SALES_ORDER_PPH]),
   querySection('payment-splits', 'Payment splits on accounts the split rule refuses; payments not on a CASH account (decision #11)',
     [...PAYMENT_BASE, col('payment_splits', 'account_id')],
     () => [paymentSplitsSql()]),

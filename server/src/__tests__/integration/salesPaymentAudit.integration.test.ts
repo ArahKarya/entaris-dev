@@ -162,6 +162,15 @@ async function buildWorld(tx: Tx) {
       { itemName: w.item.name, inventoryItemId: w.item.id, quantity: 2, unit: 'kg', rate: 1000, amount: 2000 },
     ] },
   }, include: { items: { orderBy: { quantity: 'desc' } } } });
+  // A correct order with PPh per line: 1.299.967,50 (100 x 13.333 less 2,5%) and 750.000, PPN 11%, PPh 0,25% and 2%.
+  const pphOrder = await tx.salesOrder.create({ data: {
+    ...base, soNumber: `SO-${tag}-PPH`, date: at('01-21'), partyId: w.customer.id, status: 'Submitted', taxPct: 11, potongan: 50000, biayaLain: 20000,
+    subtotal: 2049967.5, grandTotal: 2227214.01,
+    items: { create: [
+      { itemName: w.item.name, inventoryItemId: w.item.id, quantity: 100, unit: 'kg', rate: 13333, discount: 2.5, amount: 1299967.5, pphPct: 0.25 },
+      { itemName: `Ongkos kirim ${tag}`, quantity: 3, unit: 'rit', rate: 250000, amount: 750000, pphPct: 2 },
+    ] },
+  } });
   // A pending legacy note of another Customer on that order, its itemless line on the first order line.
   const legacyNote = await tx.deliveryOrder.create({ data: {
     ...base, doNumber: `DO-${tag}-L`, date: at('01-25'), partyId: otherCustomer.id, salesOrderId: so.id,
@@ -237,7 +246,7 @@ async function buildWorld(tx: Tx) {
   const piOver = await pi('O', 1000, 1500);
 
   return {
-    w, note, noteLines, billed, billedLine, direct, fromInvoice, receive, refund, legacy, salesReturn, service, so, legacyNote, split, notCash,
+    w, note, noteLines, billed, billedLine, direct, fromInvoice, receive, refund, legacy, salesReturn, service, so, pphOrder, legacyNote, split, notCash,
     cancelled, refunded, deposit, application, refundJournal, piSmall, piOver, otherCustomer, byPrefix, withheldSplit, lateApplication,
     returnCredit, otherSupplier,
   };
@@ -278,6 +287,7 @@ d('sales, payment and deposit audit (read-only)', () => {
       expect(causesOf(results, 'sales-totals', f.legacy.id)).toEqual(['negative-total']);
       expect(rowOf(results, 'sales-totals', f.so.items[0]!.id, 'so-line-amount-differs')?.amount).toBe('1.00');
       expect(rowOf(results, 'sales-totals', f.so.id, 'total-changes-shared-formula')?.amount).toBe('111.11');
+      expect(causesOf(results, 'sales-totals', f.pphOrder.id)).toEqual([]);
 
       // payment-splits: a split on AR; a payment on an expense account.
       expect(causesOf(results, 'payment-splits', (await tx.paymentSplit.findFirstOrThrow({ where: { paymentId: f.split.id } })).id)).toEqual(['split-control-account']);
@@ -322,6 +332,20 @@ d('sales, payment and deposit audit (read-only)', () => {
 
       // The audit really ran read-only: the same transaction refuses a write (and is then rolled back).
       await expect(tx.$executeRaw`UPDATE parties SET name = name WHERE id = ${f.w.customer.id}`).rejects.toThrow(/read-only/);
+    });
+  });
+
+  it('sales-totals still runs on data from before the PPh of Sales Order lines', async () => {
+    await inRollback(async (tx) => {
+      const f = await buildWorld(tx);
+      await assertLedgerInvariant(tx, [f.w.item.id]);
+      await tx.$executeRaw`ALTER TABLE sales_order_items DROP COLUMN pph_pct`;
+
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const [totals] = await runSalesPaymentAudit(tx, { only: ['sales-totals'] });
+      expect([totals!.unavailable, totals!.failed]).toEqual([null, null]);
+      expect(rowOf([totals!], 'sales-totals', f.so.id, 'total-changes-shared-formula')?.amount).toBe('111.11');
+      expect(causesOf([totals!], 'sales-totals', f.legacy.id)).toEqual(['negative-total']);
     });
   });
 

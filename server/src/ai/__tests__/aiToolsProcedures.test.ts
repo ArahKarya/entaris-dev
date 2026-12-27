@@ -71,6 +71,13 @@ describe('procedures', () => {
   /** The numbered steps of a procedure that name this tool. */
   const stepsWith = (id: string, tool: string) => textOf(id).split('\n').filter((l) => /^\d+\. /.test(l) && l.includes(`\`${tool}\``));
 
+  it('PPh goes from the order to the proforma and the Invoice: both steps say where it is', () => {
+    const [bill] = stepsWith('jual-barang', 'si_create');
+    for (const name of ['do_pending', 'pphPct', 'billingShare']) expect(bill).toContain(`\`${name}`);
+    const [down] = stepsWith('jual-barang', 'proforma_create');
+    for (const name of ['so_get', 'pphPct']) expect(down).toContain(`\`${name}\``);
+  });
+
   it('a decision on the request of somebody else comes after showing it, and depreciation after its dry run', () => {
     for (const [id, tool] of [['pengajuan-dana', 'payreq_approve'], ['kasbon', 'payreq_approve'], ['kasbon', 'payreq_settlement_approve']]) {
       const steps = stepsWith(id, tool);

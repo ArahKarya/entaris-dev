@@ -43,7 +43,7 @@ describe('section registry', () => {
 describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
-      deliveryBillingSql(), returnCreditSql(off), returnCreditSql({ ...on, invoiceIds: ['si-1'] }), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
+      deliveryBillingSql(), returnCreditSql(off), returnCreditSql({ ...on, invoiceIds: ['si-1'] }), salesAccountsSql(), salesTotalsSql({ orderPph: true }), salesTotalsSql({ orderPph: false }), soLinksSql(),
       paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql({ ...on, partyIds: ['p-1'] }),
       depositsSql({ purchaseReturns: false, sourceLink: false }), depositsSql({ purchaseReturns: true, sourceLink: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
     ];
@@ -99,10 +99,16 @@ describe('query builders', () => {
   });
 
   it('sales-totals recomputes Sales Order, quotation and proforma totals with PPN before the header discount', () => {
-    const text = sqlOf(salesTotalsSql());
+    const text = sqlOf(salesTotalsSql({ orderPph: true }));
     expect(text).toContain('(t.sub + t.tax - t.pph - d.potongan + d.biaya_lain)');
     expect(text).toContain('SUM(ROUND(l.quantity * l.rate * (1 - l.discount / 100), 2)) * MAX(h.tax_pct) / 100');
     expect(text).toContain("d.grand_total < 0 AND d.status::text <> 'Cancelled'");
+  });
+
+  it('sales-totals sums the PPh of Sales Order lines only once the column exists', () => {
+    const pphOfOrders = (orderPph: boolean) => /so_t AS \((.*?) AS pph FROM sales_order_items/.exec(sqlOf(salesTotalsSql({ orderPph })))![1];
+    expect(pphOfOrders(false)).not.toContain('pph_pct');
+    expect(pphOfOrders(true)).toContain('l.pph_pct / 100');
   });
 
   it('small-remainders binds the upper bound', () => {
