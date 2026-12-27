@@ -35,11 +35,10 @@ const formatDateTime = (d: string, month: 'long' | 'short') =>
 export const BackupTab: React.FC = () => {
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
-  const canWriteBackup = can('audit', 'edit');
-  // Upload, restore and reset are for a super-admin (the server checks it too).
-  const canRestore = canWriteBackup && isSuperAdmin();
+  // A backup holds the whole database, so everything here but the trial data is for a super-admin (the server checks it too).
+  const mayUseBackups = isSuperAdmin();
   const canDevTools = can('settings', 'edit');
-  const canReset = canDevTools && isSuperAdmin();
+  const canReset = canDevTools && mayUseBackups;
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -63,6 +62,7 @@ export const BackupTab: React.FC = () => {
   const { data: backups, isLoading, isLoadingError, error, refetch } = useQuery<BackupFile[]>({
     queryKey: ['backups'],
     queryFn: async () => { const res = await api.get('/backup/list'); return res.data; },
+    enabled: mayUseBackups,
   });
 
   const createMutation = useMutation({
@@ -139,16 +139,12 @@ export const BackupTab: React.FC = () => {
       <SettingsCard
         title={t('backup.title')}
         description={t('backup.description')}
-        actions={canWriteBackup && (
+        actions={mayUseBackups && (
           <>
-            {canRestore && (
-              <>
-                <input ref={fileInputRef} type="file" accept=".sql.gz" onChange={handleFileUpload} className="sr-only" tabIndex={-1} aria-hidden />
-                <Button variant="outline" onClick={() => fileInputRef.current?.click()} loading={uploadMutation.isPending}>
-                  {!uploadMutation.isPending && <Upload aria-hidden />} {t('backup.upload')}
-                </Button>
-              </>
-            )}
+            <input ref={fileInputRef} type="file" accept=".sql.gz" onChange={handleFileUpload} className="sr-only" tabIndex={-1} aria-hidden />
+            <Button variant="outline" onClick={() => fileInputRef.current?.click()} loading={uploadMutation.isPending}>
+              {!uploadMutation.isPending && <Upload aria-hidden />} {t('backup.upload')}
+            </Button>
             <Button onClick={() => createMutation.mutate()} loading={createMutation.isPending}>
               {!createMutation.isPending && <HardDrive aria-hidden />} {t('backup.create')}
             </Button>
@@ -156,7 +152,7 @@ export const BackupTab: React.FC = () => {
         )}
         contentClassName="space-y-4 px-0 pb-0"
       >
-        <div className="space-y-3 px-5">
+        {mayUseBackups && <div className="space-y-3 px-5">
           {lastBackup && (
             <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/40 p-3">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-success-subtle text-success-text">
@@ -172,9 +168,11 @@ export const BackupTab: React.FC = () => {
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden />
             <p><Trans t={t} i18nKey="backup.warning" components={{ strong: <strong /> }} /></p>
           </div>
-        </div>
+        </div>}
 
-        {isLoading ? (
+        {!mayUseBackups ? (
+          <EmptyState compact icon={ShieldCheck} title={t('backup.superAdminOnly')} className="pb-5" />
+        ) : isLoading ? (
           <LoadingState className="pb-5" label={t('backup.loading')} />
         ) : isLoadingError ? (
           <LoadError compact error={error} onRetry={() => void refetch()} className="pb-5" />
@@ -208,11 +206,9 @@ export const BackupTab: React.FC = () => {
                         <Button variant="ghost" size="icon-sm" onClick={() => handleDownload(backup.filename)} aria-label={t('backup.table.download', { filename: backup.filename })}>
                           <Download aria-hidden />
                         </Button>
-                        {canRestore && (
-                          <Button variant="ghost" size="icon-sm" onClick={() => setConfirmRestore(backup.filename)} aria-label={t('backup.table.restore', { filename: backup.filename })}>
-                            <RotateCcw className="text-warning-text" aria-hidden />
-                          </Button>
-                        )}
+                        <Button variant="ghost" size="icon-sm" onClick={() => setConfirmRestore(backup.filename)} aria-label={t('backup.table.restore', { filename: backup.filename })}>
+                          <RotateCcw className="text-warning-text" aria-hidden />
+                        </Button>
                       </div>
                     </td>
                   </tr>

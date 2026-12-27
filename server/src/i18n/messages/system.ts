@@ -101,7 +101,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Backup dipulihkan dari {0}. Data sebelumnya disimpan sebagai {1}. AIRA tetap mati seperti sebelum pemulihan; nyalakan di Pengaturan bila sudah siap. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.": "Backup restored from {0}. The previous data was saved as {1}. AIRA stays off as it was before the restore; turn it on in Settings when you are ready. Restart the application so the database updates are applied again, then sign in again.",
   "Hanya super-admin yang dapat mengimpor data.": "Only a super-admin can import data.",
   "Hanya super-admin yang dapat mereset data.": "Only a super-admin can reset the data.",
-  "Hanya super-admin yang dapat mengunggah atau memulihkan backup.": "Only a super-admin can upload or restore a backup.",
+  "Hanya super-admin yang dapat membuka, membuat, mengunggah, atau memulihkan backup.": "Only a super-admin can open, create, upload or restore a backup.",
   "Hanya super-admin yang dapat membuat atau mengubah akun super-admin.": "Only a super-admin can create or change a super-admin account.",
   "Gagal memeriksa hak pengguna. Coba lagi.": "Failed to check the user's rights. Try again.",
   "Restore tidak selesai dengan bersih dan database mungkin sudah berubah. Pulihkan cadangan pengaman {0} untuk kembali ke data sebelum restore.": "The restore did not finish cleanly and the database may have changed. Restore the safety backup {0} to return to the data from before the restore.",

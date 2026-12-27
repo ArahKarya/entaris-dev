@@ -24,8 +24,9 @@ import {
 
 const router = Router();
 
-/** The file can hold any account, token or setting. */
-const requireSuperAdminForRestore = requireSuperAdmin('Hanya super-admin yang dapat mengunggah atau memulihkan backup.');
+// Every route: a backup holds the whole database, every account, token and setting included, so the right to
+// view the audit trail is not enough. Runs before multer, so a refused upload is never written to disk.
+router.use(requireSuperAdmin('Hanya super-admin yang dapat membuka, membuat, mengunggah, atau memulihkan backup.'));
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -105,8 +106,7 @@ function receiveUpload(req: Request, res: Response, next: NextFunction) {
   });
 }
 
-// The super-admin gate runs before multer, so a refused upload is never written to disk.
-router.post('/upload', requireSuperAdminForRestore, receiveUpload, async (req, res) => {
+router.post('/upload', receiveUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'File backup tidak ditemukan dalam request.' });
@@ -130,7 +130,7 @@ router.post('/upload', requireSuperAdminForRestore, receiveUpload, async (req, r
 
 // POST /api/backup/restore — restore from backup: safety backup first, then one all-or-nothing
 // psql transaction.
-router.post('/restore', requireSuperAdminForRestore, async (req, res) => {
+router.post('/restore', async (req, res) => {
   const { filename } = req.body ?? {};
   if (!filename || typeof filename !== 'string') {
     return res.status(400).json({ error: 'Parameter filename wajib diisi.' });

@@ -399,6 +399,7 @@
     "last": "Latest backup",
     "warning": "Restoring <strong>overwrites all current data</strong>. A safety backup is created automatically first; if the restore fails partway, it is rolled back completely and no data changes.",
     "loading": "Loading backups…",
+    "superAdminOnly": "Only a Super Admin can open and manage backups.",
     "empty": "No backup files yet",
     "table": {
       "label": "Backup files",

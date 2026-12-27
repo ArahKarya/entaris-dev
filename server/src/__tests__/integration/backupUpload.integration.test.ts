@@ -130,6 +130,33 @@ d('POST /backup/upload', () => {
     });
   });
 
+  it('refuses the list, a download and a new backup to a role that may view and edit the audit trail', async () => {
+    await inRollback(async (tx) => {
+      const base = await serve(await createCapUser(tx, ['doc.cancel'], { perms: { audit: 'edit' } }));
+      fs.writeFileSync(path.join(dir, 'backup-2026-10-01.sql.gz'), 'whole database');
+
+      for (const [method, url] of [['GET', 'list'], ['GET', 'download/backup-2026-10-01.sql.gz'], ['POST', 'create']]) {
+        const res = await fetch(`${base}/api/backup/${url}`, { method });
+        const text = await res.text();
+        expect(res.status, url).toBe(403);
+        expect(JSON.parse(text), url).toMatchObject({ code: 'USER_SUPER_ADMIN_ONLY' });
+      }
+      expect(fs.readdirSync(dir)).toEqual(['backup-2026-10-01.sql.gz']);
+    });
+  });
+
+  it('gives a super-admin the list and the file', async () => {
+    await inRollback(async (tx) => {
+      const base = await serve(await createCapUser(tx, [], { superAdmin: true }));
+      fs.writeFileSync(path.join(dir, 'backup-2026-10-01.sql.gz'), 'whole database');
+
+      const list = await fetch(`${base}/api/backup/list`);
+      expect(await list.json()).toMatchObject([{ filename: 'backup-2026-10-01.sql.gz' }]);
+      const file = await fetch(`${base}/api/backup/download/backup-2026-10-01.sql.gz`);
+      expect([file.status, await file.text()]).toEqual([200, 'whole database']);
+    });
+  });
+
   it('answers 400 for a file that is not .sql.gz', async () => {
     await inRollback(async (tx) => {
       const actor = await createCapUser(tx, [], { superAdmin: true });

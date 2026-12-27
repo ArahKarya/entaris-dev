@@ -11,15 +11,23 @@ import { BackupTab } from './BackupTab';
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><BackupTab /></QueryClientProvider>);
 const WAIT = { timeout: 10_000 };
-const DANGEROUS = [/^Unggah/, /^Pulihkan uji/, /^Reset Data$/];
+const ACTIONS = [/^Buat Cadangan$/, /^Unggah/, /^Pulihkan uji/, /^Reset Data$/];
 
-beforeEach(() => get.mockResolvedValue({ data: [{ filename: 'uji.sql.gz', size: 1, date: '2026-10-01T03:00:00Z' }] }));
+beforeEach(() => get.mockReset().mockResolvedValue({ data: [{ filename: 'uji.sql.gz', size: 1, date: '2026-10-01T03:00:00Z' }] }));
 
 describe('BackupTab', { timeout: 20_000 }, () => {
-  it.each([true, false])('offers upload, restore and data reset to a super-admin only (super-admin: %s)', async (superAdmin) => {
-    rights.superAdmin = superAdmin;
+  it('offers a super-admin every backup action', async () => {
+    rights.superAdmin = true;
     show();
     expect(await screen.findByRole('button', { name: /^Unduh uji/ }, WAIT)).toBeInTheDocument();
-    for (const name of DANGEROUS) expect(screen.queryAllByRole('button', { name }), String(name)).toHaveLength(superAdmin ? 1 : 0);
+    for (const name of ACTIONS) expect(screen.getAllByRole('button', { name }), String(name)).toHaveLength(1);
+  });
+
+  it('tells everyone else who may use it, without asking the server', async () => {
+    rights.superAdmin = false;
+    show();
+    expect(await screen.findByText('Hanya Super Admin yang dapat membuka dan mengelola cadangan.', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(get).not.toHaveBeenCalled();
   });
 });

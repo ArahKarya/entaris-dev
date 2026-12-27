@@ -399,6 +399,7 @@
     "last": "Cadangan terakhir",
     "warning": "Pemulihan akan <strong>menimpa seluruh data</strong> yang ada. Sistem otomatis membuat cadangan pengaman lebih dulu; bila pemulihan gagal di tengah jalan, seluruhnya dibatalkan dan data tidak berubah.",
     "loading": "Memuat daftar cadangan…",
+    "superAdminOnly": "Hanya Super Admin yang dapat membuka dan mengelola cadangan.",
     "empty": "Belum ada file cadangan",
     "table": {
       "label": "Tabel file cadangan",

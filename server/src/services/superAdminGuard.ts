@@ -1,5 +1,5 @@
 // What only a super-admin may do in person (plan step 13 §2.9, default #19): change an AIRA switch,
-// change a super-admin account, upload or restore a backup, reset the data. The person is read from the tables, not
+// change a super-admin account, use the backups, reset the data. The person is read from the tables, not
 // from the JWT, which outlives a demotion, and a session with `via` (an agent) never counts.
 
 import type { NextFunction, Response } from 'express';
