@@ -5,6 +5,7 @@
 import { Component, lazy, Suspense, type ComponentProps, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { LoadingState } from '@/components/shared';
+import { useHoldFocus } from '@/hooks/useReturnFocus';
 import i18n from '@/i18n';
 import { useTranslation } from 'react-i18next';
 import { isChunkLoadError } from './lazyUtils';
@@ -15,6 +16,7 @@ type PageComponent<C extends AnyComponent> = ((props: ComponentProps<C>) => Reac
 
 export function PageFallback() {
   const { t } = useTranslation('shell');
+  useHoldFocus();
   return (
     <div className="min-h-[50vh] flex items-center justify-center">
       <LoadingState label={t('lazy.loadingPage')} />

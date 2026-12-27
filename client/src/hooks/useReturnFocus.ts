@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * Where focus should go back to. A dialog opened from a menu item captures the
@@ -40,6 +40,23 @@ function focusFirst(places: HTMLElement[]): boolean {
   });
 }
 
+/** What had focus when the page was hidden to fetch texts or code; the browser then moves focus to <body>. */
+let heldPlaces: HTMLElement[] = [];
+
+/**
+ * For the fallback that takes the place of a page. A form that is opened for the first time may still need its
+ * texts: the page is hidden meanwhile, so by the time the form is there, the button that opened it has lost focus.
+ */
+export function useHoldFocus(): void {
+  useLayoutEffect(() => {
+    heldPlaces = placesFrom(document.activeElement);
+  }, []);
+  // A passive cleanup runs after the layout effects of the page that comes back, where an overlay captures.
+  useEffect(() => () => {
+    heldPlaces = [];
+  }, []);
+}
+
 /**
  * Focus return for Radix dialogs opened without a <Dialog.Trigger> (from state, a hotkey or another
  * menu). Radix only refocuses its own trigger, so without this focus would fall to <body> and the next
@@ -50,7 +67,8 @@ export function useReturnFocus() {
   return {
     /** Remembers what had focus; call before (or inside) your own open handler. */
     capture: () => {
-      places.current = placesFrom(document.activeElement);
+      const now = placesFrom(document.activeElement);
+      places.current = now.length > 0 ? now : heldPlaces;
     },
     /** Ties the overlay's element to its places, for overlays opened from it. */
     attach: (overlay: Element | null) => {
