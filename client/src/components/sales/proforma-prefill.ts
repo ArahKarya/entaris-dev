@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows of the API, passed on as they are */
 export type ProformaSource = { kind: 'quotation' | 'salesOrder'; document: any };
 
-/** A quotation holds PPN and PPh per line, a Sales Order one PPN rate for all of them. */
+/** A quotation holds PPN and PPh per line, a Sales Order PPh per line and one PPN rate for all. */
 export function toProformaPrefill({ kind, document: src }: ProformaSource) {
   const fromOrder = kind === 'salesOrder';
   return {

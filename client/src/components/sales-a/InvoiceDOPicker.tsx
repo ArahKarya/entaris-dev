@@ -22,7 +22,7 @@ export interface PendingDOItem {
   description: string | null;
   inventoryItem?: { id: string; name: string; code: string; unit: string } | null;
   // Harga jual & diskon dari baris SO (DO digenerate dari SO).
-  salesOrderItem?: { rate: number | string; discount: number | string } | null;
+  salesOrderItem?: { rate: number | string; discount: number | string; pphPct?: number | string | null } | null;
 }
 
 export interface PendingDO {

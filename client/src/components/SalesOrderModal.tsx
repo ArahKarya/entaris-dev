@@ -36,6 +36,7 @@ interface SOItem {
   unit: string;
   rate: number;
   discount: number;
+  pphPct: number;
   description: string;
 }
 
@@ -49,6 +50,7 @@ const defaultItem = (): SOItem => ({
   unit: 'Kg',
   rate: 0,
   discount: 0,
+  pphPct: 0,
   description: '',
 });
 
@@ -115,6 +117,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           unit: it.unit || 'Kg',
           rate: Number(it.rate) || 0,
           discount: Number(it.discount) || 0,
+          pphPct: Number(it.pphPct) || 0,
           description: it.description || '',
         })));
       } else {
@@ -150,10 +153,11 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
 
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + computeAmount(it.quantity, it.rate, it.discount), 0);
-    // Same formula as the server (services/salesDocTotals.ts): PPN on the lines before the discount.
+    // Same formula as the server (services/salesDocTotals.ts): PPN and PPh on the lines before the discount.
     const tax = Math.round(subtotal * taxPct) / 100;
-    const grandTotal = cents(subtotal + tax - potongan + biayaLain);
-    return { subtotal, tax, grandTotal };
+    const pph = cents(items.reduce((s, it) => s + (computeAmount(it.quantity, it.rate, it.discount) * it.pphPct) / 100, 0));
+    const grandTotal = cents(subtotal + tax - pph - potongan + biayaLain);
+    return { subtotal, tax, pph, grandTotal };
   }, [items, potongan, biayaLain, taxPct]);
 
   const updateItem = (id: string, patch: Partial<SOItem>) => {
@@ -189,6 +193,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           unit: it.unit,
           rate: it.rate,
           discount: it.discount,
+          pphPct: it.pphPct,
           amount: computeAmount(it.quantity, it.rate, it.discount),
           description: it.description || null,
         })),
@@ -249,11 +254,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                 {t('salesOrderModal.mixedTax', { rates: editTarget.source.mixedTaxRates.map(formatPercentRate).join(', ') })}
               </p>
             )}
-            {editTarget?.source?.pph > 0 && (
-              <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
-                {t('salesOrderModal.pphNotCarried', { amount: formatRupiah(editTarget.source.pph) })}
-              </p>
-            )}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               <Field label={t('salesOrderModal.fields.date')}>
                 {(c) => <DateInput id={c.id} value={date} onChange={setDate} />}
@@ -290,6 +290,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                       <th scope="col" className="w-28 min-w-[104px] px-2 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.unit')}</th>
                       <th scope="col" className="w-36 min-w-[150px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.rate')}</th>
                       <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.discount')}</th>
+                      <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.pph')}</th>
                       <th scope="col" className="w-32 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.subtotal')}</th>
                       <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">{t('salesOrderModal.table.actions')}</span></th>
                     </tr>
@@ -353,6 +354,18 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             max={100}
                           />
                         </td>
+                        <td data-label={t('salesOrderModal.table.pph')} className={`px-2 py-2 ${cards.cell}`}>
+                          <NumberInput
+                            step="0.01"
+                            aria-label={t('salesOrderModal.table.pphRow', { row: idx + 1 })}
+                            value={it.pphPct || ''}
+                            onChange={(e) => updateItem(it.id, { pphPct: Math.max(0, Math.min(100, Number(e.target.value))) })}
+                            placeholder="0"
+                            className={numberInputClass}
+                            min={0}
+                            max={100}
+                          />
+                        </td>
                         <td data-label={t('salesOrderModal.table.subtotal')} className={`px-3 py-2 text-right tabular-nums ${cards.total}`}>
                           {formatRupiah(computeAmount(it.quantity, it.rate, it.discount))}
                         </td>
@@ -402,6 +415,12 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                   <span className="text-muted-foreground">{t('salesOrderModal.totals.tax', { pct: formatNumber(taxPct, { maxDecimals: 2 }) })}</span>
                   <span className="tabular-nums">{formatRupiah(totals.tax)}</span>
                 </div>
+                {totals.pph > 0 && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">{t('salesOrderModal.totals.pph')}</span>
+                    <span className="tabular-nums text-warning-text">− {formatRupiah(totals.pph)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-border pt-1.5 text-base font-semibold">
                   <span>{t('salesOrderModal.totals.grandTotal')}</span>
                   <span className="tabular-nums text-primary">{formatRupiah(totals.grandTotal)}</span>

@@ -48,6 +48,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Angka ditulis menurut bahasa antarmuka, formulir bertanya sebelum perubahan dibuang, dan tampilan HP disusun ulang',
       'Kolom Status di daftar tetap terlihat di layar laptop, dan isian baris Penawaran, Proforma, dan Inquiry terbaca di HP',
       'Jurnal pembayaran yang baru berbunyi "Penerimaan dari Customer" atau "Pembayaran ke Supplier"',
+      'PPh per baris di Penawaran kini ikut ke Sales Order, proforma, dan Invoice dari Surat Jalannya, jadi totalnya tidak lagi berbeda karena PPh. Sales Order lama tidak berubah',
     ],
   },
   {

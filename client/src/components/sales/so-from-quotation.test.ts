@@ -40,11 +40,11 @@ describe('quotationToSalesOrderPrefill', () => {
       potongan: 10000,
       biayaLain: 5000,
       taxPct: 11,
-      source: { total: 1365860, pph: 0, mixedTaxRates: [] },
+      source: { total: 1365860, mixedTaxRates: [] },
     });
     expect(p.items).toEqual([
-      { inventoryItemId: 'inv-1', itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 12000, discount: 2, description: '' },
-      { inventoryItemId: '', itemName: 'Ongkos kirim', quantity: 1, unit: 'Jasa', rate: 50000, discount: 0, description: '' },
+      { inventoryItemId: 'inv-1', itemName: 'Beras', quantity: 100, unit: 'Kg', rate: 12000, discount: 2, pphPct: 0, description: '' },
+      { inventoryItemId: '', itemName: 'Ongkos kirim', quantity: 1, unit: 'Jasa', rate: 50000, discount: 0, pphPct: 0, description: '' },
     ]);
   });
 
@@ -60,7 +60,9 @@ describe('quotationToSalesOrderPrefill', () => {
     expect(quotationToSalesOrderPrefill({ ...quotation, items: [goods!, { ...freight!, rate: '0', taxPct: '0' }] }).taxPct).toBe(11);
   });
 
-  it('counts the PPh a Sales Order cannot hold', () => {
-    expect(quotationToSalesOrderPrefill({ ...quotation, items: [{ ...quotation.items[1]!, pphPct: '2' }] }).source.pph).toBe(1000);
+  it('carries the PPh of every line', () => {
+    const [goods, freight] = quotation.items;
+    const p = quotationToSalesOrderPrefill({ ...quotation, items: [{ ...goods!, pphPct: '0.25' }, { ...freight!, pphPct: '2' }] });
+    expect(p.items.map((it) => it.pphPct)).toEqual([0.25, 2]);
   });
 });

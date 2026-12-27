@@ -29,6 +29,7 @@ export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
       'Numbers follow the interface language, forms ask before changes are discarded, and the phone layout was reworked',
       'The Status column stays in view in lists on laptop screens, and line fields in quotations, proformas, and inquiries are readable on a phone',
       'New payment journals read "Penerimaan dari Customer" (receipt from Customer) or "Pembayaran ke Supplier" (payment to Supplier)',
+      'PPh per line on a quotation now carries over to the Sales Order, the proforma, and the Invoice from its Delivery Orders, so the totals no longer differ because of PPh. Existing Sales Orders do not change',
     ],
   },
   '4.2.5': {

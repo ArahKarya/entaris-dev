@@ -10,6 +10,11 @@ describe('toProformaPrefill', () => {
     expect(p).toMatchObject({ salesOrderId: 'so-1', quotationId: null, potongan: '500', source: { kind: 'salesOrder', number: 'PSN-1', total: 110500 } });
   });
 
+  it('takes the PPh of every line of a Sales Order', () => {
+    const p = toProformaPrefill({ kind: 'salesOrder', document: { id: 'so-1', soNumber: 'PSN-1', taxPct: '11', items: [{ ...line, pphPct: '2' }, { ...line, pphPct: '0' }] } });
+    expect(p.items).toMatchObject([{ taxPct: '11', pphPct: '2' }, { taxPct: '11', pphPct: '0' }]);
+  });
+
   it('keeps the PPN and PPh per line of a quotation', () => {
     const p = toProformaPrefill({
       kind: 'quotation', document: { id: 'q-1', quotationNumber: 'QO-1', taxPct: '0', grandTotal: '1', items: [{ ...line, taxPct: '11', pphPct: '2' }, { ...line, taxPct: '0' }] },

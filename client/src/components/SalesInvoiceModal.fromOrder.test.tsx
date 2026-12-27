@@ -68,6 +68,22 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     expect(post.mock.calls[0]![1]).toMatchObject({ potongan: 1_000_000, biayaLain: 300_000, items: [{ taxPct: 11 }, { taxPct: 11 }] });
   });
 
+  it('takes over the PPh of each order line', async () => {
+    const withPph = (id: string, qty: number, pphPct: string) => {
+      const n = note(id, qty);
+      return { ...n, items: [{ ...n.items[0]!, salesOrderItem: { rate: '100000', discount: '0', pphPct } }] };
+    };
+    open(false, [withPph('a', 60, '2'), withPph('b', 40, '0')]);
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    const sources = screen.getByTestId('source-totals');
+    expect(digits(within(sources).getByText('Bagian yang ditagih di sini').parentElement!)).toBe('6120000');
+    expect(within(sources).queryByRole('status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /DO-b/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ pphPct: 2 }, { pphPct: 0 }] });
+  });
+
   it('keeps an amount the user typed, and says how the total differs from the order', async () => {
     open();
     await waitFor(() => expect(discount()).toHaveValue('600.000'));

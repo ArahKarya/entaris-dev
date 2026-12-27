@@ -19,7 +19,7 @@ export interface OrderBilling {
 
 interface NoteLine {
   quantity: number | string;
-  salesOrderItem?: { rate: number | string; discount: number | string } | null;
+  salesOrderItem?: { rate: number | string; discount: number | string; pphPct?: number | string | null } | null;
 }
 
 export interface NoteToBill {
@@ -31,7 +31,7 @@ export interface OrderShare {
   id: string;
   soNumber: string;
   grandTotal: number;
-  /** What this invoice should come to for the order's goods, PPN and charges included. */
+  /** What this invoice should come to for the order's goods, PPN, PPh and charges included. */
   expected: number;
 }
 
@@ -44,10 +44,9 @@ export interface NotesHeader {
 /** Rounds to cents as the server stores it; a total that is a sum of floats is rounded before it is shown. */
 export const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 
-const noteValue = (lines: readonly NoteLine[]) =>
-  lines.reduce((sum, l) => (l.salesOrderItem
-    ? sum + cents(Number(l.quantity) * Number(l.salesOrderItem.rate) * (1 - Number(l.salesOrderItem.discount) / 100))
-    : sum), 0);
+const lineValue = ({ quantity, salesOrderItem: ordered }: NoteLine) =>
+  (ordered ? cents(Number(quantity) * Number(ordered.rate) * (1 - Number(ordered.discount) / 100)) : 0);
+const linePph = (line: NoteLine) => (lineValue(line) * Number(line.salesOrderItem?.pphPct ?? 0)) / 100;
 
 const shareUpTo = (total: number, subtotal: number, amount: number) => {
   if (subtotal <= 0 || amount <= 0) return 0;
@@ -65,11 +64,13 @@ export function headerShare(total: number, subtotal: number, billed: number, amo
 export function headerOfNotes(notes: readonly NoteToBill[], isWapu: boolean): NotesHeader {
   const orders = [...new Map(notes.flatMap((n) => (n.salesOrder ? [[n.salesOrder.id, n.salesOrder] as const] : []))).values()];
   const parts = orders.map((o) => {
-    const amount = notes.filter((n) => n.salesOrder?.id === o.id).reduce((s, n) => s + noteValue(n.items), 0);
+    const lines = notes.filter((n) => n.salesOrder?.id === o.id).flatMap((n) => n.items);
+    const amount = lines.reduce((s, l) => s + lineValue(l), 0);
+    const pph = lines.reduce((s, l) => s + linePph(l), 0);
     const potongan = headerShare(o.potongan, o.subtotal, o.billedAmount, amount, o.billedPotongan);
     const biayaLain = headerShare(o.biayaLain, o.subtotal, o.billedAmount, amount, o.billedBiayaLain);
     const tax = isWapu ? 0 : (amount * o.taxPct) / 100;
-    return { id: o.id, soNumber: o.soNumber, grandTotal: o.grandTotal, expected: cents(amount + tax - potongan + biayaLain), potongan, biayaLain };
+    return { id: o.id, soNumber: o.soNumber, grandTotal: o.grandTotal, expected: cents(amount + tax - pph - potongan + biayaLain), potongan, biayaLain };
   });
   return {
     potongan: cents(parts.reduce((s, p) => s + p.potongan, 0)),

@@ -890,6 +890,7 @@
       "unit": "Unit",
       "rate": "Unit price",
       "discount": "Disc %",
+      "pph": "Income tax %",
       "subtotal": "Subtotal",
       "actions": "Actions",
       "itemRow": "Item, row {{row}}",
@@ -898,12 +899,14 @@
       "unitRow": "Unit, row {{row}}",
       "rateRow": "Unit price, row {{row}}",
       "discountRow": "Discount percent, row {{row}}",
+      "pphRow": "Income tax percent, row {{row}}",
       "removeRow": "Remove row {{row}}",
       "addRow": "Add row"
     },
     "totals": {
       "subtotal": "Subtotal",
       "tax": "VAT ({{pct}}%)",
+      "pph": "Income tax (per item)",
       "grandTotal": "Grand total"
     },
     "errors": {
@@ -921,8 +924,7 @@
     "saving": "Saving…",
     "saveChanges": "Save changes",
     "saveDraft": "Save as draft",
-    "mixedTax": "This quotation uses several VAT rates ({{rates}}), but a Sales Order has one rate. VAT is left empty: enter the right rate, then adjust VAT per line on the Invoice.",
-    "pphNotCarried": "The income tax (PPh) on the quotation ({{amount}}) is not carried to the Sales Order. Enter PPh per line on the Invoice."
+    "mixedTax": "This quotation uses several VAT rates ({{rates}}), but a Sales Order has one rate. VAT is left empty: enter the right rate, then adjust VAT per line on the Invoice."
   },
   "salesOrderDetailDrawer": {
     "title": "Sales order details",
@@ -954,6 +956,7 @@
       "remaining": "Remaining",
       "rate": "Price",
       "subtotal": "Subtotal",
+      "pph": "Income tax (PPh) {{pct}}%",
       "overDeliveredTitle": "Delivered more than ordered",
       "overDelivered": "+{{qty}} over",
       "fullyDelivered": "Fully delivered",
@@ -964,6 +967,7 @@
       "subtotal": "Subtotal",
       "discount": "Discount",
       "tax": "VAT {{pct}}%",
+      "pph": "Income tax (PPh)",
       "otherCosts": "Other costs",
       "grandTotal": "Grand total"
     },

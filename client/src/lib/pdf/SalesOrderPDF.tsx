@@ -1,6 +1,7 @@
 import React from 'react';
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { C, F, FOOTER_SPACE } from './theme';
+import { storedSoPph, storedSoTax } from '../salesOrderTotals';
 import { pdfDateShort, pdfNum, pdfRp, pdfT, type PdfT } from './pdfFormat';
 import {
   PdfFooter, PdfHeader, PdfMetaField, PdfMetaRow, PdfPartyBlock, PdfSection, PdfTable, type PdfColumn,
@@ -57,6 +58,16 @@ const SalesOrderPDF: React.FC<SalesOrderPDFProps> = ({ so, company }) => {
   const invoices = [...invMap.values()];
   const ds = so.depositSummary ?? {};
 
+  // An order with PPh prints how its total is made up; the others print as before.
+  const pph = storedSoPph(so);
+  const breakdown = pph > 0 ? [
+    { label: t('common.subtotal'), value: rp(so.subtotal), show: true },
+    { label: t('common.vat'), value: rp(storedSoTax(so)), show: Number(so.taxPct) > 0 },
+    { label: t('common.wht'), value: `-${rp(pph)}`, show: true },
+    { label: t('common.deduction'), value: `-${rp(so.potongan)}`, show: Number(so.potongan) > 0 },
+    { label: t('common.otherCosts'), value: rp(so.biayaLain), show: Number(so.biayaLain) !== 0 },
+  ].filter((r) => r.show) : [];
+
   const itemRows = items.map((it) => ({
     item: it.itemName,
     qty: `${num(it.quantity)} ${it.unit ?? ''}`.trim(),
@@ -106,6 +117,9 @@ const SalesOrderPDF: React.FC<SalesOrderPDFProps> = ({ so, company }) => {
 
         {/* Ringkasan uang muka */}
         <View style={S.summaryBox} wrap={false}>
+          {breakdown.map((r) => (
+            <View key={r.label} style={S.sumRow}><Text style={S.sumLabel}>{r.label}</Text><Text style={S.sumVal}>{r.value}</Text></View>
+          ))}
           <View style={S.sumRow}><Text style={S.sumLabel}>{t('common.grandTotal')}</Text><Text style={S.sumVal}>{rp(ds.grandTotal ?? so.grandTotal)}</Text></View>
           <View style={S.sumRow}><Text style={S.sumLabel}>{t('salesOrder.depositReceived')}</Text><Text style={S.sumVal}>{rp(ds.received ?? 0)}</Text></View>
           <View style={S.sumRow}><Text style={S.sumLabel}>{t('salesOrder.depositApplied')}</Text><Text style={S.sumVal}>{rp(ds.applied ?? 0)}</Text></View>

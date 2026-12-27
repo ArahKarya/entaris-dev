@@ -299,13 +299,13 @@ const SalesInvoiceModal: React.FC<{
         description: doi.description ?? '',
         quantity: Number(doi.quantity) || 0,
         unit: doi.unit,
-        // Harga jual & diskon diturunkan dari SO (via salesOrderItem) agar tak
+        // Harga jual, diskon & PPh diturunkan dari SO (via salesOrderItem) agar tak
         // perlu ketik ulang; tetap bisa diedit di tabel.
         rate: Number(doi.salesOrderItem?.rate) || 0,
         discount: Number(doi.salesOrderItem?.discount) || 0,
         // PPN of the Sales Order; a WAPU customer is billed without it.
         taxPct: isWapu ? 0 : Number(doc.salesOrder?.taxPct ?? 0),
-        pphPct: 0,
+        pphPct: Number(doi.salesOrderItem?.pphPct) || 0,
         deliveryOrderItemId: doi.id,
         deliveryOrderNumber: doc.doNumber,
       }));

@@ -395,6 +395,21 @@ describe('vehicle report', () => {
   });
 });
 
+describe('sales order totals', () => {
+  const so = { soNumber: 'PSN-1', date: day, status: 'Submitted', customer: { name: 'CV Maju' }, taxPct: 11, subtotal: 1_000_000, potongan: 0, biayaLain: 0 };
+  const print = (over: object) => pdfTexts(<SalesOrderPDF so={{ ...so, ...over }} company={company} />);
+  it('prints PPN and PPh of an order with PPh, and an order without PPh as before', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const item = { itemName: 'Jasa', quantity: 1, unit: 'rit', rate: 1_000_000, amount: 1_000_000, deliveredQty: 0 };
+    const texts = print({ grandTotal: 1_090_000, items: [{ ...item, pphPct: '2' }] });
+    expect(texts[texts.indexOf('PPh') + 1]).toBe(`-${pdfRp(20_000)}`);
+    expect(texts[texts.indexOf('PPN') + 1]).toBe(pdfRp(110_000));
+    expect(texts).toContain(pdfRp(1_090_000));
+    expect(print({ grandTotal: 1_110_000, items: [{ ...item, pphPct: '0' }] })).not.toContain('PPh');
+  });
+});
+
 describe('purchase invoice totals', () => {
   it('prints the amount before tax, PPN and PPh the server sends, not figures from the line amount (S14 #7)', async () => {
     await i18n.changeLanguage('id');

@@ -60,6 +60,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 **Diubah**:
 - Invoice dari Surat Jalan harus memuat seluruh isi Surat Jalan. Untuk menagih sebagian, ubah Surat Jalannya dulu.
 - PPN, diskon, dan biaya terbawa dari Penawaran sampai Invoice. Total dokumen tidak boleh negatif.
+- PPh per baris di Penawaran kini ikut ke Sales Order, proforma, dan Invoice dari Surat Jalannya, jadi totalnya tidak lagi berbeda karena PPh. Sales Order lama tidak berubah.
 - Satuan di Sales Order dan Surat Jalan mengikuti satuan stok barang.
 **Diperbaiki**: retur dihitung dari nilai bersih sesudah diskon. Mengubah data Customer tidak lagi mengosongkan tanda WAPU.
 
@@ -133,7 +134,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Catatan upgrade
 **Sebelum memasang**
-- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 87 migrasi baru: 58 lewat Prisma dan 29 SQL lepas.
+- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 89 migrasi baru: 59 lewat Prisma dan 30 SQL lepas.
 - Beberapa migrasi berhenti dengan pesan bila data lama tidak cocok: stok berbeda dari jumlah mutasinya, alokasi tanpa pembayaran, jurnal yang dicocokkan di lebih dari satu baris rekening koran, atau jurnal berulang yang dobel. Dokumen penjualan bertotal negatif dan aset dengan nilai sisa di atas harga perolehan tidak menghentikan migrasi, tetapi tidak bisa diubah sesudahnya. Bereskan juga sebelum memasang. Jalankan skrip audit `server/dist/scripts/repair/` di salinan data dan bereskan temuannya bersama akuntan. `MIGRATION.md` menjelaskan migrasi jejak audit, alokasi pembayaran, revisi dokumen, buku besar, dan total dokumen penjualan; untuk yang lain, ikuti pesan galat migrasinya.
 - Pengguna database aplikasi harus pemilik tabelnya, karena ada trigger baru.
 - Selesaikan draft dan permintaan persetujuan yang masih terbuka. Permintaan revisi harga Invoice Pembelian harus diajukan ulang.

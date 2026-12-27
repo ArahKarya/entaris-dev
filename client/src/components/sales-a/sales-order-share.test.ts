@@ -30,6 +30,12 @@ describe('headerOfNotes', () => {
     expect(headerOfNotes([note(100)], true).orders[0]!.expected).toBe(9_300_000);
   });
 
+  it('takes the PPh of each line off what the invoice should come to', () => {
+    const lines = [{ quantity: '60', salesOrderItem: { rate: '100000', discount: '0', pphPct: '2' } }, { quantity: '40', salesOrderItem: { rate: '100000', discount: '0', pphPct: '0' } }];
+    expect(headerOfNotes([{ salesOrder: order, items: lines }], false).orders[0]!.expected).toBe(10_280_000);
+    expect(headerOfNotes([{ salesOrder: order, items: lines }], true).orders[0]!.expected).toBe(9_180_000);
+  });
+
   it('has nothing to add for a note without a Sales Order', () => {
     expect(headerOfNotes([note(5, null)], false)).toEqual({ potongan: 0, biayaLain: 0, orders: [] });
   });

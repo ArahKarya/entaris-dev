@@ -35,8 +35,8 @@ export interface SalesOrderPrefill {
   potongan: number;
   biayaLain: number;
   taxPct: number;
-  /** Total and withheld PPh of the quotation, and its PPN rates when an SO (one rate) cannot hold them. */
-  source: { total: number; pph: number; mixedTaxRates: number[] };
+  /** Total of the quotation, and its PPN rates when an SO (one rate) cannot hold them. */
+  source: { total: number; mixedTaxRates: number[] };
   items: Array<{
     inventoryItemId: string;
     itemName: string;
@@ -44,6 +44,7 @@ export interface SalesOrderPrefill {
     unit: string;
     rate: number;
     discount: number;
+    pphPct: number;
     description: string;
   }>;
 }
@@ -59,9 +60,6 @@ function taxRates(items: NonNullable<QuotationForSalesOrder['items']>): number[]
   return [...new Set(priced.map((it) => Number(it.taxPct ?? 0)))].sort((a, b) => a - b);
 }
 
-const pphOf = (items: NonNullable<QuotationForSalesOrder['items']>) =>
-  items.reduce((sum, it) => sum + (Number(it.quantity) * Number(it.rate) * (1 - Number(it.discount ?? 0) / 100) * Number(it.pphPct ?? 0)) / 100, 0);
-
 export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOrderPrefill {
   const rates = taxRates(q.items ?? []);
   return {
@@ -72,7 +70,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
     potongan: Number(q.potongan ?? 0),
     biayaLain: Number(q.biayaLain ?? 0),
     taxPct: rates.length === 1 ? rates[0]! : 0,
-    source: { total: Number(q.grandTotal ?? 0), pph: pphOf(q.items ?? []), mixedTaxRates: rates.length > 1 ? rates : [] },
+    source: { total: Number(q.grandTotal ?? 0), mixedTaxRates: rates.length > 1 ? rates : [] },
     items: (q.items ?? []).map((it) => ({
       inventoryItemId: it.inventoryItemId ?? '',
       itemName: it.itemName,
@@ -80,6 +78,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
       unit: it.unit || 'Kg',
       rate: Number(it.rate),
       discount: Number(it.discount ?? 0),
+      pphPct: Number(it.pphPct ?? 0),
       description: it.description ?? '',
     })),
   };

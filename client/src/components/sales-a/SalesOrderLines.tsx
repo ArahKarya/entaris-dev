@@ -6,7 +6,7 @@
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah, LOCALE, formatNumber } from '@/lib/format';
-import { storedSoTax } from '@/lib/salesOrderTotals';
+import { storedSoPph, storedSoTax } from '@/lib/salesOrderTotals';
 import { TableRegion } from './overlay-parts';
 
 const qtyText = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 3 });
@@ -70,7 +70,14 @@ export function SalesOrderLines({ so }: { so: any }) {
                 <td className={`px-3 py-2 text-right tabular-nums ${wide}`}>{qtyText(delivered)}</td>
                 <td className={`px-3 py-2 text-right tabular-nums ${wide}`}><Remaining remaining={remaining} /></td>
                 <td className={`px-3 py-2 text-right tabular-nums ${wide}`}>{rate}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(it.amount))}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {formatRupiah(Number(it.amount))}
+                  {Number(it.pphPct) > 0 && (
+                    <span className="block whitespace-nowrap text-xs text-muted-foreground">
+                      {t('salesOrderDetailDrawer.items.pph', { pct: formatNumber(it.pphPct, { maxDecimals: 2 }) })}
+                    </span>
+                  )}
+                </td>
               </tr>
             );
           })}
@@ -82,10 +89,12 @@ export function SalesOrderLines({ so }: { so: any }) {
 
 export function SalesOrderTotals({ so }: { so: any }) {
   const { t } = useTranslation('sales');
+  const pph = storedSoPph(so);
   const rows = [
     { key: 'subtotal', label: t('salesOrderDetailDrawer.totals.subtotal'), value: formatRupiah(Number(so.subtotal)), show: true },
     { key: 'potongan', label: t('salesOrderDetailDrawer.totals.discount'), value: `−${formatRupiah(Number(so.potongan))}`, show: Number(so.potongan) > 0 },
     { key: 'tax', label: t('salesOrderDetailDrawer.totals.tax', { pct: formatNumber(so.taxPct, { maxDecimals: 2 }) }), value: formatRupiah(storedSoTax(so)), show: Number(so.taxPct) > 0 },
+    { key: 'pph', label: t('salesOrderDetailDrawer.totals.pph'), value: `−${formatRupiah(pph)}`, show: pph > 0 },
     { key: 'biaya', label: t('salesOrderDetailDrawer.totals.otherCosts'), value: formatRupiah(Number(so.biayaLain)), show: Number(so.biayaLain) > 0 },
   ].filter((row) => row.show);
   return (
