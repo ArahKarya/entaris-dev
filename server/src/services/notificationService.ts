@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { pushTelegram, pushTelegramToUser, isPersonalTelegramOn } from './telegramService';
 import { companyDefaultLanguage } from './companyLanguage';
-import { translatorFor, wordsIn } from './notificationText';
+import { notificationInIndonesian, translatorFor, wordsIn } from './notificationText';
 import { resolveLanguage } from '../utils/language';
 import { hasCap } from './permissionService';
 import { PEOPLE_ONLY } from './serviceAccount';
@@ -93,7 +93,7 @@ export async function notifyUsers(db: Db, input: NotifyInput, opts?: NotifyOpts)
                 const text = { type: input.type, title: input.title, message: own?.message ?? opts?.telegramMessage ?? input.message };
                 void pushTelegramToUser({
                   chatId: u.telegramChatId,
-                  ...(inEnglish && languageOf(u) === 'en' ? inEnglish(text) : text),
+                  ...(inEnglish && languageOf(u) === 'en' ? inEnglish(text) : notificationInIndonesian(text)),
                   requestId,
                   say: wordsIn(languageOf(u)),
                   withApprovalButtons,

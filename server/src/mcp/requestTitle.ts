@@ -15,7 +15,7 @@ export interface TitleData {
   cleared?: string[];
 }
 
-interface TitledPayload { tool?: string; confirm?: string; title?: TitleData }
+interface TitledPayload { tool?: string; confirm?: string; title?: TitleData; args?: unknown; summary?: unknown }
 
 const LOCALE: Record<Language, string> = { id: 'id-ID', en: 'en-US' };
 const MONTHS: Record<Language, readonly string[]> = {
@@ -28,10 +28,16 @@ const COUNTS = new Set(['quantity', 'receivedQty', 'liters', 'volume', 'odometer
 
 const figure = (value: string, lang: Language): string => Number(value).toLocaleString(LOCALE[lang], { maximumFractionDigits: 4 });
 
-function shown(name: string, value: string, lang: Language): string {
+/** "5 Des 2026" of 2026-12-05, "Des 2026" of 2026-12; undefined for anything else. */
+export function dayInWords(value: string, lang: Language): string | undefined {
   const day = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(value);
   const month = day && MONTHS[lang][Number(day[2]) - 1];
-  if (month) return [day[3] && Number(day[3]), month, day[1]].filter(Boolean).join(' ');
+  return month ? [day[3] && Number(day[3]), month, day[1]].filter(Boolean).join(' ') : undefined;
+}
+
+function shown(name: string, value: string, lang: Language): string {
+  const day = dayInWords(value, lang);
+  if (day) return day;
   if (COUNTS.has(name) && NUMBER.test(value)) return figure(value, lang);
   return Object.hasOwn(CHOICES, value) ? CHOICES[value][lang] : value;
 }
@@ -63,13 +69,38 @@ export function titleFrom(tool: { confirm_template?: string; confirm_template_en
   return composeTitle(template, values, lang) + clearedText(cleared, lang);
 }
 
-/** The stored sentence of a request from before its data was kept: the filler for text of the agent and the old question are taken out. */
+/** The stored sentence of a request from before its data was kept: the filler for text of the agent, the old question and what stood around an empty value are taken out. */
 const withoutFiller = (sentence: string): string => sentence
-  .replace(/\s*["“]?\[teks agen\]["”]?/g, '').replace(/\s*Setujui\?$/, '').replace(/\s{2,}/g, ' ').trim();
+  .replace(/\s*["“]?\[teks agen\]["”]?/g, '').replace(/\s*Setujui\?$/, '').replace(/\s*\(\s*\)/g, '')
+  .replace(/\s+(?:pada )?tanggal(?=\s*(?:$|[.,?]|dengan\b|lewat\b|untuk\b))/g, '').replace(/\?$/, '').replace(/\s{2,}/g, ' ').trim();
+
+const DOCUMENT_NUMBER = /\b[A-Z]{2,}[A-Z0-9]*[-/][\w/-]*\d\b/;
+
+/** The value of a placeholder for a request from before its data was kept; only what cannot be text of the agent. */
+function oldValue(name: string, { args, summary, confirm = '' }: TitledPayload): string {
+  const value = (args as Record<string, unknown> | null | undefined)?.[name];
+  if (name === 'items' || name === 'lines') return Array.isArray(value) ? String(value.length) : '0';
+  if (name === 'partyId') return (summary as { pihak?: string } | null | undefined)?.pihak ?? '';
+  if (name === 'id') return DOCUMENT_NUMBER.exec(confirm)?.[0] ?? '';
+  const text = typeof value === 'number' ? String(value) : value;
+  if (typeof text !== 'string') return '';
+  return dayInWords(text, 'id') || NUMBER.test(text) || Object.hasOwn(CHOICES, text) ? text : '';
+}
+
+/** Undefined when a part the sentence cannot do without is not known. */
+function oldTitle(payload: TitledPayload, lang: Language): string | undefined {
+  const tool = payload.tool && payload.args && !payload.confirm?.includes('(dikosongkan: ') ? getTool(payload.tool) : undefined;
+  const template = lang === 'en' ? tool?.confirm_template_en : tool?.confirm_template;
+  if (!template) return undefined;
+  const values = Object.fromEntries([...template.matchAll(/\{(\w+)\}/g)].map(([, name]) => [name, oldValue(name, payload)]));
+  const needed = [...template.replace(/\[[^\]]*\]/g, '').matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
+  return needed.some((name) => !values[name]) ? undefined : composeTitle(template, values, lang);
+}
 
 export function requestTitle(payload: TitledPayload, lang: Language): string {
   const tool = payload.title && payload.tool ? getTool(payload.tool) : undefined;
-  return tool?.confirm_template ? titleFrom(tool, payload.title!, lang) : withoutFiller(payload.confirm ?? '');
+  if (tool?.confirm_template) return titleFrom(tool, payload.title!, lang);
+  return oldTitle(payload, lang) ?? withoutFiller(payload.confirm ?? '');
 }
 
 /** A request with its title in the words of whoever reads it; as it is for the agent (no language). */

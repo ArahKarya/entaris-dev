@@ -35,6 +35,21 @@ describe('titles of AIRA requests', () => {
     expect(requestTitle({ tool: 'x', confirm: 'Buat mitra baru "[teks agen]" bertipe Customer. Setujui?' }, 'en')).toBe('Buat mitra baru bertipe Customer.');
   });
 
+  it('of a request from before the data was kept are composed from its call, without a gap', () => {
+    const journal = { tool: 'je_create', args: { narration: 'x' }, confirm: 'Posting jurnal manual tanggal () dengan 0 baris?' };
+    expect(requestTitle(journal, 'id')).toBe('Posting jurnal manual, 0 baris');
+    expect(requestTitle(journal, 'en')).toBe('Post a manual journal, 0 lines');
+    const payment = { tool: 'pay_record', args: { paymentType: 'Receive', amount: 300000, partyId: 'c123', date: '2026-12-05' }, summary: { pihak: 'CV A' }, confirm: 'Catat Receive Rp 300000 untuk pihak CV A tanggal 2026-12-05 lewat akun . Jurnal akan diposting. Setujui?' };
+    expect(requestTitle(payment, 'id')).toBe('Catat penerimaan dari Customer Rp 300.000 untuk CV A tanggal 5 Des 2026');
+    expect(requestTitle(payment, 'en')).toBe('Record a payment from a customer of Rp 300,000 for CV A on 5 Dec 2026');
+    expect(requestTitle({ tool: 'so_cancel', args: { id: 'c1' }, confirm: 'Batalkan SO SO-2026-0001?' }, 'en')).toBe('Cancel sales order SO-2026-0001');
+  });
+
+  it('of an old request with an unknown part stay as stored, without the empty brackets', () => {
+    expect(requestTitle({ tool: 'x', confirm: 'Posting jurnal manual tanggal () dengan 0 baris?' }, 'id')).toBe('Posting jurnal manual dengan 0 baris');
+    expect(requestTitle({ tool: 'so_cancel', args: { id: 'evil' }, confirm: 'Batalkan SO?' }, 'en')).toBe('Batalkan SO');
+  });
+
   it('every field that can be cleared has an English name', () => {
     const payload = (name: string) => ({ tool: 'party_update', args: {}, confirm: '', title: { values: { id: 'A' }, cleared: [name] } });
     const same = new Set(['bengkel', 'email', 'model', 'odometer', 'PIC', 'NPWP', 'work order', 'cost center']);

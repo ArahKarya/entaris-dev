@@ -7,7 +7,7 @@ import { translatorWith, type Translator } from '../i18n/translateMessage';
 import { NOTIFICATION_MESSAGES } from '../i18n/messages/notifications';
 import { prisma } from '../lib/prisma';
 import { AI_TOOL_DOC_PREFIX } from '../mcp/constants';
-import { requestTitle } from '../mcp/requestTitle';
+import { dayInWords, requestTitle } from '../mcp/requestTitle';
 import { DEFAULT_LANGUAGE, resolveLanguage, type Language } from '../utils/language';
 import { summaryInEnglish } from './airaSummaryEnglish';
 import { companyDefaultLanguage } from './companyLanguage';
@@ -37,6 +37,20 @@ const TITLE = '\u0001';
 /** The daily summary of AIRA (services/airaDailySummary.ts). */
 const SUMMARY = 'aira_daily_summary';
 
+/** Not a part of a link, of a document number or of a date with a time. */
+const ISO_DAY = /(?<![\w/=.-])\d{4}-\d{2}-\d{2}(?![\w/-])/g;
+/** As it is stored: "Rp 1.234.567,5", and "Rp 300000" of an older one. */
+const STORED_RUPIAH = /\bRp (-?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(?![\d.,]*\d)/g;
+
+const daysInWords = (text: string, lang: Language): string => text.replace(ISO_DAY, (day) => dayInWords(day, lang) ?? day);
+const figuresInEnglish = (text: string): string => daysInWords(text, 'en').replace(STORED_RUPIAH, (_m, minus: string, whole: string, rest?: string) =>
+  `Rp ${minus}${Number(whole.replaceAll('.', '')).toLocaleString('en-US')}${rest ? `.${rest}` : ''}`);
+
+/** The stored text with its dates as the screens write them. */
+export function notificationInIndonesian<T extends NotificationText>(row: T): T {
+  return { ...row, message: daysInWords(row.message, 'id') };
+}
+
 function lineInEnglish(line: string): string {
   const whole = translate(line);
   if (whole !== line) return whole;
@@ -47,9 +61,9 @@ function lineInEnglish(line: string): string {
 
 export function notificationInEnglish<T extends NotificationText>(row: T, request?: RequestTitle): T {
   const title = translate(row.title);
-  if (row.type === SUMMARY) return { ...row, title, message: summaryInEnglish(row.message) };
+  if (row.type === SUMMARY) return { ...row, title, message: figuresInEnglish(summaryInEnglish(row.message)) };
   const held = request?.stored ? row.message.split(request.stored).join(TITLE) : row.message;
-  const message = held.split('\n').map(lineInEnglish).join('\n').split(TITLE).join(request?.shown ?? '');
+  const message = figuresInEnglish(held.split('\n').map(lineInEnglish).join('\n')).split(TITLE).join(request?.shown ?? '');
   return { ...row, title, message };
 }
 
@@ -77,9 +91,10 @@ export async function translatorFor(metadata: unknown): Promise<(row: Notificati
   return (row) => notificationInEnglish(row, title);
 }
 
-/** Notifications as a screen shows them; an agent (no language) and an Indonesian reader get them as they are stored. */
+/** Notifications as a screen shows them; an agent (no language) gets them as they are stored. */
 export async function inReaderLanguage<T extends NotificationText & { metadata?: Prisma.JsonValue | Prisma.InputJsonValue }>(rows: T[], lang: Language | null): Promise<T[]> {
-  if (lang !== 'en') return rows;
+  if (!lang) return rows;
+  if (lang === 'id') return rows.map(notificationInIndonesian);
   const titles = await requestTitles([...new Set(rows.flatMap((n) => requestIdOf(n.metadata) ?? []))]);
   return rows.map((n) => notificationInEnglish(n, titles.get(requestIdOf(n.metadata) ?? '')));
 }
