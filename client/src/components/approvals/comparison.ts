@@ -1,6 +1,6 @@
 import i18n from '@/i18n';
 import type approvalsId from '@/locales/id/approvals.json';
-import { formatNumber, formatRupiah, EMPTY_VALUE } from '@/lib/format';
+import { formatDate, formatNumber, formatRupiah, EMPTY_VALUE } from '@/lib/format';
 
 export type ComparisonValue = number | string | null;
 export interface ComparisonRow {
@@ -9,7 +9,7 @@ export interface ComparisonRow {
   label: string;
   before: ComparisonValue;
   after: ComparisonValue;
-  kind: 'number' | 'currency' | 'percent' | 'text';
+  kind: 'number' | 'currency' | 'percent' | 'text' | 'date';
   changed: boolean;
   note?: string;
 }
@@ -25,7 +25,9 @@ export interface ApprovalComparison {
 
 export function formatComparisonValue(v: ComparisonValue, kind: ComparisonRow['kind']): string {
   if (v === null || v === '') return EMPTY_VALUE;
-  if (kind === 'text') return String(v);
+  // A day that is not known yet comes as words.
+  if (kind === 'date' && /^\d{4}-\d{2}-\d{2}/.test(String(v))) return formatDate(v);
+  if (kind === 'text' || kind === 'date') return String(v);
   if (kind === 'currency') return formatRupiah(v, { decimals: 0 });
   if (kind === 'percent') return `${formatNumber(v, { maxDecimals: 2 })}%`;
   return formatNumber(v, { maxDecimals: 3 });

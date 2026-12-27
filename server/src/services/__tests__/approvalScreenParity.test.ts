@@ -7,6 +7,7 @@ vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-01234567
 vi.mock('../../lib/prisma', () => ({ prisma: {} }));
 
 import { WARNINGS } from '../../mcp/requestSummary';
+import { REFERENCE_NAMES } from '../../i18n/messages/notifications';
 import { comesBackAfterRevision, resubmitAmount } from '../approvalResubmit';
 
 const repo = path.resolve(__dirname, '../../../..');
@@ -33,5 +34,7 @@ describe('the Approvals screen and the server', () => {
     const shown = texts(language);
     expect(Object.keys(shown.warning).sort()).toEqual(Object.keys(WARNINGS).sort());
     expect(kinds.filter((k) => !shown.reference[k])).toEqual([]);
+    // The notices use the names of the screen.
+    if (language === 'en') expect(REFERENCE_NAMES).toEqual(shown.reference);
   });
 });

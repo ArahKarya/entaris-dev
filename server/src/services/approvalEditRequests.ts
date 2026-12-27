@@ -17,6 +17,8 @@ import {
   type RunValueSubmission,
 } from './productionRunLines';
 import { UpdateProductionRunSchema } from '../utils/schemas';
+import type { Language } from '../utils/language';
+import { LOCALES } from './comparisonWords';
 import { detailRows, readEditDetails, RUN_DETAIL_SELECT, type DetailSource, type EditDetails } from './productionEditDetails';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
@@ -45,7 +47,8 @@ export interface ComparisonRow {
   label: string;
   before: ComparisonValue;
   after: ComparisonValue;
-  kind: 'number' | 'currency' | 'percent' | 'text';
+  /** `date`: a day as YYYY-MM-DD, which the screen writes out, or words in its place. */
+  kind: 'number' | 'currency' | 'percent' | 'text' | 'date';
   changed: boolean;
   note?: string;
 }
@@ -181,7 +184,7 @@ function diffRows(
   }));
 }
 
-export function buildProductionEditComparison(before: ProductionBefore, rawBody: Body): ApprovalComparison {
+export function buildProductionEditComparison(before: ProductionBefore, rawBody: Body, lang: Language | null = null): ApprovalComparison {
   const body = rawBody as ProdBody;
   const names = before.itemNames ?? {};
   const afterInputs = (body.inputs ?? []).map((i) => ({ itemId: String(i.itemId), quantity: num(i.quantity) }));
@@ -198,7 +201,7 @@ export function buildProductionEditComparison(before: ProductionBefore, rawBody:
   const aDate = typeof body.date === 'string' ? body.date.slice(0, 10) : '';
 
   const summary: ComparisonRow[] = [
-    { label: 'Tanggal produksi', before: before.date, after: aDate, kind: 'text', changed: before.date !== aDate },
+    { label: 'Tanggal produksi', before: before.date, after: aDate, kind: 'date', changed: before.date !== aDate },
     { label: 'Total input', before: bIn, after: aIn, kind: 'number', changed: bIn !== aIn },
     { label: 'Total output (termasuk sampingan)', before: bOut, after: aOut, kind: 'number', changed: bOut !== aOut },
     { label: 'Yield produk utama', before: bYield, after: aYield, kind: 'percent', changed: bYield !== aYield },
@@ -207,7 +210,7 @@ export function buildProductionEditComparison(before: ProductionBefore, rawBody:
       note: 'Dihitung ulang oleh sistem saat disetujui.',
     },
   ];
-  const details = detailRows(before.details);
+  const details = detailRows(before.details, lang);
   return {
     title: 'Ubah Data Produksi',
     targetNumber: before.runNumber,
@@ -262,7 +265,7 @@ const PREVIEW_TERM_ROWS: ReadonlyArray<{ key: keyof PreviewTerms; label: string;
  * revision computes, taxes and potongan included) and each other term that changes, so the approver
  * sees a PPN or potongan change even when the rate stays.
  */
-function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLine[]) {
+function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLine[], locale: string) {
   const byId = new Map(before.lines.map((l) => [l.itemId, l]));
   const pair = (a: unknown, b: unknown) => ({ before: num(a), after: num(b), changed: num(a) !== num(b) });
   const rateRows: ComparisonRow[] = [];
@@ -275,7 +278,7 @@ function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLi
       const row = pair(l.old?.[term.key], l.new?.[term.key]);
       if (row.changed) rateRows.push({ label: `${name} · ${term.label}`, kind: term.kind, ...row });
     }
-    const qty = stored ? ` (${stored.quantity.toLocaleString('id-ID')} ${stored.unit})` : '';
+    const qty = stored ? ` (${stored.quantity.toLocaleString(locale)} ${stored.unit})` : '';
     valueRows.push({ label: `${name} · nilai${qty}`.trim(), kind: 'currency', ...pair(l.old?.amount, l.new?.amount) });
   }
   return { rateRows, valueRows };
@@ -294,11 +297,12 @@ function creditRows(body: InvBody): ComparisonRow[] {
   }];
 }
 
-export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body): ApprovalComparison {
+export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body, lang: Language | null = null): ApprovalComparison {
+  const locale = LOCALES[lang ?? 'id'];
   const { lines, totalDelta, newTotal } = computeInvoiceRevise(before, body);
   const previewLines = (body as InvBody).previewLines;
   const { rateRows, valueRows } = Array.isArray(previewLines)
-    ? previewLineRows(before, previewLines as PreviewLine[])
+    ? previewLineRows(before, previewLines as PreviewLine[], locale)
     : {
       // A request queued before the preview: rate x qty only (approval refuses it, REVISION_PREVIEW_MISSING).
       rateRows: lines.map((l): ComparisonRow => ({
@@ -306,7 +310,7 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body):
         before: l.oldRate, after: l.newRate, kind: 'currency', changed: l.oldRate !== l.newRate,
       })),
       valueRows: lines.map((l): ComparisonRow => ({
-        label: `${l.itemName} · nilai (${l.quantity.toLocaleString('id-ID')} ${l.unit})`.trim(),
+        label: `${l.itemName} · nilai (${l.quantity.toLocaleString(locale)} ${l.unit})`.trim(),
         before: round(l.oldRate * l.quantity, 2), after: round(l.newRate * l.quantity, 2), kind: 'currency',
         changed: l.oldRate !== l.newRate,
       })),
@@ -333,18 +337,19 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body):
   };
 }
 
-/** Dispatcher untuk endpoint detail; null bila bukan tipe edit / snapshot hilang. */
+/** Dispatcher untuk endpoint detail; null bila bukan tipe edit / snapshot hilang. `lang`: whose words the values are in. */
 export function buildApprovalComparison(
   request: { documentType: string; documentId: string | null; documentNumber: string | null; payload: unknown },
+  lang: Language | null = null,
 ): ApprovalComparison | null {
   if (!isEditDocumentType(request.documentType)) return null;
   const { body, before } = splitStoredPayload(request.payload);
   if (!before) return null;
   const cmp = request.documentType === 'ProductionRunEdit'
-    ? buildProductionEditComparison(before as ProductionBefore, body)
+    ? buildProductionEditComparison(before as ProductionBefore, body, lang)
     : request.documentType === 'SalesInvoiceCloseRemainder'
-      ? buildCloseRemainderComparison(before as CloseRemainderBefore, body)
-      : buildInvoiceReviseComparison(before as InvoiceBefore, body);
+      ? buildCloseRemainderComparison(before as CloseRemainderBefore, body, lang)
+      : buildInvoiceReviseComparison(before as InvoiceBefore, body, lang);
   return { ...cmp, targetId: request.documentId, targetNumber: request.documentNumber ?? cmp.targetNumber };
 }
 

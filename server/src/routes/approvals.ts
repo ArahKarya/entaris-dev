@@ -42,9 +42,9 @@ import { AIRA_REQUEST_ALREADY_RAN } from '../mcp/requestFate';
 
 const router = Router();
 
-/** What an edit changes, with the names of the rows in the language of the reader. */
+/** What an edit changes, in the language of the reader. */
 const comparisonFor = (req: AuthRequest, request: Parameters<typeof buildApprovalComparison>[0]) =>
-  translateFields(buildApprovalComparison(request), requestLanguage(req), ['title', 'label', 'note']);
+  translateFields(buildApprovalComparison(request, requestLanguage(req)), requestLanguage(req), ['title', 'label', 'note', 'amountLabel']);
 
 // Approval rules: managing them is its own capability, approval.manage_rules (E7-R2, owner decision
 // #26: Admin only by default, no backfill). Deciding stays approval.decide.

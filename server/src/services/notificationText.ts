@@ -4,12 +4,13 @@
 
 import type { Prisma } from '@prisma/client';
 import { translatorWith, type Translator } from '../i18n/translateMessage';
-import { NOTIFICATION_MESSAGES } from '../i18n/messages/notifications';
+import { FIELD_VALUES, FREQUENCY_NAMES, NOTIFICATION_MESSAGES, REFERENCE_NAMES } from '../i18n/messages/notifications';
 import { prisma } from '../lib/prisma';
 import { AI_TOOL_DOC_PREFIX } from '../mcp/constants';
 import { dayInWords, requestTitle } from '../mcp/requestTitle';
 import { DEFAULT_LANGUAGE, resolveLanguage, type Language } from '../utils/language';
 import { summaryInEnglish } from './airaSummaryEnglish';
+import { figureInEnglish } from './comparisonWords';
 import { companyDefaultLanguage } from './companyLanguage';
 
 interface NotificationText { type: string; title: string; message: string }
@@ -42,8 +43,11 @@ const ISO_DAY = /(?<![\w/=.-])\d{4}-\d{2}-\d{2}(?![\w/-])/g;
 /** As it is stored: "Rp 1.234.567,5", and "Rp 300000" of an older one. */
 const STORED_RUPIAH = /\bRp (-?)(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?(?![\d.,]*\d)/g;
 
+/** The input of a production run in kg: "(6.000,5 kg input". */
+const STORED_INPUT_KG = /(?<=\()\d[\d.]*(?:,\d+)?(?= kg (?:new )?input\))/g;
+
 const daysInWords = (text: string, lang: Language): string => text.replace(ISO_DAY, (day) => dayInWords(day, lang) ?? day);
-const figuresInEnglish = (text: string): string => daysInWords(text, 'en').replace(STORED_RUPIAH, (_m, minus: string, whole: string, rest?: string) =>
+const figuresInEnglish = (text: string): string => daysInWords(text, 'en').replace(STORED_INPUT_KG, figureInEnglish).replace(STORED_RUPIAH, (_m, minus: string, whole: string, rest?: string) =>
   `Rp ${minus}${Number(whole.replaceAll('.', '')).toLocaleString('en-US')}${rest ? `.${rest}` : ''}`);
 
 /** The stored text with its dates as the screens write them. */
@@ -51,7 +55,20 @@ export function notificationInIndonesian<T extends NotificationText>(row: T): T 
   return { ...row, message: daysInWords(row.message, 'id') };
 }
 
+/** A line `kind: number` or `field: value` of an AIRA request (mcp/requestSummary.ts messageLines); undefined for any other line. */
+function requestLineInEnglish(line: string): string | undefined {
+  const [, name, value] = /^([^:]+): (.*)$/.exec(line) ?? [];
+  if (name === undefined) return undefined;
+  // The name of a tool argument, not a word like "Alasan" before what a person wrote.
+  if (/^[a-z]\w*$/.test(name) && Object.hasOwn(FIELD_VALUES, value)) return `${name}: ${FIELD_VALUES[value]}`;
+  if (!Object.hasOwn(REFERENCE_NAMES, name)) return undefined;
+  const shown = value.replace(/, versi (\d+), (\d+) baris$/, ', version $1, $2 lines');
+  return `${REFERENCE_NAMES[name]}: ${(name === 'Frekuensi' && FREQUENCY_NAMES[shown]) || shown}`;
+}
+
 function lineInEnglish(line: string): string {
+  const ofRequest = requestLineInEnglish(line);
+  if (ofRequest !== undefined) return ofRequest;
   const whole = translate(line);
   if (whole !== line) return whole;
   // A list of known parts, like "- 2026-12-05, masuk, Beras, gudang A" or "2 pertanyaan Customer, 1 Penawaran tanpa jawaban."

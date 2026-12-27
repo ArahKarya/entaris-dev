@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate, formatNumber, formatUnitCost } from '@/lib/format';
 import {
-  exactRupiah, fieldLabel, fieldValue, referenceLabel, warningText, type AiRequestSummary, type AiSummaryLine, type AmountState,
+  agentText, exactRupiah, fieldLabel, fieldValue, referenceLabel, warningText, type AiRequestSummary, type AiSummaryLine, type AmountState,
 } from './ai-request-summary';
 
 /** Codes that only repeat the value state shown right above the warnings. */
@@ -102,7 +102,7 @@ function AgentText({ entries, present }: { entries: AiRequestSummary['teksAgen']
       <p className="font-semibold text-foreground">{t('aiTool.agentText')}</p>
       <p className="mb-1.5 text-muted-foreground">{t('aiTool.agentTextNote')}</p>
       <dl className="space-y-1.5">
-        {entries.map((entry, i) => <Fact key={i} label={fieldLabel(entry.kolom)}><Change name={entry.kolom} present={present}><span className="font-normal">{entry.isi}</span></Change></Fact>)}
+        {entries.map((entry, i) => <Fact key={i} label={fieldLabel(entry.kolom)}><Change name={entry.kolom} present={present}><span className="font-normal">{agentText(entry)}</span></Change></Fact>)}
       </dl>
     </section>
   );

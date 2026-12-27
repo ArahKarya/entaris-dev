@@ -4,7 +4,9 @@
 
 import type { Prisma } from '@prisma/client';
 import { businessDayOf, businessMinuteOfDay } from '../utils/businessDate';
+import type { Language } from '../utils/language';
 import type { ComparisonRow } from './approvalEditRequests';
+import { detailInWords } from './comparisonWords';
 
 const LABELS = {
   warehouse: 'Gudang', notes: 'Catatan', referenceNumber: 'Nomor referensi', shift: 'Shift', shiftLead: 'Kepala shift', manpower: 'Jumlah tenaga kerja',
@@ -89,11 +91,11 @@ export async function readEditDetails(db: Db, before: DetailSource, after: Detai
 }
 
 /** Only what one of both sides has; none for a request from before these were kept. */
-export function detailRows(details: EditDetails | undefined): ComparisonRow[] {
+export function detailRows(details: EditDetails | undefined, lang: Language | null = null): ComparisonRow[] {
   if (!details) return [];
   return (Object.keys(LABELS) as DetailKey[]).flatMap((key) => {
     const [before, after] = [details.before[key] ?? null, details.after[key] ?? null];
     if (before === null && after === null) return [];
-    return [{ key, label: LABELS[key], before, after, kind: 'text' as const, changed: before !== after }];
+    return [{ key, label: LABELS[key], before: detailInWords(key, before, lang), after: detailInWords(key, after, lang), kind: 'text' as const, changed: before !== after }];
   });
 }

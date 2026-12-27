@@ -10,7 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { EMPTY_VALUE } from '@/lib/format';
-import { formatComparisonValue, rowLabel, sectionTitle, type ApprovalComparison } from './comparison';
+import { formatComparisonValue, rowLabel, sectionTitle, type ApprovalComparison, type ComparisonRow } from './comparison';
+
+const isWords = (kind: ComparisonRow['kind']): boolean => kind === 'text' || kind === 'date';
 
 interface Props {
   comparison: ApprovalComparison | null | undefined;
@@ -78,8 +80,8 @@ export function EditComparisonView({ comparison, loading, amountText, ownRequest
                       )}
                       {r.note && <span className="mt-0.5 block text-xs text-muted-foreground">{r.note}</span>}
                     </TableCell>
-                    <TableCell className={cn('num px-2 text-right text-sm sm:px-3', r.kind === 'text' && 'whitespace-normal break-words')}>{formatComparisonValue(r.before, r.kind)}</TableCell>
-                    <TableCell className={cn('num break-words px-2 text-right text-sm sm:px-3', r.kind === 'text' && 'whitespace-normal', r.changed && 'font-semibold')}>
+                    <TableCell className={cn('num px-2 text-right text-sm sm:px-3', isWords(r.kind) && 'whitespace-normal break-words')}>{formatComparisonValue(r.before, r.kind)}</TableCell>
+                    <TableCell className={cn('num break-words px-2 text-right text-sm sm:px-3', isWords(r.kind) && 'whitespace-normal', r.changed && 'font-semibold')}>
                       {formatComparisonValue(r.after, r.kind)}
                     </TableCell>
                   </TableRow>

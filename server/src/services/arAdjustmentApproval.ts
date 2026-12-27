@@ -6,7 +6,9 @@
 // so a payment in between is refused with AR_ADJUSTMENT_AMOUNT_CHANGED.
 
 import type { Prisma } from '@prisma/client';
+import { translateLabel } from '../i18n/translateFields';
 import { BusinessError } from '../utils/errors';
+import type { Language } from '../utils/language';
 import { assertRemainderClosable, type CloseRemainderInput } from './arAdjustment';
 import type { ApprovalComparison } from './approvalEditRequests';
 
@@ -56,7 +58,10 @@ export async function prepareCloseRemainderApproval(db: Client, invoiceId: strin
   });
 }
 
-export function buildCloseRemainderComparison(before: CloseRemainderBefore, rawBody: Record<string, unknown>): ApprovalComparison {
+/** Stands in for the date of a close that names none. */
+const TODAY_ON_APPROVAL = 'hari ini saat disetujui';
+
+export function buildCloseRemainderComparison(before: CloseRemainderBefore, rawBody: Record<string, unknown>, lang: Language | null = null): ApprovalComparison {
   const body = rawBody as CloseRemainderBody;
   const amount = Number(body.amount ?? before.outstanding);
   return {
@@ -76,7 +81,7 @@ export function buildCloseRemainderComparison(before: CloseRemainderBefore, rawB
             note: 'Ditutup sebagai penyesuaian piutang (DR Pembulatan / CR Piutang). Persetujuan ditolak bila sisa tagihan berubah.',
           },
           { label: 'Jumlah penyesuaian', before: 0, after: amount, kind: 'currency', changed: amount !== 0 },
-          { label: 'Tanggal', before: null, after: typeof body.date === 'string' ? body.date : 'hari ini saat disetujui', kind: 'text', changed: false },
+          { label: 'Tanggal', before: null, after: typeof body.date === 'string' ? body.date : lang === 'en' ? translateLabel(TODAY_ON_APPROVAL) : TODAY_ON_APPROVAL, kind: 'date', changed: false },
           { label: 'Alasan', before: null, after: String(body.reason ?? ''), kind: 'text', changed: false },
         ],
       },

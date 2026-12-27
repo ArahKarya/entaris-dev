@@ -11,6 +11,7 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
   "🔔 Persetujuan: Surat Jalan (stok minus)": "🔔 Approval: Delivery order (negative stock)",
   "🔔 Persetujuan: Data Produksi": "🔔 Approval: Production record",
   "🔔 Persetujuan: Ubah Data Produksi": "🔔 Approval: Edit production record",
+  "🔔 Persetujuan: Edit Data Produksi": "🔔 Approval: Edit production record",
   "🔔 Persetujuan: Invoice Pembelian": "🔔 Approval: Purchase Invoice",
   "🔔 Persetujuan: Retur Penjualan": "🔔 Approval: Sales Return",
   "🔔 Persetujuan: Retur Pembelian": "🔔 Approval: Purchase Return",
@@ -32,6 +33,11 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
   "Invoice Pembelian senilai Rp {0} dari {1} menunggu persetujuan Anda.": "A purchase invoice of Rp {0} from {1} is waiting for your approval.",
   "Retur Penjualan senilai Rp {0} dari {1} menunggu persetujuan Anda.": "A sales return of Rp {0} from {1} is waiting for your approval.",
   "Retur Pembelian {0} senilai Rp {1} dari {2} menunggu persetujuan Anda.": "Purchase return {0} of Rp {1} from {2} is waiting for your approval.",
+  "Ubah Data Produksi {0} ({1} kg input baru) dari {2} menunggu persetujuan Anda.": "The edit of production record {0} ({1} kg new input) from {2} is waiting for your approval.",
+  "Edit Data Produksi {0} ({1} kg input baru) dari {2} menunggu persetujuan Anda.": "The edit of production record {0} ({1} kg new input) from {2} is waiting for your approval.",
+  "Revisi Harga Invoice Pembelian {0} (selisih Rp {1}) dari {2} menunggu persetujuan Anda.": "The price revision of purchase invoice {0} (difference Rp {1}) from {2} is waiting for your approval.",
+  "Revisi Harga Invoice Pembelian {0} (selisih Rp {1}, menjadi kredit Supplier Rp {2}) dari {3} menunggu persetujuan Anda.": "The price revision of purchase invoice {0} (difference Rp {1}, becomes supplier credit Rp {2}) from {3} is waiting for your approval.",
+  "Tutup Sisa Invoice Penjualan {0} (tutup sisa Rp {1}) dari {2} menunggu persetujuan Anda.": "Closing the balance of sales invoice {0} (Rp {1}) from {2} is waiting for your approval.",
   "Data Produksi ({0} kg input) dari {1} menunggu persetujuan Anda.": "A production record ({0} kg input) from {1} is waiting for your approval.",
   "Ubah Data Produksi {0} ({1}) dari {2} menunggu persetujuan Anda.": "The edit of production record {0} ({1}) from {2} is waiting for your approval.",
   "Revisi Harga Invoice Pembelian {0} ({1}) dari {2} menunggu persetujuan Anda.": "The price revision of purchase invoice {0} ({1}) from {2} is waiting for your approval.",
@@ -54,6 +60,8 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
   "… dan {0} baris lain": "… and {0} more lines",
   "… dan {0} isian lain": "… and {0} more fields",
   "Ditulis agen, baca di layar Persetujuan: {0}": "Written by the agent, read it on the Approvals screen: {0}",
+  "argumen lain": "unknown arguments",
+  "{0}, argumen lain": "{0}, unknown arguments",
   "Subtotal: {0}": "Subtotal: {0}",
   "masuk": "in",
   "keluar": "out",
@@ -207,4 +215,62 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
 
   // AIRA monitoring
   "Ringkasan AIRA {0}": "AIRA summary {0}",
+};
+
+/** The kind in front of a document a request refers to (`jenis` in mcp/request*.ts), as `aiTool.reference` on the Approvals screen. */
+export const REFERENCE_NAMES: MessageDictionary = {
+  "Invoice": "Invoice",
+  "PO": "PO",
+  "Sales Order": "Sales Order",
+  "Surat Jalan": "Delivery Order",
+  "Pembayaran yang dikembalikan": "Payment refunded",
+  "Pengajuan Pembayaran": "Payment Request",
+  "Invoice yang mungkin sama": "Invoice that may be the same",
+  "Draf opname": "Stock count draft",
+  "Draft opname": "Stock count draft",
+  "STT": "Goods receipt",
+  "Penawaran": "Quotation",
+  "Proforma Invoice": "Proforma Invoice",
+  "Uang muka": "Deposit",
+  "Jurnal": "Journal",
+  "Aset tetap": "Fixed asset",
+  "Surat Jalan Sementara": "Temporary delivery note",
+  "Uang jaminan": "Project guarantee",
+  "Jaminan tanpa jurnal": "Guarantee without a journal",
+  "Akun": "Account",
+  "Saldo rekening koran": "Bank statement balance",
+  "Saldo buku": "Book balance",
+  "Selisih": "Difference",
+  "Jatuh tempo": "Due date",
+  "Frekuensi": "Frequency",
+  "Jatuh tempo terakhir": "Last due date",
+  "Gerakan stok yang diganti": "Stock movement replaced",
+  "Mutasi stok yang diganti": "Stock movement replaced",
+  "Permintaan AIRA": "AIRA request",
+  "Pertanggungjawaban": "Settlement",
+  "Pengajuan": "Approval request",
+  "Invoice Pembelian": "Purchase Invoice",
+  "Data Produksi": "Production data",
+  "Retur Penjualan": "Sales return",
+  "Retur Pembelian": "Purchase return",
+  "Edit Data Produksi": "Production edit",
+  "Ubah Data Produksi": "Production edit",
+  "Revisi Harga Invoice Pembelian": "Purchase Invoice price revision",
+  "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off",
+};
+
+/** What a line `field: value` of a request can say besides a name, number or date. */
+export const FIELD_VALUES: MessageDictionary = {
+  "ya": "yes",
+  "tidak": "no",
+  "(dikosongkan)": "(cleared)",
+};
+
+/** How often a recurring transaction runs (mcp/requestFinance.ts). */
+export const FREQUENCY_NAMES: MessageDictionary = {
+  "harian": "daily",
+  "mingguan": "weekly",
+  "bulanan": "monthly",
+  "triwulanan": "quarterly",
+  "tahunan": "yearly",
 };

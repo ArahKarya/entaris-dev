@@ -9,6 +9,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findMany: m.fi
 
 import { POSTING_TOOLS } from '../../mcp/postedFacts';
 import { WARNINGS } from '../../mcp/requestSummary';
+import { FREQUENCY_NAMES } from '../../i18n/messages/notifications';
 import { summaryInEnglish } from '../airaSummaryEnglish';
 import { GATED_LABELS } from '../approvalGate';
 import { DECISION_TEXT } from '../airaDailySummary';
@@ -44,6 +45,31 @@ describe('notifications in the language of the reader', () => {
     expect(english('2 pertanyaan Customer, 1 Penawaran tanpa jawaban.\n- Penawaran QT-1: CV A (lewat 3 hari)\nBuka menu Tindak Lanjut di Entaris.'))
       .toBe('2 customer inquiries, 1 quotations without an answer.\n- Quotation QT-1: CV A (3 days late)\nOpen the Follow-ups menu in Entaris.');
     expect(english('PR-1 (Rp 5.000) disetujui dan siap dibayar. Catatan: cepat')).toBe('PR-1 (Rp 5,000) is approved and ready to be paid. Note: cepat');
+  });
+
+  it('of an edit that waits say in English what the edit does, also those stored under the old name', () => {
+    for (const name of ['Ubah', 'Edit']) {
+      expect(english(`${name} Data Produksi PRD-1 (6.000 kg input baru) dari Rina menunggu persetujuan Anda.`))
+        .toBe('The edit of production record PRD-1 (6,000 kg new input) from Rina is waiting for your approval.');
+    }
+    expect(english('Ubah Data Produksi PRD-1 (1.250,5 kg input baru) dari staf (diajukan lewat AIRA) menunggu persetujuan Anda.'))
+      .toBe('The edit of production record PRD-1 (1,250.5 kg new input) from staff (submitted through AIRA) is waiting for your approval.');
+    expect(english('Data Produksi (6.000 kg input) dari Rina menunggu persetujuan Anda.')).toContain('(6,000 kg input) from Rina');
+    expect(english('Revisi Harga Invoice Pembelian PI-1 (selisih Rp -1.000) dari Rina menunggu persetujuan Anda.'))
+      .toBe('The price revision of purchase invoice PI-1 (difference Rp -1,000) from Rina is waiting for your approval.');
+    expect(english('Revisi Harga Invoice Pembelian PI-1 (selisih Rp -1.000, menjadi kredit Supplier Rp 500) dari Rina menunggu persetujuan Anda.'))
+      .toBe('The price revision of purchase invoice PI-1 (difference Rp -1,000, becomes supplier credit Rp 500) from Rina is waiting for your approval.');
+    expect(english('Tutup Sisa Invoice Penjualan SI-1 (tutup sisa Rp 2.000) dari Rina menunggu persetujuan Anda.'))
+      .toBe('Closing the balance of sales invoice SI-1 (Rp 2,000) from Rina is waiting for your approval.');
+  });
+
+  it('about an AIRA request name its documents, fields and unknown arguments in English; what a person wrote stays', () => {
+    expect(english('Ditulis agen, baca di layar Persetujuan: notes, argumen lain')).toBe('Written by the agent, read it on the Approvals screen: notes, unknown arguments');
+    expect(english('Ditulis agen, baca di layar Persetujuan: argumen lain')).toBe('Written by the agent, read it on the Approvals screen: unknown arguments');
+    expect(english('Pengajuan Pembayaran: PB-1, Rp 5.000\nUang muka: UM-1\nDraft opname: OPN-1, versi 2, 5 baris\nJatuh tempo terakhir: 2026-12-05'))
+      .toBe('Payment Request: PB-1, Rp 5,000\nDeposit: UM-1\nStock count draft: OPN-1, version 2, 5 lines\nLast due date: 5 Dec 2026');
+    expect(Object.keys(FREQUENCY_NAMES).map((name) => english(`Frekuensi: ${name}`))).toEqual(['daily', 'weekly', 'monthly', 'quarterly', 'yearly'].map((name) => `Frequency: ${name}`));
+    expect(english('isWapu: ya\npartial: tidak\nphone: (dikosongkan)\nAlasan: ya')).toBe('isWapu: yes\npartial: no\nphone: (cleared)\nReason: ya');
   });
 
   it('write amounts as an English reader does', () => {

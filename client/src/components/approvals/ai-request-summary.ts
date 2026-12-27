@@ -57,6 +57,12 @@ export const referenceLabel = (kind: string): string => labelOr('reference', kin
 export const fieldLabel = (name: string): string => labelOr('field', name, name);
 export const fieldValue = (value: string): string => labelOr('value', value, /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value);
 
+/** Arguments past the ones shown are only counted (server: requestSummary.ts unknownArgs); any other text is the agent's own. */
+export function agentText({ kolom, isi }: { kolom: string; isi: string }): string {
+  const count = kolom === 'argumen lain' && /^(\d+) lagi$/.exec(isi)?.[1];
+  return count ? i18n.t('approvals:aiTool.moreArguments', { count: Number(count) }) : isi;
+}
+
 /** Rupiah with its cents, when it has any: an approver never reads a rounded value. */
 export const exactRupiah = (value: string): string => formatRupiah(value, { decimals: Number.isInteger(Number(value)) ? 0 : 2 });
 
