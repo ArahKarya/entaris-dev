@@ -1,8 +1,7 @@
 /**
  * What tells one request from another before it is opened: the party, for a request whose payload does not
  * name one (partyId is resolved by approvalContextLookups.ts), and the date of the document it is about.
- * That is a request about an existing document, or a purchase return, which names only the invoice or STT
- * it comes from.
+ * That is a request about an existing document, or a return, which names only the invoice (or STT) it comes from.
  */
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
@@ -19,6 +18,7 @@ const ofSupplier = (d: { date: Date; supplier: { name: string } | null } | null)
 const ofCustomer = (d: { date: Date; customer: { name: string } | null } | null): DocumentFacts | null => d && { party: d.customer?.name ?? null, date: d.date };
 
 const invoice: FactsReader = async (db, id) => ofSupplier(await db.purchaseInvoice.findUnique({ where: { id }, select: SUPPLIER }));
+const salesInvoice: FactsReader = async (db, id) => ofCustomer(await db.salesInvoice.findUnique({ where: { id }, select: CUSTOMER }));
 const receipt: FactsReader = async (db, id) => ofSupplier(await db.goodsReceipt.findUnique({ where: { id }, select: SUPPLIER }));
 const productionRun: FactsReader = async (db, id) => {
   const run = await db.productionRun.findUnique({ where: { id }, select: { date: true } });
@@ -33,7 +33,7 @@ const DOCUMENT_FACTS: Readonly<Record<string, FactsReader>> = {
   ProductionRun: productionRun,
   ProductionRunEdit: productionRun,
   SalesReturn: async (db, id) => ofCustomer(await db.salesReturn.findUnique({ where: { id }, select: CUSTOMER })),
-  SalesInvoiceCloseRemainder: async (db, id) => ofCustomer(await db.salesInvoice.findUnique({ where: { id }, select: CUSTOMER })),
+  SalesInvoiceCloseRemainder: salesInvoice,
   DeliveryOrder: async (db, id) => ofCustomer(await db.deliveryOrder.findUnique({ where: { id }, select: CUSTOMER })),
   // It has no document date, only days it is to be paid or travelled on.
   PaymentRequest: async (db, id) => {
@@ -42,11 +42,11 @@ const DOCUMENT_FACTS: Readonly<Record<string, FactsReader>> = {
   },
 };
 
-async function returnSourceParty(db: Db, payload: unknown): Promise<string | null> {
-  const { purchaseInvoiceId, goodsReceiptId } = (payload ?? {}) as { purchaseInvoiceId?: unknown; goodsReceiptId?: unknown };
-  if (typeof purchaseInvoiceId === 'string' && purchaseInvoiceId) return (await invoice(db, purchaseInvoiceId))?.party ?? null;
-  return typeof goodsReceiptId === 'string' && goodsReceiptId ? (await receipt(db, goodsReceiptId))?.party ?? null : null;
-}
+/** Per type, the payload fields that name the document it comes from; the first one filled in counts. */
+const SOURCE_FACTS: Readonly<Record<string, readonly (readonly [field: string, read: FactsReader])[]>> = {
+  PurchaseReturn: [['purchaseInvoiceId', invoice], ['goodsReceiptId', receipt]],
+  SalesReturn: [['salesInvoiceId', salesInvoice]],
+};
 
 type PartyRow = Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>;
 
@@ -58,8 +58,15 @@ async function documentFacts(db: Db, request: PartyRow, reader: DocumentReader):
   return DOCUMENT_FACTS[documentType](db, documentId);
 }
 
-const partyWithoutDocument = async (db: Db, request: PartyRow): Promise<string | null> =>
-  !request.documentId && request.documentType === 'PurchaseReturn' ? returnSourceParty(db, request.payload) : null;
+async function partyWithoutDocument(db: Db, { documentType, documentId, payload }: PartyRow): Promise<string | null> {
+  if (documentId || !Object.hasOwn(SOURCE_FACTS, documentType)) return null;
+  const named = (payload ?? {}) as Record<string, unknown>;
+  for (const [field, read] of SOURCE_FACTS[documentType]) {
+    const id = named[field];
+    if (typeof id === 'string' && id) return (await read(db, id))?.party ?? null;
+  }
+  return null;
+}
 
 /** Party and document date (YYYY-MM-DD) of each row of the list, so that requests of the same type can be told apart before one is opened. */
 export async function withPartyAndDate<T extends PartyRow>(db: Db, rows: readonly T[], reader: DocumentReader): Promise<(T & { partyName?: string; documentDate?: string })[]> {
