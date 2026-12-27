@@ -8,6 +8,77 @@ export interface ChangelogTranslation {
 }
 
 export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
+  '5.0.0': {
+    title: 'Books, Stock, and Reports That Match the Journals',
+    changes: [
+      'Year close: there is a period lock and a checklist. Drafts and ledger differences must be resolved first, and reopening a fiscal year needs a reason',
+      'New Follow-ups menu: reorder radar, contacts, Customer activities, and reminders',
+      'New Purchase returns menu. One goods receipt can now be billed in part, per line',
+      'A goods receipt above what is left on the PO needs a special right and a reason, and an Invoice price above the PO price needs a reason or an approval',
+      'An Invoice from a Delivery Order must bill the whole Delivery Order. A small remainder can be closed as a receivable adjustment',
+      'A payment is allocated in full to Invoices; the excess becomes a deposit when you choose so. A refund must name its source and can be cancelled',
+      'Stock value is recorded together with its journal. A document whose goods were already used can still be cancelled, and the difference is journaled',
+      'Stock count has drafts, so staff can count first and post later',
+      'Editing a production run from the row menu in the list no longer drops its conversion costs, machines, processes, and downtime',
+      'A fixed asset is recorded together with its acquisition journal, and its disposal posts the gain or loss journal',
+      'Payment Requests: the expense date is required, Supplier bill numbers are checked for duplicates, and there is a PDF',
+      'Balance Sheet, Profit & Loss, Trial Balance, Cash Flow, and the aging reports are calculated from the journals. Figures of past periods can differ from earlier printouts',
+      'Requesters cannot approve their own requests. They can withdraw them',
+      'AIRA: tokens can be limited by person and end date, there is a Monitoring page, and requests expire after 7 days',
+      'Data import, reset, and backups (listing, creating, downloading, uploading, restoring) are for super-admins only',
+      'Numbers follow the interface language, forms ask before changes are discarded, and the phone layout was reworked',
+      'The Status column stays in view in lists on laptop screens, and line fields in quotations, proformas, and inquiries are readable on a phone',
+      'New payment journals read "Penerimaan dari Customer" (receipt from Customer) or "Pembayaran ke Supplier" (payment to Supplier)',
+    ],
+  },
+  '4.2.5': {
+    title: 'Cancelling an Invoice Also Cancels Its Correction Journals',
+    changes: [
+      'Cancelling a sales or purchase invoice now also cancels every correction journal belonging to it (e.g. -CORR, -WAPU, -RATE-FIX), so receivables/payables, revenue and taxes of a cancelled invoice no longer remain in the ledger',
+    ],
+  },
+  '4.2.4': {
+    title: 'Cancelling an Invoice Closes Deferred COGS',
+    changes: [
+      'Cancelling a sales invoice now also closes its deferred COGS queue, so later production or purchases no longer post Auto-settle COGS journals for a sale that was cancelled',
+      'Auto-settle COGS journals belonging to the cancelled invoice are cancelled too, so Inventory and COGS balances stay correct',
+    ],
+  },
+  '4.2.3': {
+    title: 'AIRA Keeps Answering in the Background',
+    changes: [
+      'AIRA answers no longer stop when you switch modules or tabs, refresh, or lose the connection; the turn keeps running on the server until it finishes',
+      'Reopening a conversation while AIRA is still answering shows "AIRA is answering…" and updates the answer automatically',
+      'The Stop button / Esc stops the answer on the server; text already written is kept',
+    ],
+  },
+  '4.2.2': {
+    title: 'Goods Receipts for New Items',
+    changes: [
+      'New items with no stock received yet can now be received through a goods receipt: their row shows a required Estimated price / unit field',
+      'A goods receipt created from a PO prefills the Estimated price from the PO price; existing items are unchanged (they keep using the average cost)',
+      'The Estimated price is provisional and is corrected to the actual price automatically when the purchase invoice is created from the goods receipt',
+    ],
+  },
+  '4.2.1': {
+    title: 'AIRA Request Fixes',
+    changes: [
+      'AIRA requests that put a name or document number in an ID field (e.g. a customer name or invoice number) are now rejected before reaching the Approvals queue, with a hint on how to look up the correct ID',
+      'IDs that do not exist in the database (customer/supplier, account, invoice, payment) are also rejected earlier',
+      'Requests that fail to execute show the cause and the corrective step on the Approval detail card',
+    ],
+  },
+  '4.2.0': {
+    title: 'Proforma Invoice, PDFs and Attachments for AIRA',
+    changes: [
+      'Proforma Invoice (Sales menu): an advance bill to the customer, created from a Quotation or Sales Order and convertible to a draft Sales Invoice; no stock, GL or receivable effect, and down payments are recorded through a linked Customer Deposit',
+      'AIRA can now fetch official PDFs of 11 document types and 6 reports (Profit & Loss, Balance Sheet, Trial Balance, Cash Flow, Receivables/Payables Aging, Daily Report) through the doc_pdf_get tool, using the same templates as the PDF button; download links last 5 minutes and work once',
+      'AIRA can download and upload transaction attachments for 16 document types (att_download_link, att_upload); permissions are re-checked when the file is downloaded',
+      'PDF fixes: the Terms and Customer Ref rows on the Invoice now print, and the Code column on the Production PDF no longer runs into Name',
+      'The term "Rendemen" was replaced by "Yield" in the interface, reports and AIRA guidance',
+      'The licence is now GNU AGPL-3.0-only',
+    ],
+  },
   '4.1.3': {
     title: 'Payment Request Attachments via AIRA',
     changes: [
