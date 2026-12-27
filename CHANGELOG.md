@@ -2,6 +2,228 @@
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-27
+
+Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supaya cocok dengan jurnal; ada Retur Pembelian, Tindak Lanjut (CRM), dan register aset tetap yang berjurnal. Baca Catatan upgrade sebelum memasang.
+
+### Tindak Lanjut (CRM)
+**Ditambah**: menu Tindak Lanjut berisi radar pesan ulang, kontak, aktivitas Customer, dan pengingat. Hak aksesnya modul `crm`.
+
+### Akuntansi dan tutup buku
+**Ditambah**:
+- Kunci periode: tanggal kunci harus sebelum hari ini. Dokumen bertanggal di periode terkunci tidak bisa diposting, diubah, atau dibatalkan pada tanggal itu. Memundurkan kunci butuh alasan. Haknya bawaan hanya untuk Admin.
+- Daftar periksa tutup buku: draft Jurnal, Invoice, dan pembayaran, penyusutan yang belum diposting, akun sistem yang belum dipetakan, dan selisih dengan buku besar menahan tutup buku. Tahun ditutup berurutan.
+**Diubah**:
+- Membuka kembali tahun buku butuh alasan. Jurnal penutupnya dibatalkan dan tetap tersimpan sebagai riwayat.
+- Pembatalan menyimpan siapa, kapan, dan alasannya.
+- Jurnal manual harus seimbang tepat. Jurnal langsung ke akun kontrol seperti Piutang, Hutang, dan Persediaan butuh hak "Jurnal ke akun kontrol". Jurnal milik dokumen dibatalkan dari modul dokumennya.
+- Impor jurnal: bila satu baris salah, tidak ada yang disimpan. Baris bisa memakai kode Customer atau Supplier.
+- Saldo awal dicatat per tanggal saldo awal, bukan per hari pengisian.
+- Pemeriksaan Sistem memeriksa lebih banyak hal dan hanya melaporkan. Tombol perbaikan massal dihapus.
+- Transaksi Berulang bertanggal jatuh tempo, menyusul bulan yang terlewat, dan bisa punya tanggal akhir.
+**Diperbaiki**: transaksi antara pukul 00.00 dan 06.59 WIB tidak lagi tercatat di tanggal sebelumnya. Nomor dokumen tetap urut sesudah 9999.
+
+### Aset tetap
+**Ditambah**:
+- Aset baru dicatat bersama sumber perolehannya: jurnal baru, jurnal pembelian yang sudah ada, atau saldo awal. Aset juga bisa dibeli lewat Invoice Pembelian.
+- Melepas aset memposting penyusutan sampai bulan pelepasan dan jurnal laba/ruginya, dengan pratinjau. Pelepasan yang salah bisa dibatalkan.
+- Tanah bisa didaftarkan tanpa penyusutan. Impor CSV menerima akumulasi awal dan sisa umur.
+**Diubah**: penyusutan diposting urut bulan. Nomor baru: `DEP-YYYYMM-NNNN` dan `FA-YYYYMM-NNNN`.
+**Diperbaiki**: jadwal penyusutan aset yang diperoleh tanggal 29, 30, atau 31 tidak lagi melompati atau menggandakan bulan. Nilai sisa tidak bisa melebihi harga perolehan.
+
+### Pengajuan Pembayaran dan kasbon
+**Ditambah**:
+- PDF Pengajuan Pembayaran dan Pertanggungjawaban. Tab Saldo Uang Muka: siapa memegang uang muka berapa pada tanggal tertentu.
+- Pengajuan bisa membayar Invoice Pembelian yang sudah ada.
+**Diubah**:
+- Tanggal belanja wajib diisi. Pertanggungjawaban dibebankan di bulan belanjanya.
+- Pembayaran ke Supplier butuh nomor tagihan, dan nomor yang sama untuk Supplier yang sama ditolak.
+- Kasbon di Buku Kas wajib memilih karyawan.
+- Bila akun Hutang Reimburse Karyawan dipetakan, reimbursement dibukukan sebagai hutang saat disetujui.
+
+### Pembelian
+**Ditambah**:
+- Retur Pembelian, dengan menu dan nomor `RB-` sendiri.
+- Satu STT bisa ditagih sebagian, per baris.
+- Biaya angkut dan biaya lain bisa dibebankan ke STT dari Supplier mana pun.
+- Revisi harga Invoice Pembelian punya pratinjau dan riwayat.
+**Diubah**:
+- Qty STT tidak boleh melebihi sisa PO, kecuali pemegang hak "Lewati antrian persetujuan" menerimanya dengan alasan. Satuannya harus sama dengan PO.
+- Baris tanpa barang persediaan wajib punya akun beban, biaya dibayar dimuka, atau aset tetap.
+- Harga Invoice yang lebih tinggi dari PO di atas batas toleransi butuh alasan atau persetujuan.
+- Barang dari PO masuk stok dengan harga bersih PO, juga untuk barang yang sudah punya harga rata-rata. Selisih harga atas barang yang sudah terpakai masuk ke akun Selisih Harga Pembelian.
+
+### Penjualan
+**Ditambah**:
+- Sisa kecil tagihan bisa ditutup dengan Penyesuaian Piutang. Batas bawaannya Rp 10.000 dan bisa diubah di Pengaturan.
+- Retur Penjualan punya pratinjau, halaman detail, dan PDF Nota Kredit. Pembayaran bisa diterima langsung dari Invoice.
+**Diubah**:
+- Invoice dari Surat Jalan harus memuat seluruh isi Surat Jalan. Untuk menagih sebagian, ubah Surat Jalannya dulu.
+- PPN, diskon, dan biaya terbawa dari Penawaran sampai Invoice. Total dokumen tidak boleh negatif.
+- Satuan di Sales Order dan Surat Jalan mengikuti satuan stok barang.
+**Diperbaiki**: retur dihitung dari nilai bersih sesudah diskon. Mengubah data Customer tidak lagi mengosongkan tanda WAPU.
+
+### Kas, bank, dan uang muka
+**Diubah**:
+- Pembayaran harus dibagi habis ke Invoice. Kelebihannya hanya menjadi Uang Muka bila Anda memilihnya.
+- Refund uang muka harus menyebut sumbernya, tercatat sebagai pembayaran, dan bisa dibatalkan. Refund tunai butuh hak tersendiri.
+- Akun pembayaran harus dipetakan sebagai Kas & Bank.
+- Jurnal pembayaran yang baru berbunyi "Penerimaan dari Customer" atau "Pembayaran ke Supplier".
+- Rekonsiliasi Bank dihitung per tanggal rekening koran dan hanya bisa diselesaikan bila selisihnya 0.
+
+### Persediaan
+**Ditambah**:
+- Draft Opname: petugas menghitung dulu, posting menyusul. Staf Produksi bisa mengisinya.
+- Kartu stok bernilai.
+**Diubah**:
+- Nilai stok kini berasal dari buku nilai yang dicatat bersama jurnalnya, per mutasi.
+- Mutasi manual dihargai sistem dan wajib punya akun lawan.
+- Stok minus dinilai ulang otomatis saat barang masuk.
+- Dokumen yang barangnya sudah terpakai tetap bisa dibatalkan; selisih nilainya dijurnal.
+- Satuan barang yang sudah punya mutasi tidak bisa diubah. Barang dan gudang yang masih berisi stok tidak bisa dinonaktifkan.
+
+### Produksi
+**Ditambah**: akun Varians Produksi untuk selisih HPP.
+**Diubah**:
+- Biaya dibagi menurut berat dalam kg. Nilai hasil tidak boleh melebihi biaya produksinya.
+- Tarif biaya konversi mengikuti master standar biaya. Biaya di luar standar dan HPP yang diisi sendiri butuh hak khusus.
+- Produksi bisa diubah atau dibatalkan walau hasilnya sudah terjual; HPP-nya dikoreksi dengan jurnal.
+**Diperbaiki**: mengubah produksi dari menu baris di daftar tidak lagi menghilangkan biaya konversi, mesin, proses, dan downtime.
+
+### Laporan
+**Diubah**:
+- Neraca memisahkan aset dan kewajiban lancar dan tidak lancar. Laba Rugi menampilkan Laba Kotor, Laba Usaha, dan Laba Sebelum Pajak.
+- Neraca Saldo menampilkan saldo awal, mutasi, dan saldo akhir. Buku Besar dimulai dari saldo awal.
+- Arus Kas dihitung dari jurnal dan cocok dengan saldo kas di Neraca.
+- Umur Piutang dan Umur Hutang dihitung per tanggal dan cocok dengan Buku Besar.
+- Dasbor, Laporan Harian, dan HPP per Produk memakai angka yang sudah diposting.
+- Laporan Pajak membandingkan PPN dengan akun PPN di buku besar.
+
+### Aset dan pemeliharaan
+**Diubah**:
+- Tagihan hanya menerima akun beban, biaya dibayar dimuka, dan kas atau bank yang dipetakan.
+- Pajak kendaraan yang tampak dobel dan jumlah tagihan yang berbeda dari catatan harus dipastikan dulu.
+- Kalibrasi bisa diubah dan dihapus. Tanggal kalibrasi di masa depan ditolak.
+
+### Persetujuan
+**Ditambah**: pengaju bisa menarik pengajuannya. Minta Revisi berlaku untuk semua jenis. Pengajuan perubahan menampilkan nilai lama dan baru. Tab Perlu Cek menampung permintaan AIRA yang hasilnya belum pasti.
+**Diubah**: pengajuan tidak bisa disetujui oleh pengajunya sendiri; super-admin bisa dengan menulis alasan. Aturan persetujuan bawaan hanya bisa diubah Admin.
+
+### AIRA
+**Ditambah**:
+- Token bisa dibatasi per orang, masa berlaku, level, dan kelompok tool. Token lama tetap bekerja.
+- Halaman Pemantauan AIRA, uji sambungan, dan riwayat panggilan dengan nomor dokumen.
+- Ringkasan harian ke super-admin pukul 17.00 WIB.
+- Prosedur kerja langkah demi langkah, juga tool untuk Retur Pembelian dan Draft Opname.
+**Diubah**:
+- Panggilan yang diulang dengan kunci pengulangan yang sama tidak membuat dokumen kedua.
+- Permintaan yang tidak diputus dalam 7 hari kedaluwarsa.
+- Super-admin bisa menyalakan pengaman tambahan, misalnya menahan tutup buku dan kunci periode supaya hanya lewat layar. Pengaman ini mati sampai dinyalakan.
+
+### Keamanan dan data
+**Ditambah**: tab Perbaikan Data di Jejak Audit. Restore membuat cadangan pengaman lebih dulu dan berlaku seluruhnya atau tidak sama sekali.
+**Diubah**: melihat daftar, membuat, mengunduh, mengunggah, dan memulihkan cadangan hanya untuk super-admin, begitu juga reset dan impor data. Jejak Audit tidak bisa diubah atau dihapus. Klik ganda pada tombol simpan tidak membuat dokumen kedua.
+
+### Tampilan
+**Diubah**:
+- Angka ditulis menurut bahasa antarmuka, misalnya 1.500,5 dalam Bahasa Indonesia.
+- Istilah diseragamkan: Customer, Supplier, Hutang, Surat Jalan, STT, Persetujuan. Menu umur saldo bernama Umur Piutang dan Umur Hutang.
+- Formulir bertanya sebelum perubahan dibuang dan menyebut baris yang belum lengkap. Data yang gagal dimuat menampilkan tombol Coba lagi. Daftar dan formulir disusun ulang untuk layar HP.
+- Kolom Status di daftar tetap terlihat di layar laptop. Isian baris di Penawaran, Proforma, dan Inquiry terbaca di HP.
+
+### Catatan upgrade
+**Sebelum memasang**
+- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 87 migrasi baru: 58 lewat Prisma dan 29 SQL lepas.
+- Beberapa migrasi berhenti dengan pesan bila data lama tidak cocok: stok berbeda dari jumlah mutasinya, alokasi tanpa pembayaran, jurnal yang dicocokkan di lebih dari satu baris rekening koran, atau jurnal berulang yang dobel. Dokumen penjualan bertotal negatif dan aset dengan nilai sisa di atas harga perolehan tidak menghentikan migrasi, tetapi tidak bisa diubah sesudahnya. Bereskan juga sebelum memasang. Jalankan skrip audit `server/dist/scripts/repair/` di salinan data dan bereskan temuannya bersama akuntan. `MIGRATION.md` menjelaskan migrasi jejak audit, alokasi pembayaran, revisi dokumen, buku besar, dan total dokumen penjualan; untuk yang lain, ikuti pesan galat migrasinya.
+- Pengguna database aplikasi harus pemilik tabelnya, karena ada trigger baru.
+- Selesaikan draft dan permintaan persetujuan yang masih terbuka. Permintaan revisi harga Invoice Pembelian harus diajukan ulang.
+- Pasang sesudah tutup buku 2026 selesai, jangan di tengahnya. Migrasi stok butuh tahun buku yang masih terbuka, jadi buat tahun buku 2027 sebelum memasang.
+
+**Urutan memasang**
+1. Build versi baru. 2. Hentikan aplikasi. 3. `npx prisma migrate deploy`. 4. `node prisma/apply-loose-sql.mjs`. 5. Jalankan aplikasi. 6. Buka Pemeriksaan Sistem.
+- Build mencakup `npm run build:pdf` di `client`, lalu `client/pdf-dist` disalin ke `server/pdf-dist`. Tanpa itu server tidak bisa membuat PDF Nota Kredit. `deploy.sh` dan `Dockerfile` sudah melakukannya.
+- Sesudah memasang, muat ulang semua tab Entaris yang masih terbuka.
+- Aplikasi lama tidak boleh berjalan selama migrasi. `deploy.sh` sudah memakai urutan ini. Di Docker keduanya berjalan otomatis saat container naik; periksa log, karena SQL lepas yang gagal hanya memberi peringatan.
+- Tidak ada variabel env baru yang wajib. `RECEIPT_OVER_TOLERANCE_PCT` (bawaan 0) mengatur toleransi kelebihan STT.
+- Skrip `e11-*` hanya melaporkan secara bawaan; dengan `--apply` ia mengubah data lama. Jalankan `--apply` hanya dengan persetujuan akuntan dan pemilik.
+
+**Yang harus diatur atau diperiksa Admin**
+- Pengaturan > Akun Sistem: semua akun kas dan bank, Beban Pokok Penjualan, Selisih Harga Pembelian, Varians Produksi, Pembulatan, akun aset dan penyusutannya, Laba/Rugi Pelepasan Aset, Biaya Dibayar Dimuka, dan bila dipakai Hutang Reimburse Karyawan.
+- Tahun buku 2027 harus sudah ada sebelum transaksi pertama Januari 2027.
+- Tanda WAPU setiap Customer: versi lama bisa mengosongkannya saat data Customer diubah.
+- Hak peran buatan sendiri: `doc.cancel`, `deposit.refund`, `period.lock`, `journal.control`, `approval.manage_rules`, `production.cost_adhoc`, `production.hpp_override`, dan modul `crm`, `purchase_return`, `stock_opname_draft`. Peran Accountant bawaan mendapat `doc.cancel` dan `deposit.refund` satu kali.
+- Aturan persetujuan yang menunjuk peran tanpa hak memutuskan.
+- Aset tetap lama harus dipastikan terhadap buku besar sebelum bisa dilepas.
+- Hasil pertama Transaksi Berulang pukul 02.00, karena jatuh tempo yang terlewat bisa ikut diposting. Bila yang terlewat banyak, Keuangan meninjaunya lewat tombol Susulkan.
+
+**Kebiasaan yang berubah**
+- Membatalkan dokumen butuh hak batal dokumen. Staf yang mengimpor data harus super-admin.
+- Yang kini ditolak: STT melebihi PO tanpa hak dan alasan, satuan yang berbeda dari satuan stok, jatuh tempo sebelum tanggal Invoice, sisa pembayaran tanpa tujuan, refund tanpa sumber, dan rekonsiliasi yang masih berselisih.
+- Angka laporan periode lama bisa berbeda dari cetakan versi sebelumnya, karena cara hitungnya berubah.
+
+**Batasan yang diketahui**
+- Laporan Pajak hanya menghitung Invoice: retur belum dikurangkan dan PPh belum dihitung.
+- Tagihan di modul Aset & Pemeliharaan belum bisa dibayar sebagian.
+- Biaya produksi yang hilang karena perubahan dari menu baris di versi lama tidak pulih sendiri. Periksa produksi yang pernah diubah.
+- Refund uang muka lama yang tidak punya sumber tidak bisa dibatalkan otomatis.
+
+## [4.2.5] - 2026-10-26
+
+Perbaikan: membatalkan invoice kini ikut membatalkan jurnal koreksinya.
+
+### Diperbaiki
+- Pembatalan Sales/Purchase Invoice hanya mencari `JV-<no>` dan `JV-COGS-<no>` dengan nomor persis, sehingga jurnal koreksi yang menempel ke invoice yang sama (`JV-<no>-CORR`, `-CORR-PPN`, `-CORR-QTY-n`, `-WAPU`, `-RATE-FIX`, `-SPLIT-ANGK`, …) tetap aktif dan terus memengaruhi piutang/hutang, pendapatan, PPh, dan PPN invoice yang sudah batal. Kini `cancelDocumentJournals` (utils/journalCancel) membatalkan jurnal utama beserta turunannya `<no>-…` (batas tanda strip, sehingga `SI-…-0038` tidak mengenai `SI-…-00380`), menandai buku besarnya batal, dan membalik saldo per baris; jurnal yang sudah batal dilewati.
+
+## [4.2.4] - 2026-10-26
+
+Perbaikan: membatalkan Invoice Penjualan kini juga menutup antrean HPP tertundanya.
+
+### Diperbaiki
+- Pembatalan Sales Invoice membatalkan jurnal `JV-COGS-SI` tetapi antrean HPP tertunda (`cogs_backfill_queue`) tetap terbuka, sehingga tiap stok masuk berikutnya (Produksi, Invoice Pembelian, mutasi manual) terus memposting jurnal "Auto-settle COGS" untuk penjualan yang sudah batal dan saldo GL Persediaan bisa minus. Kini `cancelSalesInvoiceInTx` menutup antrean (status `Cancelled`), menghapus settlement-nya, dan membatalkan jurnal auto-settle miliknya (jurnal gabungan yang juga memuat invoice lain yang masih aktif dibiarkan).
+- Penyelesaian HPP tertunda tidak lagi memproses antrean milik invoice yang sudah batal (melindungi data lama), dan pembalikan dokumen pemicu tidak membuka ulang antrean yang sudah ditutup.
+
+## [4.2.3] - 2026-10-26
+
+Perbaikan: jawaban AIRA tidak lagi berhenti saat pengguna pindah modul atau tab.
+
+### Diperbaiki
+- Panel chat AIRA: giliran dibatalkan dua kali saat pengguna meninggalkan halaman (klien membatalkan SSE saat unmount, server membatalkan engine saat koneksi putus) sehingga jawaban berhenti "dihentikan". Kini koneksi SSE putus TIDAK membatalkan giliran; giliran dicatat di `services/chat/turnRegistry.ts` dan berjalan sampai selesai (tetap dibatasi timeout engine dan lease).
+- Endpoint baru `POST /api/ai/chat/sessions/:id/stop` (`turn_id` opsional, hanya pemilik sesi) untuk tombol Stop / Esc. Bila giliran tidak hidup di proses ini (mis. setelah restart), lease yatim dilepas dan pesan ditandai dihentikan.
+- Klien: membuka sesi yang gilirannya masih berjalan mengikuti lewat polling 2 detik sampai selesai; aliran yang putus di tengah beralih ke polling, bukan galat.
+
+## [4.2.2] - 2026-10-26
+
+Perbaikan: item baru (belum pernah ada stok masuk) kini bisa diterima lewat STT.
+
+### Diperbaiki
+- Form STT tidak punya kolom harga dan selalu mengirim harga 0, sehingga harga sementara jatuh ke harga rata-rata item. Untuk item baru nilainya 0, dan pengaman WAC menolak STT ("Harga satuan untuk '...' belum ada (nilai 0)"). Baris dengan item tanpa harga rata-rata (bukan Barang Titipan) kini menampilkan kolom wajib **Harga perkiraan / satuan**; STT dari PO mengisinya dari harga PO.
+- Server: harga sementara = harga di baris STT, lalu harga rata-rata item, lalu `estimatedRate` baris PO tertaut. Pengaman WAC tetap ada bila semuanya 0; pesan galat menunjuk kolom baru.
+- Efek GL tidak berubah: STT tetap DR Persediaan / CR Hutang Belum Tagih @ harga sementara; Invoice Pembelian dari STT membalik akrual, memposting selisih ke Persediaan, dan menyesuaikan harga rata-rata ke harga aktual.
+
+## [4.2.1] - 2026-10-26
+
+Perbaikan: pengajuan AIRA dengan argumen ID yang pasti gagal tidak lagi masuk antrean Persetujuan.
+
+### Diperbaiki
+- Tool tulis AIRA/MCP kini menolak SEBELUM antrean bila argumen ber-ID (`partyId`, `accountId`, `invoiceId`, `allocations[].invoiceId`, dan sejenisnya) berisi nama atau nomor dokumen, bukan ID. Pesan penolakan menyebut tool baca untuk mencari ID (`party_search`, `coa_flat`, `si_list`, dan lainnya).
+- ID berbentuk benar tetapi tidak ada di database (pelanggan/pemasok, akun, invoice, pembayaran) juga ditolak sebelum antrean. Pra-cek ini gagal-terbuka bila database lambat.
+- Pengajuan AIRA yang gagal dieksekusi menyimpan penyebab beserta langkah perbaikan di kartu Detail Persetujuan.
+- `pay_record`: `partyId`, `accountId`, dan `invoiceId` bertipe `uuid` di katalog tool.
+
+## [4.2.0] - 2026-10-25
+
+Entaris kini punya Proforma Invoice, PDF dan lampiran yang bisa diambil agen AIRA, serta berlisensi AGPL-3.0.
+
+### AIRA/MCP: PDF dan lampiran untuk agen
+**Ditambah**:
+- `doc_pdf_get`: tautan unduh PDF resmi (templat sama dengan tombol PDF) untuk 11 jenis dokumen (Penawaran, Proforma, SO, PO, Surat Jalan, STT, Transfer Stok, Opname, Produksi, Invoice Penjualan/Pembelian) dan 6 laporan (Laba Rugi, Neraca, Neraca Saldo, Arus Kas, Umur Piutang/Utang, Laporan Harian). Dirender server dari bundel SSR templat klien (`npm run build:pdf`).
+- `att_download_link` dan `att_upload`: unduh dan unggah lampiran transaksi (16 jenis dokumen) lewat tautan bertanda tangan 5 menit sekali pakai (`/api/files/dl/:tiket`) dan JSON/base64; ACL dicek ulang saat unduh.
+- `payreq_attachment_add`: lampiran Pengajuan Pembayaran lewat MCP.
+**Diperbaiki**: baris Termin dan No. Ref Pelanggan di PDF Invoice tidak tercetak; kolom Kode di PDF Produksi menempel ke Nama pada kode panjang.
+
+### Proforma Invoice
+**Ditambah**: Proforma Invoice (`/proforma-invoices`), tagihan awal ke customer (mis. DP) sebelum invoice resmi. Dibuat dari Quotation atau Sales Order, tanpa efek stok/jurnal/piutang. DP dicatat lewat Uang Muka Customer yang ditautkan ke proforma; status Dibayar Sebagian/Lunas/Kedaluwarsa dihitung dari DP tertaut. Konversi ke Sales Invoice lewat jalur resmi (DP diterapkan manual). PDF, 9 tool AIRA `proforma_*`, modul RBAC `proforma_invoice`, prefiks nomor `PRO`.
+
 ### Istilah
 **Diubah**: istilah "Rendemen" di antarmuka, laporan, label pengajuan edit produksi, dan panduan AIRA diganti "Yield" agar netral untuk semua jenis industri pengolahan. Nama field (`yieldPct`) tidak berubah.
 
@@ -9,6 +231,9 @@
 **Diubah**:
 - Lisensi berganti dari **proprietary** menjadi **GNU AGPL-3.0-only**. `LICENSE` berisi teks resmi AGPL-3.0, badge dan bagian Lisensi README diperbarui, `package.json` server/client ditandai `"license": "AGPL-3.0-only"`. Merek Entaris/AIRA/Arah tetap milik PT Arah Karya Sinergi (`TRADEMARK.md`).
 **Ditambah**: `CONTRIBUTING.md` (DCO), `SECURITY.md`, `CODE_OF_CONDUCT.md`, `TRADEMARK.md`.
+
+### Catatan upgrade
+Tidak ada variabel env baru. Migrasi Proforma Invoice berjalan otomatis saat container naik (migrasi lepas idempoten). Image bertambah karena bundel templat PDF dan dependensi `@react-pdf/renderer`, `react`, `react-dom` di server; build di mesin ber-RAM kecil sebaiknya memakai `NODE_OPTIONS=--max-old-space-size=3000`.
 
 ## [4.1.3] - 2026-10-14
 

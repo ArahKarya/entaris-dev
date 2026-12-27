@@ -4,8 +4,8 @@
  */
 import { CHANGELOG_EN } from './changelog.en';
 
-export const APP_VERSION = '4.1.3';
-export const APP_BUILD_DATE = '2026-10-14';
+export const APP_VERSION = '5.0.0';
+export const APP_BUILD_DATE = '2026-12-27';
 export const APP_NAME = 'Entaris';
 
 export interface ChangelogEntry {
@@ -25,6 +25,91 @@ export function localizedChangelog(language: string): ChangelogEntry[] {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '5.0.0',
+    date: '2026-12-27',
+    title: 'Pembukuan, Stok, dan Laporan yang Cocok dengan Jurnal',
+    changes: [
+      'Tutup buku: ada kunci periode dan daftar periksa. Draft dan selisih buku besar harus dibereskan dulu, dan membuka kembali tahun buku butuh alasan',
+      'Menu baru Tindak Lanjut: radar pesan ulang, kontak, aktivitas Customer, dan pengingat',
+      'Menu baru Retur Pembelian. Satu STT kini bisa ditagih sebagian per baris',
+      'STT melebihi sisa PO butuh hak khusus dan alasan, dan harga Invoice di atas harga PO butuh alasan atau persetujuan',
+      'Invoice dari Surat Jalan harus memuat seluruh isi Surat Jalan. Sisa kecil tagihan bisa ditutup sebagai Penyesuaian Piutang',
+      'Pembayaran dibagi habis ke Invoice; kelebihannya menjadi Uang Muka bila dipilih. Refund harus menyebut sumbernya dan bisa dibatalkan',
+      'Nilai stok dicatat bersama jurnalnya. Dokumen yang barangnya sudah terpakai tetap bisa dibatalkan, dan selisihnya dijurnal',
+      'Stok Opname punya draft, sehingga petugas bisa menghitung dulu sebelum diposting',
+      'Mengubah produksi dari menu baris di daftar tidak lagi menghilangkan biaya konversi, mesin, proses, dan downtime',
+      'Aset tetap dicatat bersama jurnal perolehannya, dan pelepasannya memposting jurnal laba/rugi',
+      'Pengajuan Pembayaran: tanggal belanja wajib, nomor tagihan Supplier diperiksa agar tidak dobel, dan ada PDF',
+      'Neraca, Laba Rugi, Neraca Saldo, Arus Kas, Umur Piutang, dan Umur Hutang dihitung dari jurnal. Angka periode lama bisa berbeda dari cetakan sebelumnya',
+      'Pengajuan tidak bisa disetujui oleh pengajunya sendiri. Pengaju bisa menarik pengajuannya',
+      'AIRA: token bisa dibatasi per orang dan masa berlaku, ada halaman Pemantauan, dan permintaan kedaluwarsa sesudah 7 hari',
+      'Impor data, reset, dan cadangan (melihat daftar, membuat, mengunduh, mengunggah, memulihkan) hanya untuk super-admin',
+      'Angka ditulis menurut bahasa antarmuka, formulir bertanya sebelum perubahan dibuang, dan tampilan HP disusun ulang',
+      'Kolom Status di daftar tetap terlihat di layar laptop, dan isian baris Penawaran, Proforma, dan Inquiry terbaca di HP',
+      'Jurnal pembayaran yang baru berbunyi "Penerimaan dari Customer" atau "Pembayaran ke Supplier"',
+    ],
+  },
+  {
+    version: '4.2.5',
+    date: '2026-10-26',
+    title: 'Batal Invoice Ikut Membatalkan Jurnal Koreksi',
+    changes: [
+      'Membatalkan Invoice Penjualan atau Pembelian kini ikut membatalkan semua jurnal koreksi milik invoice itu (mis. -CORR, -WAPU, -RATE-FIX), sehingga piutang/hutang, pendapatan, dan pajak invoice yang sudah batal tidak lagi tersisa di buku besar',
+    ],
+  },
+  {
+    version: '4.2.4',
+    date: '2026-10-26',
+    title: 'Batal Invoice Menutup HPP Tertunda',
+    changes: [
+      'Membatalkan Invoice Penjualan kini ikut menutup antrean HPP tertundanya, sehingga produksi atau pembelian berikutnya tidak lagi membuat jurnal Auto-settle COGS untuk penjualan yang sudah batal',
+      'Jurnal Auto-settle COGS milik invoice yang dibatalkan ikut dibatalkan, saldo Persediaan dan HPP kembali sesuai',
+    ],
+  },
+  {
+    version: '4.2.3',
+    date: '2026-10-26',
+    title: 'AIRA Tetap Menjawab di Latar',
+    changes: [
+      'Jawaban AIRA tidak lagi berhenti saat pindah modul, pindah tab, refresh, atau koneksi putus; giliran tetap berjalan di server sampai selesai',
+      'Saat percakapan dibuka lagi dan AIRA masih menjawab, panel menampilkan "AIRA sedang menjawab…" dan memperbarui jawaban otomatis',
+      'Tombol Stop / Esc menghentikan jawaban di server; teks yang sudah ditulis tetap tersimpan',
+    ],
+  },
+  {
+    version: '4.2.2',
+    date: '2026-10-26',
+    title: 'STT untuk Item Baru',
+    changes: [
+      'Item baru yang belum pernah ada stok masuk kini bisa diterima lewat STT: baris item tersebut menampilkan kolom wajib Harga perkiraan / satuan',
+      'STT dari PO mengisi Harga perkiraan otomatis dari harga PO; item lama tidak berubah (tetap memakai harga rata-rata)',
+      'Harga perkiraan hanya sementara dan dikoreksi otomatis ke harga aktual saat Invoice Pembelian dibuat dari STT',
+    ],
+  },
+  {
+    version: '4.2.1',
+    date: '2026-10-26',
+    title: 'Perbaikan Pengajuan AIRA',
+    changes: [
+      'Pengajuan AIRA yang berisi nama atau nomor dokumen di kolom ID (mis. nama pelanggan atau nomor invoice) kini ditolak sebelum masuk antrean Persetujuan, dengan petunjuk mencari ID yang benar',
+      'ID yang tidak ada di database (pelanggan/pemasok, akun, invoice, pembayaran) juga ditolak lebih awal',
+      'Pengajuan yang gagal dieksekusi menampilkan penyebab dan langkah perbaikan di kartu Detail Persetujuan',
+    ],
+  },
+  {
+    version: '4.2.0',
+    date: '2026-10-25',
+    title: 'Proforma Invoice, PDF dan Lampiran untuk AIRA',
+    changes: [
+      'Proforma Invoice (menu Penjualan): tagihan awal ke customer, dibuat dari Quotation atau Sales Order, dapat dikonversi ke Invoice Penjualan draf; tanpa efek stok, GL, maupun piutang, dan uang muka dicatat lewat Deposit Customer yang ditautkan',
+      'AIRA kini bisa mengambil PDF resmi 11 jenis dokumen dan 6 laporan (Laba Rugi, Neraca, Neraca Saldo, Arus Kas, Umur Piutang/Utang, Laporan Harian) lewat tool doc_pdf_get, dengan templat yang sama dengan tombol PDF; tautan unduh berlaku 5 menit dan sekali pakai',
+      'AIRA bisa mengunduh dan mengunggah lampiran transaksi untuk 16 jenis dokumen (att_download_link, att_upload); izin dicek ulang saat berkas diunduh',
+      'Perbaikan PDF: baris Termin dan No. Ref Pelanggan di Invoice kini tercetak, dan kolom Kode di PDF Produksi tidak lagi menempel ke Nama',
+      'Istilah "Rendemen" diganti "Yield" di antarmuka, laporan, dan panduan AIRA',
+      'Lisensi menjadi GNU AGPL-3.0-only',
+    ],
+  },
   {
     version: '4.1.3',
     date: '2026-10-14',
