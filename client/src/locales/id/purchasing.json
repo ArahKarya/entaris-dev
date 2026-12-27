@@ -346,7 +346,8 @@
       "price": "Baris {{n}}: isi harga per unit.",
       "total": "Total harus lebih dari 0."
     },
-    "dueBeforeDate": "Jatuh Tempo tidak boleh sebelum Tanggal Invoice."
+    "dueBeforeDate": "Jatuh Tempo tidak boleh sebelum Tanggal Invoice.",
+    "toastSaved": "Invoice {{number}} tersimpan."
   },
   "poTerm": {
     "cash": "Tunai",

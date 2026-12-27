@@ -6,6 +6,7 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+import { toast } from 'sonner';
 
 import PurchaseInvoiceModal from './PurchaseInvoiceModal';
 import { defaultItem, type InvoiceItem } from './purchase/invoice-item';
@@ -74,7 +75,7 @@ describe('PurchaseInvoiceModal — akun baris jasa (E5-R10)', () => {
   it('baris bisa membeli aset tetap, biaya lain tidak; sesudah tersimpan pemanggil diberi tahu (E8-R4)', async () => {
     const onAssetsBought = vi.fn();
     post.mockImplementation(async (url: string) => (url === '/purchase/invoices'
-      ? { data: { id: 'pi-1', items: [{ accountId: 'acc-mesin' }] } }
+      ? { data: { id: 'pi-1', invoiceNumber: 'PI-209901-0001', items: [{ accountId: 'acc-mesin' }] } }
       : { data: { status: 'ok', lines: [], summary: { qtyVariance: 0, priceVariance: 0 } } }));
     renderModal([service({ itemName: 'Mesin giling' })], { biayaLain: 25_000, biayaLainAccountId: 'acc-6' }, onAssetsBought);
     fireEvent.click(await screen.findByLabelText('Akun biaya lain *'));
@@ -90,6 +91,7 @@ describe('PurchaseInvoiceModal — akun baris jasa (E5-R10)', () => {
     await waitFor(() => expect(saveButton()).toBeEnabled());
     fireEvent.click(saveButton());
     await waitFor(() => expect(onAssetsBought).toHaveBeenCalledWith('pi-1'));
+    expect(toast.success).toHaveBeenCalledWith('Invoice PI-209901-0001 tersimpan.');
     expect(sentInvoice().items[0]).toMatchObject({ accountId: 'acc-mesin' });
   });
 

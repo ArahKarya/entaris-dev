@@ -346,7 +346,8 @@
       "price": "Line {{n}}: fill in the unit price.",
       "total": "The total must be above 0."
     },
-    "dueBeforeDate": "The Due Date cannot be before the Invoice Date."
+    "dueBeforeDate": "The Due Date cannot be before the Invoice Date.",
+    "toastSaved": "Invoice {{number}} saved."
   },
   "poTerm": {
     "cash": "Cash",

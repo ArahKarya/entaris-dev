@@ -204,6 +204,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
         toast.success(t('invoiceForm.toastResubmitted'));
       } else if (result?.pendingApproval) {
         toast.success(t('invoiceForm.toastPendingApproval'));
+      } else {
+        toast.success(t('invoiceForm.toastSaved', { number: result?.invoiceNumber ?? '' }));
       }
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
