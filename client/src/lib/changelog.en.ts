@@ -14,7 +14,7 @@ export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
       'Year close: there is a period lock and a checklist. Drafts and ledger differences must be resolved first, and reopening a fiscal year needs a reason',
       'New Follow-ups menu: reorder radar, contacts, Customer activities, and reminders',
       'New Purchase returns menu. One goods receipt can now be billed in part, per line',
-      'A goods receipt above what is left on the PO needs a special right and a reason, and an Invoice price above the PO price needs a reason or an approval',
+      'A goods receipt above what is left on the PO needs a special right and a reason, and an Invoice price above the PO price (beyond the tolerance) needs a reason or an approval',
       'An Invoice from a Delivery Order must bill the whole Delivery Order. A small remainder can be closed as a receivable adjustment',
       'A payment is allocated in full to Invoices; the excess becomes a deposit when you choose so. A refund must name its source and can be cancelled',
       'Stock value is recorded together with its journal. A document whose goods were already used can still be cancelled, and the difference is journaled',

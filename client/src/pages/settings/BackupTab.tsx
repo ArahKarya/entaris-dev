@@ -171,7 +171,7 @@ export const BackupTab: React.FC = () => {
         </div>}
 
         {!mayUseBackups ? (
-          <EmptyState compact icon={ShieldCheck} title={t('backup.superAdminOnly')} className="pb-5" />
+          <EmptyState compact icon={ShieldCheck} title={t('backup.superAdminOnly')} description="" className="pb-5" />
         ) : isLoading ? (
           <LoadingState className="pb-5" label={t('backup.loading')} />
         ) : isLoadingError ? (

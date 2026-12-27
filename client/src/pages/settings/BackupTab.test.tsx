@@ -27,6 +27,7 @@ describe('BackupTab', { timeout: 20_000 }, () => {
     rights.superAdmin = false;
     show();
     expect(await screen.findByText('Hanya Super Admin yang dapat membuka dan mengelola cadangan.', {}, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText(/akan muncul di sini/)).not.toBeInTheDocument();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(get).not.toHaveBeenCalled();
   });

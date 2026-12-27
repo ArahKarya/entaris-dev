@@ -56,6 +56,9 @@ export const SETTLE_MS = 1000;
  * Indonesian) says beyond the request type, in the interface language. Null when it says nothing more.
  */
 export function pendingDocumentNote(documentNumber: string | null): string | null {
+  // The request type is already on the row, so only the draft's number is left to say.
+  const draft = /^Data Produksi (\S+)$/.exec(documentNumber ?? '')?.[1];
+  if (draft) return draft;
   if (!documentNumber?.includes('(menunggu approval')) return documentNumber;
   const source = /^Retur Pembelian (.+) \(menunggu approval\)$/.exec(documentNumber)?.[1];
   if (source) return i18n.t('approvals:panel.approveDialog.fromDocument', { number: source });

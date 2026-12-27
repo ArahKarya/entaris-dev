@@ -1,12 +1,14 @@
 /**
  * What only a super-admin may do (plan step 13 §2.9, PR-13.W0): make or change a super-admin account,
- * upload or restore a backup, and reset the data. Without it "only a super-admin switches a feature on" would not hold
+ * use the backups, and reset the data. Without it "only a super-admin switches a feature on" would not hold
  * for a company that gave the users or audit right to another role. No fiscal year is created.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { callRoute, txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 
@@ -84,18 +86,36 @@ d('super-admin accounts', () => {
 });
 
 d('backup', () => {
-  it('upload and restore are for a super-admin; making and downloading a backup stay with the audit right', () => inRollback(state, async (tx) => {
+  it('every backup route is for a super-admin; the audit right is not enough', () => inRollback(state, async (tx) => {
     fs.writeFileSync(path.join(dir, 'uji.sql.gz'), 'x');
-    const restore = (as: Person) => callRoute(backupRouter, 'post', '/restore', { ...as, body: { filename: 'uji.sql.gz' } });
     const auditor = await createCapUser(tx, ['doc.cancel'], { perms: { audit: 'edit' } });
-    expect(await restore(auditor)).toMatchObject(REFUSED);
-    expect(await callRoute(backupRouter, 'post', '/upload', auditor)).toMatchObject(REFUSED);
-    expect(fs.readdirSync(dir)).toEqual(['uji.sql.gz']);
-    expect(service.restoreBackup).not.toHaveBeenCalled();
-    expect(await callRoute(backupRouter, 'post', '/create', auditor)).toMatchObject({ status: 200 });
-    expect(await callRoute(backupRouter, 'get', '/list', auditor)).toMatchObject({ status: 200, body: [{ filename: 'uji.sql.gz' }] });
-    expect(await callRoute(backupRouter, 'get', '/download/:filename', { ...auditor, params: { filename: 'tidak-ada.sql.gz' } })).toMatchObject({ status: 404 });
-    expect(await restore(await airaAdmin(tx, 'read'))).toMatchObject({ status: 200, body: { safetyBackup: 'pre-restore-uji.sql.gz' } });
+    const admin = await airaAdmin(tx, 'read');
+    // Over HTTP, because the gate is on the router and callRoute runs only a route's own handlers.
+    let person: Person = auditor;
+    const app = express();
+    app.use(express.json(), (req, _res, next) => { (req as unknown as { user: Person }).user = person; next(); }, backupRouter);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((ready) => server.once('listening', ready));
+    const ask = async (method: string, url: string) => {
+      const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${url}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: method === 'POST' ? JSON.stringify({ filename: 'uji.sql.gz' }) : undefined,
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    try {
+      for (const [method, url] of [['GET', '/list'], ['GET', '/download/uji.sql.gz'], ['POST', '/create'], ['POST', '/upload'], ['POST', '/restore']]) {
+        expect(await ask(method, url), url).toMatchObject(REFUSED);
+      }
+      expect(fs.readdirSync(dir)).toEqual(['uji.sql.gz']);
+      expect(service.restoreBackup).not.toHaveBeenCalled();
+      expect(service.createBackup).not.toHaveBeenCalled();
+
+      person = admin;
+      expect(await ask('GET', '/list')).toMatchObject({ status: 200, body: [{ filename: 'uji.sql.gz' }] });
+      expect(await ask('POST', '/restore')).toMatchObject({ status: 200, body: { safetyBackup: 'pre-restore-uji.sql.gz' } });
+    } finally {
+      await new Promise((closed) => server.close(closed));
+    }
   }), 60_000);
 
   it('the data reset too: the seed makes an Admin account with a known password', () => inRollback(state, async (tx) => {

@@ -33,7 +33,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Tutup buku: ada kunci periode dan daftar periksa. Draft dan selisih buku besar harus dibereskan dulu, dan membuka kembali tahun buku butuh alasan',
       'Menu baru Tindak Lanjut: radar pesan ulang, kontak, aktivitas Customer, dan pengingat',
       'Menu baru Retur Pembelian. Satu STT kini bisa ditagih sebagian per baris',
-      'STT melebihi sisa PO butuh hak khusus dan alasan, dan harga Invoice di atas harga PO butuh alasan atau persetujuan',
+      'STT melebihi sisa PO butuh hak khusus dan alasan, dan harga Invoice di atas harga PO (melewati toleransi) butuh alasan atau persetujuan',
       'Invoice dari Surat Jalan harus memuat seluruh isi Surat Jalan. Sisa kecil tagihan bisa ditutup sebagai Penyesuaian Piutang',
       'Pembayaran dibagi habis ke Invoice; kelebihannya menjadi Uang Muka bila dipilih. Refund harus menyebut sumbernya dan bisa dibatalkan',
       'Nilai stok dicatat bersama jurnalnya. Dokumen yang barangnya sudah terpakai tetap bisa dibatalkan, dan selisihnya dijurnal',

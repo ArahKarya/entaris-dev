@@ -107,6 +107,7 @@ describe('pendingDocumentNote', () => {
     ['(menunggu approval) Retur Penjualan', null, null],
     ['Retur Pembelian PI-202612-0006 (menunggu approval)', 'Dari PI-202612-0006', 'From PI-202612-0006'],
     ['Surat Jalan (menunggu approval, stok minus)', 'Stok minus', 'Negative stock'],
+    ['Data Produksi DPR-202612-0023', 'DPR-202612-0023', 'DPR-202612-0023'],
     [null, null, null],
   ])('%s: keeps a number, and puts the stored Indonesian text in the interface language', async (stored, id, en) => {
     await i18n.changeLanguage('id');
