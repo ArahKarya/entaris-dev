@@ -7,6 +7,7 @@ import { pdfDate, pdfNum, pdfRp, pdfT, type PdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader, PdfSignatureBlock } from './kit';
 import { splitShare } from '../invoiceDeductions';
 import type { InvoiceTaxSummary } from '../invoiceTax';
+import { formatPercentRate } from '@/lib/format';
 
 // Register fonts (Helvetica is built-in: no download needed)
 Font.registerHyphenationCallback((word) => [word]);
@@ -365,14 +366,14 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
                 {idr(Number(item.rate))}
               </Text>
               <Text style={[S.tableCell, S.tableMono, S.colDisc, { color: Number(item.discount) > 0 ? C.orange : C.faint }]}>
-                {Number(item.discount) > 0 ? `${Number(item.discount)}%` : '—'}
+                {Number(item.discount) > 0 ? formatPercentRate(item.discount) : '—'}
               </Text>
               <Text style={[S.tableCell, S.tableMono, S.colTax, { color: Number(item.taxPct) > 0 ? C.accent : C.faint }]}>
-                {Number(item.taxPct) > 0 ? `${Number(item.taxPct)}%` : '—'}
+                {Number(item.taxPct) > 0 ? formatPercentRate(item.taxPct) : '—'}
               </Text>
               {hasPerItemPph && (
                 <Text style={[S.tableCell, S.tableMono, S.colTax, { color: Number(item.pphPct) > 0 ? C.orange : C.faint }]}>
-                  {Number(item.pphPct) > 0 ? `${Number(item.pphPct)}%` : '—'}
+                  {Number(item.pphPct) > 0 ? formatPercentRate(item.pphPct) : '—'}
                 </Text>
               )}
               <Text style={[S.tableCell, S.tableMono, S.colAmount, { fontFamily: 'Helvetica-Bold' }]}>
@@ -391,7 +392,7 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
             </View>
             {showTax && (
               <View style={S.summaryRight}>
-                <Text style={S.summaryLabel}>{hasPerItemTax ? t('invoice.vatPerItem') : t('invoice.vatPct', { pct: numTax })}</Text>
+                <Text style={S.summaryLabel}>{hasPerItemTax ? t('invoice.vatPerItem') : t('invoice.vatPct', { pct: pdfNum(numTax, 2) })}</Text>
                 <Text style={S.summaryValue}>{idr(taxAmount)}</Text>
               </View>
             )}

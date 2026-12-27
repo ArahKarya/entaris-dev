@@ -7,7 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Eye, Pencil, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { formatDate, formatRupiah, toNumber } from '@/lib/format';
+import { formatDate, formatRupiah, toNumber, formatNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
 import { useListState } from '@/hooks/useListState';
@@ -150,7 +150,7 @@ export const ProformaInvoices = () => {
           const p = row.original.payment;
           if (row.original.status === 'Draft' || p.paid <= 0) return <span className="text-muted-foreground">—</span>;
           return (
-            <span className="text-success-text" title={t('proformaPage.paidOfTarget', { pct: p.paidPct })}>
+            <span className="text-success-text" title={t('proformaPage.paidOfTarget', { pct: formatNumber(p.paidPct, { maxDecimals: 2 }) })}>
               {money(p.paid)}
             </span>
           );

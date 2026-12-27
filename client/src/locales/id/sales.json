@@ -1821,7 +1821,12 @@
     "paidPercent": "Persentase terbayar",
     "payment": "Pembayaran",
     "arAdjustment": "Penyesuaian piutang",
-    "free": "Tidak ada tagihan (Rp 0)"
+    "free": "Tidak ada tagihan (Rp 0)",
+    "overdue": "Lewat jatuh tempo",
+    "paidShare": "{{pct}}% terbayar",
+    "remaining": "Sisa tagihan",
+    "cashBank": "Tunai/Bank",
+    "deposit": "Uang muka"
   },
   "proformaModal": {
     "defaults": {

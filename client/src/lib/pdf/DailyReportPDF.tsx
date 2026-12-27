@@ -7,6 +7,7 @@ import { PdfFooter, PdfHeader } from './kit';
 import { runKgText, runLinesText } from './dailyProductionCells';
 import { salesSummaryCells, signedRp } from './dailySalesCells';
 import { topBalances } from './topBalances';
+import { formatPercentPoints } from '@/lib/format';
 
 const S = StyleSheet.create({
   page: { fontFamily: 'Helvetica', fontSize: 7.5, color: C.dark, paddingTop: 30, paddingBottom: FOOTER_SPACE, paddingHorizontal: 30, backgroundColor: C.white },
@@ -284,7 +285,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           { label: t('daily.production.totalInput'), value: num(data.production.summary.totalInputKg) },
           { label: t('daily.production.totalOutput'), value: num(data.production.summary.totalOutputKg) },
           { label: t('daily.production.totalByProduct'), value: num(data.production.summary.totalByProductKg ?? 0) },
-          { label: t('daily.production.avgYield'), value: data.production.summary.avgYield != null ? `${data.production.summary.avgYield}%` : '—' },
+          { label: t('daily.production.avgYield'), value: formatPercentPoints(data.production.summary.avgYield) },
         ]} />
         {data.production.runs.length > 0 ? (
           <>
@@ -305,7 +306,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                 <Text style={[S.cellRight, { width: 70 }]}>{runKgText(run.inputKg)}</Text>
                 <Text style={[S.cell, { flex: 1 }]}>{runLinesText(run.outputs)}</Text>
                 <Text style={[S.cellRight, { width: 70 }]}>{runKgText(run.outputKg)}</Text>
-                <Text style={[S.cellRight, { width: 60 }]}>{run.yieldPct != null ? `${run.yieldPct}%` : '—'}</Text>
+                <Text style={[S.cellRight, { width: 60 }]}>{formatPercentPoints(run.yieldPct)}</Text>
               </View>
             ))}
             <Text style={{ fontSize: 6.5, color: C.faint, fontStyle: 'italic', marginTop: 3, marginBottom: 2, paddingHorizontal: 2 }}>

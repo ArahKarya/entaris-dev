@@ -3,7 +3,7 @@ import { Coins, Percent, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import api from '@/lib/api';
-import { formatNumber, formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah, formatPercentPoints } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import {
   ExportMenu,
@@ -68,7 +68,7 @@ const columns = (t: TFunction<'reports'>): DataColumn<HppItem>[] => [
     render: (r) => (
       <span className={cn('inline-flex items-center justify-end gap-1', marginTone(r.marginPct))}>
         {r.marginPct >= 0 ? <TrendingUp className="size-3.5" aria-hidden /> : <TrendingDown className="size-3.5" aria-hidden />}
-        {r.marginPct}%
+        {formatPercentPoints(r.marginPct)}
       </span>
     ),
   },
@@ -107,7 +107,7 @@ export default function HppReport() {
             {
               label: t('hppReport.grossMargin'),
               value: summary?.grossMarginPct ?? 0,
-              formatted: `${summary?.grossMarginPct ?? 0}%`,
+              formatted: formatPercentPoints(summary?.grossMarginPct ?? 0),
               icon: Percent,
             },
           ]}

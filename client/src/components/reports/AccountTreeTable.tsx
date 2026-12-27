@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { formatRupiah } from '../../lib/formatters';
+import { formatRupiah } from '@/lib/format';
 
 export interface AccountNode {
   id: string;

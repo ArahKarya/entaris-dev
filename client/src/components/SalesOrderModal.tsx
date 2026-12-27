@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
-import { formatRupiah } from '@/lib/format';
+import { formatRupiah, formatNumber, formatPercentRate } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { cents } from '@/components/sales-a/sales-order-share';
@@ -246,7 +246,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
             )}
             {editTarget?.source?.mixedTaxRates.length > 0 && (
               <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
-                {t('salesOrderModal.mixedTax', { rates: editTarget.source.mixedTaxRates.map((r: number) => `${r}%`).join(', ') })}
+                {t('salesOrderModal.mixedTax', { rates: editTarget.source.mixedTaxRates.map(formatPercentRate).join(', ') })}
               </p>
             )}
             {editTarget?.source?.pph > 0 && (
@@ -399,7 +399,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                   <span className="tabular-nums">{formatRupiah(totals.subtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">{t('salesOrderModal.totals.tax', { pct: taxPct })}</span>
+                  <span className="text-muted-foreground">{t('salesOrderModal.totals.tax', { pct: formatNumber(taxPct, { maxDecimals: 2 }) })}</span>
                   <span className="tabular-nums">{formatRupiah(totals.tax)}</span>
                 </div>
                 <div className="flex justify-between border-t border-border pt-1.5 text-base font-semibold">

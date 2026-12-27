@@ -3,7 +3,7 @@
 import { Package, Truck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { formatNumber, formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah, formatPercentRate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import {
   TableRegion,
@@ -146,9 +146,9 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
                   <p className="text-xs tabular-nums text-muted-foreground sm:hidden">
                     {[
                       `@ ${formatRupiah(Number(item.rate))}`,
-                      Number(item.discount) > 0 && `${t('invoiceItemsSection.columns.discount')} ${Number(item.discount)}%`,
-                      Number(item.taxPct) > 0 && `${t('invoiceItemsSection.columns.vat')} ${Number(item.taxPct)}%`,
-                      hasPerItemPph && Number(item.pphPct) > 0 && `${t('invoiceItemsSection.columns.pph')} ${Number(item.pphPct)}%`,
+                      Number(item.discount) > 0 && `${t('invoiceItemsSection.columns.discount')} ${formatPercentRate(item.discount)}`,
+                      Number(item.taxPct) > 0 && `${t('invoiceItemsSection.columns.vat')} ${formatPercentRate(item.taxPct)}`,
+                      hasPerItemPph && Number(item.pphPct) > 0 && `${t('invoiceItemsSection.columns.pph')} ${formatPercentRate(item.pphPct)}`,
                     ].filter(Boolean).join(' · ')}
                   </p>
                   {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
@@ -168,14 +168,14 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
                 <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{item.unit}</td>
                 <td className="px-3 py-2.5 text-right text-xs tabular-nums text-foreground max-sm:hidden">{formatRupiah(Number(item.rate))}</td>
                 <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
-                  {Number(item.discount) > 0 ? <span className="text-warning-text">{Number(item.discount)}%</span> : dash}
+                  {Number(item.discount) > 0 ? <span className="text-warning-text">{formatPercentRate(item.discount)}</span> : dash}
                 </td>
                 <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
-                  {Number(item.taxPct) > 0 ? <span className="text-info-text">{Number(item.taxPct)}%</span> : dash}
+                  {Number(item.taxPct) > 0 ? <span className="text-info-text">{formatPercentRate(item.taxPct)}</span> : dash}
                 </td>
                 {hasPerItemPph && (
                   <td className="px-3 py-2.5 text-right text-xs tabular-nums max-sm:hidden">
-                    {Number(item.pphPct) > 0 ? <span className="text-warning-text">{Number(item.pphPct)}%</span> : dash}
+                    {Number(item.pphPct) > 0 ? <span className="text-warning-text">{formatPercentRate(item.pphPct)}</span> : dash}
                   </td>
                 )}
                 <td className="px-4 py-2.5 text-right text-xs font-medium tabular-nums text-foreground">

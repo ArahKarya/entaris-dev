@@ -1821,7 +1821,12 @@
     "paidPercent": "Percentage paid",
     "payment": "Payment",
     "arAdjustment": "Receivable adjustment",
-    "free": "Nothing to bill (Rp 0)"
+    "free": "Nothing to bill (Rp 0)",
+    "overdue": "Overdue",
+    "paidShare": "{{pct}}% paid",
+    "remaining": "Outstanding",
+    "cashBank": "Cash/Bank",
+    "deposit": "Deposit"
   },
   "proformaModal": {
     "defaults": {

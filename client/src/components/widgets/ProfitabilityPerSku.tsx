@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import { Calculator, TrendingDown, TrendingUp } from 'lucide-react';
 import api from '../../lib/api';
-import { formatNumber, formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah, formatPercentRate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
@@ -124,7 +124,7 @@ export default function ProfitabilityPerSku({ startDate, endDate }: Props) {
                 case 'loaded':
                   return <span className={marginTone(r.loadedMarginPct)}>{fmtPct(r.loadedMarginPct)}</span>;
                 default:
-                  return <Badge variant={r.coveragePct === 100 ? 'success' : r.coveragePct >= 50 ? 'warning' : 'neutral'}>{r.coveragePct}%</Badge>;
+                  return <Badge variant={r.coveragePct === 100 ? 'success' : r.coveragePct >= 50 ? 'warning' : 'neutral'}>{formatPercentRate(r.coveragePct)}</Badge>;
               }
             }}
           />

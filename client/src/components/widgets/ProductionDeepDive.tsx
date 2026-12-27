@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDownToLine, ArrowUpFromLine, Calculator, Factory, TrendingDown, TrendingUp } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import api from '../../lib/api';
-import { formatNumber, formatRupiah, formatDate } from '@/lib/format';
+import { formatNumber, formatRupiah, formatDate, formatPercentPoints } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { StatCard, type StatDelta } from '../shared/stat-card';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
@@ -120,7 +120,7 @@ export default function ProductionDeepDive({ startDate, endDate }: Props) {
   const runDelta: StatDelta | undefined =
     periodDelta === null
       ? undefined
-      : { value: `${periodDelta >= 0 ? '+' : ''}${periodDelta}%`, direction: periodDelta > 0 ? 'up' : periodDelta < 0 ? 'down' : 'flat', label: t('productionDeepDive.vsPrevious') };
+      : { value: `${periodDelta >= 0 ? '+' : ''}${formatPercentPoints(periodDelta)}`, direction: periodDelta > 0 ? 'up' : periodDelta < 0 ? 'down' : 'flat', label: t('productionDeepDive.vsPrevious') };
 
   return (
     <div className="space-y-4">

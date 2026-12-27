@@ -5,7 +5,7 @@
  */
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { formatRupiah, LOCALE } from '@/lib/format';
+import { formatRupiah, LOCALE, formatNumber } from '@/lib/format';
 import { storedSoTax } from '@/lib/salesOrderTotals';
 import { TableRegion } from './overlay-parts';
 
@@ -85,7 +85,7 @@ export function SalesOrderTotals({ so }: { so: any }) {
   const rows = [
     { key: 'subtotal', label: t('salesOrderDetailDrawer.totals.subtotal'), value: formatRupiah(Number(so.subtotal)), show: true },
     { key: 'potongan', label: t('salesOrderDetailDrawer.totals.discount'), value: `−${formatRupiah(Number(so.potongan))}`, show: Number(so.potongan) > 0 },
-    { key: 'tax', label: t('salesOrderDetailDrawer.totals.tax', { pct: so.taxPct }), value: formatRupiah(storedSoTax(so)), show: Number(so.taxPct) > 0 },
+    { key: 'tax', label: t('salesOrderDetailDrawer.totals.tax', { pct: formatNumber(so.taxPct, { maxDecimals: 2 }) }), value: formatRupiah(storedSoTax(so)), show: Number(so.taxPct) > 0 },
     { key: 'biaya', label: t('salesOrderDetailDrawer.totals.otherCosts'), value: formatRupiah(Number(so.biayaLain)), show: Number(so.biayaLain) > 0 },
   ].filter((row) => row.show);
   return (

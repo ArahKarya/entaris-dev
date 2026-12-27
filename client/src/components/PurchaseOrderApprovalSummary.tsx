@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { formatRupiah, LOCALE } from '@/lib/format';
+import { formatDate, formatNumber, formatRupiah, LOCALE } from '@/lib/format';
 import { paymentTermLabel } from '@/lib/purchaseOrderCalc';
 import { LoadingState } from '@/components/shared';
 import { TableScroll } from '@/components/ui/scroll-box';
@@ -36,7 +36,7 @@ export default function PurchaseOrderApprovalSummary({ poId }: { poId: string })
     <div className="space-y-3 text-xs">
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
         <div><span className="text-muted-foreground">{t('poSummary.number')}</span> <span className="font-mono text-foreground">{po.poNumber}</span></div>
-        <div><span className="text-muted-foreground">{t('poSummary.date')}</span> <span className="text-foreground">{po.date.slice(0, 10)}</span></div>
+        <div><span className="text-muted-foreground">{t('poSummary.date')}</span> <span className="text-foreground">{formatDate(po.date)}</span></div>
         <div><span className="text-muted-foreground">{t('poSummary.supplier')}</span> <span className="text-foreground">{po.supplier?.name ?? t('poSummary.generalPo')}</span></div>
         <div><span className="text-muted-foreground">{t('poSummary.warehouse')}</span> <span className="text-foreground">{po.warehouse ? `${po.warehouse.code} · ${po.warehouse.name}` : '—'}</span></div>
         <div><span className="text-muted-foreground">{t('poSummary.paymentTerm')}</span> <span className="text-foreground">{paymentTermLabel(po.paymentTermDays)}</span></div>
@@ -65,15 +65,15 @@ export default function PurchaseOrderApprovalSummary({ poId }: { poId: string })
                   <span className="num block text-muted-foreground sm:hidden" data-testid={`phone-line-${it.id}`}>
                     {[
                       `${Number(it.quantity).toLocaleString(LOCALE)} ${it.unit} × ${formatRupiah(Number(it.estimatedRate))}`,
-                      Number(it.discount ?? 0) > 0 && `${t('poSummary.columns.discount')} ${Number(it.discount)}`,
-                      Number(it.taxPct ?? 0) > 0 && `${t('poSummary.columns.vat')} ${Number(it.taxPct)}`,
+                      Number(it.discount ?? 0) > 0 && `${t('poSummary.columns.discount')} ${formatNumber(it.discount, { maxDecimals: 2 })}`,
+                      Number(it.taxPct ?? 0) > 0 && `${t('poSummary.columns.vat')} ${formatNumber(it.taxPct, { maxDecimals: 2 })}`,
                     ].filter(Boolean).join(' · ')}
                   </span>
                 </td>
                 <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.quantity).toLocaleString(LOCALE)} {it.unit}</td>
                 <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{formatRupiah(Number(it.estimatedRate))}</td>
-                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.discount ?? 0) || '—'}</td>
-                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.taxPct ?? 0) || '—'}</td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.discount ?? 0) > 0 ? formatNumber(it.discount, { maxDecimals: 2 }) : '—'}</td>
+                <td className="px-2 py-1.5 text-right font-mono max-sm:hidden">{Number(it.taxPct ?? 0) > 0 ? formatNumber(it.taxPct, { maxDecimals: 2 }) : '—'}</td>
                 <td className="px-2 py-1.5 text-right font-mono">{formatRupiah(Number(it.estimatedAmount))}</td>
               </tr>
             ))}

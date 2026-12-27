@@ -42,7 +42,7 @@ export function InvoiceStatusProgress({
         <StatusBadge status={status} docType={isSales ? 'sales_invoice' : 'purchase_invoice'} />
         {isOverdue && (
           <span className="inline-flex items-center gap-1 rounded-sm bg-danger-subtle px-2 py-0.5 text-xs font-medium text-danger-text">
-            <AlertTriangle size={11} aria-hidden /> Lewat jatuh tempo
+            <AlertTriangle size={11} aria-hidden /> {i18n.t('sales:invoiceExtras.overdue')}
           </span>
         )}
       </div>
@@ -68,16 +68,16 @@ export function InvoiceStatusProgress({
           />
         </div>
         <div className="flex justify-between text-xs text-muted-foreground">
-          <span>{grandTotal === 0 ? i18n.t('sales:invoiceExtras.free') : `${paidPct}% terbayar`}</span>
-          {outstanding > 0 && <span className="font-medium text-danger-text">Sisa: {formatRupiah(outstanding)}</span>}
+          <span>{grandTotal === 0 ? i18n.t('sales:invoiceExtras.free') : i18n.t('sales:invoiceExtras.paidShare', { pct: paidPct })}</span>
+          {outstanding > 0 && <span className="font-medium text-danger-text">{i18n.t('sales:invoiceExtras.remaining')}: {formatRupiah(outstanding)}</span>}
         </div>
         {settled > 0 && (
           <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted-foreground">
             {paidFromCash > 0 && (
-              <span>Tunai/Bank: <span className="tabular-nums text-foreground">{formatRupiah(paidFromCash)}</span></span>
+              <span>{i18n.t('sales:invoiceExtras.cashBank')}: <span className="tabular-nums text-foreground">{formatRupiah(paidFromCash)}</span></span>
             )}
             {paidFromDeposit > 0 && (
-              <span>Uang Muka: <span className="tabular-nums text-foreground">{formatRupiah(paidFromDeposit)}</span></span>
+              <span>{i18n.t('sales:invoiceExtras.deposit')}: <span className="tabular-nums text-foreground">{formatRupiah(paidFromDeposit)}</span></span>
             )}
             {paidFromReturns > 0 && (
               <span>

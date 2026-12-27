@@ -16,6 +16,7 @@ import {
   type MatchTone,
 } from './three-way-match';
 import { useMatchPreview } from './useMatchPreview';
+import { formatNumber } from '@/lib/format';
 
 const TONE_CLASS: Record<MatchTone, string> = {
   success: 'bg-success-subtle text-success-text',
@@ -58,7 +59,7 @@ export function ThreeWayMatchPanel({ match, loading, className }: PanelProps) {
       </div>
       {match && (
         <p className="mt-1 text-xs text-muted-foreground">
-          {t('threeWayMatch.tolerance', { qtyPct: match.tolerance.qtyPct, pricePct: match.tolerance.pricePct })}
+          {t('threeWayMatch.tolerance', { qtyPct: formatNumber(match.tolerance.qtyPct, { maxDecimals: 2 }), pricePct: formatNumber(match.tolerance.pricePct, { maxDecimals: 2 }) })}
         </p>
       )}
       {lines.length > 0 && (

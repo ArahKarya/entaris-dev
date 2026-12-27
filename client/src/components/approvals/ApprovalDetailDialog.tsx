@@ -10,8 +10,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
-import { formatRupiah } from '../../lib/formatters';
-import { LOCALE, formatDate } from '@/lib/format';
+import { LOCALE, formatRupiah, formatDate, formatPercentPoints } from '@/lib/format';
 import type { correctionLink } from '../../lib/notificationNav';
 import { cn } from '../../lib/utils';
 import { Button } from '@/components/ui/button';
@@ -452,7 +451,7 @@ function DetailContent({
                       {totalTruk > 0 && (
                         <p className="text-xs text-muted-foreground">
                           {t('detail.invoice.truckRefaksi', { truck: fmtNum(totalTruk), refaksi: fmtNum(totalRef) })}
-                          {totalTruk > 0 ? ` (${((totalRef / totalTruk) * 100).toFixed(2)}%)` : ''}
+                          {totalTruk > 0 ? ` (${formatPercentPoints((totalRef / totalTruk) * 100, 2)})` : ''}
                         </p>
                       )}
                     </div>
@@ -562,7 +561,7 @@ function DetailContent({
                             {shown.truck && <td className="px-2 py-2 text-right tabular-nums">{truk > 0 ? fmtNum(truk) : '—'}</td>}
                             {shown.refaksi && <td className="px-2 py-2 text-right tabular-nums">
                               {ref > 0 ? fmtNum(ref) : '—'}
-                              {ref > 0 && truk > 0 && <div className="text-xs text-muted-foreground">{((ref / truk) * 100).toFixed(2)}%</div>}
+                              {ref > 0 && truk > 0 && <div className="text-xs text-muted-foreground">{formatPercentPoints((ref / truk) * 100, 2)}</div>}
                             </td>}
                             <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">
                               <span className="font-medium">{fmtNum(qty)}</span> <span className="text-muted-foreground">{it.unit ?? ''}</span>

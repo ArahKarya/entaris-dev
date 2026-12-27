@@ -5,7 +5,7 @@ import api from '@/lib/api';
 import { Pencil, Send, Ban, Truck, Download, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { can, cap } from '@/lib/permissions';
-import { LOCALE, formatRupiah, formatDate } from '@/lib/format';
+import { LOCALE, formatRupiah, formatDate, formatNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -324,7 +324,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                       <h3 className="text-sm font-semibold text-success-text">{t('salesOrderDetailDrawer.deposit.title')}</h3>
                       {so.depositSummary.pct > 0 && (
                         <span className="rounded bg-success-subtle px-2 py-0.5 text-xs font-medium text-success-text">
-                          {t('salesOrderDetailDrawer.deposit.pctOfTotal', { pct: so.depositSummary.pct })}
+                          {t('salesOrderDetailDrawer.deposit.pctOfTotal', { pct: formatNumber(so.depositSummary.pct, { maxDecimals: 2 }) })}
                         </span>
                       )}
                     </div>

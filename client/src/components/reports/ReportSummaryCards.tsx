@@ -1,6 +1,6 @@
 import React from 'react';
 import { cn } from '../../lib/utils';
-import { formatRupiah } from '../../lib/formatters';
+import { formatRupiah } from '@/lib/format';
 
 export interface SummaryCard {
   label: string;

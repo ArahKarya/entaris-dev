@@ -1,7 +1,7 @@
 import { Factory, Truck, ShoppingCart, Warehouse as WarehouseIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { formatNumber, formatRupiah, formatUnitCost } from '@/lib/format';
+import { formatNumber, formatRupiah, formatUnitCost, formatPercentPoints } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { ReportDataTable, ReportMetricGrid, ReportSection, type DataColumn } from '@/components/report-kit';
 import type { DailyData, ProductionRun, StockItem, TradeInvoice } from './types';
@@ -76,7 +76,7 @@ const runColumns = (t: T): DataColumn<ProductionRun>[] => [
     header: t('dailyReport.production.cols.output'),
     render: (r) => r.outputs.map((o) => `${o.itemName} (${qty(o.quantity)} ${o.unit})${o.isByProduct ? ' *' : ''}`).join(', '),
   },
-  { key: 'yield', header: t('dailyReport.production.cols.yield'), numeric: true, render: (r) => (r.yieldPct != null ? `${r.yieldPct}%` : '—') },
+  { key: 'yield', header: t('dailyReport.production.cols.yield'), numeric: true, render: (r) => formatPercentPoints(r.yieldPct) },
 ];
 
 export function ProductionSection({ data }: { data: DailyData['production'] }) {
@@ -92,7 +92,7 @@ export function ProductionSection({ data }: { data: DailyData['production'] }) {
           { label: t('dailyReport.production.totalInput'), value: `${qty(s.totalInputKg)} kg` },
           { label: t('dailyReport.production.totalOutput'), value: `${qty(s.totalOutputKg)} kg` },
           { label: t('dailyReport.production.totalByProduct'), value: `${qty(s.totalByProductKg)} kg` },
-          { label: t('dailyReport.production.avgYield'), value: s.avgYield != null ? `${s.avgYield}%` : '—' },
+          { label: t('dailyReport.production.avgYield'), value: formatPercentPoints(s.avgYield) },
         ]}
       />
       {s.totalRuns > 0 && (

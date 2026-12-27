@@ -5,7 +5,7 @@ import { Send, FileCheck2, Edit3, Trash2, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
-import { formatRupiah, formatDate } from '@/lib/format';
+import { formatRupiah, formatDate, formatNumber } from '@/lib/format';
 import { can } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -207,7 +207,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
                   <div className="space-y-1 rounded-lg border border-border p-3 text-sm" data-testid="proforma-payment">
                     <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaDetailDrawer.payment.billed')}</span>
                       <span className="tabular-nums">{formatRupiah(pay.target)}</span></div>
-                    <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaDetailDrawer.payment.paid', { pct: pay.paidPct })}</span>
+                    <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaDetailDrawer.payment.paid', { pct: formatNumber(pay.paidPct, { maxDecimals: 2 }) })}</span>
                       <span className="tabular-nums text-success-text">{formatRupiah(pay.paid)}</span></div>
                     <div className="flex justify-between border-t border-border pt-1 font-semibold">
                       <span>{t('proformaDetailDrawer.payment.remaining')}</span>

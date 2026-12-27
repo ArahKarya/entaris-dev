@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Trophy } from 'lucide-react';
 import api from '../../lib/api';
-import { formatDate, formatRupiah } from '@/lib/format';
+import { formatDate, formatRupiah, formatPercentPoints } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 import { MiniTable } from '../dashboard-kit/MiniTable';
@@ -81,7 +81,7 @@ export default function TopAssetsByValue() {
                   <div className="h-1.5 w-12 overflow-hidden rounded-sm bg-muted" aria-hidden>
                     <div className="h-full bg-chart-4" style={{ width: `${Math.min(100, a.accumPct)}%` }} />
                   </div>
-                  <span className="w-9 text-right text-[11px] text-muted-foreground">{a.accumPct}%</span>
+                  <span className="w-10 text-right text-[11px] text-muted-foreground">{formatPercentPoints(a.accumPct)}</span>
                 </div>
               );
           }

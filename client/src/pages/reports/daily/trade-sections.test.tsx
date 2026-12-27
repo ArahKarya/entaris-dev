@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('daily report ProductionSection (E6-R13)', () => {
   it('shows the weighted yield, the by-product kg and the by-products of a run', () => {
     render(<ProductionSection data={PRODUCTION} />);
-    expect(screen.getByText('59.8%')).toBeTruthy();
+    expect(screen.getByText('59,8%')).toBeTruthy();
     expect(screen.getByText('Produk Samping')).toBeTruthy();
     expect(screen.getByText(/Bekatul \(1[.,]000 Kg\) \*/)).toBeTruthy();
     expect(screen.getByText(/Sekam \(2[.,]000 Kg\) \*/)).toBeTruthy();

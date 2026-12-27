@@ -157,6 +157,12 @@ export function formatPercentPoints(value: NumericInput, decimals = 1): string {
   return text === EMPTY_VALUE ? text : `${text}%`;
 }
 
+/** A rate or share in percent points, as many decimals as it has (two at most): "11%", "2,5%". */
+export function formatPercentRate(value: NumericInput): string {
+  const text = formatNumber(value, { maxDecimals: 2 });
+  return text === EMPTY_VALUE ? text : `${text}%`;
+}
+
 // Dates
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;

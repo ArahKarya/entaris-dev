@@ -4,7 +4,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Calculator, Coins, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import api from '@/lib/api';
-import { formatNumber, formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah, formatPercentPoints, formatPercentRate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -73,7 +73,7 @@ function MarginCell({ pct, amount }: { pct: number; amount: number }) {
     <>
       <span className={cn('inline-flex items-center justify-end gap-1', marginTone(pct))}>
         {pct >= 0 ? <TrendingUp className="size-3.5" aria-hidden /> : <TrendingDown className="size-3.5" aria-hidden />}
-        {pct}%
+        {formatPercentPoints(pct)}
       </span>
       <div className="text-xs text-muted-foreground">{formatRupiah(amount, { symbol: false, negative: 'parens' })}</div>
     </>
@@ -111,7 +111,7 @@ function buildColumns(t: TFunction<'reports'>, showMaterial: boolean, showLoaded
     numeric: true,
     render: (r) => (
       <span className={cn('inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium', coverageClass(r.coveragePct))}>
-        {r.coveragePct}% ({r.linesWithBatch}/{r.totalLines})
+        {formatPercentRate(r.coveragePct)} ({r.linesWithBatch}/{r.totalLines})
       </span>
     ),
   });
@@ -140,13 +140,13 @@ export default function ProfitabilityPerSku() {
   if (showMaterial) {
     cards.push(
       { label: t('profitabilityPerSku.materialCogsWac'), value: s?.totalMaterialCogs ?? 0, icon: Coins, tone: 'neutral' },
-      { label: t('profitabilityPerSku.materialMargin'), value: s?.materialGrossProfit ?? 0, icon: TrendingUp, hint: t('profitabilityPerSku.ofRevenue', { pct: s?.materialMarginPct ?? 0 }) },
+      { label: t('profitabilityPerSku.materialMargin'), value: s?.materialGrossProfit ?? 0, icon: TrendingUp, hint: t('profitabilityPerSku.ofRevenue', { pct: formatNumber(s?.materialMarginPct ?? 0, { decimals: 1 }) }) },
     );
   }
   if (showLoaded) {
     cards.push(
       { label: t('profitabilityPerSku.loadedCogs'), value: s?.totalLoadedCogs ?? 0, icon: Calculator, tone: 'neutral' },
-      { label: t('profitabilityPerSku.loadedMargin'), value: s?.loadedGrossProfit ?? 0, icon: TrendingUp, hint: t('profitabilityPerSku.ofRevenue', { pct: s?.loadedMarginPct ?? 0 }) },
+      { label: t('profitabilityPerSku.loadedMargin'), value: s?.loadedGrossProfit ?? 0, icon: TrendingUp, hint: t('profitabilityPerSku.ofRevenue', { pct: formatNumber(s?.loadedMarginPct ?? 0, { decimals: 1 }) }) },
     );
   }
 
