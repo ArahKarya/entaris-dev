@@ -25,7 +25,7 @@ function renderDrawer(body: unknown, attachments: object[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <JournalDetailDrawer journalEntryId="je-1" onClose={() => {}} />
+      <MemoryRouter><JournalDetailDrawer journalEntryId="je-1" onClose={() => {}} /></MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -52,6 +52,12 @@ describe('JournalDetailDrawer', () => {
       expect(screen.getByText('Diposting')).toBeInTheDocument();
     },
   );
+
+  it('48: a journal without a source type that names its document is not of unknown origin', async () => {
+    renderDrawer({ ...journal(null), sourceType: null, sourceDocument: { type: 'SalesReturn', id: 'rn-1', number: 'RN-209901-0001' } });
+    expect(await screen.findByRole('heading', { name: 'Jurnal otomatis dari dokumen' })).toBeInTheDocument();
+    expect(screen.queryByText(/asal tidak tercatat/)).toBeNull();
+  });
 
   it('48: links to the document it was posted for, and closes on the way there', async () => {
     user.sales = true;

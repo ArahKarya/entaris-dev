@@ -19,8 +19,9 @@ interface Props {
 /** How a journal came about (JournalSourceType on the server): `journalDetailDrawer.source.<key>`. */
 const SOURCES = ['MANUAL', 'CASH_BOOK', 'RECURRING', 'IMPORT', 'OPENING', 'FY_CLOSE', 'DEPRECIATION', 'DEPOSIT_REFUND', 'DEPOSIT_OFFSET', 'SYSTEM_DOC'] as const;
 
-/** 'unknown' for a journal from before sources were recorded. */
-const sourceKey = (value: unknown): (typeof SOURCES)[number] | 'unknown' => SOURCES.find((s) => s === value) ?? 'unknown';
+/** Journals of documents carry no source type but do name their document; 'unknown' is one with neither. */
+const sourceKey = (value: unknown, document: unknown): (typeof SOURCES)[number] | 'unknown' =>
+  SOURCES.find((s) => s === value) ?? (document ? 'SYSTEM_DOC' : 'unknown');
 
 const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
   const { t } = useTranslation('finance');
@@ -71,7 +72,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
             <>
               <section aria-labelledby="jd-narration" className="rounded-lg border border-border p-4">
                 <h3 id="jd-narration" className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                  <FileText className="size-4 text-primary" aria-hidden /> {t(`journalDetailDrawer.source.${sourceKey(journal.sourceType)}`)}
+                  <FileText className="size-4 text-primary" aria-hidden /> {t(`journalDetailDrawer.source.${sourceKey(journal.sourceType, journal.sourceDocument)}`)}
                 </h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">{journal.narration || '—'}</p>
                 {journal.sourceDocument && <SourceDocument source={journal.sourceDocument} onOpen={onClose} />}
