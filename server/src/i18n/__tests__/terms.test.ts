@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { listTools } from '../../ai/registry';
+import { exportText } from '../../services/exports/exportText';
 import { LABEL_MESSAGES } from '../messages/labels';
 import { NOTIFICATION_MESSAGES } from '../messages/notifications';
 import { MESSAGE_DICTIONARIES } from '../translateMessage';
@@ -25,6 +26,15 @@ describe('words of the server', () => {
 
   it('English messages use the words of the menu', () => {
     expect(old(entries.map(([, text]) => text), OLD_EN)).toEqual([]);
+  });
+
+  it('Excel files use the words of the screens', () => {
+    const texts = (value: unknown): string[] => (typeof value === 'string' ? [value] : Object.values(value as object).flatMap(texts));
+    const [id, en] = [texts(exportText('id')), texts(exportText('en'))];
+    expect(old(id, OLD_ID, OLD_ID_MESSAGE, /\b(outstanding|on track)\b/i)).toEqual([]);
+    expect(old(en, OLD_EN, /\bon track\b/i)).toEqual([]);
+    expect(exportText('id').schedule.outstanding).toBe('Sisa Tagihan (Rp)');
+    expect(exportText('en').schedule.statuses.on_track).toBe('Not due yet');
   });
 
   it('AIRA tools and their guides use the words of the menu', () => {

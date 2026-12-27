@@ -9,7 +9,7 @@ const ID = {
   yes: 'Ya',
   no: 'Tidak',
   invoiceStatus: {
-    Draft: 'Draf', Submitted: 'Belum Lunas', Paid: 'Lunas', PartiallyPaid: 'Dibayar Sebagian', Overdue: 'Jatuh Tempo',
+    Draft: 'Draft', Submitted: 'Belum Lunas', Paid: 'Lunas', PartiallyPaid: 'Dibayar Sebagian', Overdue: 'Jatuh Tempo',
     Cancelled: 'Dibatalkan',
   },
   overdueStatus: '{0} (Jatuh Tempo)',
@@ -29,7 +29,7 @@ const ID = {
       journal: 'Jurnal', payment: 'Pembayaran',
     },
     statuses: {
-      Draft: 'Draf', Submitted: 'Diposting', Cancelled: 'Dibatalkan',
+      Draft: 'Draft', Submitted: 'Diposting', Cancelled: 'Dibatalkan',
     },
   },
   sales: {
@@ -53,7 +53,7 @@ const ID = {
     pphPct: 'PPh (%)', itemSubtotal: 'Subtotal Item', grandTotal: 'Grand Total Penawaran', salesInvoice: 'Invoice Penjualan',
     notes: 'Catatan',
     statuses: {
-      Draft: 'Draf', Sent: 'Terkirim', Accepted: 'Diterima', Rejected: 'Ditolak', Expired: 'Kedaluwarsa', Cancelled: 'Dibatalkan',
+      Draft: 'Draft', Sent: 'Terkirim', Accepted: 'Diterima', Rejected: 'Ditolak', Expired: 'Kedaluwarsa', Cancelled: 'Dibatalkan',
       Converted: 'Dikonversi',
     },
   },
@@ -62,7 +62,7 @@ const ID = {
     neededBy: 'Dibutuhkan Tanggal', total: 'Total', status: 'Status', paidAt: 'Tanggal Bayar', advanceAmount: 'Jumlah Uang Muka',
     age: 'Umur (hari)', settlementStatus: 'Status Pertanggungjawaban', overdue: 'Lewat {0} hari',
     statuses: {
-      DRAFT: 'Draf', SUBMITTED: 'Menunggu Atasan', PENDING_FINANCE: 'Verifikasi Keuangan', PENDING_DIRECTOR: 'Menunggu Direktur',
+      DRAFT: 'Draft', SUBMITTED: 'Menunggu Atasan', PENDING_FINANCE: 'Verifikasi Keuangan', PENDING_DIRECTOR: 'Menunggu Direktur',
       APPROVED: 'Siap Dibayar', PAID: 'Dibayar', REJECTED: 'Ditolak', REVISION: 'Perlu Revisi', CANCELLED: 'Dibatalkan',
     },
     settlementStatuses: {
@@ -87,9 +87,9 @@ const ID = {
   },
   schedule: {
     number: 'No. Invoice', customer: 'Customer', supplier: 'Supplier', date: 'Tanggal', dueDate: 'Jatuh Tempo',
-    invoiceTotal: 'Total Invoice', outstanding: 'Outstanding (Rp)', daysLeft: 'Sisa Hari', status: 'Status',
+    invoiceTotal: 'Total Invoice', outstanding: 'Sisa Tagihan (Rp)', daysLeft: 'Sisa Hari', status: 'Status',
     statuses: {
-      overdue: 'Jatuh Tempo', due_soon: 'Segera', on_track: 'On Track',
+      overdue: 'Jatuh Tempo', due_soon: 'Segera', on_track: 'Belum jatuh tempo',
     },
   },
 };
@@ -177,7 +177,7 @@ const EN: ExportText = {
     number: 'Invoice No.', customer: 'Customer', supplier: 'Supplier', date: 'Date', dueDate: 'Due Date', invoiceTotal: 'Invoice total',
     outstanding: 'Outstanding (Rp)', daysLeft: 'Days Left', status: 'Status',
     statuses: {
-      overdue: 'Overdue', due_soon: 'Due soon', on_track: 'On Track',
+      overdue: 'Overdue', due_soon: 'Due soon', on_track: 'Not due yet',
     },
   },
 };

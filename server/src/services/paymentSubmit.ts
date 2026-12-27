@@ -65,6 +65,14 @@ export interface SubmitPaymentInput {
 }
 
 /** Whether the payment records an opening balance and moves no money; on the other types the flag does nothing. */
+/**
+ * What the journal of a payment is called. The words of a deposit stay "Uang Muka Vendor/Pelanggan": they are how
+ * depositCancelGuard finds the journal of a deposit without a link.
+ */
+export const JOURNAL_WORDS = {
+  Receive: 'Penerimaan dari Customer', Pay: 'Pembayaran ke Supplier', VendorRefund: 'Refund dari Supplier', CustomerRefund: 'Refund ke Customer',
+} as const;
+
 export const isOpeningDeposit = (body: Pick<SubmitPaymentInput, 'isOpeningBalance' | 'paymentType'>): boolean =>
   body.isOpeningBalance === true && (body.paymentType === 'VendorDeposit' || body.paymentType === 'CustomerDeposit');
 
@@ -356,7 +364,7 @@ export async function submitPaymentInTx(
       partyId: body.partyId,
       debit: isVendorRefund ? 0 : numAmount,
       credit: isVendorRefund ? numAmount : 0,
-      description: `Refund ${isVendorRefund ? 'Vendor' : 'Pelanggan'}: ${paymentNumber} (restore ${isVendorRefund ? 'hutang' : 'piutang'})`,
+      description: `${JOURNAL_WORDS[isVendorRefund ? 'VendorRefund' : 'CustomerRefund']}: ${paymentNumber} (${isVendorRefund ? 'hutang' : 'piutang'} kembali)`,
     };
 
     const jvNumber = `JV-${paymentNumber}`;
@@ -367,7 +375,7 @@ export async function submitPaymentInTx(
       data: {
         entryNumber: jvNumber,
         date: parsedDate,
-        narration: `Refund ${isVendorRefund ? 'Vendor' : 'Pelanggan'}: ${paymentNumber} - ${party.name}`,
+        narration: `${JOURNAL_WORDS[isVendorRefund ? 'VendorRefund' : 'CustomerRefund']}: ${paymentNumber} - ${party.name}`,
         status: 'Submitted',
         fiscalYearId: fiscalYear.id,
         createdBy: userId,
@@ -488,7 +496,7 @@ export async function submitPaymentInTx(
     data: {
       entryNumber: jvNumber,
       date: parsedDate,
-      narration: `Pembayaran ${body.paymentType}: ${paymentNumber} - ${party.name}`,
+      narration: `${JOURNAL_WORDS[body.paymentType === 'Receive' ? 'Receive' : 'Pay']}: ${paymentNumber} - ${party.name}`,
       status: 'Submitted',
       fiscalYearId: fiscalYear.id,
       createdBy: userId,

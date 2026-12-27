@@ -341,7 +341,10 @@ async function dashboardCash(w: World) {
 /** A 50 jt service invoice dated 15 Apr, settled in full by a Receive on BNI on 20 Apr. */
 async function salesInvoiceAndReceive(tx: Tx, w: World) {
   await salesInvoice(tx, w, { day: day('04-15'), amount: 50 * JT });
-  await submitPaymentInTx(tx, {
+  const { payment } = await submitPaymentInTx(tx, {
     date: day('04-20'), partyId: w.customerA.id, paymentType: 'Receive', accountId: w.bni.id, amount: 50 * JT,
   }, w.userId);
+  // The journal is named in words, not with the code of the payment type (84).
+  const journal = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${payment.paymentNumber}` } });
+  expect(journal.narration).toBe(`Penerimaan dari Customer: ${payment.paymentNumber} - ${w.customerA.name}`);
 }
