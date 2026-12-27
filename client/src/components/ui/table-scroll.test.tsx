@@ -84,6 +84,15 @@ describe('printing', () => {
   });
 });
 
+describe('DataTable on a laptop (36)', () => {
+  it('lets a long column name wrap, and can keep a column for wide screens only', () => {
+    const [name, actions] = columns;
+    render(<DataTable label="Rekonsiliasi" columns={[{ ...name, meta: { align: 'right' } }, { id: 'extra', header: 'Telegram', cell: () => 'x', meta: { hideBelow: '2xl' } }, actions]} data={ROWS} />);
+    expect(screen.getByRole('columnheader', { name: 'Nama' })).toHaveClass('sm:whitespace-normal');
+    expect(cellOf(screen.getByText('x'))).toHaveClass('hidden', '2xl:table-cell');
+  });
+});
+
 describe('DataTable on a phone', () => {
   it('lets the text column shrink, so amounts and the row menu stay in view (37)', () => {
     const [name, actions] = columns;

@@ -225,7 +225,7 @@ export const UserManagement = () => {
         id: 'fullName',
         header: t('users.columns.name'),
         enableSorting: true,
-        meta: { phoneFill: true, cellClassName: 'sm:max-w-72' },
+        meta: { phoneFill: true, cellClassName: 'sm:max-w-48 2xl:max-w-72' },
         cell: ({ row }) => {
           const u = row.original;
           return (
@@ -257,7 +257,7 @@ export const UserManagement = () => {
         id: 'email',
         header: t('users.columns.email'),
         enableSorting: true,
-        meta: { hideBelow: 'lg', cellClassName: 'max-w-64 truncate text-muted-foreground' },
+        meta: { hideBelow: 'lg', cellClassName: 'max-w-40 truncate text-muted-foreground 2xl:max-w-64' },
         cell: ({ row }) => row.original.email,
       },
       {
@@ -288,7 +288,7 @@ export const UserManagement = () => {
         header: t('users.columns.lastLogin'),
         enableSorting: true,
         sortDescFirst: true,
-        meta: { hideBelow: 'lg', cellClassName: 'whitespace-nowrap text-muted-foreground' },
+        meta: { hideBelow: 'lg', cellClassName: 'min-w-24 text-muted-foreground' },
         cell: ({ row }) => {
           const at = row.original.lastLoginAt;
           if (!at) return <span>{t('users.never')}</span>;
@@ -302,7 +302,7 @@ export const UserManagement = () => {
       {
         id: 'telegram',
         header: 'Telegram',
-        meta: { hideBelow: 'xl' },
+        meta: { hideBelow: '2xl' },
         cell: ({ row }) => (
           <StatusBadge
             label={row.original.telegramLinked ? t('users.telegram.linked') : t('users.telegram.notLinked')}

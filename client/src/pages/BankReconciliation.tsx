@@ -112,7 +112,7 @@ export const BankReconciliation = () => {
         id: 'account',
         header: t('bankReconciliation.columns.account'),
         enableSorting: true,
-        meta: { cellClassName: 'max-w-72 sm:min-w-40' },
+        meta: { cellClassName: 'max-w-56 sm:min-w-40 2xl:max-w-72' },
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-medium text-foreground">{row.original.account.name}</p>

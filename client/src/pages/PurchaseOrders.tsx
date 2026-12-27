@@ -223,7 +223,7 @@ export const PurchaseOrders = () => {
         id: 'supplier',
         header: t('poList.columns.supplier'),
         enableSorting: true,
-        meta: { hideBelow: 'sm', cellClassName: 'min-w-40 max-w-72' },
+        meta: { hideBelow: 'sm', cellClassName: 'min-w-40 max-w-56 2xl:max-w-72' },
         cell: ({ row }) => (
           <p className="truncate">
             <SupplierName po={row.original} className="font-medium text-foreground" />
@@ -290,7 +290,7 @@ export const PurchaseOrders = () => {
       {
         id: 'goodsReceipts',
         header: () => <abbr title={t('poList.columns.receiptsTitle')}>{t('poList.columns.receipts')}</abbr>,
-        meta: { align: 'right', hideBelow: 'lg', cellClassName: 'text-muted-foreground' },
+        meta: { align: 'right', hideBelow: '2xl', cellClassName: 'text-muted-foreground' },
         cell: ({ row }) => formatNumber(row.original._count?.goodsReceipts ?? 0),
       },
       {

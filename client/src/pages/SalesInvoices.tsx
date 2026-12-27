@@ -192,7 +192,7 @@ export const SalesInvoices = () => {
         id: 'customer',
         header: t('salesInvoicesPage.columns.customer'),
         enableSorting: true,
-        meta: { hideBelow: 'sm', cellClassName: 'min-w-40 max-w-72' },
+        meta: { hideBelow: 'sm', cellClassName: 'min-w-40 max-w-56 2xl:max-w-72' },
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-medium text-foreground">{row.original.customer?.name ?? '—'}</p>

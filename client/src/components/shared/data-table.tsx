@@ -9,7 +9,7 @@
  *
  * Column meta (ColumnDef.meta):
  *   align: 'right'   → right-aligned tabular figures (amounts, qty) — header too
- *   hideBelow: 'sm' | 'md' | 'lg' | 'xl' → column hidden under that breakpoint
+ *   hideBelow: 'sm' | 'md' | 'lg' | 'xl' | '2xl' → column hidden under that breakpoint
  *   phoneFill: true → below sm the column takes the width the others leave, so its text is cut and not their
  *     amounts; use it on the first column when its content truncates (`max-w-full truncate`) or wraps
  *   headerClassName / cellClassName → extra classes
@@ -64,7 +64,7 @@ declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData extends RowData, TValue> {
     align?: 'left' | 'center' | 'right';
-    hideBelow?: 'sm' | 'md' | 'lg' | 'xl';
+    hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
     phoneFill?: boolean;
     headerClassName?: string;
     cellClassName?: string;
@@ -76,6 +76,7 @@ const HIDE_BELOW = {
   md: 'hidden md:table-cell',
   lg: 'hidden lg:table-cell',
   xl: 'hidden xl:table-cell',
+  '2xl': 'hidden 2xl:table-cell',
 } as const;
 
 const ALIGN = { left: 'text-left', center: 'text-center', right: 'num text-right' } as const;
@@ -149,9 +150,9 @@ export interface DataTableProps<TData, TValue = unknown> {
 }
 
 function SortIcon({ dir }: { dir: false | 'asc' | 'desc' }) {
-  if (dir === 'asc') return <ArrowUp className="size-3.5" aria-hidden />;
-  if (dir === 'desc') return <ArrowDown className="size-3.5" aria-hidden />;
-  return <ChevronsUpDown className="size-3.5 opacity-40" aria-hidden />;
+  if (dir === 'asc') return <ArrowUp className="size-3.5 shrink-0" aria-hidden />;
+  if (dir === 'desc') return <ArrowDown className="size-3.5 shrink-0" aria-hidden />;
+  return <ChevronsUpDown className="size-3.5 shrink-0 opacity-40" aria-hidden />;
 }
 
 function nextSort(id: string, current: ListSort | null | undefined, descFirst: boolean): ListSort | null {
@@ -351,7 +352,8 @@ export function DataTable<TData, TValue = unknown>({
                     key={header.id}
                     aria-sort={canSort ? (dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none') : undefined}
                     className={cn(
-                      'whitespace-nowrap bg-muted shadow-[inset_0_-1px_0_var(--border)]',
+                      // From sm up a long name takes a second line before it pushes a column out of view.
+                      'whitespace-nowrap bg-muted sm:whitespace-normal shadow-[inset_0_-1px_0_var(--border)]',
                       stickyHeader && 'sticky top-0 z-[var(--z-sticky)]',
                       cellClasses(meta),
                       meta?.headerClassName,
@@ -365,7 +367,7 @@ export function DataTable<TData, TValue = unknown>({
                         className={cn(
                           '-mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase tracking-wide hover:text-foreground',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          meta?.align === 'right' && 'flex-row-reverse',
+                          meta?.align === 'right' ? 'flex-row-reverse text-right' : 'text-left',
                           dir && 'text-foreground',
                         )}
                       >

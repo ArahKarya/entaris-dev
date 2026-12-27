@@ -151,7 +151,7 @@ export function WorkOrdersTab({ canEdit, onOpen, onCreate }: WorkOrdersTabProps)
       {
         id: 'title',
         header: t('workOrder.tab.work'),
-        meta: { hideBelow: 'sm', cellClassName: 'min-w-48 max-w-80' },
+        meta: { hideBelow: 'sm', cellClassName: 'min-w-48 max-w-64 2xl:max-w-80' },
         cell: ({ row }) => {
           const wo = row.original;
           return (
