@@ -11,6 +11,7 @@ vi.mock('@/components/QuotationDetailDrawer', () => ({ default: () => null }));
 import { FollowupList } from './FollowupList';
 
 vi.setConfig({ testTimeout: 60_000 });
+const WAIT = { timeout: 10_000 };
 
 const item = (n: number) => ({
   kind: n % 2 ? 'reorder' : 'quotation', id: `f${n}`, partyId: `p${n}`, partyName: `Toko ${n}`, title: '', documentNumber: n % 2 ? null : `SQ-${n}`,
@@ -49,10 +50,12 @@ describe('FollowupList (finding 74)', () => {
   it('finds a customer or document number, and the counts follow', async () => {
     await open();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sq-17' } });
-    await waitFor(() => expect(names(screen.getByRole('list', { name: /tindak lanjut/i }))).toHaveLength(5));
+    // The search waits for the typing to stop, and a query by role over 25 rows is slow beside other tests.
+    await waitFor(() => expect(screen.queryByText('Toko 169')).toBeNull(), WAIT);
+    expect(names(screen.getByRole('list', { name: /tindak lanjut/i }))).toHaveLength(5);
     expect(screen.getByRole('button', { name: /^Semua\s*5$/ })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tidak ada' } });
-    expect(await screen.findByText('Tidak ada hasil')).toBeInTheDocument();
+    expect(await screen.findByText('Tidak ada hasil', {}, WAIT)).toBeInTheDocument();
   });
 
   it('keeps page and kind in the address, so going back shows the same rows', async () => {
