@@ -223,13 +223,13 @@ export const PaymentRequests = () => {
         id: 'requester',
         header: t('paymentRequests.columns.requester'),
         enableSorting: true,
-        meta: { hideBelow: 'sm', cellClassName: 'whitespace-nowrap' },
+        meta: { hideBelow: 'sm', cellClassName: 'min-w-28' },
         cell: ({ row }) => row.original.requester.fullName,
       },
       {
         id: 'purpose',
         header: t('paymentRequests.columns.purpose'),
-        meta: { hideBelow: 'lg', cellClassName: 'min-w-48 max-w-80' },
+        meta: { hideBelow: 'lg', cellClassName: 'min-w-48 max-w-52 2xl:max-w-72' },
         cell: ({ row }) => (
           <div className="min-w-0">
             <p className="truncate font-medium text-foreground" title={row.original.purpose}>{row.original.purpose}</p>
@@ -320,7 +320,7 @@ export const PaymentRequests = () => {
               id: 'requester',
               header: t('paymentRequests.columns.requester'),
               enableSorting: true,
-              meta: { hideBelow: 'lg' as const, cellClassName: 'whitespace-nowrap' },
+              meta: { hideBelow: 'lg' as const, cellClassName: 'min-w-28' },
               cell: ({ row }: { row: { original: PaymentRequestRow } }) => row.original.requester.fullName,
             },
           ]
@@ -328,7 +328,7 @@ export const PaymentRequests = () => {
       {
         id: 'purpose',
         header: t('paymentRequests.columns.purpose'),
-        meta: { hideBelow: 'sm', cellClassName: 'min-w-48 max-w-96' },
+        meta: { hideBelow: 'sm', cellClassName: 'min-w-48 max-w-52 2xl:max-w-72' },
         cell: ({ row }) => {
           const r = row.original;
           return (
