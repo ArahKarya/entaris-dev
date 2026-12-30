@@ -10,6 +10,9 @@ import {
   createOpnameDraft, discardOpnameDraft, listOpnameDrafts, OPNAME_DRAFT_STATUSES, opnameDraftView, updateOpnameDraft, type OpnameDraftStatus,
 } from '../services/inventory/opnameDraft';
 import { notePostingRefused, OpnameDraftRefusal, postOpnameDraft, recheckOpnameDraft } from '../services/inventory/opnameDraftPost';
+import { needsApproval } from '../services/approvalGate';
+import { opnameQueued, queueOpnameDraftInTx } from '../services/inventory/opnameApproval';
+import { OpnameReasonRequiredError } from '../services/inventory/opnameLimit';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
 import { CreateOpnameDraftSchema, DiscardOpnameDraftSchema, PostOpnameDraftSchema, RecheckOpnameDraftSchema, UpdateOpnameDraftSchema } from '../utils/schemas';
@@ -67,6 +70,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
 
 /** A refusal about lines or versions also lists them. */
 function refuse(res: Response, error: unknown, context: string, fallback: string) {
+  if (error instanceof OpnameReasonRequiredError) return res.status(error.status).json({ error: error.message, code: error.code, items: error.items });
   if (!(error instanceof OpnameDraftRefusal)) return handleRouteError(res, error, context, fallback);
   return res.status(error.status).json({ error: error.message, code: error.code, ...error.details });
 }
@@ -83,11 +87,16 @@ router.post('/:id/recheck', async (req: AuthRequest, res) => {
 });
 
 // POST /:id/post { versi } posts that version; 201 with the stock count like POST /stock-opname, and `draft`.
+// Without approval.bypass that version is queued (202) and the draft stays open until it is approved.
 router.post('/:id/post', async (req: AuthRequest, res) => {
   const body = validateBody(PostOpnameDraftSchema, req.body, res);
   if (!body) return;
   const id = req.params.id as string;
   try {
+    if (await needsApproval(req.user!.role)) {
+      const request = await prisma.$transaction((tx) => queueOpnameDraftInTx(tx, id, body.versi, req.user!), { timeout: 30_000 });
+      return res.status(202).json(await opnameQueued(prisma, request, req.user!));
+    }
     return res.status(201).json(await prisma.$transaction((tx) => postOpnameDraft(tx, id, body.versi, req.user!.userId), { timeout: 30_000 }));
   } catch (error) {
     if (error instanceof BusinessError) {

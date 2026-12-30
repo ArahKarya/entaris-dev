@@ -12,7 +12,10 @@ import { businessDayOf } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import type { RecheckOpnameDraftSchema } from '../../utils/schemas';
 import { changedLinesView, linesAt, OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_NOT_EDITABLE, refuseChange, replaceLines, userNames } from './opnameDraft';
-import { changedLines, OpnameStockChangedError, opnameStockChanged, submitOpnameInTx, type OpnameStockChange } from './opnameSubmit';
+import { closeDraftRequests } from './opnameRequests';
+import {
+  changedLines, checkOpnameInTx, OpnameStockChangedError, opnameStockChanged, submitOpnameInTx, type CheckedOpname, type OpnameStockChange,
+} from './opnameSubmit';
 import { qtyAsOf } from './stockAsOf';
 
 type Tx = Prisma.TransactionClient;
@@ -104,8 +107,31 @@ export const opnameBodyOf = (draft: DraftWithLines): Parameters<typeof submitOpn
   date: businessDayOf(draft.date),
   warehouseId: draft.warehouseId,
   notes: draft.notes,
-  items: draft.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock.toNumber(), expectedSystemStock: l.expectedSystemStock.toNumber(), notes: l.notes })),
+  items: draft.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock.toNumber(), expectedSystemStock: l.expectedSystemStock.toNumber(), notes: l.notes, reason: l.reason })),
 });
+
+/** Runs `work` with the count of the draft; a stock that moved is answered with the lines to count again. */
+async function withCount<T>(draft: DraftWithLines, work: (body: ReturnType<typeof opnameBodyOf>) => Promise<T>): Promise<T> {
+  if (draft.items.length === 0) throw new BusinessError(`Draft opname ${draft.draftNumber} belum punya baris untuk diposting.`);
+  try {
+    return await work(opnameBodyOf(draft));
+  } catch (error) {
+    if (!(error instanceof OpnameStockChangedError)) throw error;
+    const actual = new Map(draft.items.map((l) => [l.itemId, l.actualStock.toString()]));
+    throw recheckRequired(
+      `Stok sistem ${error.items.length} item berubah sejak dihitung (${changedLines(error.items)}), jadi draft opname ${draft.draftNumber} belum diposting. Untuk tiap barisnya, pastikan hitungan fisiknya masih benar atau hitung ulang, lalu posting lagi.`,
+      error.items.map((i) => ({ ...i, actualStock: actual.get(i.itemId)! })),
+    );
+  }
+}
+
+/** Version `versi` of an open draft with every check of a posting passed, and nothing posted. The draft stays locked. */
+export async function checkedDraft(tx: Tx, id: string, versi: number, userId: string): Promise<{ draftNumber: string; body: ReturnType<typeof opnameBodyOf>; checked: CheckedOpname }> {
+  const { count } = await tx.stockOpnameDraft.updateMany({ where: { id, version: versi, status: 'Draft' }, data: { lastError: null } });
+  if (count === 0) return refuseVersion(tx, id, versi);
+  const draft = await tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, include: DRAFT_TO_POST });
+  return withCount(draft, async (body) => ({ draftNumber: draft.draftNumber, body, checked: await checkOpnameInTx(tx, body, userId) }));
+}
 
 /** Posts version `versi` of an open draft as a stock count. All or nothing: refused, the draft is as it was. */
 export async function postOpnameDraft(tx: Tx, id: string, versi: number, userId: string) {
@@ -115,19 +141,10 @@ export async function postOpnameDraft(tx: Tx, id: string, versi: number, userId:
   });
   if (count === 0) return refuseVersion(tx, id, versi);
   const draft = await tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, include: DRAFT_TO_POST });
-  if (draft.items.length === 0) throw new BusinessError(`Draft opname ${draft.draftNumber} belum punya baris untuk diposting.`);
-  try {
-    const opname = (await submitOpnameInTx(tx, opnameBodyOf(draft), userId))!;
-    await tx.stockOpnameDraft.update({ where: { id }, data: { postedOpnameId: opname.id } });
-    return { ...opname, draft: { id, draftNumber: draft.draftNumber, status: draft.status, versi: draft.version } };
-  } catch (error) {
-    if (!(error instanceof OpnameStockChangedError)) throw error;
-    const actual = new Map(draft.items.map((l) => [l.itemId, l.actualStock.toString()]));
-    throw recheckRequired(
-      `Stok sistem ${error.items.length} item berubah sejak dihitung (${changedLines(error.items)}), jadi draft opname ${draft.draftNumber} belum diposting. Untuk tiap barisnya, pastikan hitungan fisiknya masih benar atau hitung ulang, lalu posting lagi.`,
-      error.items.map((i) => ({ ...i, actualStock: actual.get(i.itemId)! })),
-    );
-  }
+  const opname = (await withCount(draft, (body) => submitOpnameInTx(tx, body, userId)))!;
+  await tx.stockOpnameDraft.update({ where: { id }, data: { postedOpnameId: opname.id } });
+  await closeDraftRequests(tx, id, { userId, note: `Draft ini sudah diposting sebagai stok opname ${opname.opnameNumber}.` });
+  return { ...opname, draft: { id, draftNumber: draft.draftNumber, status: draft.status, versi: draft.version } };
 }
 
 /** Keeps on the open draft why its posting was refused; the refusal itself rolled everything back. */
