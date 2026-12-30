@@ -154,7 +154,22 @@ d('delivery notes', () => {
     await tx.salesInvoice.update({ where: { id: cancelledInvoice }, data: { status: 'Cancelled' } });
     await tx.deliveryOrder.update({ where: { id: cancelled.id }, data: { invoiceId: null, status: 'Cancelled' } });
     const fromInvoice = await legacyDirectSaleWithNote(tx, w, { day: DAY, qty: 5, rate: 8000 });
-    const ids = [waiting.id, billed.id, partial.deliveryOrderId, cancelled.id, fromInvoice.deliveryOrderId];
+    // v4.2.5 cancelled the Invoice of such a note, put its goods back in stock and left the note Submitted, without its Invoice.
+    const released = async (qty: number, movementLost: boolean) => {
+      const { deliveryOrderId, invoiceId, movementId } = await legacyDirectSaleWithNote(tx, w, { day: DAY, qty, rate: 8000 });
+      await tx.stockMovement.update({ where: { id: movementId }, data: { isCancelled: true } });
+      await tx.salesInvoice.update({ where: { id: invoiceId }, data: { status: 'Cancelled' } });
+      await tx.deliveryOrder.update({ where: { id: deliveryOrderId }, data: { invoiceId: null, invoicedAt: null } });
+      if (movementLost) await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId }, data: { stockMovementId: null } });
+      return deliveryOrderId;
+    };
+    const back = await released(6, false);
+    const backUnlinked = await released(9, true);
+    const service = await insertRow(tx, 'delivery_orders', {
+      status: 'Submitted', updated_at: 'now', do_number: 'SJ-JASA-BACKFILL', date: DAY, party_id: w.customer.id, fiscal_year_id: w.fyId, created_by: w.userId,
+    });
+    await insertRow(tx, 'delivery_order_items', { delivery_order_id: service, item_name: 'Jasa uji', quantity: 1, unit: 'kali' });
+    const ids = [waiting.id, billed.id, partial.deliveryOrderId, cancelled.id, fromInvoice.deliveryOrderId, back, backUnlinked, service];
     await tx.deliveryOrder.updateMany({ where: { id: { in: ids } }, data: { costPostedBy: null, billingStatus: 'Unbilled' } });
     await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: { in: ids } }, data: { qtyInvoiced: 0 } });
     const ledger = await tx.accountingLedgerEntry.count();
@@ -164,6 +179,7 @@ d('delivery notes', () => {
 
     expect(await Promise.all(ids.map((id) => state(tx, id)))).toEqual([
       'null Unbilled 0/7', 'INVOICE Billed 8/8', 'INVOICE Partial 10/10 0/4', 'null Unbilled 0/3', 'INVOICE Billed 5/5',
+      'ZERO NotBillable 0/6', 'ZERO NotBillable 0/9', 'null Unbilled 0/1',
     ]);
     expect([await tx.accountingLedgerEntry.count(), (await glBalance(tx, w.accounts.inventory.id)).toFixed(2)]).toEqual([ledger, inventory.toFixed(2)]);
   }));
@@ -211,12 +227,19 @@ d('fixtures and locks', () => {
     expect((await createPaymentFlowWorld(tx, Y, { nextYear: true })).nextFyId).toBe(books.nextFyId);
   }));
 
-  it('the account locks are taken by the transaction, and one without a series day takes no series', rolledBack(async (tx) => {
-    const { accounts: { cogs, inventory } } = await createSalesFlowWorld(tx, Y);
-    await lockPostingAccounts(tx, { accountIds: [cogs.id, inventory.id, cogs.id] });
+  it('the account locks are held by the transaction, and one without a series day takes no series', rolledBack(async (tx) => {
+    // Seeded accounts: a second connection sees them.
+    const mapped = await tx.systemAccountMapping.findMany({ where: { role: { in: ['AR', 'SALES', 'TAX_OUTPUT'] } }, select: { accountId: true } });
+    const locked = [...new Set(mapped.map((m) => m.accountId))];
+    expect(locked).toHaveLength(3);
+    const free = await tx.account.findFirstOrThrow({ where: { id: { notIn: locked } } });
+    const lockElsewhere = (id: string) => pool.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE NOWAIT', [id]).then(() => 'free', (e: { code?: string }) => e.code);
+    expect(await Promise.all(locked.map(lockElsewhere))).toEqual(['free', 'free', 'free']);
+    await lockPostingAccounts(tx, { accountIds: [...locked, locked[0]] });
+    expect(await Promise.all([...locked, free.id].map(lockElsewhere))).toEqual(['55P03', '55P03', '55P03', 'free']);
     const advisory = async () => (await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`)[0].n;
     expect(await advisory()).toBe(0);
-    await lockPostingAccounts(tx, { seriesDay: DAY, accountIds: [cogs.id] });
+    await lockPostingAccounts(tx, { seriesDay: DAY, accountIds: locked });
     expect(await advisory()).toBeGreaterThan(0);
   }));
 });

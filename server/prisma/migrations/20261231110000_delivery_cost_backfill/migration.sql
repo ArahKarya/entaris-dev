@@ -4,7 +4,10 @@
 --     no stock itself): cost by the Invoice, Billed in full.
 --   * Any other note with an active Invoice: cost by the Invoice, qty_invoiced from the linked lines (never more
 --     than was delivered), Billed when every line is full, else Partial. That rest waits for the owner's decision.
---   * No active Invoice: cost_posted_by stays NULL, the cost waits for the transition.
+--   * Submitted, no active Invoice, inventory lines, but neither an active movement of its own nor a line at any
+--     active movement: made from a direct Invoice that was cancelled later, which put the goods back in stock and
+--     left the note open. Nothing left on it, so ZERO and NotBillable; the owner cancels it.
+--   * Any other note without an active Invoice: cost_posted_by stays NULL, the cost waits for the transition.
 --   * Cancelled notes keep the defaults.
 CREATE TEMPORARY TABLE "s12_billed_notes" AS
 SELECT n."id" AS note_id,
@@ -36,5 +39,15 @@ UPDATE "delivery_orders" n
                                THEN 'Partial' ELSE 'Billed' END
   FROM "s12_billed_notes" b
  WHERE b.note_id = n."id";
+
+UPDATE "delivery_orders" n
+   SET "cost_posted_by" = 'ZERO', "billing_status" = 'NotBillable'
+ WHERE n."status" = 'Submitted'
+   AND NOT EXISTS (SELECT 1 FROM "s12_billed_notes" b WHERE b.note_id = n."id")
+   AND EXISTS (SELECT 1 FROM "delivery_order_items" l WHERE l."delivery_order_id" = n."id" AND l."inventory_item_id" IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM "stock_movements" m
+                    WHERE m."reference_type" = 'DeliveryOrder' AND m."reference_id" = n."id" AND NOT m."is_cancelled")
+   AND NOT EXISTS (SELECT 1 FROM "delivery_order_items" l JOIN "stock_movements" m ON m."id" = l."stock_movement_id"
+                    WHERE l."delivery_order_id" = n."id" AND NOT m."is_cancelled");
 
 DROP TABLE "s12_billed_notes";
