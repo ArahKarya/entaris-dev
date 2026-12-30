@@ -16,6 +16,7 @@ export const PURCHASE_AUDIT_SECTION_IDS = [
   'approval-queue',
   'return-like',
   'po-discount',
+  'input-vat',
 ] as const;
 
 export type PurchaseAuditSectionId = (typeof PURCHASE_AUDIT_SECTION_IDS)[number];

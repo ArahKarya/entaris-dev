@@ -7,10 +7,14 @@ import { Prisma } from '@prisma/client';
 import { baselineCaptureChecks, closeChecks } from '../fiscalYearClose';
 import { MONTH_ONLY_CHECKS } from '../monthEndOnlyChecks';
 import { subledgerBaselineCovers } from '../ledger/arSubledgerCloseChecks';
+import { STEP12_CLOSE_CHECKS } from '../step12Checks';
+
+/** Without the checks of step 12: each has a test of its own (services/step12Checks). */
+const olderChecks = () => closeChecks().filter((c) => !STEP12_CLOSE_CHECKS.includes(c));
 
 describe('close check plug-ins', () => {
   it('registers the subledger checks, then inventory-vs-gl and its notes, then the step-10 registers, after the built-in checks', () => {
-    const ids = closeChecks().map((c) => c.id);
+    const ids = olderChecks().map((c) => c.id);
     expect(ids.slice(0, 10)).toContain('do-uninvoiced');
     expect(ids.slice(10)).toEqual([
       'ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes',
@@ -29,7 +33,7 @@ describe('close check plug-ins', () => {
 
   it('makes the four registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {
     const registers = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register'];
-    expect(closeChecks().slice(15).map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
+    expect(olderChecks().slice(15).map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
       ...registers.map((id) => [id, 'block', true]), ['recurring-backlog', 'warn', false], ['expense-cutoff', 'warn', false],
     ]);
     expect(baselineCaptureChecks(registers).map((c) => [c.id, c.baselineCovers])).toEqual(registers.map((id) => [id, subledgerBaselineCovers]));

@@ -20,6 +20,9 @@ import { cancelPurchaseReturnInTx } from '../../services/purchaseReturnCancel';
 import { submitPurchaseReturnInTx } from '../../services/purchaseReturnSubmit';
 import { PI_REVISE_VAT_OLD_LINE } from '../../services/purchaseInvoiceRevisionLines';
 import { revisePurchaseInvoiceInTx, type ReviseLineInput } from '../../services/purchaseInvoiceRevise';
+import { purchaseVatChecks } from '../../services/step12Checks/purchaseVatChecks';
+import { runPurchaseAudit } from '../../services/purchasing/purchaseAudit';
+import type { CloseCheckYear } from '../../services/fiscalYearCloseTypes';
 import { VAT_TREATMENT_REQUIRED, VAT_SHARE_NOT_SET } from '../../services/vat/inputVat';
 import { VAT_CREDIT_NEGATIVE, VAT_CREDIT_NOT_PKP } from '../../services/purchasing/purchaseLineVat';
 
@@ -269,6 +272,26 @@ d('Invoices from before the VAT status was set', () => {
       await setCompanyVat(tx, YEAR, PKP);
       const { line } = await receive(tx, w, DAY, { order });
       expect(Number(line.lockedUnitCost)).toBe(10_000);
+    });
+  });
+});
+
+d('PPN Masukan in the ledger', () => {
+  it('matches the lines after an Invoice, a revision and a return, and a document that differs is named', async () => {
+    await inWorld(PKP, async (tx, w) => {
+      const { invoice, line } = await billed(tx, w, CREDITABLE);
+      await revise(tx, w, invoice.id, [{ itemId: line.id, newRate: 10_200 }]);
+      const other = await billed(tx, w, { vatTreatment: 'SHARED' });
+      const ret = await giveBack(tx, w, other.invoice.id, other.line.id, 10);
+      const [check] = purchaseVatChecks.yearClose;
+      const year = { gte: new Date(`${YEAR}-01-01`), lt: new Date(`${YEAR + 1}-01-01`) } as CloseCheckYear;
+      expect(await check!.run(tx, year)).toEqual({ count: 0, items: [] });
+
+      await tx.purchaseReturn.update({ where: { id: ret.id }, data: { vatCredited: 6_000 } });
+      await tx.purchaseInvoiceItem.update({ where: { id: line.id }, data: { vatCredited: 110_000 } });
+      expect((await check!.run(tx, year)).items.map((i) => [i.label, i.amount])).toEqual([[invoice.invoiceNumber, '2200.00'], [ret.returnNumber, '-600.00']]);
+      const [section] = await runPurchaseAudit(tx, { only: ['input-vat'] });
+      expect(section!.rows.map((r) => r.document)).toEqual(expect.arrayContaining([invoice.invoiceNumber, ret.returnNumber]));
     });
   });
 });
