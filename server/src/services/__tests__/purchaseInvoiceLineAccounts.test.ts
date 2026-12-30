@@ -22,7 +22,10 @@ import {
 } from '../purchaseInvoiceLineAccounts';
 import { PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE } from '../ledger/accountGuard';
 
-const db = {} as Parameters<typeof planPurchaseInvoiceLines>[0];
+const db = {
+  companySettings: { findFirst: async () => null },
+  inventoryItem: { findMany: async () => [] },
+} as unknown as Parameters<typeof planPurchaseInvoiceLines>[0];
 const gabah = { itemName: 'Gabah', inventoryItemId: 'inv-1', goodsReceiptItemId: 'gri-1', quantity: 10_000, rate: 5000 };
 const karung = { itemName: 'Karung', inventoryItemId: 'inv-2', goodsReceiptItemId: 'gri-2', quantity: 1000, rate: 10_000 };
 const angkut = { itemName: 'Angkut', quantity: 1, rate: 3_000_000, isLandedCost: true };

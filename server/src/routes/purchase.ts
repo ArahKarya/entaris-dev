@@ -27,6 +27,7 @@ import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
 import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
 import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
+import { withPurchaseRates } from '../services/purchasing/purchaseLineVat';
 import { purchaseInvoiceFixedAssets } from '../services/assets/assetPurchaseInvoice';
 import { foldRefundRowsIntoSources, foldRevisionCreditRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
@@ -48,6 +49,11 @@ const router = Router();
 
 /** Stand-in reason for a preview asked before the user typed one (it only names the rolled-back journal). */
 const PREVIEW_REASON = 'Pratinjau revisi harga';
+
+/** The request as sent, with the rate the server filled in on lines that sent none. */
+const payloadWithRates = (raw: { items: object[] }, items: readonly { taxPct?: number }[]) => ({
+  ...raw, items: raw.items.map((line, i) => (items[i]?.taxPct === undefined ? line : { ...line, taxPct: items[i].taxPct })),
+});
 
 // GET /api/purchase/invoices
 // Query: page, limit (≤500), status, partyId, startDate, endDate (YYYY-MM-DD),
@@ -197,7 +203,7 @@ router.get('/:id', async (req, res) => {
         // Price revision history (E5-R13), cancelled and legacy ones included, oldest first.
         revisions: {
           select: {
-            id: true, seq: true, reason: true, totalDelta: true, lines: true, status: true, isLegacy: true, createdAt: true, cancelledAt: true,
+            id: true, seq: true, reason: true, totalDelta: true, vatCreditedDelta: true, lines: true, status: true, isLegacy: true, createdAt: true, cancelledAt: true,
             journalEntry: { select: { id: true, entryNumber: true } },
             user: { select: { fullName: true } },
           },
@@ -262,23 +268,26 @@ router.post('/', async (req: AuthRequest, res) => {
   try {
     // Approval gate: roles without approval.bypass are queued; the document is created on approve.
     if (await needsApproval(req.user!.role)) {
-      // The payload carries no line amounts, so the queue amount (list, notification, dialog)
-      // is the invoice grand total computed with the same helper the posting uses.
-      const amount = computePurchaseInvoiceTotals(body).grandTotal.toNumber();
       // The hard match rules and the line accounts (E5-R10) run before queueing, so an approver
       // never gets a payload bound to fail.
-      const request = await prisma.$transaction(async (tx) => {
+      const { request, amount } = await prisma.$transaction(async (tx) => {
         assertDateOrder('invoiceDue', body.date, body.dueDate);
-        await assertLinkedLinesMatch(tx, body);
-        await planPurchaseInvoiceLines(tx, body);
-        return queueApproval(tx, {
+        const { lines } = await assertLinkedLinesMatch(tx, body);
+        // The rates are filled in now and stored: the approver sees, and approval posts, these amounts.
+        const items = await withPurchaseRates(tx, body.date, lines);
+        await planPurchaseInvoiceLines(tx, { ...body, items });
+        // The payload carries no line amounts, so the queue amount (list, notification, dialog)
+        // is the invoice grand total computed with the same helper the posting uses.
+        const amount = computePurchaseInvoiceTotals({ ...body, items }).grandTotal.toNumber();
+        const request = await queueApproval(tx, {
           documentType: 'PurchaseInvoice',
-          payload: req.body,
+          payload: payloadWithRates(req.body, items),
           amount,
           requestedBy: req.user!.userId,
           session: req.user,
           label: 'Invoice Pembelian (menunggu approval)',
         });
+        return { request, amount };
       });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);

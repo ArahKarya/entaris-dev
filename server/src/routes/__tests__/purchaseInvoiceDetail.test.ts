@@ -8,7 +8,7 @@ const { prismaMock } = vi.hoisted(() => ({
     purchaseInvoice: { findUnique: vi.fn(), update: vi.fn() },
     paymentAllocation: { findMany: vi.fn() },
     user: { findUnique: vi.fn(async () => ({ fullName: 'Staf Gudang' })) },
-    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({})),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({ companySettings: { findFirst: async () => null } })),
   },
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: prismaMock }));

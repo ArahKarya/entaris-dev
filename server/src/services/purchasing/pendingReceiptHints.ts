@@ -1,11 +1,11 @@
 /**
  * What the invoice form is told about an STT line that can still be billed (GET /goods-receipts/pending):
- * - poTerms: number, payment term, net unit price and PPN % of its PO line, by the rule the three-way match compares
+ * - poTerms: number, payment term, net unit price, PPN % and PPN treatment of its PO line, by the rule the three-way match compares
  *   with (threeWayMatchLoad.ts): only in the unit of the PO line, and no price when the PO has none;
  * - waitingRequest: a purchase invoice waiting for approval that already bills the line. It changes no
  *   quantity: the remainder is only taken when the invoice is posted.
  */
-import type { Prisma } from '@prisma/client';
+import type { Prisma, VatTreatment } from '@prisma/client';
 import type { prisma } from '../../lib/prisma';
 import { stillWaiting } from '../approvalOrigin';
 import { poNetUnitPrice, sameUnit } from './poPricing';
@@ -16,7 +16,7 @@ type Db = Prisma.TransactionClient | typeof prisma;
 const RATE_DP = 2;
 
 export const PO_BILLING_TERMS_SELECT = {
-  unit: true, estimatedRate: true, discount: true, taxPct: true, purchaseOrder: { select: { poNumber: true, paymentTermDays: true } },
+  unit: true, estimatedRate: true, discount: true, taxPct: true, vatTreatment: true, purchaseOrder: { select: { poNumber: true, paymentTermDays: true } },
 } satisfies Prisma.PurchaseOrderItemSelect;
 
 type PoLine = Prisma.PurchaseOrderItemGetPayload<{ select: typeof PO_BILLING_TERMS_SELECT }>;
@@ -26,6 +26,8 @@ export interface PoTerms {
   /** After the line discount, before PPN; null when the PO line has no price. */
   unitPrice: number | null;
   taxPct: number;
+  /** What was chosen on the PO; the form offers it, the server never takes it over by itself. */
+  vatTreatment: VatTreatment | null;
   paymentTermDays: number | null;
 }
 
@@ -40,7 +42,7 @@ export function poTermsOf(line: { unit: string; purchaseOrderItem: PoLine | null
   if (!po || !sameUnit(po.unit, line.unit)) return null;
   const net = poNetUnitPrice(po).toDecimalPlaces(RATE_DP);
   const { poNumber, paymentTermDays } = po.purchaseOrder;
-  return { poNumber, unitPrice: net.gt(0) ? net.toNumber() : null, taxPct: Number(po.taxPct), paymentTermDays };
+  return { poNumber, unitPrice: net.gt(0) ? net.toNumber() : null, taxPct: Number(po.taxPct), vatTreatment: po.vatTreatment, paymentTermDays };
 }
 
 /** STT line ids of a queued invoice; anything else in the stored JSON is ignored. */

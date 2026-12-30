@@ -10,7 +10,7 @@
  * needs no STT line of its own invoice. The same check runs when a purchase invoice is posted,
  * queued for approval and resubmitted, so an approver never receives a payload bound to fail.
  */
-import type { Prisma } from '@prisma/client';
+import type { Prisma, VatTreatment } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import {
@@ -27,6 +27,8 @@ import {
   loadAllowedRoleAccounts,
 } from './ledger/accountGuard';
 import { PI_LANDED_COST_NO_BASIS, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
+import { ITEM_CONSIGNED, assertNotConsigned } from './inventory/consignmentGuard';
+import { PURCHASE_VAT_REFUSALS, loadPurchaseVatContext, purchaseLinesVat, type PurchaseLineVat } from './purchasing/purchaseLineVat';
 import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
 import {
   PI_LANDED_TARGET_AFTER_INVOICE,
@@ -69,6 +71,8 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
   ACCOUNT_CONTROL,
   ACCOUNT_ROLE_REQUIRED,
   PURCHASE_LINE_INVENTORY,
+  ITEM_CONSIGNED,
+  ...PURCHASE_VAT_REFUSALS,
 ];
 
 /**
@@ -83,6 +87,8 @@ export interface AccountableLine extends RawPurchaseItemInput, LandedTargetsLine
   goodsReceiptItemId?: string | null;
   accountId?: string | null;
   isLandedCost?: boolean;
+  /** Rule 2: needed when the line has VAT and the company is PKP on the Invoice date. */
+  vatTreatment?: VatTreatment | null;
 }
 
 export interface AccountableInvoice<L extends AccountableLine> {
@@ -96,11 +102,15 @@ export interface AccountableInvoice<L extends AccountableLine> {
 export interface PurchaseLinePlan {
   /** Per input line, in order. */
   kinds: PurchaseLineKind[];
+  /** Per input line: how its VAT is split. */
+  vat: PurchaseLineVat[];
+  /** Per input line: what it costs, its amount less the credited VAT. */
+  costs: Decimal[];
   /** Landed-cost share per input line: a Decimal on receipt lines (0 without a pool), null elsewhere. */
   landedShares: (Decimal | null)[];
   /** The account biayaLain is booked to; null when it is 0 or landed cost. */
   biayaLainAccountId: string | null;
-  /** The landed-cost pool: Σ amount of the landed lines + biayaLain without account. */
+  /** The landed-cost pool: Σ cost of the landed lines + biayaLain without account. */
   landedPool: Decimal;
   /** Per pool source in allocation order: the input line index of a landed line, null for biayaLain. */
   landedSources: (number | null)[];
@@ -206,18 +216,16 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
     );
   }
   await assertLineAccounts(db, accountLines, biayaLainAccountId);
+  await assertNotConsigned(db, body.items.map((line) => line.inventoryItemId), 'Invoice Pembelian');
+  const { vat, costs } = purchaseLinesVat(body.items, await loadPurchaseVatContext(db, body.date));
 
   // Read after the accounts, under the STT header locks of the submit (lock step 1b).
   const landedTargets = await loadLandedTargets(db, body);
-  const external = planExternalLanded(
-    body.items,
-    body.items.map((line) => computePurchaseItem(line).hargaAkhir),
-    landedTargets,
-  );
+  const external = planExternalLanded(body.items, costs, landedTargets);
 
   // Pool sources: the landed lines without targets in order, then biayaLain without account.
   const landedSources: (number | null)[] = kinds.flatMap((kind, i) => (kind === 'landed' && !hasLandedTargets(body.items[i]!) ? [i] : []));
-  const sourceAmounts = landedSources.map((i) => computePurchaseItem(body.items[i!]!).hargaAkhir);
+  const sourceAmounts = landedSources.map((i) => costs[i!]!);
   if (!biayaLainAccountId && !biayaLain.isZero()) {
     landedSources.push(null);
     sourceAmounts.push(biayaLain);
@@ -227,5 +235,5 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
   const landedAllocation = allocateLanded(receiptLines, sourceAmounts);
   let next = 0;
   const landedShares = kinds.map((kind) => (kind === 'receipt' ? landedAllocation.shares[next++]! : null));
-  return { kinds, landedShares, biayaLainAccountId, landedPool, landedSources, landedAllocation, external, landedTargets };
+  return { kinds, vat, costs, landedShares, biayaLainAccountId, landedPool, landedSources, landedAllocation, external, landedTargets };
 }

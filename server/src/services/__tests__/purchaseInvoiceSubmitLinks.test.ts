@@ -45,12 +45,13 @@ async function captureCreate(input: SubmitPurchaseInvoiceInput, grItems: ReturnT
     throw new Error(STOP);
   });
   const tx = {
+    companySettings: { findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
     party: { findUnique: vi.fn(async () => ({ id: 'sup-1', isActive: true })) },
     // Read by the submit (header checks) and by the hard match rules (purchaseInvoiceMatch.ts).
     goodsReceiptItem: { findMany: vi.fn(async () => grItems) },
     purchaseInvoiceItem: { groupBy: vi.fn(async () => []) },
-    inventoryItem: { findMany: vi.fn(async () => [{ id: 'inv-1', accountId: null }]) },
+    inventoryItem: { findMany: vi.fn(async (q: { where: object }) => ('consignmentOwnerId' in q.where ? [] : [{ id: 'inv-1', accountId: null }])) },
     purchaseInvoice: { create },
   } as unknown as Parameters<typeof submitPurchaseInvoiceInTx>[0];
   await expect(submitPurchaseInvoiceInTx(tx, input, 'user-1')).rejects.toThrow(STOP);
@@ -65,6 +66,7 @@ describe('submitPurchaseInvoiceInTx refuses one STT line twice in one invoice (E
     const create = vi.fn();
     const queryRaw = vi.fn(async () => []);
     const tx = {
+      companySettings: { findFirst: vi.fn(async () => null) },
       $queryRaw: queryRaw,
       party: { findUnique: vi.fn(async () => ({ id: 'sup-1', isActive: true })) },
       goodsReceiptItem: { findMany: vi.fn(async () => [grItem('gri-1', 'gr-1', null)]) },

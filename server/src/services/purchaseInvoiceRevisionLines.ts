@@ -7,6 +7,10 @@
 // recomputed with today's weights: an invoice from before PR-7.7a2 spread its pool by amount, so a
 // recomputed old value would move value between lines nobody revised (review R1-4).
 //
+// VAT (rule 2): a revision has three deltas, payable = VAT credited + cost. `delta` is the cost one (stock,
+// 5.11 or the expense); the payable follows the amounts and TAX_INPUT the credited VAT. The treatment itself
+// may be revised; a line keeps the treatment and the shared percentage it was posted with.
+//
 // A landed-cost line can be revised (E5-R14, PR-7.11a): its own value sits in the STT lines' shares,
 // so its delta is 0 and only the CHANGE of its amount is spread over the STT lines by their DPP
 // after the revision (allocateLanded, the submit's rule), on top of the shares they keep. Their
@@ -16,10 +20,12 @@
 // delta 0: the shares are never spread again by the new DPP (Review log 7.10b-1: plan §2.6 and the
 // PR-7.10b acceptance disagree; the open accountant ruling decides whether a full re-spread is wanted).
 
+import type { VatTreatment } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
 import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
+import { VAT_CONTEXT_UNSET, creditsVat, purchaseLineVat, type PurchaseLineVat, type PurchaseVatContext } from './purchasing/purchaseLineVat';
 
 /**
  * Error code (400): a landed-cost line of an old invoice whose goods are not all on STT lines (it
@@ -32,6 +38,9 @@ export const PI_REVISE_LANDED_NO_RECEIPT = 'PI_REVISE_LANDED_NO_RECEIPT';
  * and the discount out; recomputing such a line would post that old gap as part of the new delta.
  */
 export const PI_REVISE_AMOUNT_DRIFT = 'PI_REVISE_AMOUNT_DRIFT';
+
+/** Error code (400): a line of before step 12, whose VAT is in the cost of the goods, is to be credited now. */
+export const PI_REVISE_VAT_OLD_LINE = 'PI_REVISE_VAT_OLD_LINE';
 
 /** Largest gap between a stored amount and its recomputed terms that is still rounding. */
 const AMOUNT_DRIFT_TOLERANCE = new Decimal('0.01');
@@ -82,6 +91,8 @@ export interface ReviseLineInput {
   pphPct?: number;
   /** New potonganItem in rupiah; the stored one when omitted. */
   potonganItem?: number;
+  /** New PPN treatment; the stored one when omitted. */
+  vatTreatment?: VatTreatment | null;
 }
 
 type Num = Decimal.Value | { toString(): string };
@@ -101,6 +112,11 @@ export interface StoredRevisionLine {
   potonganItem: Num;
   amount: Num;
   landedShare: Num | null;
+  vatTreatment: VatTreatment | null;
+  vatSharePct: Num | null;
+  /** Null on a line from before step 12: its VAT is in the cost. */
+  vatAmount: Num | null;
+  vatCredited: Num;
 }
 
 /**
@@ -117,6 +133,7 @@ export interface RevisionLineTerms {
   potonganItem: Decimal;
   amount: Decimal;
   landedShare: Decimal;
+  vat: PurchaseLineVat;
 }
 
 export interface PlannedRevisionLine {
@@ -127,10 +144,12 @@ export interface PlannedRevisionLine {
   old: RevisionLineTerms;
   next: RevisionLineTerms;
   /**
-   * (next.amount + next.landedShare) − (old.amount + old.landedShare), 2 dp; always 0 on a landed
-   * line, whose amount change is in the receipt lines' landedShare.
+   * (next cost + next.landedShare) − (old cost + old.landedShare), 2 dp, where cost = amount − credited VAT;
+   * always 0 on a landed line, whose cost change is in the receipt lines' landedShare.
    */
   delta: Decimal;
+  /** The change of the line's credited VAT. */
+  vatDelta: Decimal;
 }
 
 /** The change of the landed-cost spread a revision makes (revised landed lines only). */
@@ -139,18 +158,20 @@ export interface LandedRespread {
   sourceLineIds: string[];
   /** Line ids of the receipt lines (the targets), in invoice order. */
   targetLineIds: string[];
-  /** The amount change of each source spread over the targets by their DPP after the revision. */
+  /** The cost change of each source spread over the targets by their DPP after the revision. */
   allocation: LandedAllocation;
 }
 
 export interface RevisionPlan {
   /** Every invoice line, in the order given. */
   lines: PlannedRevisionLine[];
-  /** Σ delta: the change of the invoice's grand total and payable. */
+  /** Σ of the changed amounts: the change of the invoice's grand total and payable. */
   totalDelta: Decimal;
+  /** Σ vatDelta: what TAX_INPUT takes of it. */
+  vatDelta: Decimal;
   /** Σ potonganItem after the revision (the header `potongan` cache). */
   potonganTotal: Decimal;
-  /** Set when a landed-cost line's amount changed. */
+  /** Set when a landed-cost line's cost changed. */
   landed: LandedRespread | null;
 }
 
@@ -166,8 +187,14 @@ function storedTerms(line: StoredRevisionLine): RevisionLineTerms {
   return {
     rate: dec(line.rate), discount: dec(line.discount), taxPct: dec(line.taxPct), pphPct: dec(line.pphPct),
     potonganItem: dec(line.potonganItem), amount: dec(line.amount), landedShare: dec(line.landedShare),
+    vat: {
+      treatment: line.vatTreatment, sharePct: line.vatSharePct === null ? null : dec(line.vatSharePct),
+      vatAmount: line.vatAmount === null ? null : dec(line.vatAmount), credited: dec(line.vatCredited),
+    },
   };
 }
+
+const costOf = (t: RevisionLineTerms): Decimal => t.amount.minus(t.vat.credited);
 
 type LineTermsInput = Pick<RevisionLineTerms, 'rate' | 'discount' | 'taxPct' | 'pphPct' | 'potonganItem'>;
 
@@ -185,6 +212,28 @@ function amountOf(line: StoredRevisionLine, t: LineTermsInput): Decimal {
 }
 
 /**
+ * The VAT of a revised line. A line of before step 12 keeps its VAT in the cost. A line posted with a treatment
+ * keeps it, and its shared percentage, whatever the settings say now.
+ */
+function revisedVat(line: StoredRevisionLine, old: PurchaseLineVat, next: LineTermsInput, sent: VatTreatment | null, context: PurchaseVatContext): PurchaseLineVat {
+  if (old.vatAmount === null) {
+    if (!creditsVat(sent)) return old;
+    throw new BusinessError(
+      `PPN baris "${line.itemName}" sudah masuk harga barang saat Invoice dicatat, jadi tidak bisa diubah menjadi dikreditkan. Batalkan Invoice lalu buat ulang, atau minta akuntan membuat jurnal koreksi.`,
+      PI_REVISE_VAT_OLD_LINE,
+    );
+  }
+  const treatment = sent ?? old.treatment;
+  const kept = old.treatment !== null && treatment === old.treatment;
+  const vat = computePurchaseItem(itemInput(line, next)).ppnAmount;
+  return purchaseLineVat(
+    { itemName: line.itemName, vatTreatment: treatment },
+    vat,
+    kept ? { regime: 'PKP', sharedPct: old.sharePct } : context,
+  );
+}
+
+/**
  * Refuses (PI_REVISE_AMOUNT_DRIFT) a revised line whose stored amount differs from what its stored
  * terms compute by more than 0.01, so a revision never books an old gap the approver cannot see.
  */
@@ -197,7 +246,7 @@ function assertNoAmountDrift(line: StoredRevisionLine, old: RevisionLineTerms): 
   );
 }
 
-function revisedTerms(line: StoredRevisionLine, old: RevisionLineTerms, input: ReviseLineInput): RevisionLineTerms {
+function revisedTerms(line: StoredRevisionLine, old: RevisionLineTerms, input: ReviseLineInput, context: PurchaseVatContext): RevisionLineTerms {
   const rate = new Decimal(input.newRate);
   if (rate.isNegative()) throw new BusinessError('Harga baru tidak boleh negatif.');
   assertNoAmountDrift(line, old);
@@ -208,26 +257,31 @@ function revisedTerms(line: StoredRevisionLine, old: RevisionLineTerms, input: R
     pphPct: input.pphPct == null ? old.pphPct : new Decimal(input.pphPct),
     potonganItem: input.potonganItem == null ? old.potonganItem : new Decimal(input.potonganItem),
   };
-  return { ...terms, amount: amountOf(line, terms), landedShare: old.landedShare };
+  return {
+    ...terms, amount: amountOf(line, terms), landedShare: old.landedShare,
+    vat: revisedVat(line, old.vat, terms, input.vatTreatment ?? null, context),
+  };
 }
 
 const TERM_KEYS = ['rate', 'discount', 'taxPct', 'pphPct', 'potonganItem', 'amount', 'landedShare'] as const;
 
 function termsChanged(old: RevisionLineTerms, next: RevisionLineTerms): boolean {
-  return TERM_KEYS.some((k) => !old[k].eq(next[k]));
+  return TERM_KEYS.some((k) => !old[k].eq(next[k]))
+    || old.vat.treatment !== next.vat.treatment || !old.vat.credited.eq(next.vat.credited);
 }
 
 /**
- * The change of the landed-cost lines' amounts spread over the receipt lines by their DPP after the
- * revision; null when no landed amount changed. Pure.
+ * The change of the landed-cost lines' costs spread over the receipt lines by their DPP after the
+ * revision; null when no landed cost changed. Pure.
  */
 function respreadLanded(stored: readonly StoredRevisionLine[], terms: ReadonlyMap<string, RevisionLineTerms>): LandedRespread | null {
-  const sources = stored.filter((l) => kindOf(l) === 'landed' && !terms.get(l.id)!.amount.eq(dec(l.amount)));
+  const changeOf = (l: StoredRevisionLine) => costOf(terms.get(l.id)!).minus(costOf(storedTerms(l)));
+  const sources = stored.filter((l) => kindOf(l) === 'landed' && !changeOf(l).isZero());
   if (sources.length === 0) return null;
   const targets = stored.filter((l) => kindOf(l) === 'receipt');
   const allocation = allocateLanded(
     targets.map((l) => itemInput(l, terms.get(l.id)!)),
-    sources.map((l) => terms.get(l.id)!.amount.minus(dec(l.amount))),
+    sources.map(changeOf),
   );
   return { sourceLineIds: sources.map((l) => l.id), targetLineIds: targets.map((l) => l.id), allocation };
 }
@@ -242,6 +296,7 @@ function respreadLanded(stored: readonly StoredRevisionLine[], terms: ReadonlyMa
 export function planPurchaseInvoiceRevision(
   stored: readonly StoredRevisionLine[],
   input: readonly ReviseLineInput[],
+  vatContext: PurchaseVatContext = VAT_CONTEXT_UNSET,
 ): RevisionPlan {
   const byId = new Map(stored.map((l) => [l.id, l]));
   const requested = new Map<string, ReviseLineInput>();
@@ -255,7 +310,7 @@ export function planPurchaseInvoiceRevision(
   const terms = new Map(stored.map((line) => {
     const old = storedTerms(line);
     const request = requested.get(line.id);
-    return [line.id, request ? revisedTerms(line, old, request) : old] as const;
+    return [line.id, request ? revisedTerms(line, old, request, vatContext) : old] as const;
   }));
   const landed = respreadLanded(stored, terms);
   const extraShare = new Map(landed?.targetLineIds.map((id, j) => [id, landed.allocation.shares[j]!]) ?? []);
@@ -267,17 +322,19 @@ export function planPurchaseInvoiceRevision(
     const next = { ...revisedNext, landedShare: revisedNext.landedShare.plus(extraShare.get(line.id) ?? 0) };
     const delta = kind === 'landed'
       ? new Decimal(0)
-      : next.amount.plus(next.landedShare).minus(old.amount.plus(old.landedShare)).toDecimalPlaces(2);
-    return { line, kind, revised: requested.has(line.id), old, next, delta };
+      : costOf(next).plus(next.landedShare).minus(costOf(old).plus(old.landedShare)).toDecimalPlaces(2);
+    return { line, kind, revised: requested.has(line.id), old, next, delta, vatDelta: next.vat.credited.minus(old.vat.credited) };
   });
   // A change is any moved term, amount or landed share, not only a nonzero delta: a landed line's
   // delta is always 0, and its change can cancel out on every STT line (the journal then stays empty).
   if (lines.every((l) => !termsChanged(l.old, l.next))) {
     throw new BusinessError('Tidak ada perubahan harga (semua baris sama dengan harga lama).');
   }
+  const vatDelta = lines.reduce((sum, l) => sum.plus(l.vatDelta), new Decimal(0));
   return {
     lines,
-    totalDelta: lines.reduce((sum, l) => sum.plus(l.delta), new Decimal(0)),
+    totalDelta: lines.reduce((sum, l) => sum.plus(l.delta), vatDelta),
+    vatDelta,
     potonganTotal: lines.reduce((sum, l) => sum.plus(l.next.potonganItem), new Decimal(0)),
     landed,
   };

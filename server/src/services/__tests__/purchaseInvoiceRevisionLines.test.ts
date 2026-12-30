@@ -11,6 +11,7 @@ import { BusinessError } from '../../utils/errors';
 const line = (over: Partial<StoredRevisionLine> & { id: string }): StoredRevisionLine => ({
   itemName: over.id, inventoryItemId: 'item', goodsReceiptItemId: `gri-${over.id}`, isLandedCost: false,
   quantity: 1_000, rate: 6_000, discount: 0, taxPct: 0, pphPct: 0, potonganItem: 0, amount: 6_000_000, landedShare: 0,
+  vatTreatment: null, vatSharePct: null, vatAmount: null, vatCredited: 0,
   ...over,
 });
 

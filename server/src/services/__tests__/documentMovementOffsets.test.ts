@@ -48,7 +48,8 @@ describe('goods receipt movements', () => {
     makeAutoTx({
       'party.findUnique': () => ({ id: 'sup', name: 'Supplier', isActive: true, partyType: 'Supplier' }),
       // lockInventoryRows reads the item and its warehouse row back after locking them.
-      'inventoryItem.findMany': () => [{ id: 'i1', name: 'GKP', unit: 'Kg', isActive: true, accountId: null, averageCost, currentStock: '0', stockValue: '0' }],
+      'inventoryItem.findMany': (q) => ('consignmentOwnerId' in q.where ? []
+        : [{ id: 'i1', name: 'GKP', unit: 'Kg', isActive: true, accountId: null, averageCost, currentStock: '0', stockValue: '0' }]),
       'warehouse.findMany': () => [{ id: 'wh-1', name: 'Gudang' }],
       'inventoryStock.findMany': () => [{ itemId: 'i1', warehouseId: 'wh-1', currentStock: '0' }],
       'warehouse.findUnique': () => ({ id: 'wh-1' }),

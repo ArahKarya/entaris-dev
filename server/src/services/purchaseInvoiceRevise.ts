@@ -1,7 +1,7 @@
 // Price revision of a Submitted/Paid purchase invoice whose goods may already be consumed (cancel +
 // recreate could drive stock negative), recomputed in full (E5-R13, plan §2.6): each revised line
 // gets its new amount from computePurchaseItem (rate, discount, PPN, PPh, potongan; never the
-// quantity), and its delta is the new effective value minus the posted one (amount + the stored
+// quantity), and its delta is the new effective value minus the posted one (amount less credited PPN + the stored
 // landed_share, services/purchaseInvoiceRevisionLines.ts). A goods line follows the one purchase
 // variance rule (services/purchasePriceVariance.ts, E3-R10), per item over all its goods lines on
 // the invoice at once on the item's global stock: the part for goods still in stock is a Revaluation
@@ -12,7 +12,8 @@
 // A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
 // their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
 // under its revision id. An invoice with landed cost on another Supplier's STT lines (PR-7.11b) is
-// not revised (PI_REVISE_LANDED_EXTERNAL, owner decision #16). Counter entry is the mapped AP account.
+// not revised (PI_REVISE_LANDED_EXTERNAL, owner decision #16). The change of the credited PPN goes to TAX_INPUT
+// (rule 2). Counter entry is the mapped AP account.
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
 // revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding takes the
@@ -23,7 +24,7 @@
 // rows at grand total minus outstanding (services/purchaseRevisionCredit.ts). An invoice with a purchase
 // return that is not cancelled is refused (PI_HAS_ACTIVE_RETURNS, services/purchaseReturnGuard.ts).
 
-import { Prisma } from '@prisma/client';
+import { Prisma, type VatTreatment } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
@@ -38,7 +39,9 @@ import { batchUnitCosts } from './inventory/inventoryLedger';
 import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianceLine } from './purchasePriceVariance';
 import { sourceKeys } from './ledger/journalSource';
 import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
+import { postableMappedAccount } from './ledger/systemRoleAccounts';
 import { postJournal } from './ledger/postJournal';
+import { loadPurchaseVatContext } from './purchasing/purchaseLineVat';
 import { assertNoAssetLineRevised } from './assets/assetPurchaseInvoice';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
@@ -86,6 +89,10 @@ export interface RevisionLineTermsView {
   pphPct: string;
   potonganItem: string;
   amount: string;
+  /** CREDITABLE, NON_CREDITABLE or SHARED; null without PPN or on a line from before step 12. */
+  vatTreatment: VatTreatment | null;
+  /** The part of the amount on PPN Masukan. */
+  vatCredited: string;
 }
 
 /** A line named in the revision: what the approver sees per line (stored by the queue as previewLines). */
@@ -94,7 +101,7 @@ export interface RevisionSummaryLine {
   itemName: string;
   old: RevisionLineTermsView;
   new: RevisionLineTermsView;
-  /** New effective value − posted one (amount + landed share), 2 dp. */
+  /** New cost − posted one (amount less credited PPN, plus landed share), 2 dp. */
   delta: string;
 }
 
@@ -102,7 +109,10 @@ export interface RevisionSummaryLine {
 export interface RevisionSummary {
   seq: number;
   entryNumber: string | null;
+  /** The change of what is owed: toInputVat + the parts below. */
   totalDelta: string;
+  /** The part on PPN Masukan (TAX_INPUT). */
+  toInputVat: string;
   toStock: string;
   toVariance: string;
   toLineAccounts: string;
@@ -119,6 +129,7 @@ export interface RevisionSummary {
 const termsView = (t: PlannedRevisionLine['old']): RevisionLineTermsView => ({
   rate: t.rate.toString(), discount: t.discount.toString(), taxPct: t.taxPct.toString(), pphPct: t.pphPct.toString(),
   potonganItem: t.potonganItem.toString(), amount: t.amount.toFixed(2),
+  vatTreatment: t.vat.treatment, vatCredited: t.vat.credited.toFixed(2),
 });
 
 /**
@@ -230,7 +241,7 @@ export async function revisePurchaseInvoiceInTx(
 
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
   await assertNoExternalLanded(tx, invoice);
-  const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
+  const plan = planPurchaseInvoiceRevision(invoice.items, input.lines, await loadPurchaseVatContext(tx, invoice.date));
   const revisedAccountLines = new Set(plan.lines.flatMap((p) => (p.revised && p.kind === 'account' ? [p.line.id] : [])));
   await assertNoAssetLineRevised(tx, invoice, invoice.items.flatMap((it) => (revisedAccountLines.has(it.id) ? [it.accountId] : [])));
   const totalDelta = plan.totalDelta;
@@ -313,6 +324,7 @@ export async function revisePurchaseInvoiceInTx(
       ...none(), toStock: l.inventory, toVariance: l.variance, revaluationId: l.revaluation?.movement.id ?? null, qtyBasis: new Decimal(group.lines[n].qtyBasis),
     }));
   }
+  if (!plan.vatDelta.isZero()) add((await postableMappedAccount(tx, 'TAX_INPUT')).id, plan.vatDelta);
   add(apAccount.id, totalDelta.neg().minus(toCredit));
   const creditAccount = toCredit.gt(0) ? await mappedAccount(tx, 'VENDOR_DEPOSIT') : null;
   if (creditAccount) add(creditAccount.id, toCredit);
@@ -347,6 +359,8 @@ export async function revisePurchaseInvoiceInTx(
         ...(p.revised ? {
           rate: p.next.rate.toNumber(), discount: p.next.discount.toNumber(), taxPct: p.next.taxPct.toNumber(),
           pphPct: p.next.pphPct.toNumber(), potonganItem: p.next.potonganItem.toNumber(), amount: p.next.amount.toNumber(),
+          vatTreatment: p.next.vat.treatment, vatSharePct: p.next.vat.sharePct?.toString() ?? null,
+          vatAmount: p.next.vat.vatAmount?.toFixed(2) ?? null, vatCredited: p.next.vat.credited.toFixed(2),
         } : {}),
         ...(shareMoved ? { landedShare: p.next.landedShare.toNumber() } : {}),
       },
@@ -372,6 +386,7 @@ export async function revisePurchaseInvoiceInTx(
   const record = await tx.purchaseInvoiceRevision.create({
     data: {
       purchaseInvoiceId: invoice.id, seq, journalEntryId: journal?.id ?? null, reason, totalDelta: totalDelta.toNumber(),
+      vatCreditedDelta: plan.vatDelta.toFixed(2),
       lines: snapshot as unknown as Prisma.InputJsonValue, status: 'Active', isLegacy: false, createdBy: userId,
       creditPaymentId: credit?.id ?? null,
     },
@@ -395,7 +410,7 @@ export async function revisePurchaseInvoiceInTx(
 
   const sum = (pick: (p: LinePosting) => Decimal) => [...postings.values()].reduce((s, p) => s.plus(pick(p)), new Decimal(0));
   const revision: RevisionSummary = {
-    seq, entryNumber, totalDelta: totalDelta.toFixed(2),
+    seq, entryNumber, totalDelta: totalDelta.toFixed(2), toInputVat: plan.vatDelta.toFixed(2),
     toStock: sum((p) => p.toStock).toFixed(2), toVariance: sum((p) => p.toVariance).toFixed(2),
     toLineAccounts: sum((p) => p.toLineAccount).toFixed(2),
     toCredit: toCredit.toFixed(2), creditPaymentNumber: credit?.paymentNumber ?? null,
@@ -437,6 +452,7 @@ async function revisionSnapshot(
   const terms = (t: PlannedRevisionLine['old']) => ({
     rate: t.rate.toString(), discount: t.discount.toString(), taxPct: t.taxPct.toString(), pphPct: t.pphPct.toString(),
     potonganItem: t.potonganItem.toString(), amount: t.amount.toFixed(2), landedShare: t.landedShare.toFixed(2),
+    vatTreatment: t.vat.treatment, vatSharePct: t.vat.sharePct?.toString() ?? null, vatCredited: t.vat.credited.toFixed(2),
   });
   return touched.map((p) => {
     const posting = postings.get(p.line.id);

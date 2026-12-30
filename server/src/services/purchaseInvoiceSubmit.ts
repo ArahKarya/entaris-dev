@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { Prisma, type VatTreatment } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { assertDateOrder } from '../utils/dateOrder';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
 import { assertPartySideLocked } from './ledger/partySides';
+import { postableMappedAccount } from './ledger/systemRoleAccounts';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { systemAccounts } from './systemAccounts';
@@ -17,6 +18,7 @@ import {
 } from './purchaseInvoiceMatch';
 import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
+import { withPurchaseRates } from './purchasing/purchaseLineVat';
 import { assertJournalLines } from '../utils/journalLineRules';
 import { assertNoRepeatedReceiptLine, planReceiptBilling, type BillingMode, type ReceiptBillingPlan } from './purchaseBilling';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
@@ -60,6 +62,8 @@ export interface SubmitPurchaseInvoiceInput {
     landedTargets?: Array<{ goodsReceiptItemId: string }> | null;
     /** E5-R14: the weight over landedTargets; DPP (default) or QTY. */
     landedBasis?: LandedBasis | null;
+    /** Rule 2: what happens to the line's VAT; needed at a PKP company when the line has VAT. */
+    vatTreatment?: VatTreatment | null;
   }>;
   dueDate?: string | null;
   notes?: string | null;
@@ -87,7 +91,7 @@ export interface SubmitPurchaseInvoiceOptions {
  * finally (E5-R12, services/purchaseBilling.ts planReceiptBilling): the invoice line covers part or
  * all of the STT line's unbilled remainder and reverses that part of its accrual on ACCRUED_PAYABLE;
  * the STT's qty_invoiced and billing status follow (purchaseBillingSync.ts). The price variance of
- * an STT line (invoice amount + landed share − the accrual it reverses) follows the one purchase
+ * an STT line (invoice cost + landed share − the accrual it reverses) follows the one purchase
  * variance rule (services/purchasePriceVariance.ts, E3-R10), per item over all its STT lines at once
  * with the covered quantity as basis: the part for goods still in stock is a Revaluation of the item
  * (reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten) on the item's
@@ -103,6 +107,8 @@ export interface SubmitPurchaseInvoiceOptions {
  * 1b), their items join the one lockInventoryRows, and each target's share is a price variance of
  * its batch ('PurchaseLandedCost', basis its STT quantity) in the same per-item split, the part for
  * goods gone to 5.11. AP goes to this invoice's Supplier; the targets' accruals are not touched.
+ * VAT that may be credited (rule 2, services/purchasing/purchaseLineVat.ts) is debited to TAX_INPUT and
+ * never enters a line's cost; everywhere below, cost = amount − credited VAT.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
@@ -179,7 +185,9 @@ export async function submitPurchaseInvoiceInTx(
   // warehouse (another value is refused), and their quantity stays within the unbilled remainder.
   // From here on `lines` replaces body.items, so a linked line sent without an item is not mistaken
   // for a landed-cost line.
-  const { lines } = await assertLinkedLinesMatch(tx, body);
+  const { lines: matched } = await assertLinkedLinesMatch(tx, body);
+  // A queued request keeps the rates its approver saw; the route filled them in before it was queued.
+  const lines = options.matchApproved ? matched : await withPurchaseRates(tx, body.date, matched);
   // Soft match rules (E5-R11) under the PO line locks: price above the PO tolerance or a PO line
   // billed past its quantity needs a reason, or the approval note of a queued invoice.
   const soft = await assessSoftMatch(tx, lines);
@@ -228,6 +236,8 @@ export async function submitPurchaseInvoiceInTx(
     ...item,
     effectiveQty: totals.lines[i].effectiveQuantity,
     computedAmount: totals.lines[i].hargaAkhir,
+    cost: plan.costs[i],
+    vat: plan.vat[i],
     kind: plan.kinds[i],
     landedShare: plan.landedShares[i],
   }));
@@ -308,6 +318,10 @@ export async function submitPurchaseInvoiceInTx(
             discount: item.discount ?? 0,
             amount: item.computedAmount.toNumber(),
             taxPct: item.taxPct ?? 0,
+            vatTreatment: item.vat.treatment,
+            vatSharePct: item.vat.sharePct?.toString() ?? null,
+            vatAmount: item.vat.vatAmount?.toFixed(2) ?? null,
+            vatCredited: item.vat.credited.toFixed(2),
             pphPct: item.pphPct ?? 0,
             potonganItem: item.potonganItem ?? 0,
             kualitas: item.kualitas ?? null,
@@ -336,7 +350,7 @@ export async function submitPurchaseInvoiceInTx(
   // DR per account: STT lines post the stock part of their price variance to the item's inventory
   // account (the accrual reversal is a separate line), lines with their own account and a biayaLain
   // with account are booked there. STT-linked lines were accrued at STT submit; the PI reverses the
-  // part of the accrual its lines cover, and the price variance (amount + landed share − reversed
+  // part of the accrual its lines cover, and the price variance (cost + landed share − reversed
   // accrual, "Resiko Macan" and landed-cost lines / biayaLain included) is split between the goods
   // still in stock and PURCHASE_PRICE_VARIANCE (E3-R10).
   const debitByAccount = new Map<string, { amount: Decimal; names: string[] }>();
@@ -364,7 +378,7 @@ export async function submitPurchaseInvoiceInTx(
 
   for (const [i, line] of itemsWithAmount.entries()) {
     if (line.kind === 'account') {
-      addTo(expenseByAccount, line.accountId!, line.computedAmount, line.itemName);
+      addTo(expenseByAccount, line.accountId!, line.cost, line.itemName);
       continue;
     }
     if (line.kind !== 'receipt') continue; // landed: inside the STT lines' shares
@@ -376,7 +390,7 @@ export async function submitPurchaseInvoiceInTx(
     const grItem = sttItemMap.get(line.goodsReceiptItemId!);
     const plan = billing[i];
     if (!grItem || !plan) continue; // shouldn't happen (pre-validated)
-    const effectiveAmount = line.computedAmount.plus(line.landedShare ?? 0);
+    const effectiveAmount = line.cost.plus(line.landedShare ?? 0);
     const delta = effectiveAmount.minus(plan.accrualReversed).toDecimalPlaces(2);
     accruedReversal = accruedReversal.plus(plan.accrualReversed);
     const group = varianceByItem.get(grItem.inventoryItemId) ?? { lines: [], names: [], receiptLineIds: [] };
@@ -483,6 +497,13 @@ export async function submitPurchaseInvoiceInTx(
     const description = `Selisih harga pembelian ${varianceNames.join(', ')}: ${invoice.invoiceNumber}`;
     if (toVariance.gt(0)) debitJournalItems.push({ accountId: varianceAccount.id, debit: amount, credit: 0, description });
     else creditJournalItems.push({ accountId: varianceAccount.id, debit: 0, credit: amount, description });
+  }
+
+  const vatCredited = plan.vat.reduce((sum, v) => sum.plus(v.credited), new Decimal(0));
+  if (!vatCredited.isZero()) {
+    debitJournalItems.push({
+      accountId: (await postableMappedAccount(tx, 'TAX_INPUT')).id, debit: vatCredited.toNumber(), credit: 0, description: `PPN Masukan: ${invoice.invoiceNumber}`,
+    });
   }
 
   // STT-linked accrual reversal: DR Hutang Belum Tagih @ Σ accrual reversed. A final billing after
