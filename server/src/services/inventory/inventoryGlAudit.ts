@@ -10,7 +10,7 @@
 //   C  value without a journal by design or a cost gap: the valuation baseline rows (WAC drift
 //      frozen at release), invariant breaks, delivery notes without movements, active movements
 //      valued 0;
-//   R  reconciliation items: delivery notes not yet invoiced.
+//   R  reconciliation items: delivery notes whose cost is not posted yet (from before step 12).
 // `amount` is the finding's effect on GL − book value. `isDummy` marks demo-generator rows.
 import { Prisma, type PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -112,8 +112,9 @@ async function nonJournalRows(db: Db, ids: readonly string[]): Promise<RawRow[]>
 /**
  * Journals vs movements per document. A movement belongs to the journal it links, else to the
  * document whose journal family carries its number (JV-<number>, JV-COGS-<number> and their -R2,
- * -CORR, -CXL satellites; a delivery note's Out to its invoice's COGS journal), else to the price
- * revisions of its purchase invoice. Valuation baseline rows and notes not yet invoiced are
+ * -CORR, -CXL satellites; a delivery note's Out to the note's cost journal, or to the COGS journal of the old
+ * invoice that posted it), else to the price
+ * revisions of its purchase invoice. Valuation baseline rows and notes whose cost waits are
  * classed elsewhere.
  */
 async function documentRows(db: Db, ids: readonly string[], role: string | null): Promise<RawRow[]> {
@@ -137,7 +138,7 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
              CASE
                WHEN m.journal_entry_id IS NOT NULL THEN 'je:' || m.journal_entry_id
                WHEN m.reference_type = 'PurchaseRevision' THEN 'rev:' || m.reference_id
-               WHEN m.reference_type = 'DeliveryOrder' AND si.invoice_number IS NOT NULL THEN 'num:' || si.invoice_number
+               WHEN m.reference_type = 'DeliveryOrder' AND dn.cost_posted_by = 'INVOICE' AND si.invoice_number IS NOT NULL THEN 'num:' || si.invoice_number
                WHEN m.reference_number IS NOT NULL THEN 'num:' || m.reference_number
                ELSE 'mv:' || m.id
              END AS doc_key
@@ -147,7 +148,7 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
         LEFT JOIN sales_invoices si ON si.id = dn.invoice_id
        WHERE m.is_cancelled = false AND m.value_delta <> 0
          AND m.reference_type IS DISTINCT FROM 'ValuationBaseline'
-         AND NOT COALESCE(m.reference_type = 'DeliveryOrder' AND m.journal_entry_id IS NULL AND dn.status = 'Submitted' AND dn.invoice_id IS NULL, false)
+         AND NOT COALESCE(m.reference_type = 'DeliveryOrder' AND m.journal_entry_id IS NULL AND dn.status = 'Submitted' AND dn.cost_posted_by IS NULL, false)
     ), j_doc AS (
       SELECT doc_key, account_id, SUM(amount) AS amount, MIN(date) AS date, bool_or(is_dummy) AS is_dummy,
              string_agg(entry_number, ' ' ORDER BY entry_number) AS refs, MAX(outside) AS outside,
@@ -209,11 +210,11 @@ async function stockRows(db: Db, ids: readonly string[], role: string | null): P
        AND m.movement_type::text IN ('In', 'Out', 'AdjustmentIn', 'AdjustmentOut')
     UNION ALL
     SELECT 'do-uninvoiced', dn.do_number, dn.date, it.account_number, it.code, (-m.value_delta)::text, it.is_dummy,
-           'delivered, not invoiced: COGS reaches the ledger with the invoice'
+           'delivered before the update, cost not posted yet: it waits for the transition journal'
       FROM stock_movements m
       JOIN delivery_orders dn ON m.reference_type = 'DeliveryOrder' AND dn.id = m.reference_id
       JOIN items it ON it.id = m.item_id
-     WHERE m.is_cancelled = false AND m.journal_entry_id IS NULL AND dn.status = 'Submitted' AND dn.invoice_id IS NULL
+     WHERE m.is_cancelled = false AND m.journal_entry_id IS NULL AND dn.status = 'Submitted' AND dn.cost_posted_by IS NULL
     UNION ALL
     SELECT 'do-without-movement', dn.do_number, dn.date, it.account_number, it.code, '0', it.is_dummy,
            'line ' || di.quantity::text || ' without a stock movement'

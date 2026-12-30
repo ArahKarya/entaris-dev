@@ -4,7 +4,7 @@ import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { systemAccounts } from './systemAccounts';
-import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts';
+import { salesReturnAccount } from './ledger/systemRoleAccounts';
 import { logger } from '../lib/logger';
 import { setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { lockInventoryRows } from './inventory/stockLocks';
@@ -49,7 +49,8 @@ async function pphAccountId(tx: Tx): Promise<string> {
  *     (the rest, never more than the money received on the invoice)
  *   - for restock lines: an In through the value ledger (referenceType 'SalesReturn'), which
  *     blends into the average (E3-R7), and a COGS-reversal JE (JV-COGS-RN-...): DR Persediaan /
- *     CR HPP of the same value (returnLineValue)
+ *     CR the account the note's cost was debited to (HPP, or 3.2 for a note of a closed year) of the
+ *     same value (returnLineValue)
  *   - a CustomerDeposit Payment row for the credit portion (no own JE — the
  *     liability is already CR'd by the main JE)
  */
@@ -72,7 +73,6 @@ export async function submitSalesReturnInTx(
   // System / contra accounts.
   const arAccount = await systemAccounts.getAccount('AR');
   const customerDepositAccount = await systemAccounts.getAccount('CUSTOMER_DEPOSIT');
-  const cogsAccount = await cogsAccountFor(tx);
   const returAccount = await salesReturnAccount(tx);
 
   const subtotal = plan.subtotal;
@@ -205,6 +205,7 @@ export async function submitSalesReturnInTx(
 
   let totalCogsReversal = new Decimal(0);
   const cogsCreditByAccount = new Map<string, { amount: Decimal; names: string[] }>();
+  const costByAccount = new Map<string, Decimal>();
 
   for (const r of resolved) {
     if (!r.restock || !r.inventoryItemId) continue;
@@ -226,8 +227,7 @@ export async function submitSalesReturnInTx(
       referenceType: 'SalesReturn',
       referenceId: salesReturn.id,
       referenceNumber: returnNumber,
-      // The COGS reversal journal credits HPP for every valued restock line.
-      offsetAccountId: cogsAccount.id,
+      offsetAccountId: r.costAccountId,
     });
     if (ri) {
       await tx.salesReturnItem.update({ where: { id: ri.id }, data: { stockMovementId: movement.id } });
@@ -235,6 +235,7 @@ export async function submitSalesReturnInTx(
 
     if (r.value.gt(0)) {
       totalCogsReversal = totalCogsReversal.plus(r.value);
+      costByAccount.set(r.costAccountId!, (costByAccount.get(r.costAccountId!) ?? new Decimal(0)).plus(r.value));
       const ex = cogsCreditByAccount.get(acctId);
       if (ex) { ex.amount = ex.amount.plus(r.value); ex.names.push(r.itemName); }
       else cogsCreditByAccount.set(acctId, { amount: r.value, names: [r.itemName] });
@@ -245,7 +246,7 @@ export async function submitSalesReturnInTx(
     await updateAccountBalance(tx, j.accountId, j.debit, j.credit);
   }
 
-  // COGS reversal JE: DR Persediaan / CR HPP
+  // Cost reversal JE: DR Persediaan / CR the account the cost was debited to
   const totalCogsNum = totalCogsReversal.toDecimalPlaces(2).toNumber();
   if (totalCogsNum > 0) {
     const cogsJv = `JV-COGS-${returnNumber}`;
@@ -253,7 +254,9 @@ export async function submitSalesReturnInTx(
     for (const [acctId, data] of cogsCreditByAccount) {
       cogsItems.push({ accountId: acctId, debit: data.amount.toNumber(), credit: 0, description: `Persediaan masuk (retur) ${data.names.join(', ')}: ${returnNumber}` });
     }
-    cogsItems.push({ accountId: cogsAccount.id, debit: 0, credit: totalCogsNum, description: `Balik HPP (retur): ${returnNumber}` });
+    for (const [accountId, amount] of costByAccount) {
+      cogsItems.push({ accountId, debit: 0, credit: amount.toNumber(), description: `Balik HPP (retur): ${returnNumber}` });
+    }
 
     const cogsJournal = await tx.journalEntry.create({
       data: {

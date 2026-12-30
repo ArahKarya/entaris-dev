@@ -1,8 +1,8 @@
 // Year-close check of inventory value vs the General Ledger (E3-R15, M-17), plugged into the E1
 // checklist with registerCloseCheck and loaded through services/closeCheckPlugins.ts. It reads the
 // one finder (inventoryGlCheck.findInventoryGlDiffs) as of the year's end (fy.lt): per inventory
-// account, the journal ledger rows against the value book, with delivery notes not invoiced by then
-// as reconciliation items (a note invoiced after the year end still counts at year end).
+// account, the journal ledger rows against the value book, with delivery notes whose cost was
+// not posted by then as reconciliation items (a cost journal dated after the year end still counts).
 //
 // inventory-vs-gl blocks the close (owner decision #16) and is baseline-aware: differences that
 // exist at release are captured once with `e1-close-baseline --check inventory-vs-gl --apply

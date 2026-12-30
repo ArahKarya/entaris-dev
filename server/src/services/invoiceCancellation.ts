@@ -12,6 +12,12 @@ import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks'
 import { REVERSAL_NEEDS_TRUE_UP, reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { findDocumentJournals } from './ledger/cancelJournals';
+import { lockPostingAccounts } from './ledger/postingLocks';
+import { businessDay } from '../utils/periodGuard';
+import { ensureNoteCostInTx, noteCostAccountIds, openCostDay, releaseInvoiceCostInTx } from './deliveryCost';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { deliveryDays } from './deliveryDays';
+import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
@@ -120,8 +126,10 @@ export const INVOICE_HAS_ACTIVE_RETURNS = 'INVOICE_HAS_ACTIVE_RETURNS';
  * Cancel a sales invoice: cancel its JE, COGS JE and their -suffixed satellites (balances reversed per JE item account, so
  * per-item COGS sub-accounts are restored), reverse its own stock movements through the value
  * ledger (quantity and value; when goods of the item went out after them, a true-up against COGS,
- * E3-R8; delivery-order movements stay with the note, which goes back to unbilled, while a note
- * made from the invoice is cancelled with it), recompute party outstanding. Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
+ * E3-R8; delivery-order movements stay with the note, which can be billed again, while a note
+ * made from the invoice is cancelled with it), recompute party outstanding. The cost of a note stays on
+ * the note; an invoice from before step 12 posted it itself, so each of its notes gets its own cost
+ * journal here (repostNoteCosts). Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
  * it voids, is closed, and then with INVOICE_HAS_ACTIVE_RETURNS while a return is not cancelled.
  * `trail` (who and why) is stored on the voided journals. Caller owns the transaction.
  */
@@ -178,7 +186,7 @@ export async function cancelSalesInvoiceInTx(
 
   // The delivery notes this invoice bills are documents too: lock them (id order) before the
   // items, as their own edit and cancel do; they are released below.
-  await tx.$queryRaw`SELECT id FROM delivery_orders WHERE invoice_id = ${invoice.id} ORDER BY id FOR UPDATE`;
+  const noteIds = await lockInvoiceNotes(tx, invoice.id);
 
   // Only direct-sale movements are reversed; from-DO movements belong to the DO and stay valid.
   // Their items are locked before the journals lock accounts other than AR (lock order in
@@ -204,8 +212,13 @@ export async function cancelSalesInvoiceInTx(
   const reversed = await reverseDocumentMovements(
     tx, { referenceType: 'SalesInvoice', referenceId: invoice.id }, { userId, trueUp: 'replay', sweepAtZero: true },
   );
+  const costJournals = await findDocumentJournals(tx, `JV-COGS-${invoice.invoiceNumber}`);
+  await lockCancelAccounts(tx, {
+    journals: [...await findDocumentJournals(tx, `JV-${invoice.invoiceNumber}`), ...costJournals], trueUps: reversed.flatMap((r) => r.sweep ?? []), noteIds,
+  });
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Invoice ${invoice.invoiceNumber}` });
 
+  const withoutCost = await releaseInvoiceCostInTx(tx, invoice.id, trail);
   // Revenue/AR journal, COGS journal and every satellite of either (JV-<no>-CORR, -CORR-PPN,
   // -CORR-QTY-n, -WAPU, -RATE-FIX, …). Satellites left active would keep moving AR, revenue, PPh
   // and PPN for an invoice that no longer exists.
@@ -215,11 +228,54 @@ export async function cancelSalesInvoiceInTx(
   // auto-settle JVs, otherwise later stock-ins keep moving inventory value into HPP.
   await closeCogsBackfillForSalesInvoice(tx, invoice.id, trail);
 
-  await settleBilledDeliveryOrdersInTx(tx, invoice.id);
+  await settleBilledDeliveryOrdersInTx(tx, invoice.id, noteIds);
+  await repostNoteCosts(tx, withoutCost, { fallbackDay: businessDay(costJournals[0]?.date ?? invoice.date), actorId: userId });
+  await syncDeliveryBillingInTx(tx, noteIds);
+  await refreshDeliveryAccrualInTx(tx, noteIds, { fromDay: businessDay(invoice.date), byPerson: true, actorId: userId });
 
   await recalcPartyOutstanding(tx, invoice.partyId);
 
   return { id: invoice.id, status: 'Cancelled' };
+}
+
+/** Locks the notes the invoice bills, found through its lines and the display link, and returns their ids in id order. */
+async function lockInvoiceNotes(tx: Tx, invoiceId: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM delivery_orders
+     WHERE invoice_id = ${invoiceId}
+        OR id IN (SELECT l.delivery_order_id FROM delivery_order_items l JOIN sales_invoice_items s ON s.delivery_order_item_id = l.id
+                   WHERE s.sales_invoice_id = ${invoiceId})
+     ORDER BY id FOR UPDATE`;
+  return rows.map((r) => r.id);
+}
+
+/** Every account the cancel posts to or voids, locked once before the first journal (services/inventory/stockLocks.ts). */
+async function lockCancelAccounts(
+  tx: Tx, input: { journals: readonly { items: readonly { accountId: string }[] }[]; trueUps: readonly { itemId: string; date: Date }[]; noteIds: readonly string[] },
+): Promise<void> {
+  const billedByOld = await tx.deliveryOrderItem.findMany({
+    where: { deliveryOrderId: { in: [...input.noteIds] }, deliveryOrder: { costPostedBy: 'INVOICE' } }, select: { inventoryItemId: true },
+  });
+  const itemIds = [...input.trueUps.map((r) => r.itemId), ...billedByOld.flatMap((l) => l.inventoryItemId ?? [])];
+  await lockPostingAccounts(tx, {
+    seriesDay: input.trueUps[0] && businessDay(input.trueUps[0].date),
+    accountIds: [
+      ...input.journals.flatMap((j) => j.items.map((l) => l.accountId)),
+      ...(itemIds.length > 0 ? await noteCostAccountIds(tx, 'SALES', itemIds) : []),
+    ],
+  });
+}
+
+/**
+ * Posts the cost an old invoice carried on its notes: on the delivery day, or the first open day after it in
+ * that year. When the year takes nothing any more, on the date of the voided journal, whose period is open:
+ * the cancel is never refused for this reason (plan step 12 section 1.2 rule 5).
+ */
+async function repostNoteCosts(tx: Tx, noteIds: readonly string[], { fallbackDay, actorId }: { fallbackDay: string; actorId: string }): Promise<void> {
+  const days = await deliveryDays(tx, noteIds);
+  for (const id of noteIds) {
+    await ensureNoteCostInTx(tx, id, { by: 'NOTE', actorId, day: (await openCostDay(tx, days.get(id)!)) ?? fallbackDay });
+  }
 }
 
 /**
@@ -230,14 +286,13 @@ export async function cancelSalesInvoiceInTx(
  * goods that are back in stock, so it is cancelled with the invoice and keeps its links (S-30),
  * and its Surat Jalan Sementara are Open again as on the note's own cancel. Only its status
  * changes, with no stock or journal, so a note in a locked period is cancelled too (plan step 8
- * decision #8). Every other note goes back to Submitted, unbilled; its stock movements stay valid.
- * Every invoice line outside the cancelled notes drops its link (delivery_order_item_id is
- * @unique), also one to a note the invoice never linked (a non-inventory note billed before
- * PR-8.S1), so a new invoice can bill it. The lines themselves are kept for the audit trail.
+ * decision #8). Every other note keeps its stock and cost, and what this invoice billed of it can be billed
+ * again (syncDeliveryBillingInTx). Every invoice line outside the cancelled notes drops its link; the lines
+ * themselves are kept for the audit trail.
  */
-async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promise<void> {
+async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string, noteIds: readonly string[]): Promise<void> {
   const notes = await tx.deliveryOrder.findMany({
-    where: { invoiceId },
+    where: { id: { in: [...noteIds] } },
     select: {
       id: true, salesOrderId: true, status: true,
       items: { select: { inventoryItemId: true, stockMovement: { select: { referenceType: true, referenceId: true } } } },
@@ -255,13 +310,6 @@ async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promis
     await tx.deliveryOrder.update({ where: { id: note.id }, data: { status: 'Cancelled', cancelledAt: new Date() } });
     await unlinkTemporaryNotesFromDoInTx(tx, note.id);
     if (note.salesOrderId) await recomputeDeliveredQtyInTx(tx, note.salesOrderId);
-  }
-  const released = notes.map((n) => n.id).filter((id) => !fromInvoice.includes(id));
-  if (released.length > 0) {
-    await tx.deliveryOrder.updateMany({
-      where: { id: { in: released } },
-      data: { invoiceId: null, invoicedAt: null },
-    });
   }
   await tx.salesInvoiceItem.updateMany({
     where: {

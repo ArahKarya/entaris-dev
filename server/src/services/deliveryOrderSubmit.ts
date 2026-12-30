@@ -10,20 +10,27 @@ import { postOutbound } from './inventory/inventoryLedger';
 import { assertStockUnits } from './inventory/stockUnit';
 import { linkTemporaryNotesToDoInTx } from './temporaryDeliveryNote';
 import { resolveSoLinksInTx } from './salesOrderDelivery';
-import { resolveCogsAccountId } from './cogsAccount';
+import { ensureNoteCostInTx, isBillableNote, noteCostRoleAccount, type NoteType } from './deliveryCost';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { assertNoteTypeRules, hasTypedPrice, type TypedPrice } from './deliveryOrderRules';
+import { setNotePricesInTx } from './deliveryPrices';
+import { refreshDeliveryAccrualInTx } from './revenueAccrual';
+import { businessDay } from '../utils/periodGuard';
 
 type Tx = Prisma.TransactionClient;
 
 const formatQty = (d: Decimal) => d.toNumber().toLocaleString('id-ID', { maximumFractionDigits: 3 });
 
 export interface SubmitDeliveryOrderInput {
+  /** Left out = SALES. */
+  noteType?: NoteType;
   date: string;
   partyId: string;
   nomorMobil?: string | null;
   driverName?: string | null;
   recipientName?: string | null;
   notes?: string | null;
-  items: Array<{
+  items: Array<TypedPrice & {
     inventoryItemId?: string | null;
     warehouseId?: string | null;
     itemName: string;
@@ -40,8 +47,9 @@ export interface SubmitDeliveryOrderInput {
 
 /**
  * Submit a delivery order. Each inventory line is an Out of the value ledger (postOutbound), valued
- * from the book at delivery time; the later sales invoice posts exactly that value as COGS. No GL
- * impact here (the invoice posts it). Caller owns the transaction.
+ * from the book at delivery time; the note posts exactly that value in one cost journal, to the account
+ * of its type (services/deliveryCost.ts). Negative stock is for sales notes only: approving a request
+ * passes `allowNegativeStock` for every note. Caller owns the transaction.
  */
 export async function submitDeliveryOrderInTx(
   tx: Tx,
@@ -51,7 +59,11 @@ export async function submitDeliveryOrderInTx(
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
+  const noteType = body.noteType ?? 'SALES';
+  const billable = isBillableNote(noteType);
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
+  const costAccount = await noteCostRoleAccount(tx, noteType);
+  await assertNoteTypeRules(tx, noteType, body);
   // A new note has no Sales Order (generate-do links its lines itself): a line link is refused.
   await resolveSoLinksInTx(tx, null, body.items);
   await assertStockUnits(tx, body.items);
@@ -90,16 +102,13 @@ export async function submitDeliveryOrderInTx(
   await assertStockAvailable(tx, stockLines, {
     context: 'deliveryOrder.submit',
     userId,
-    allowNegative: body.allowNegativeStock,
+    allowNegative: billable && body.allowNegativeStock,
     reason: body.negativeStockReason,
     error: (s) => new BusinessError(
       `Stok '${s.itemName}' di gudang ${s.warehouseName} tidak cukup. Tersedia: ${formatQty(s.available)} ${s.unit}, dibutuhkan: ${formatQty(s.needed)} ${s.unit}. Buat produksi/transfer/penerimaan dulu.`,
       STOCK_INSUFFICIENT,
     ),
   });
-
-  // Counter account the invoice will post COGS against; stored on each Out movement that carries value.
-  const cogsAccountId = await resolveCogsAccountId(tx);
 
   const deliveryOrder = await tx.deliveryOrder.create({
     data: {
@@ -114,23 +123,21 @@ export async function submitDeliveryOrderInTx(
       fiscalYearId: fiscalYear.id,
       createdBy: userId,
       submittedAt: new Date(),
+      noteType,
+      billingStatus: billable ? 'Unbilled' : 'NotBillable',
     },
   });
 
   // Per line: an Out through the ledger, then the DO item row linked to it.
+  const lineIds: string[] = [];
   for (const [i, it] of body.items.entries()) {
-    let stockMovementId: string | null = null;
-
-    if (it.inventoryItemId) {
-      const inventoryItem = locked.items.get(it.inventoryItemId)!;
-      const warehouseId = lineWarehouse.get(i)!;
-      const qty = it.quantity;
-
-      const { movement } = await postOutbound(tx, {
+    const warehouseId = lineWarehouse.get(i) ?? it.warehouseId ?? null;
+    const movement = it.inventoryItemId
+      ? (await postOutbound(tx, {
         movementType: 'Out',
-        itemId: inventoryItem.id,
-        warehouseId,
-        quantity: qty,
+        itemId: it.inventoryItemId,
+        warehouseId: lineWarehouse.get(i)!,
+        quantity: it.quantity,
         date: parsedDate,
         fiscalYearId: fiscalYear.id,
         createdById: userId,
@@ -138,36 +145,23 @@ export async function submitDeliveryOrderInTx(
         referenceType: 'DeliveryOrder',
         referenceId: deliveryOrder.id,
         referenceNumber: doNumber,
-        offsetAccountId: cogsAccountId,
-      });
-      stockMovementId = movement.id;
-
-      await tx.deliveryOrderItem.create({
-        data: {
-          deliveryOrderId: deliveryOrder.id,
-          inventoryItemId: inventoryItem.id,
-          warehouseId,
-          itemName: it.itemName,
-          quantity: qty,
-          unit: it.unit,
-          description: it.description || null,
-          stockMovementId,
-        },
-      });
-    } else {
-      await tx.deliveryOrderItem.create({
-        data: {
-          deliveryOrderId: deliveryOrder.id,
-          inventoryItemId: null,
-          warehouseId: it.warehouseId || null,
-          itemName: it.itemName,
-          quantity: it.quantity,
-          unit: it.unit,
-          description: it.description || null,
-          stockMovementId: null,
-        },
-      });
-    }
+        offsetAccountId: costAccount.id,
+      })).movement
+      : null;
+    const line = await tx.deliveryOrderItem.create({
+      data: {
+        deliveryOrderId: deliveryOrder.id,
+        inventoryItemId: it.inventoryItemId ?? null,
+        warehouseId,
+        itemName: it.itemName,
+        quantity: it.quantity,
+        unit: it.unit,
+        description: it.description || null,
+        stockMovementId: movement?.id ?? null,
+      },
+      select: { id: true },
+    });
+    lineIds.push(line.id);
   }
 
   // Tautkan Surat Jalan Sementara (Open, pelanggan sama) ke DO ini — satu transaksi dengan pembuatan DO.
@@ -175,7 +169,13 @@ export async function submitDeliveryOrderInTx(
     await linkTemporaryNotesToDoInTx(tx, deliveryOrder.id, body.partyId, body.temporaryNoteIds);
   }
 
-  logger.info({ doNumber, items: body.items.length, partyId: body.partyId }, 'Delivery order submitted');
+  await setNotePricesInTx(tx, deliveryOrder.id, body.items.flatMap((it, i) => (hasTypedPrice(it)
+    ? [{ deliveryOrderItemId: lineIds[i], price: it.price ?? null, discountPct: it.priceDiscount, taxPct: it.priceTaxPct }] : [])), userId);
+  await ensureNoteCostInTx(tx, deliveryOrder.id, { by: 'NOTE', actorId: userId });
+  await syncDeliveryBillingInTx(tx, [deliveryOrder.id]);
+  await refreshDeliveryAccrualInTx(tx, [deliveryOrder.id], { fromDay: businessDay(parsedDate), byPerson: true, actorId: userId });
+
+  logger.info({ doNumber, noteType, items: body.items.length, partyId: body.partyId }, 'Delivery order submitted');
 
   return tx.deliveryOrder.findUniqueOrThrow({
     where: { id: deliveryOrder.id },

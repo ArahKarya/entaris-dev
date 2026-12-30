@@ -66,7 +66,7 @@ export async function assertItemAccountChange(tx: Tx, itemId: string, newAccount
       ITEM_ACCOUNT_HAS_STOCK,
     );
   }
-  if (await itemHasUninvoicedDelivery(tx, itemId)) {
+  if ((await openDeliveryLines(tx, itemId)) > 0) {
     throw new BusinessError(
       'Akun persediaan item tidak dapat diganti selama item masih ada di Surat Jalan yang belum ditagih. Buat Invoice dari Surat Jalan itu atau batalkan dulu.',
       ITEM_ACCOUNT_HAS_STOCK,
@@ -80,12 +80,14 @@ export async function itemHoldsStock(tx: Tx, itemId: string, itemTotal: Prisma.D
   return (await tx.inventoryStock.count({ where: { itemId, currentStock: { not: 0 } } })) > 0;
 }
 
-/** A submitted delivery order (Surat Jalan) naming the item that no Invoice has picked up yet. */
-async function itemHasUninvoicedDelivery(tx: Tx, itemId: string): Promise<boolean> {
-  const n = await tx.deliveryOrderItem.count({
-    where: { inventoryItemId: itemId, deliveryOrder: { status: 'Submitted', invoiceId: null } },
-  });
-  return n > 0;
+/** Lines of submitted Surat Jalan naming the item with a rest to bill, or whose cost is not posted yet. */
+async function openDeliveryLines(db: Tx | PrismaClient, itemId: string): Promise<number> {
+  const [row] = await db.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM delivery_order_items l JOIN delivery_orders dn ON dn.id = l.delivery_order_id
+     WHERE l.inventory_item_id = ${itemId} AND dn.status = 'Submitted'
+       AND (dn.cost_posted_by IS NULL
+            OR (dn.billing_status <> 'NotBillable' AND l.quantity > l.qty_invoiced + l.qty_returned_unbilled + l.qty_closed))`;
+  return row?.n ?? 0;
 }
 
 export interface ItemMasterPatch {
@@ -119,7 +121,7 @@ export async function assertItemChangeAllowed(tx: Tx, itemId: string, patch: Ite
   }
 
   if (patch.isActive === false && item.isActive) {
-    if ((await itemHoldsStock(tx, itemId, item.currentStock)) || (await itemHasUninvoicedDelivery(tx, itemId))) {
+    if ((await itemHoldsStock(tx, itemId, item.currentStock)) || (await openDeliveryLines(tx, itemId)) > 0) {
       throw new BusinessError(
         'Item tidak dapat dinonaktifkan selama masih memiliki stok (termasuk stok negatif) atau ada di Surat Jalan yang belum ditagih.',
         ITEM_HAS_STOCK,
@@ -153,9 +155,7 @@ export async function findInactiveMasterWithStock(db: Tx | PrismaClient): Promis
   ]);
   const findings: InactiveMasterFinding[] = [];
   for (const i of items) {
-    const sj = await db.deliveryOrderItem.count({
-      where: { inventoryItemId: i.id, deliveryOrder: { status: 'Submitted', invoiceId: null } },
-    });
+    const sj = await openDeliveryLines(db, i.id);
     const held = !i.currentStock.isZero() || i.stocks.some((s) => !s.currentStock.isZero());
     if (held || sj > 0) {
       findings.push({ kind: 'item', id: i.id, code: i.code, name: i.name, quantity: i.currentStock.toString(), uninvoicedDeliveries: sj });
