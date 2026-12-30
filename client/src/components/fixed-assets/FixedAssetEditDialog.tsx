@@ -12,11 +12,18 @@ import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared';
 import { EamAssetPicker } from './EamAssetPicker';
 import { apiError } from './errors';
 import type { FixedAssetRow } from './types';
+
+/** The answers to "land or building?"; UNKNOWN leaves the asset account to decide when it is sold. */
+const LAND_ANSWERS = { UNKNOWN: null, YES: true, NO: false } as const;
+type LandAnswer = keyof typeof LAND_ANSWERS;
+const LAND_KEYS = Object.keys(LAND_ANSWERS) as LandAnswer[];
+const landAnswerOf = (value: boolean | null | undefined): LandAnswer => LAND_KEYS.find((k) => LAND_ANSWERS[k] === (value ?? null)) ?? 'UNKNOWN';
 
 interface FixedAssetEditDialogProps {
   asset: FixedAssetRow | null;
@@ -25,11 +32,13 @@ interface FixedAssetEditDialogProps {
 
 export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogProps) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [gaAssetId, setGaAssetId] = useState('');
+  const [land, setLand] = useState<LandAnswer>('UNKNOWN');
   const [errors, setErrors] = useState<{ name?: string; category?: string }>({});
 
   // Load the asset's values whenever another asset is opened (no effect needed).
@@ -41,6 +50,7 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
       setCategory(asset.category);
       setDescription(asset.description ?? '');
       setGaAssetId(asset.gaAssetId ?? asset.gaAsset?.id ?? '');
+      setLand(landAnswerOf(asset.isLandOrBuilding));
       setErrors({});
     }
   }
@@ -52,6 +62,7 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
       category: string;
       description: string | null;
       gaAssetId: string | null;
+      isLandOrBuilding: boolean | null;
     }) =>
       (
         await api.put(`/fixed-assets/${data.id}`, {
@@ -59,6 +70,7 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
           category: data.category,
           description: data.description,
           gaAssetId: data.gaAssetId,
+          isLandOrBuilding: data.isLandOrBuilding,
         })
       ).data,
     onSuccess: () => {
@@ -88,6 +100,7 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
       category,
       description: description ? description : null,
       gaAssetId: gaAssetId || null,
+      isLandOrBuilding: LAND_ANSWERS[land],
     });
   };
 
@@ -109,6 +122,22 @@ export function FixedAssetEditDialog({ asset, onClose }: FixedAssetEditDialogPro
             </Field>
             <Field label={t('fixedAssetEditDialog.description')}>
               <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={500} />
+            </Field>
+            <Field label={tTax('landOrBuilding.label')} hint={tTax('landOrBuilding.hint')}>
+              {(control) => (
+                <Select value={land} onValueChange={(v) => setLand(v as LandAnswer)}>
+                  <SelectTrigger {...control}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LAND_KEYS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {tTax(`landOrBuilding.answers.${k}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </Field>
             <EamAssetPicker
               value={gaAssetId}

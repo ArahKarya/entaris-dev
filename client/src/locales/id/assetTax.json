@@ -1,1 +1,80 @@
-{}
+{
+  "landOrBuilding": {
+    "label": "Tanah atau bangunan",
+    "hint": "Dipakai saat aset dijual: penjualan tanah atau bangunan dikenai PPh final 2,5%.",
+    "answers": {
+      "UNKNOWN": "Belum dipastikan",
+      "YES": "Ya, tanah atau bangunan",
+      "NO": "Bukan"
+    }
+  },
+  "start": {
+    "label": "Mulai disusutkan",
+    "hint": "Disusutkan mulai {{month}}.",
+    "PURCHASE_MONTH": "Bulan perolehan",
+    "NEXT_MONTH": "Bulan sesudah perolehan"
+  },
+  "disposal": {
+    "proof": "Bukti pelepasan",
+    "proofHint": "Nomor Invoice penjualan, berita acara, atau tautan berkasnya."
+  },
+  "reimbursement": {
+    "attachmentLocked": "Reimbursement selalu wajib melampirkan bukti."
+  },
+  "disposalReport": {
+    "title": "Pelepasan Aset",
+    "description": "Laba dan rugi aset yang dijual, dibuang, atau hilang, menurut tanggal jurnalnya.",
+    "kind": "Jenis",
+    "allKinds": "Semua jenis",
+    "category": "Kategori",
+    "allCategories": "Semua kategori",
+    "categorySearch": "Cari kategori",
+    "caption": "Aset yang dilepas",
+    "empty": "Tidak ada aset yang dilepas pada periode ini.",
+    "total": "Total",
+    "assetCount_one": "{{count, number}} aset",
+    "assetCount_other": "{{count, number}} aset",
+    "columns": {
+      "asset": "Aset",
+      "date": "Tanggal pelepasan",
+      "kind": "Jenis",
+      "cost": "Harga perolehan (Rp)",
+      "accumulated": "Akm. penyusutan (Rp)",
+      "bookValue": "Nilai buku (Rp)",
+      "proceeds": "Nilai jual (Rp)",
+      "gain": "Laba (Rp)",
+      "loss": "Rugi (Rp)",
+      "gainLoss": "Laba (rugi) (Rp)",
+      "journal": "Jurnal",
+      "buyer": "Pembeli",
+      "proof": "Bukti",
+      "narration": "Keterangan",
+      "amount": "Jumlah (Rp)",
+      "journalDate": "Tanggal jurnal"
+    },
+    "summary": {
+      "gain": "Laba pelepasan",
+      "loss": "Rugi pelepasan",
+      "net": "Laba (rugi) bersih"
+    },
+    "ledger": {
+      "title": "Cocok dengan buku besar",
+      "description": "Seluruh perusahaan, tanpa filter kategori dan jenis.",
+      "movement": "Mutasi akun {{account}} pada periode ini",
+      "disposals": "Laba (rugi) pelepasan aset",
+      "difference": "Selisih"
+    },
+    "others": {
+      "title": "Bukan dari pelepasan aset",
+      "description": "Jurnal lain di akun yang sama. Jumlahnya sama dengan selisih di atas."
+    },
+    "elsewhere": {
+      "title": "Selisih tidak di akun laba rugi pelepasan",
+      "description": "Jurnal pelepasannya memakai akun lain, misalnya Laba Ditahan. Tidak ikut total di atas."
+    },
+    "unjournaled": {
+      "title": "Belum dijurnal",
+      "description": "Aset dilepas tanpa jurnal, sehingga laba ruginya belum tercatat. Tidak ikut total di atas."
+    }
+  }
+}

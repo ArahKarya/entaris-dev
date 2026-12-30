@@ -54,8 +54,12 @@ const KINDS: PrKind[] = ['REIMBURSEMENT', 'VENDOR_PAYMENT', 'CASH_ADVANCE', 'TRA
 /** A cash advance or business trip is always settled; the server refuses such a type without it (ADVANCE_TYPE_NEEDS_SETTLEMENT). */
 const needsSettlement = (type: Pick<TypeForm, 'kind' | 'requiresSettlement'>): boolean => isAdvanceKind(type.kind) || type.requiresSettlement;
 
+/** A reimbursement always needs a proof; the server asks for it whatever the type says. */
+const needsAttachment = (type: Pick<TypeForm, 'kind' | 'requiresAttachment'>): boolean => type.kind === 'REIMBURSEMENT' || type.requiresAttachment;
+
 export function PaymentRequestTypesTab() {
   const { t } = useTranslation('settings');
+  const { t: tTax } = useTranslation('assetTax');
   const kindLabel = (k: PrKind) => t(`paymentRequestTypes.kinds.${k}`);
   const qc = useQueryClient();
   const canEdit = can('settings', 'edit');
@@ -87,6 +91,7 @@ export function PaymentRequestTypesTab() {
       const body = {
         ...form,
         requiresSettlement: needsSettlement(form),
+        requiresAttachment: needsAttachment(form),
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         description: form.description.trim() || null,
@@ -110,7 +115,7 @@ export function PaymentRequestTypesTab() {
         kind: row.kind,
         description: row.description,
         defaultExpenseAccountId: row.defaultExpenseAccountId,
-        requiresAttachment: row.requiresAttachment,
+        requiresAttachment: needsAttachment(row),
         requiresSettlement: needsSettlement(row),
         isActive: !row.isActive,
         sortOrder: row.sortOrder,
@@ -190,7 +195,7 @@ export function PaymentRequestTypesTab() {
                   {row.description && <p className="text-sm text-muted-foreground">{row.description}</p>}
                   <div className="flex flex-wrap gap-1.5">
                     <Badge variant="neutral">{kindLabel(row.kind)}</Badge>
-                    {row.requiresAttachment && <Badge variant="info">{t('paymentRequestTypes.requiresAttachment')}</Badge>}
+                    {needsAttachment(row) && <Badge variant="info">{t('paymentRequestTypes.requiresAttachment')}</Badge>}
                     {row.requiresSettlement && <Badge variant="warning">{t('paymentRequestTypes.requiresSettlement')}</Badge>}
                     {row.defaultExpenseAccount && (
                       <Badge variant="neutral">
@@ -269,9 +274,20 @@ export function PaymentRequestTypesTab() {
               loading={accountsQuery.isLoading}
               className="sm:col-span-2"
             />
-            <div className="flex items-center gap-2 text-sm text-foreground">
-              <Switch id="prt-requiresAttachment" checked={form.requiresAttachment} onCheckedChange={(v) => set('requiresAttachment', v)} />
-              <label htmlFor="prt-requiresAttachment">{t('paymentRequestTypes.requiresAttachment')}</label>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm text-foreground">
+                <Switch
+                  id="prt-requiresAttachment"
+                  checked={needsAttachment(form)}
+                  disabled={form.kind === 'REIMBURSEMENT'}
+                  aria-describedby={form.kind === 'REIMBURSEMENT' ? 'prt-attachment-hint' : undefined}
+                  onCheckedChange={(v) => set('requiresAttachment', v)}
+                />
+                <label htmlFor="prt-requiresAttachment">{t('paymentRequestTypes.requiresAttachment')}</label>
+              </div>
+              {form.kind === 'REIMBURSEMENT' && (
+                <p id="prt-attachment-hint" className="text-xs text-muted-foreground">{tTax('reimbursement.attachmentLocked')}</p>
+              )}
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm text-foreground">

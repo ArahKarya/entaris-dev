@@ -7,6 +7,7 @@ import type { FixedAssetRow } from './types';
 
 export function DisposalSection({ asset }: { asset: FixedAssetRow }) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const journal = asset.disposalJournalEntry;
   const rows = [
     { label: t('fixedAssetDetailSheet.fields.disposalDate'), value: formatDate(asset.disposalDate) },
@@ -15,6 +16,7 @@ export function DisposalSection({ asset }: { asset: FixedAssetRow }) {
     { label: t('disposeAssetDialog.account'), value: asset.proceedsAccount && `${asset.proceedsAccount.accountNumber} · ${asset.proceedsAccount.name}` },
     { label: t('disposeAssetDialog.buyer'), value: asset.buyerParty?.name },
     { label: t('disposeAssetDialog.notes'), value: asset.disposalNotes },
+    { label: tTax('disposal.proof'), value: asset.disposalProof },
     {
       label: t('fixedAssetDetailSheet.disposal.journal'),
       value: journal && <JournalLink journal={journal} />,

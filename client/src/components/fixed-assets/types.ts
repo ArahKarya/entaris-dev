@@ -51,6 +51,12 @@ export interface FixedAssetRow {
   disposalAmount?: Money | null;
   disposalKind?: string | null;
   disposalNotes?: string | null;
+  /** Where the proof of the disposal is. */
+  disposalProof?: string | null;
+  /** NEXT_MONTH or PURCHASE_MONTH: the first depreciated month, fixed at registration. */
+  depreciationStart?: string;
+  /** null = not known; the asset account then decides. */
+  isLandOrBuilding?: boolean | null;
   /** Detail only (GET /:id); null for an asset disposed of before disposals were posted. */
   disposalJournalEntry?: JournalRef | null;
   proceedsAccount?: AccountRef | null;

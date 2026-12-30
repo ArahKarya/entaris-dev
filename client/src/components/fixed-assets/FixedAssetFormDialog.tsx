@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
@@ -28,6 +29,7 @@ import {
 import { AcquisitionSourceFields } from './AcquisitionSourceFields';
 import { invalidateAssetPostings } from './disposal';
 import { EamAssetPicker } from './EamAssetPicker';
+import { firstDepreciationMonth, isLandOrBuildingAccount, usePurchaseMonthFrom } from './purchaseMonth';
 import { ServerQuestionBox } from './ServerQuestionBox';
 import { useRoleAccounts } from './useRoleAccounts';
 import { useServerQuestion } from './useServerQuestion';
@@ -55,6 +57,8 @@ interface FormState {
   remainingMonths: string;
   description: string;
   gaAssetId: string;
+  /** null = not ticked by hand: the asset account decides. */
+  isLandOrBuilding: boolean | null;
 }
 
 const EMPTY: FormState = {
@@ -72,6 +76,7 @@ const EMPTY: FormState = {
   remainingMonths: '',
   description: '',
   gaAssetId: '',
+  isLandOrBuilding: null,
 };
 
 const initialForm = (purchase?: PurchaseInvoiceSource): FormState =>
@@ -111,7 +116,7 @@ function validate(t: TFunction<'finance'>, f: FormState, isOpening: boolean): Er
 }
 
 /** Request body without the answers to the server's questions; a field the method or source does not use is left out. */
-function registrationBody(f: FormState, source: SourceValue, purchase?: PurchaseInvoiceSource) {
+function registrationBody(f: FormState, isLandOrBuilding: boolean, source: SourceValue, purchase?: PurchaseInvoiceSource) {
   const isOpening = source.source === 'OPENING';
   return {
     name: f.name.trim(),
@@ -122,6 +127,7 @@ function registrationBody(f: FormState, source: SourceValue, purchase?: Purchase
     depreciationMethod: f.depreciationMethod,
     assetAccountId: f.assetAccountId,
     gaAssetId: f.gaAssetId || null,
+    isLandOrBuilding,
     ...(purchase ? { acquisitionSource: PURCHASE_INVOICE_SOURCE, acquisitionPurchaseInvoiceId: purchase.invoiceId } : sourcePayload(source)),
     ...(f.depreciationMethod === 'none'
       ? {}
@@ -139,6 +145,7 @@ function registrationBody(f: FormState, source: SourceValue, purchase?: Purchase
 
 export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAssetFormDialogProps) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => initialForm(purchase));
   const [errors, setErrors] = useState<Errors>({});
@@ -148,7 +155,9 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
 
   const isOpening = source.source === 'OPENING';
   const isDepreciated = form.depreciationMethod !== 'none';
-  const body = registrationBody(form, source, purchase);
+  const purchaseMonthFrom = usePurchaseMonthFrom(open);
+  const landOrBuilding = form.isLandOrBuilding ?? isLandOrBuildingAccount(roles.accounts.asset.find((a) => a.id === form.assetAccountId)?.accountNumber);
+  const body = registrationBody(form, landOrBuilding, source, purchase);
   const question = useServerQuestion(JSON.stringify(body), [CLOSED_MONTHS_UNDECIDED, OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
@@ -201,6 +210,10 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
   const left = leftToDepreciate(form, isOpening);
   const monthly = left > 0 && months > 0 ? left / months : null;
   const monthlyHint = monthly !== null ? t('fixedAssetFormDialog.fields.monthlyHint', { amount: formatRupiah(monthly) }) : undefined;
+  // An opening asset goes on from its opening day instead.
+  const startHint = isDepreciated && !isOpening && form.acquisitionDate && purchaseMonthFrom !== undefined
+    ? tTax('start.hint', { month: firstDepreciationMonth(form.acquisitionDate, purchaseMonthFrom) })
+    : undefined;
   const accountHint = (list: readonly unknown[]) => (!roles.isLoading && !roles.isError && list.length === 0 ? t('assetAcquisition.roleEmpty') : undefined);
   const accountError = roles.isError ? t('assetAcquisition.errors.accountsFailed') : undefined;
 
@@ -231,7 +244,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
                 maxLength={100}
               />
             </Field>
-            <Field label={t('fixedAssetFormDialog.fields.acquisitionDate')} required error={errors.acquisitionDate}>
+            <Field label={t('fixedAssetFormDialog.fields.acquisitionDate')} required error={errors.acquisitionDate} hint={startHint}>
               {(control) => (
                 <DateInput
                   id={control.id}
@@ -380,6 +393,13 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
                 </Field>
               </>
             )}
+            <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground sm:col-span-2">
+              <Checkbox className="mt-0.5" checked={landOrBuilding} onCheckedChange={(checked) => set('isLandOrBuilding', checked === true)} />
+              <span>
+                {tTax('landOrBuilding.label')}
+                <span className="block text-xs text-muted-foreground">{tTax('landOrBuilding.hint')}</span>
+              </span>
+            </label>
             <Field label={t('fixedAssetFormDialog.fields.description')} className="sm:col-span-2">
               <Input value={form.description} onChange={(e) => set('description', e.target.value)} maxLength={500} />
             </Field>

@@ -125,12 +125,13 @@ describe('DisposeAssetDialog', () => {
     expect(post).not.toHaveBeenCalled();
 
     await chooseAccount(/1\.1\.1 · Kas/);
+    fireEvent.change(screen.getByLabelText(/Bukti pelepasan/), { target: { value: ' INV-77 ' } });
     await ready();
     fireEvent.click(submitButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith(
       DISPOSE_URL,
-      expect.objectContaining({ kind: 'SALE', disposalAmount: 50_000_000, proceedsAccountId: 'a-cash', acknowledgeUnposted: false }),
+      expect.objectContaining({ kind: 'SALE', disposalAmount: 50_000_000, disposalProof: 'INV-77', proceedsAccountId: 'a-cash', acknowledgeUnposted: false }),
       { idempotencyKey: expect.any(String) },
     );
     expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('JV-209703-0001'));
