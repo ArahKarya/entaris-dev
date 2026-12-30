@@ -58,7 +58,7 @@ import { STALE_STATUS } from '../../utils/cancelClaim';
 import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { assertRegistersMatchGl, buyAsset, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld } from '../helpers/registerFixture';
+import { assertRegistersMatchGl, buyAsset, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth } from '../helpers/registerFixture';
 import { assertReportsAgree, leaf, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -99,6 +99,7 @@ async function inWorld(today: string, fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       invalidatePermissionCache();
       systemAccounts.invalidateCache();
       const base = await createRegisterWorld(tx, Y);
@@ -131,7 +132,7 @@ async function machine(tx: Tx, w: World, input: { acquired: string; months?: num
   const months = input.months ?? 10;
   const accounts = { asset: w.registers.fixedAsset, accum: w.registers.accumulated, expense: w.registers.depreciationExpense };
   const asset = await buyAsset(tx, w, accounts, { acquired: input.acquired, cost: months * 10 * JT, journalDay: input.journalDay });
-  const rows = buildMonthlySchedule({ total: new Decimal(months * 10 * JT), months, firstPeriod: firstDepreciationPeriod(input.acquired) });
+  const rows = buildMonthlySchedule({ total: new Decimal(months * 10 * JT), months, firstPeriod: firstDepreciationPeriod(input.acquired, 'NEXT_MONTH') });
   await tx.depreciationEntry.createMany({ data: rows.map((r) => ({ fixedAssetId: asset.id, ...r })) });
   return asset;
 }
@@ -194,7 +195,7 @@ d('disposal journal', () => {
         assetNumber, acquisitionCost: 100 * JT, accumulatedDepreciation: 60 * JT, bookValue: 40 * JT, gainLoss: 10 * JT,
         items: [{ journalDate: `${Y}-06-01` }, { journalDate: `${Y}-07-01` }], skippedItems: [], neverChargedAmount: 0, needsAcknowledge: false,
       });
-      expect(seen.body.warnings).toEqual([expect.stringContaining('Pasal 16D')]);
+      expect(seen.body.warnings).toEqual([expect.stringContaining('Pasal 16D'), expect.stringContaining('PPh final 2,5%')]);
       expect(translateMessage(seen.body.warnings[0], 'en')).toContain('Article 16D');
       expect(await postedMonths(tx, id)).toHaveLength(4);
       // Without an account yet the line is shown without one.

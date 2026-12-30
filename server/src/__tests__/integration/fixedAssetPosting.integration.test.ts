@@ -54,7 +54,7 @@ import { STALE_STATUS } from '../../utils/cancelClaim';
 import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { createRegisterWorld, mapRegisterRole, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
+import { createRegisterWorld, mapRegisterRole, registerAsset, type RegisterWorld, depreciateFromNextMonth } from '../helpers/registerFixture';
 import { assertReportsAgree, leaf, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -94,6 +94,7 @@ async function inWorld(today: string, fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       invalidatePermissionCache();
       systemAccounts.invalidateCache();
       const base = await createRegisterWorld(tx, Y);

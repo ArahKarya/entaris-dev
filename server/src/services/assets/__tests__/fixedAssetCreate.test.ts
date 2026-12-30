@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../../../utils/errors';
 import { openingOfClosedMonths } from '../fixedAssetOpening';
+import type { DepreciationStart } from '../monthlySchedule';
 import {
   acquisitionDayOf, assetSchedule, OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED, SALVAGE_EXCEEDS_COST, type FixedAssetInput,
 } from '../fixedAssetCreate';
@@ -33,10 +34,13 @@ describe('assetSchedule', () => {
     name: 'Mesin', category: 'Mesin', acquisitionCost: 1200, usefulLifeMonths: 12, salvageValue: 0, assetAccountId: 'a', ...over,
   });
   const opening = (accumulated: number, months: number) => ({ accumulated: new Decimal(accumulated), asOf: '2026-01-01', months });
-  const lines = (...args: Parameters<typeof assetSchedule>) =>
-    assetSchedule(...args).map((r) => `${r.periodDate.toISOString().slice(0, 7)} ${r.amount.toFixed(2)}`);
+  type Position = ReturnType<typeof opening>;
+  const lines = (asset: FixedAssetInput, acquisitionDay: string, position?: Position, start: DepreciationStart = 'NEXT_MONTH') =>
+    assetSchedule(asset, { acquisitionDay, start, opening: position }).map((r) => `${r.periodDate.toISOString().slice(0, 7)} ${r.amount.toFixed(2)}`);
 
-  it('from the month after the acquisition, or over what an opening position leaves', () => {
+  it('from the month its rule gives, or over what an opening position leaves', () => {
+    expect(lines(input({ usefulLifeMonths: 2 }), '2025-11-30', undefined, 'PURCHASE_MONTH')).toEqual(['2025-11 600.00', '2025-12 600.00']);
+    expect(lines(input({ salvageValue: 200 }), '2024-05-05', opening(900, 2), 'PURCHASE_MONTH')).toEqual(['2026-01 50.00', '2026-02 50.00']);
     expect(lines(input({ usefulLifeMonths: 2 }), '2025-11-30')).toEqual(['2025-12 600.00', '2026-01 600.00']);
     expect(lines(input({ salvageValue: 200 }), '2024-05-05', opening(900, 2))).toEqual(['2026-01 50.00', '2026-02 50.00']);
   });
@@ -54,13 +58,13 @@ describe('assetSchedule', () => {
     [input({ usefulLifeMonths: null }), undefined, undefined],
   ])('refuses figures that do not add up (%#)', (asset, position, code) => {
     let error: unknown;
-    try { assetSchedule(asset, '2024-05-05', position); } catch (e) { error = e; }
+    try { assetSchedule(asset, { acquisitionDay: '2024-05-05', start: 'NEXT_MONTH', opening: position }); } catch (e) { error = e; }
     expect(error).toBeInstanceOf(BusinessError);
     expect((error as BusinessError).code).toBe(code);
   });
 
   it('closed months become an opening position from the month after them', () => {
-    const closed = assetSchedule(input(), '2025-09-10').slice(0, 3);
+    const closed = assetSchedule(input(), { acquisitionDay: '2025-09-10', start: 'NEXT_MONTH' }).slice(0, 3);
     const position = openingOfClosedMonths(closed, 12, {});
     expect({ ...position, accumulated: position.accumulated.toNumber() }).toEqual({ accumulated: 300, asOf: '2026-01-01', months: 9 });
     expect(openingOfClosedMonths(closed, 12, { accumulated: new Decimal(250), months: 4 })).toMatchObject({ asOf: '2026-01-01', months: 4 });

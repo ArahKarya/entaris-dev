@@ -16,7 +16,7 @@ function asset(rows: Row[], over: Partial<ScheduleRepairAsset> = {}): ScheduleRe
   const live = rows.filter((r) => r[2] === 'posted').reduce((s, r) => s.add(D(r[1])), over.openingAccumulated ?? D(0));
   return {
     id: 'a', assetNumber: 'FA-1', name: 'Mesin', status: 'Active', acquisitionDate: day('2451-01-31'),
-    acquisitionCost: cost, salvageValue: D(0), usefulLifeMonths: rows.length, depreciationMethod: 'straight_line',
+    acquisitionCost: cost, salvageValue: D(0), usefulLifeMonths: rows.length, depreciationMethod: 'straight_line', depreciationStart: 'NEXT_MONTH',
     accumulatedDepreciation: live, bookValue: cost.sub(live), openingAccumulated: D(0), openingAsOf: null,
     depreciationEntries: rows.map(([month, amount, state], i) => ({
       id: `e${i + 1}`, seq: i + 1, periodDate: day(`${month}-01`), amount: D(amount), isPosted: state !== undefined,
@@ -50,6 +50,11 @@ describe('planAssetScheduleRepair: months', () => {
     expect(plan(asset([['2451-02', 100], ['2451-03', 100], ['2451-04', 100]]))).toEqual([]);
     const onlyLast = asset([['2451-02', 0], ['2451-03', 0], ['2451-04', '0.01']]);
     expect(plan({ ...onlyLast, depreciationEntries: onlyLast.depreciationEntries.slice(2) })).toEqual([]);
+  });
+
+  it('an asset depreciated from its purchase month is right as it is; the old rule would call it a month early', () => {
+    const rows: Row[] = [['2451-01', 100, 'posted'], ['2451-02', 100], ['2451-03', 100]];
+    expect(plan(asset(rows, { depreciationStart: 'PURCHASE_MONTH' }))).toEqual([]);
   });
 
   it('posted entries stay; a month that still holds two entries is reported', () => {

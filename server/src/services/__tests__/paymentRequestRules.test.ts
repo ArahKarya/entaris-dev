@@ -45,19 +45,27 @@ describe('submit', () => {
   });
 
   const facts = { lineCount: 1, totalAmount: 100, attachmentCount: 0, requiresAttachment: false, typeActive: true };
+  const typed = (status: string, kind = 'VENDOR_PAYMENT') => ({ ...pr(status), type: { kind } });
+
   it('requires lines, a positive total and an attachment when the type demands it', () => {
-    expect(checkSubmittable(pr('DRAFT'), REQ, facts).ok).toBe(true);
-    expect(checkSubmittable(pr('REVISION'), REQ, facts).ok).toBe(true);
-    expect(checkSubmittable(pr('DRAFT'), REQ, { ...facts, lineCount: 0 }).ok).toBe(false);
-    expect(checkSubmittable(pr('DRAFT'), REQ, { ...facts, totalAmount: 0 }).ok).toBe(false);
-    expect(checkSubmittable(pr('DRAFT'), REQ, { ...facts, requiresAttachment: true }).ok).toBe(false);
-    expect(checkSubmittable(pr('DRAFT'), REQ, { ...facts, requiresAttachment: true, attachmentCount: 1 }).ok).toBe(true);
-    expect(checkSubmittable(pr('DRAFT'), REQ, { ...facts, typeActive: false }).ok).toBe(false);
+    expect(checkSubmittable(typed('DRAFT'), REQ, facts).ok).toBe(true);
+    expect(checkSubmittable(typed('REVISION'), REQ, facts).ok).toBe(true);
+    expect(checkSubmittable(typed('DRAFT'), REQ, { ...facts, lineCount: 0 }).ok).toBe(false);
+    expect(checkSubmittable(typed('DRAFT'), REQ, { ...facts, totalAmount: 0 }).ok).toBe(false);
+    expect(checkSubmittable(typed('DRAFT'), REQ, { ...facts, requiresAttachment: true }).ok).toBe(false);
+    expect(checkSubmittable(typed('DRAFT'), REQ, { ...facts, requiresAttachment: true, attachmentCount: 1 }).ok).toBe(true);
+    expect(checkSubmittable(typed('DRAFT'), REQ, { ...facts, typeActive: false }).ok).toBe(false);
+  });
+
+  it('a reimbursement needs a proof, whatever the switch of its type says', () => {
+    const claim = typed('DRAFT', 'REIMBURSEMENT');
+    expect(checkSubmittable(claim, REQ, facts)).toEqual({ ok: false, error: 'Reimbursement wajib melampirkan bukti (nota atau kuitansi).' });
+    expect(checkSubmittable(claim, REQ, { ...facts, attachmentCount: 1 }).ok).toBe(true);
   });
 
   it('only the requester edits/submits, and only while DRAFT or REVISION', () => {
-    expect(checkSubmittable(pr('DRAFT'), SUP, facts).ok).toBe(false);
-    expect(checkSubmittable(pr('SUBMITTED'), REQ, facts).ok).toBe(false);
+    expect(checkSubmittable(typed('DRAFT'), SUP, facts).ok).toBe(false);
+    expect(checkSubmittable(typed('SUBMITTED'), REQ, facts).ok).toBe(false);
     expect(checkEditable(pr('APPROVED'), REQ).ok).toBe(false);
     expect(checkEditable(pr('REVISION'), REQ).ok).toBe(true);
   });

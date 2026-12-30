@@ -171,16 +171,12 @@ describe('a fixed asset line without the payable role (10.P1b x 10.A4a)', () => 
 });
 
 describe('planAccrualPeriods', () => {
-  const accrual = (spent: Array<[string, number]>, approved: string) =>
-    planAccrualPeriods(spent.map(([expenseDay, amount]) => ({ description: 'L', amount: amount * JT, expenseAccountId: 'x', expenseDay })), approved).map(brief);
+  const accrual = (spent: Array<[string, number]>) =>
+    planAccrualPeriods(spent.map(([expenseDay, amount]) => ({ description: 'L', amount: amount * JT, expenseAccountId: 'x', expenseDay }))).map(brief);
 
-  it('one posting per expense month, oldest first: earlier months on their last day, the approval month on the approval day', () => {
-    expect(accrual([['2026-10-04', 1], ['2026-08-31', 2], ['2026-09-25', 3], ['2026-08-01', 4]], '2026-10-10')).toEqual([
-      { day: '2026-08-31', expense: 6, raised: 6 }, { day: '2026-09-30', expense: 3, raised: 3 }, { day: '2026-10-10', expense: 1, raised: 1 },
+  it('one posting per receipt day, oldest first, the receipts of one day together', () => {
+    expect(accrual([['2026-10-04', 1], ['2026-08-31', 2], ['2026-08-31', 3], ['2026-08-01', 4]])).toEqual([
+      { day: '2026-08-01', expense: 4, raised: 4 }, { day: '2026-08-31', expense: 5, raised: 5 }, { day: '2026-10-04', expense: 1, raised: 1 },
     ]);
-  });
-
-  it('over the year end and in February of a leap year', () => {
-    expect(accrual([['2027-12-31', 1], ['2028-02-01', 2]], '2028-03-01')).toEqual([{ day: '2027-12-31', expense: 1, raised: 1 }, { day: '2028-02-29', expense: 2, raised: 2 }]);
   });
 });

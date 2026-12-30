@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
-import { buildMonthlySchedule, firstDepreciationPeriod, firstPeriodFrom } from '../monthlySchedule';
+import {
+  buildMonthlySchedule, DEPRECIATION_STARTS, depreciationOriginDay, depreciationStartOf, firstDepreciationPeriod, firstPeriodFrom, lastCostJournalDay,
+  type DepreciationStart,
+} from '../monthlySchedule';
 
 const D = (v: Decimal.Value) => new Decimal(v);
 
 /** Schedule of an asset acquired on `day`, as `YYYY-MM-DD amount` lines. */
-function schedule(day: string, total: Decimal.Value, months: number): string[] {
-  return buildMonthlySchedule({ total: D(total), months, firstPeriod: firstDepreciationPeriod(day) })
+function schedule(day: string, total: Decimal.Value, months: number, start: DepreciationStart = 'NEXT_MONTH'): string[] {
+  return buildMonthlySchedule({ total: D(total), months, firstPeriod: firstDepreciationPeriod(day, start) })
     .map((r) => `${r.periodDate.toISOString().slice(0, 10)} ${r.amount.toFixed(2)}`);
 }
 const monthsOf = (day: string, months: number) => schedule(day, months * 100, months).map((l) => l.slice(0, 10));
@@ -15,6 +18,42 @@ const hostTz = process.env.TZ;
 afterEach(() => {
   if (hostTz === undefined) delete process.env.TZ;
   else process.env.TZ = hostTz;
+});
+
+describe('depreciation from the purchase month', () => {
+  it('bought 15 March 2027 for 24,000,000 over 48 months: 48 rows of 500,000 from March 2027 to February 2031', () => {
+    const rows = schedule('2027-03-15', 24_000_000, 48, 'PURCHASE_MONTH');
+    expect(rows).toHaveLength(48);
+    expect([rows[0], rows[47]]).toEqual(['2027-03-01 500000.00', '2031-02-01 500000.00']);
+    expect(schedule('2027-03-15', 24_000_000, 48)[0]).toBe('2027-04-01 500000.00');
+  });
+
+  it('the company start date decides by the day of purchase; without one every asset follows the new rule', () => {
+    expect(['2027-03-31', '2027-04-01', '2027-04-02'].map((day) => depreciationStartOf(day, '2027-04-01'))).toEqual(['NEXT_MONTH', 'PURCHASE_MONTH', 'PURCHASE_MONTH']);
+    expect(depreciationStartOf('1999-01-01', null)).toBe('PURCHASE_MONTH');
+    // The last asset of the old rule and the first of the new one start in the same month.
+    expect([firstDepreciationPeriod('2027-03-31', 'NEXT_MONTH'), firstDepreciationPeriod('2027-04-01', 'PURCHASE_MONTH')]).toEqual(['2027-04', '2027-04']);
+  });
+
+  it('the purchase month is journalled on the day the register counts the asset from, later months on their 1st', () => {
+    expect(depreciationOriginDay('2027-03-01', '2027-03-15', 'PURCHASE_MONTH')).toBe('2027-03-15');
+    expect(depreciationOriginDay('2027-04-01', '2027-03-15', 'PURCHASE_MONTH')).toBe('2027-04-01');
+    expect(depreciationOriginDay('2027-04-01', '2027-04-20', 'NEXT_MONTH')).toBe('2027-04-01');
+  });
+
+  it('the journal of the cost: up to the first row, or up to the end of the purchase month', () => {
+    expect(lastCostJournalDay('2027-04-01', 'NEXT_MONTH')).toBe('2027-04-01');
+    expect(lastCostJournalDay('2028-02-01', 'PURCHASE_MONTH')).toBe('2028-02-29');
+  });
+
+  it('under both rules the schedule adds up to the depreciable amount', () => {
+    for (const start of DEPRECIATION_STARTS) {
+      for (const [day, total, months] of [['2027-01-31', 1, 7], ['2028-02-29', '98765432.19', 97], ['2027-12-31', 1000, 13], ['2027-06-15', '0.05', 12]] as const) {
+        const sum = schedule(day, total, months, start).reduce((s, line) => s.add(line.split(' ')[1]!), D(0));
+        expect(sum.toFixed(2)).toBe(D(total).toFixed(2));
+      }
+    }
+  });
 });
 
 describe('monthly depreciation schedule', () => {

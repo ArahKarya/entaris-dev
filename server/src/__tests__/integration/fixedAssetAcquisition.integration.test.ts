@@ -56,7 +56,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal } from '../helpers/reportFixture';
 import {
   assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, mapRegisterRole, paidAdvance, registerDifferences,
-  type RegisterSnapshot, type RegisterWorld,
+  type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -101,6 +101,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       try {
         const base = await createRegisterWorld(tx, Y);

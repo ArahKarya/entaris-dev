@@ -30,7 +30,7 @@ import { translateMessage } from '../../i18n/translateMessage';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld,
+  assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -70,6 +70,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, cutover = CUTOVE
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       const base = await createRegisterWorld(tx, Y);
       const equity = (await leaf(tx, 'EKUITAS-AWAL', 'EQUITY', 'EQUITY', 'FINANCING')).id;
