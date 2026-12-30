@@ -225,7 +225,7 @@ d('manual HPP, typed output prices and NRV capped at the cost (E6-R7)', () => {
       expect(refused.body).toMatchObject({ code: PRODUCTION_HPP_OVERRIDE_FORBIDDEN });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
 
-      const holder = await createCapUser(tx, ['approval.decide', 'production.hpp_override'], { perms: { approvals: 'edit' } });
+      const holder = await createCapUser(tx, [], { superAdmin: true });
       const approved = await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params: { id: request.id }, ...holder });
       expect(approved.status).toBe(200);
       const run = await tx.productionRun.findFirstOrThrow({ where: IN_YEAR });
@@ -237,7 +237,7 @@ d('manual HPP, typed output prices and NRV capped at the cost (E6-R7)', () => {
     await inWorld(async (tx, w) => {
       const run = await submitAs(tx, w, body(w, { hppOverride: 11_000, hppOverrideReason: HPP_REASON }));
       const staff = await createCapUser(tx, []);
-      const holder = await createCapUser(tx, ['production.hpp_override']);
+      const holder = await createCapUser(tx, [], { superAdmin: true });
 
       // Header-only edit by a user without the right: effects kept, reason kept.
       await editProductionRunInTx(tx, run.id, body(w, { hppOverride: 11_000, notes: 'shift 2' }), staff.userId);

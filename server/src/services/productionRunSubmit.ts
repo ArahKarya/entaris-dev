@@ -4,6 +4,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { passHppApproval } from './production/hppPosting';
 import {
   lockProductionStockInTx,
   persistProductionRunDetails,
@@ -75,6 +76,8 @@ export interface ProductionPostingActor {
    * run, the user who posts a draft. Defaults to `userId`, the creator the run is recorded under.
    */
   actingUserId?: string;
+  /** Stops after costing with an HppPreview that carries the variance; the caller rolls everything back. */
+  previewHpp?: boolean;
 }
 
 /**
@@ -82,6 +85,7 @@ export interface ProductionPostingActor {
  * (productionCostContext, with the conversion cost rates from the master standards), create the
  * run, then post its stock through the value ledger, cost it from the values the inputs took out,
  * post the COGS auto-settle and journal JV-<runNumber> (productionPosting), and persist the costing.
+ * A value typed below the cost needs the approver role (production/hppApproval.ts).
  */
 export async function submitProductionRunInTx(
   tx: Tx,
@@ -160,6 +164,9 @@ export async function submitProductionRunInTx(
     costedInputs,
     itemMap,
     revision: false,
+  });
+  await passHppApproval(tx, {
+    run: { id: run.id, runNumber }, edits: false, variance: costing.loweredValue, reason: body.hppOverrideReason, userId, actor,
   });
   await recordAdhocCostAudit(tx, { run: { id: run.id, runNumber }, actingUserId, lines: conversion.adhoc });
 

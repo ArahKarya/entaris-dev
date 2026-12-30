@@ -20,6 +20,12 @@ interface OpnameDetailLine {
   difference: Num;
   unitCost: Num;
   totalValue: Num;
+  /** Absent on a count from before the split. */
+  normalQty?: Num | null;
+  aboveQty?: Num | null;
+  normalValue?: Num | null;
+  aboveValue?: Num | null;
+  reason?: string | null;
   item: { id: string; code: string; name: string; unit: string };
 }
 
@@ -60,6 +66,21 @@ const qty = (v: Num) => formatNumber(v, { maxDecimals: 3 });
 const num = (v: Num) => toNumber(v) ?? 0;
 /** Card value: the short amount with the full one under it. */
 const amount = (v: number | undefined) => (v === undefined ? { value: '—' } : { value: formatRupiah(v, { compact: true }), valueTitle: formatRupiah(v) });
+
+/** Which part of a difference went to which account, and why. */
+function LineSplit({ line }: { line: OpnameDetailLine }) {
+  const { t } = useTranslation('stockCount');
+  const part = (quantity: Num, value: Num | null | undefined) => ({ qty: qty(Math.abs(num(quantity))), unit: line.item.unit, value: formatRupiah(Math.abs(num(value ?? 0))) });
+  return (
+    <div className="text-xs text-muted-foreground">
+      {line.normalQty != null && num(line.normalQty) !== 0 && <p>{t('detail.normal', part(line.normalQty, line.normalValue))}</p>}
+      {line.aboveQty != null && num(line.aboveQty) !== 0 && (
+        <p className="text-warning-text">{t(num(line.difference) < 0 ? 'detail.aboveShortage' : 'detail.aboveSurplus', part(line.aboveQty, line.aboveValue))}</p>
+      )}
+      {line.reason && <p className="break-words text-foreground">{t('limit.reasonGiven', { reason: line.reason })}</p>}
+    </div>
+  );
+}
 
 interface Props {
   id: string;
@@ -239,6 +260,7 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
                         <p className="num text-xs text-muted-foreground md:hidden">
                           {qty(i.systemStock)} → {qty(i.actualStock)}
                         </p>
+                        <LineSplit line={i} />
                       </td>
                       <td className="num hidden px-3 py-2 text-right md:table-cell">{qty(i.systemStock)}</td>
                       <td className="num hidden px-3 py-2 text-right md:table-cell">{qty(i.actualStock)}</td>

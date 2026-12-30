@@ -23,6 +23,8 @@ import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
+import { LoweredHppNotice } from '@/components/production/LoweredHppNotice';
+import { OpnameApprovalSummary } from '@/components/stock-opname/OpnameApprovalSummary';
 import { OriginWarnings, ViaAira } from './OriginNotice';
 import { OwnConfirmNote } from './OwnConfirmNote';
 import { mayOnlyReject, SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
@@ -232,6 +234,7 @@ function DetailContent({
           )}
         </div>}
 
+        {!isAi && Number(p._hpp?.variance) > 0 && <LoweredHppNotice variance={p._hpp.variance} reason={p.hppOverrideReason} />}
         {isAi ? (
           <AiToolApprovalSummary
             payload={detailReq.payload}
@@ -259,6 +262,8 @@ function DetailContent({
           detailReq.documentId ? (
             <PurchaseOrderApprovalSummary poId={detailReq.documentId} />
           ) : null
+        ) : detailReq.documentType === 'StockOpname' ? (
+          <OpnameApprovalSummary payload={p} />
         ) : isPurchaseReturn ? (
           <PurchaseReturnApprovalSummary payload={p} />
         ) : isSalesReturn ? (

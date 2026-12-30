@@ -282,3 +282,28 @@ describe('ApprovalDetailDialog: files on the request (13.F2)', () => {
     expect(screen.queryByText('Lampiran permintaan')).not.toBeInTheDocument();
   });
 });
+
+describe('ApprovalDetailDialog: values set by hand and stock counts (step 12)', () => {
+  it('shows how far a typed HPP is below the calculation, on a new run and on an edit', () => {
+    const lowered = { _hpp: { variance: '100000.00' }, hppOverrideReason: 'Hasil lembap, dijual grade B' };
+    renderDialog(run(lowered));
+    expect(screen.getByText(/HPP di bawah hitungan sistem: Rp\s?100\.000 masuk Varians Produksi\./)).toBeInTheDocument();
+    expect(screen.getByText('Alasan: Hasil lembap, dijual grade B')).toBeInTheDocument();
+    renderDialog({ ...run(lowered), documentType: 'ProductionRunEdit' });
+    expect(screen.getAllByText(/HPP di bawah hitungan sistem/)).toHaveLength(2);
+  });
+
+  it('says nothing about an HPP at the calculated cost', () => {
+    renderDialog(run({ _hpp: { variance: '0.00' } }));
+    expect(screen.queryByText(/HPP di bawah hitungan sistem/)).not.toBeInTheDocument();
+  });
+
+  it('lists the differing lines of a count with limit, value and reason', () => {
+    renderDialog({ ...run({}), documentType: 'StockOpname', payload: { date: '2026-05-04', _preview: { warehouseName: 'Gudang A', countedLines: 2, lines: [{
+      itemId: 'a', itemName: 'Gabah', unit: 'kg', systemStock: '10000', actualStock: '9100', difference: '-900', ratePct: '6', limitQty: '600', aboveQty: '-300', value: '450000', reason: 'Karung rusak karena bocor',
+    }] } } });
+    expect(screen.getByText('Gudang A: 2 baris dihitung, 1 berselisih.')).toBeInTheDocument();
+    expect(screen.getByText('Batas wajar 6%: 600 kg. Di atas batas: 300 kg.')).toBeInTheDocument();
+    expect(screen.getByText('Alasan: Karung rusak karena bocor')).toBeInTheDocument();
+  });
+});

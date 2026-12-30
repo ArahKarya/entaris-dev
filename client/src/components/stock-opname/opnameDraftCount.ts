@@ -17,6 +17,8 @@ export interface OpnameDraftLine {
   systemStock: number | null;
   recheckedAt: string | null;
   notes: string | null;
+  /** Why the count is above the normal limit. */
+  reason?: string | null;
   /** Who counted the line. */
   diubahOleh: string | null;
 }
@@ -36,6 +38,8 @@ export interface OpnameDraft {
   updatedAt: string;
   /** An agent sent lines of this draft. */
   lewatAira: boolean;
+  /** The last approval request of this draft. */
+  pengajuan?: { id: string; status: string; versi: number; notes: string | null; createdAt: string } | null;
   items: OpnameDraftLine[];
 }
 
@@ -56,6 +60,8 @@ export interface DraftState {
   draft: OpnameDraft;
   lines: Lines;
   entries: Entries;
+  /** Reasons the user typed over those of the lines. */
+  reasons: Record<string, string>;
   date: string;
   notes: string;
   /** Lines of the user that somebody else changed as well. */
@@ -74,7 +80,7 @@ const linesById = (draft: OpnameDraft): Lines => Object.fromEntries(draft.items.
 export function openDraft(draft: OpnameDraft): DraftState {
   const lines = linesById(draft);
   const entries = Object.fromEntries(draft.items.map((l) => [l.itemId, entryOf(l)]));
-  return { draft, lines, entries, date: dayOf(draft.date), notes: draft.notes ?? '', conflicts: [] };
+  return { draft, lines, entries, reasons: {}, date: dayOf(draft.date), notes: draft.notes ?? '', conflicts: [] };
 }
 
 /** Whether saving would change this line on the server. */
@@ -117,10 +123,15 @@ export function mergeDraft(state: DraftState, next: OpnameDraft, byOthers: boole
   }
   return {
     draft: next, lines, entries, conflicts,
+    reasons: Object.fromEntries(Object.entries(state.reasons).filter(([id, reason]) => entries[id] && reason.trim() !== (lines[id]?.reason ?? ''))),
     date: state.date === dayOf(state.draft.date) ? dayOf(next.date) : state.date,
     notes: state.notes === (state.draft.notes ?? '') ? next.notes ?? '' : state.notes,
   };
 }
+
+export const reasonOf = (state: Pick<DraftState, 'reasons' | 'lines'>, itemId: string): string => state.reasons[itemId] ?? state.lines[itemId]?.reason ?? '';
+
+export const typeReason = (state: DraftState, itemId: string, reason: string): DraftState => ({ ...state, reasons: { ...state.reasons, [itemId]: reason } });
 
 /** Typing a count: it is compared from now on with the system stock on the screen. */
 export function typeCount(state: DraftState, itemId: string, value: string, systemStock: number): DraftState {
@@ -150,7 +161,7 @@ export interface DraftPatch {
   versi: number;
   date?: string;
   notes?: string | null;
-  items?: { itemId: string; actualStock: number; expectedSystemStock: number }[];
+  items?: { itemId: string; actualStock: number; expectedSystemStock: number; reason?: string | null }[];
   hapusItemIds?: string[];
 }
 
@@ -158,10 +169,12 @@ export interface DraftPatch {
 export function draftPatch(state: DraftState): DraftPatch | null {
   const { draft, lines, entries, date, notes } = state;
   const unsaved = Object.entries(entries).filter(([id, entry]) => isUnsaved(entry, lines[id]));
-  const items = unsaved.flatMap(([itemId, entry]) => {
+  const newReason = (id: string) => (reasonOf(state, id).trim() === (lines[id]?.reason ?? '') ? {} : { reason: reasonOf(state, id).trim() || null });
+  const changed = Object.entries(entries).filter(([id, entry]) => isUnsaved(entry, lines[id]) || 'reason' in newReason(id));
+  const items = changed.flatMap(([itemId, entry]) => {
     const { value, seen } = standingCount(entry);
     const actualStock = parseCount(value);
-    return actualStock === null ? [] : [{ itemId, actualStock, expectedSystemStock: seen }];
+    return actualStock === null ? [] : [{ itemId, actualStock, expectedSystemStock: seen, ...newReason(itemId) }];
   });
   const removed = unsaved.filter(([, entry]) => isBlank(standingCount(entry))).map(([id]) => id);
   const patch = {

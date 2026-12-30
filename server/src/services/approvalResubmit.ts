@@ -18,6 +18,8 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import type { ApprovalRuleOverride } from './approvalAuthority';
 import type { RequestOrigin } from './approvalOrigin';
+import { hppRule, withHppQuote } from './production/hppApproval';
+import { quoteHpp } from './production/hppPosting';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
 import {
   PRODUCTION_COST_ADHOC_FORBIDDEN,
@@ -72,6 +74,18 @@ export function productionRunResubmitAmount(payload: ProductionRunResubmitPayloa
   return sumKg(payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }))).toNumber();
 }
 
+// Its amount, and the HPP rule by its variance now when it is valued below the calculated cost.
+async function productionRunPriced(db: Db, payload: ProductionRunResubmitPayload): Promise<ResubmitAmountResult> {
+  const amount = productionRunResubmitAmount(payload, await itemUnits(db, payload));
+  try {
+    const rule = hppRule((await quoteHpp(db as Prisma.TransactionClient, payload)) ?? 0);
+    return { ok: true, amount, ...(rule && { rule }) };
+  } catch (e) {
+    if (e instanceof BusinessError) return { ok: false, error: e.message, ...(e.code ? { code: e.code } : {}) };
+    throw e;
+  }
+}
+
 async function itemUnits(db: Db, payload: ProductionRunResubmitPayload): Promise<(itemId: string) => string | null> {
   const ids = [...new Set([...payload.inputs, ...payload.outputs].map((l) => l.itemId))];
   const items = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, unit: true } }) : [];
@@ -120,7 +134,7 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
   if (documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data produksi tidak valid: ' + parsed.error.issues[0]?.message };
-    return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
+    return productionRunPriced(db, parsed.data);
   }
   return null;
 }
@@ -173,6 +187,12 @@ export async function productionRunResubmitCostError(
   }
 }
 
+// The payload as sent, with the variance its approver is shown when it is a production run valued by hand.
+async function quotedPayload(db: Db, rawPayload: Prisma.InputJsonValue): Promise<Prisma.InputJsonValue> {
+  const run = CreateProductionRunSchema.safeParse(rawPayload);
+  return withHppQuote(rawPayload as object, run.success ? await quoteHpp(db as Prisma.TransactionClient, run.data) : null) as Prisma.InputJsonValue;
+}
+
 // Stores the corrected payload (as sent, not the parsed copy) and sends the request back to Pending.
 // Conditional on NeedsRevision: a request that moved on since the route read it (resubmitted twice
 // at once, or decided) gets STALE_STATUS instead of being overwritten. The row is read back after
@@ -186,7 +206,7 @@ export async function applyResubmit(
   const res = await db.approvalRequest.updateMany({
     where: { id: requestId, status: 'NeedsRevision' },
     data: {
-      payload: rawPayload,
+      payload: await quotedPayload(db, rawPayload),
       amount,
       requiredRole,
       ...origin,

@@ -1,1 +1,54 @@
-{}
+{
+  "limit": {
+    "basis": {
+      "ITEM": "Normal limit {{rate}}% from {{months}} months of production ({{count}} runs): {{limit}} {{unit}}.",
+      "COMPANY": "Normal limit {{rate}}%, the average of all production over {{months}} months ({{count}} runs): {{limit}} {{unit}}."
+    },
+    "taken": "Other counts this month already used {{taken}} {{unit}}.",
+    "shortageWithin": "The difference of {{difference}} {{unit}} goes to COGS.",
+    "shortageAbove": "Difference {{difference}} {{unit}}; {{above}} {{unit}} above the limit goes to Inventory Loss.",
+    "shortageNoHistory": "This item has no production shrinkage data yet, so the whole shortage goes to Inventory Loss.",
+    "surplusWithin": "The surplus of {{difference}} {{unit}} lowers COGS.",
+    "surplusAbove": "Surplus {{difference}} {{unit}}; {{above}} {{unit}} above the limit goes to Inventory Variance.",
+    "surplusNoHistory": "This item has no production shrinkage data yet, so the whole surplus goes to Inventory Variance.",
+    "reasonAria": "Reason for the difference of {{name}}",
+    "reasonPlaceholder": "e.g. Bags damaged by a leaking roof",
+    "reasonNeeded": "A difference above the normal limit needs a reason (at least {{min}} characters).",
+    "reasonGiven": "Reason: {{reason}}"
+  },
+  "post": {
+    "above": "{{above}} {{unit}} above the normal limit",
+    "waits": "This count is sent for approval. Stock and journals change only once it is approved.",
+    "submit": "Yes, submit",
+    "reasonMissing": "Enter the reason for the difference above the normal limit: {{names}}.",
+    "queued": "The stock count waits for approval. Stock has not changed yet."
+  },
+  "request": {
+    "waiting": "Waiting for approval since {{date}}.",
+    "waitingOlder": "Version {{versi}} has been waiting for approval since {{date}}. Posting again replaces that request.",
+    "rejected": "Request rejected: {{reason}}"
+  },
+  "detail": {
+    "normal": "Within the normal limit {{qty}} {{unit}} ({{value}}): COGS",
+    "aboveShortage": "Above the limit {{qty}} {{unit}} ({{value}}): Inventory Loss",
+    "aboveSurplus": "Above the limit {{qty}} {{unit}} ({{value}}): Inventory Variance"
+  },
+  "byWarehouse": {
+    "title": "Differences by Warehouse",
+    "description": "Stock differences, missing goods included, are recorded by counting one warehouse.",
+    "lastCount": "Last count {{date}}:",
+    "noCount": "Never counted.",
+    "neverCounted_one": "{{count}} item in stock was never counted.",
+    "neverCounted_other": "{{count}} items in stock were never counted.",
+    "start": "Start count",
+    "startAria": "Start a count of {{name}}",
+    "continue": "Continue draft",
+    "continueAria": "Continue the draft of {{name}}",
+    "loadFailed": "Counts by warehouse could not be loaded"
+  },
+  "approval": {
+    "counted": "{{warehouse}}: {{count}} lines counted, {{differing}} with a difference.",
+    "limit": "Normal limit {{rate}}%: {{limit}} {{unit}}. Above the limit: {{above}} {{unit}}.",
+    "recheck": "Values were calculated when this was submitted. If the system stock has changed since, the approval is refused and the items are counted again."
+  }
+}

@@ -18,11 +18,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DateInput, Field, LoadError, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
 import { OpnameCountSheet } from './OpnameCountSheet';
+import { OpnameLimitNote } from './OpnameLimitNote';
+import { missingReasons } from './opnameLimit';
 import { OpnamePostDialog } from './OpnamePostDialog';
+import { OpnameRequestNotice } from './OpnameRequestNotice';
+import { useOpnameLimits } from './useOpnameLimits';
 import { ViaAiraLabel } from './ViaAiraLabel';
 import { qty, unreadableItems, type SystemStockRow } from './opnameCount';
 import {
-  askRecount, draftPatch, dayOf, keepUnsavedCount, mergeDraft, needsChoice, openDraft, standingCount, typeCount, type DraftState, type OpnameDraft,
+  askRecount, draftPatch, dayOf, keepUnsavedCount, mergeDraft, needsChoice, openDraft, reasonOf, standingCount, typeCount, typeReason, type DraftState, type OpnameDraft,
 } from './opnameDraftCount';
 
 const DRAFTS = '/stock-opname/drafts';
@@ -33,6 +37,8 @@ interface Props {
   breadcrumb: React.ReactNode;
   canEdit: boolean;
   canPost: boolean;
+  /** A posted count waits for approval (no approval.bypass). */
+  waits?: boolean;
   canViewCounts: boolean;
   onBack: () => void;
   /** Lists outside this form are out of date. */
@@ -66,8 +72,9 @@ export function OpnameDraftForm(props: Props) {
 type Busy = 'save' | 'post' | 'recheck' | null;
 interface Failure { response?: { data?: { error?: string; code?: string } } }
 
-function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, onBack, onChanged, onPosted }: Props & { initial: OpnameDraft }) {
+function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, waits = false, canViewCounts, onBack, onChanged, onPosted }: Props & { initial: OpnameDraft }) {
   const { t } = useTranslation('inventory');
+  const { t: tc } = useTranslation('stockCount');
   const [state, setState] = useState<DraftState>(() => openDraft(initial));
   const [busy, setBusy] = useState<Busy>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -85,6 +92,9 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
     refetchOnMount: 'always',
   });
   const stock = stockQuery.data;
+  const { limits, refetch: refetchLimits } = useOpnameLimits(draft.warehouse.id, date, editable && validDate);
+  // This version already waits: posting it again is refused until something changes.
+  const alreadyWaits = draft.pengajuan?.status === 'Pending' && draft.pengajuan.versi === draft.versi && draftPatch(state) === null;
 
   /** The items of the warehouse, and lines of the draft that are no longer among them. */
   const rows = useMemo<SystemStockRow[]>(() => {
@@ -119,6 +129,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
   const refused = async (err: unknown, fallback: string) => {
     const body = (err as Failure).response?.data;
     toast.error(body?.code === 'OPNAME_DRAFT_CHANGED' ? t('opnameDraft.toast.changed') : body?.error || fallback);
+    if (body?.code === 'OPNAME_REASON_REQUIRED') void refetchLimits();
     if (!body?.code?.startsWith('OPNAME_DRAFT_')) return;
     await Promise.all([reload(null), stockQuery.refetch()]).catch(() => toast.error(t('opnameDraft.toast.reloadFailed')));
   };
@@ -171,6 +182,11 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
       toast.error(t('stockOpnameCountForm.toast.noItems'));
       return;
     }
+    const missing = missingReasons(rows, counts, limits, (itemId) => reasonOf(state, itemId));
+    if (missing.length > 0) {
+      toast.error(tc('post.reasonMissing', { names: missing.map((r) => r.name).join(', ') }));
+      return;
+    }
     setConfirming(true);
   };
 
@@ -178,7 +194,12 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
     const versi = await save();
     if (versi === null) return;
     try {
-      const { data } = await api.post<{ id: string }>(`${DRAFTS}/${id}/post`, { versi });
+      const { data } = await api.post<{ id: string; pendingApproval?: boolean }>(`${DRAFTS}/${id}/post`, { versi });
+      if (data.pendingApproval) {
+        toast.success(tc('post.queued'));
+        await reload(versi).catch(() => toast.error(t('opnameDraft.toast.reloadFailed')));
+        return;
+      }
       toast.success(t('stockOpnameCountForm.toast.saved'));
       onPosted(data.id);
     } catch (err) {
@@ -206,7 +227,8 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
     }
   });
 
-  const note = ({ itemId, name, systemStock }: SystemStockRow) => {
+  const note = (row: SystemStockRow) => {
+    const { itemId, name, systemStock } = row;
     const [line, entry] = [lines[itemId], entries[itemId]];
     return (
       <>
@@ -242,6 +264,14 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
             </div>
           </div>
         )}
+        <OpnameLimitNote
+          row={row}
+          count={counts[itemId]}
+          limits={limits}
+          reason={reasonOf(state, itemId)}
+          onReason={(reason) => setState((prev) => typeReason(prev, itemId, reason))}
+          readOnly={!editable}
+        />
       </>
     );
   };
@@ -264,6 +294,7 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
           {canViewCounts && <Link className="font-medium underline underline-offset-4" to={`/stock-opname?opname=${draft.postedOpnameId}`}>{t('opnameDraft.openPosted')}</Link>}
         </p>
       )}
+      <OpnameRequestNotice draft={draft} />
       {draft.status === 'Discarded' && <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm">{t('opnameDraft.discarded')}</p>}
       {editable && draft.lastError && (
         <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-text">
@@ -325,14 +356,14 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, canViewCounts, 
               {t('opnameDraft.actions.save')}
             </Button>
             {canPost && (
-              <Button onClick={askPost} loading={busy === 'post'} disabled={busy !== null || !validDate || !stock}>
+              <Button onClick={askPost} loading={busy === 'post'} disabled={busy !== null || alreadyWaits || !validDate || !stock}>
                 {t('opnameDraft.actions.post')}
               </Button>
             )}
           </>
         )}
       </div>
-      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={counts} onConfirm={handlePost} />
+      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={counts} limits={limits} waits={waits} onConfirm={handlePost} />
     </div>
   );
 }
