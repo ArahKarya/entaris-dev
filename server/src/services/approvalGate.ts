@@ -3,7 +3,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { hasCap } from './permissionService';
-import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { snapshotRequiredRoleInTx, type ApprovalRuleOverride } from './approvalAuthority';
 import { requestOriginInTx, type RequestSession } from './approvalOrigin';
 
 type Tx = Prisma.TransactionClient;
@@ -12,6 +12,7 @@ export const GATED_DOCUMENT_TYPES = [
   'PurchaseInvoice', 'ProductionRun', 'SalesReturn', 'DeliveryOrder', 'PurchaseReturn',
   // Mutasi dokumen yang sudah ada (lihat approvalEditRequests.ts).
   'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder',
+  'DeliveryOrderCloseRemainder', 'StockOpname',
 ] as const;
 export type GatedDocumentType = (typeof GATED_DOCUMENT_TYPES)[number];
 
@@ -24,6 +25,8 @@ const GATED_LABELS: Record<GatedDocumentType, string> = {
   ProductionRunEdit: 'Ubah Data Produksi',
   PurchaseInvoiceRevisePrice: 'Revisi Harga Invoice Pembelian',
   SalesInvoiceCloseRemainder: 'Tutup Sisa Invoice Penjualan',
+  DeliveryOrderCloseRemainder: 'Tutup Sisa Surat Jalan',
+  StockOpname: 'Stok Opname',
 };
 
 /**
@@ -59,17 +62,19 @@ export async function queueApproval(
     requestedBy: string;
     session?: RequestSession; // req.user: asal pengajuan (layar atau AIRA)
     label?: string;       // ringkasan utk document_number sementara
+    documentId?: string;  // the existing document the request changes
+    rule?: ApprovalRuleOverride; // decides the role instead of the rules of `documentType`
   },
 ) {
   return tx.approvalRequest.create({
     data: {
       documentType: params.documentType,
-      documentId: null,
+      documentId: params.documentId ?? null,
       documentNumber: params.label ?? `(menunggu approval) ${GATED_LABELS[params.documentType]}`,
       amount: params.amount,
       payload: params.payload as Prisma.InputJsonValue,
       requestedBy: params.requestedBy,
-      requiredRole: await snapshotRequiredRoleInTx(tx, params.documentType, params.amount),
+      requiredRole: await snapshotRequiredRoleInTx(tx, params.documentType, params.amount, undefined, params.rule),
       status: 'Pending',
       ...(await requestOriginInTx(tx, params.session, params.requestedBy)),
     },

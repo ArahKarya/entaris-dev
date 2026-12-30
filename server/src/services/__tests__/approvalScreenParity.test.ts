@@ -18,7 +18,7 @@ describe('the Approvals screen and the server', () => {
   it('agree on the types that can be sent in again after a revision', async () => {
     const list = /TYPES_THAT_COME_BACK[^=]*= \[([^\]]+)\]/.exec(read('client/src/components/approvals/approval-utils.ts'))![1];
     const onScreen = [...list.matchAll(/'(\w+)'/g)].map((m) => m[1]);
-    const known = ['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun', 'PurchaseOrder', 'SalesReturn', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder', 'ai_tool:pay_record'];
+    const known = ['PurchaseInvoice', 'PurchaseReturn', 'ProductionRun', 'PurchaseOrder', 'SalesReturn', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder', 'DeliveryOrderCloseRemainder', 'StockOpname', 'ai_tool:pay_record'];
     expect(known.filter(comesBackAfterRevision).sort()).toEqual([...onScreen].sort());
     // Every other type than a Purchase Order, which is edited as a draft, comes back through the resubmit.
     for (const type of known.filter((t) => t !== 'PurchaseOrder')) {

@@ -186,7 +186,7 @@
   },
   "src/services/approvalDecision.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 4
     }
   },
   "src/services/gaBillQueue.ts": {

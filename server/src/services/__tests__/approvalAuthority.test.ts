@@ -21,7 +21,7 @@ vi.mock('../permissionService', () => ({
 }));
 
 import {
-  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, approversOf, assertCanDecide, assertNotOwnTarget, ruleDocumentType, snapshotRequiredRoleInTx,
+  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SCHEDULE_OWNER, APPROVAL_SELF_DECISION, approversOf, assertCanDecide, assertNotOwnTarget, HPP_RULE_TYPE, ruleDocumentType, SUPER_ADMIN_ROLE_MISSING, snapshotRequiredRoleInTx,
 } from '../approvalAuthority';
 
 const users: Record<string, { id: string; role: string; isActive: boolean; isServiceAccount?: boolean }> = {
@@ -33,6 +33,7 @@ const users: Record<string, { id: string; role: string; isActive: boolean; isSer
   robot: { id: 'robot', role: 'Direktur', isActive: true, isServiceAccount: true },
 };
 const findFirst = vi.fn();
+const superAdminRole = vi.fn();
 const asks = (tool: string, id: string) => ({ documentType: `ai_tool:${tool}`, payload: { tool, args: { id } } });
 /** Requests by id; `loop` approves itself. */
 const requests: Record<string, Record<string, unknown>> = {
@@ -48,6 +49,7 @@ const db = {
     findMany: async () => Object.values(users).filter((u) => u.isActive && !u.isServiceAccount),
   },
   approvalRule: { findFirst },
+  role: { findFirst: superAdminRole },
   approvalRequest: { findUnique: async ({ where }: { where: { id: string } }) => requests[where.id] ?? null },
   paymentRequest: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === 'pr' ? { requesterId: 'director' } : null) },
 } as unknown as Parameters<typeof assertCanDecide>[0];
@@ -102,6 +104,27 @@ describe('assertNotOwnTarget: approving a request to approve something', () => {
     expect(await of('payreq_approve', 'pr')).toMatchObject({ others: ['admin'], self: null });
     expect(await of('appr_approve', 'scheduled')).toMatchObject({ others: ['director'], self: null });
     expect(await of('appr_approve', 'boss')).toMatchObject({ others: ['director'], self: 'admin' });
+  });
+});
+
+describe('snapshotRequiredRoleInTx with a rule type of its own', () => {
+  const lowered = (amount: number) => snapshotRequiredRoleInTx(db, 'ProductionRun', 9_000, undefined, { type: HPP_RULE_TYPE, amount });
+  beforeEach(() => superAdminRole.mockReset().mockResolvedValue({ key: 'Admin' }));
+
+  it('asks the rules of that type with its own amount, not those of the document', async () => {
+    findFirst.mockImplementation(async ({ where }) => (where.documentType === HPP_RULE_TYPE ? { requiredRole: 'Direktur' } : { requiredRole: 'Accountant' }));
+    expect(await lowered(250_000)).toBe('Direktur');
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(findFirst.mock.calls[0][0].where).toEqual({ documentType: HPP_RULE_TYPE, isActive: true, minAmount: { lte: 250_000 } });
+    expect(superAdminRole).not.toHaveBeenCalled();
+  });
+
+  it('without a matching rule needs the active super admin role, whatever the rules of the document say', async () => {
+    findFirst.mockImplementation(async ({ where }) => (where.documentType === HPP_RULE_TYPE ? null : { requiredRole: 'Accountant' }));
+    expect(await lowered(1)).toBe('Admin');
+    expect(superAdminRole.mock.calls[0][0].where).toEqual({ isSuperAdmin: true, isActive: true });
+    superAdminRole.mockResolvedValue(null);
+    expect(await refusal(lowered(1))).toMatchObject({ code: SUPER_ADMIN_ROLE_MISSING });
   });
 });
 

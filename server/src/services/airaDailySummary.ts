@@ -46,6 +46,7 @@ export const DECISION_TEXT: Readonly<Record<string, string>> = {
 const DOCUMENT_TOOL: Readonly<Record<GatedDocumentType, string>> = {
   PurchaseInvoice: 'pi_create', ProductionRun: 'prod_draft_post', SalesReturn: 'sret_create', DeliveryOrder: 'do_create', PurchaseReturn: 'pret_create',
   ProductionRunEdit: 'prod_run_update', PurchaseInvoiceRevisePrice: 'pi_revise_price', SalesInvoiceCloseRemainder: 'si_close_remainder',
+  DeliveryOrderCloseRemainder: 'do_close_remainder', StockOpname: 'opn_create',
 };
 const RECURRING: Readonly<Record<string, string>> = { rec_create: 'membuat', rec_update: 'mengubah', rec_delete: 'mematikan' };
 const FREQUENCY: Readonly<Record<string, string>> = { daily: 'harian', weekly: 'mingguan', monthly: 'bulanan', quarterly: 'triwulanan', yearly: 'tahunan' };

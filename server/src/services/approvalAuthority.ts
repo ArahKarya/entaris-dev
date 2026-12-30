@@ -61,6 +61,15 @@ export const APPROVAL_SELF_DECISION_MESSAGE = 'Pengajuan Anda sendiri harus dipu
 export const AIRA_RULE_TYPE = 'AiraRequest';
 
 /**
+ * Document type of the rules about a production run whose HPP was lowered by hand. Only a rule carries it:
+ * the request stays a ProductionRun or ProductionRunEdit, whose amount is input kg.
+ */
+export const HPP_RULE_TYPE = 'ProductionRunHpp';
+
+/** A rule type of its own, with its amount in rupiah, that goes before the rules of the document type. */
+export interface ApprovalRuleOverride { type: typeof HPP_RULE_TYPE; amount: Prisma.Decimal | number }
+
+/**
  * The type of the rules that a request of `documentType` follows. Up to 4.2.x a rule could also name one
  * `ai_tool:<tool>`; one that is still active goes first (matchingRuleRole).
  */
@@ -99,13 +108,27 @@ async function matchingRuleRole(db: Db, documentType: string, amount: Amount, am
   return rule?.requiredRole ?? null;
 }
 
+/** A rule type of its own has no matching rule, and there is no active super admin role to fall back on. */
+export const SUPER_ADMIN_ROLE_MISSING = 'SUPER_ADMIN_ROLE_MISSING';
+
+/** The role such an override needs: its matching rule, or the super admin role when there is none. */
+async function overrideRole(db: Db, rule: ApprovalRuleOverride): Promise<string> {
+  const matched = await matchingRuleRole(db, rule.type, rule.amount, null);
+  if (matched) return matched;
+  const superAdmin = await db.role.findFirst({ where: { isSuperAdmin: true, isActive: true }, orderBy: { createdAt: 'asc' }, select: { key: true } });
+  if (!superAdmin) throw new BusinessError('Tidak ada peran Super Admin yang aktif untuk memutus pengajuan ini.', SUPER_ADMIN_ROLE_MISSING);
+  return superAdmin.key;
+}
+
 /**
  * The required_role to store on a new or resubmitted approval request. Every approvalRequest.create
  * sets it from here (approvalAuthority.test.ts scans for creates that do not). `amountState` is the one
- * of a request of AIRA (mcp/requestSummary.ts).
+ * of a request of AIRA (mcp/requestSummary.ts). `rule` wins over the rules of `documentType` (HPP_RULE_TYPE).
  */
-export function snapshotRequiredRoleInTx(db: Db, documentType: string, amount: Amount, amountState?: string | null): Promise<string | null> {
-  return matchingRuleRole(db, documentType, amount, amountState);
+export function snapshotRequiredRoleInTx(
+  db: Db, documentType: string, amount: Amount, amountState?: string | null, rule?: ApprovalRuleOverride,
+): Promise<string | null> {
+  return rule ? overrideRole(db, rule) : matchingRuleRole(db, documentType, amount, amountState);
 }
 
 /** The role `request` waits for: its snapshot, or the active rule when that is NULL. */

@@ -9,7 +9,9 @@
     "PurchaseInvoiceRevisePrice": "Purchase Invoice Price Revision",
     "aiTool": "AIRA Request",
     "PurchaseReturn": "Purchase Return",
-    "SalesInvoiceCloseRemainder": "Sales Invoice Remainder Close"
+    "SalesInvoiceCloseRemainder": "Sales Invoice Remainder Close",
+    "DeliveryOrderCloseRemainder": "Delivery Order Rest Close",
+    "StockOpname": "Stock Count"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Purchase Invoice",
@@ -24,6 +26,9 @@
     "ProductionRunEdit": "Production Data Edit",
     "DeliveryOrder": "Delivery Order",
     "SalesReturn": "Sales Return",
+    "ProductionRunHpp": "Production with a lowered HPP",
+    "DeliveryOrderCloseRemainder": "Delivery Order Rest Close",
+    "StockOpname": "Stock Count",
     "AiraRequest": "AIRA requests"
   },
   "lookup": {
@@ -633,6 +638,7 @@
     "editRule": "Edit rule",
     "deleteRule": "Delete rule",
     "tableLabel": "Approval rules",
+    "hppDefault": "Production with a lowered HPP: Super Admin by default. Add a rule for another role.",
     "itemLabel": "rules",
     "emptyTitle": "No approval rules yet",
     "emptyDescription": "Without rules, requests are decided by anyone allowed to approve, and Purchase Orders are processed right away.",
@@ -647,6 +653,7 @@
       "description": "Requests with an amount at or above this threshold can only be decided by the chosen role. Purchase Orders with that amount must also be approved before they are processed.",
       "documentType": "Document type",
       "airaHint": "For every AIRA request that waits for approval, whatever its document. Calls that run directly, as on the Direct level, do not wait and are not affected. When the amount is not known, the rule with the highest threshold applies; a request without an amount (e.g. a Delivery Order or master data) follows the rule at 0. The rule compares the total on the request: a Sales Invoice after discounts, a goods receipt at the price written there. The stock value of the goods can be much higher.",
+      "hppHint": "For Production Data whose HPP was lowered by hand. The threshold is compared with the HPP difference in rupiah, not with the kg of material. This rule goes before a rule for Production Data. Without a rule, the Super Admin decides.",
       "minAmount": "Min. amount (Rp)",
       "minAmountPlaceholder": "e.g. 10000000",
       "minAmountError": "Enter a minimum amount (0 or more).",

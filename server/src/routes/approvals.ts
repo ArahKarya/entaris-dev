@@ -523,7 +523,7 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     if (costError) return res.status(costError.status).json({ error: costError.message, code: costError.code });
 
     const { amount } = priced;
-    const requiredRole = await snapshotRequiredRoleInTx(prisma, request.documentType, amount);
+    const requiredRole = await snapshotRequiredRoleInTx(prisma, request.documentType, amount, undefined, priced.rule);
     const updated = await prisma.$transaction(async (tx) =>
       applyResubmit(tx, request.id, rawPayload, amount, requiredRole, await requestOriginInTx(tx, req.user, request.requestedBy)));
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');

@@ -16,6 +16,7 @@ import { BusinessError } from '../utils/errors';
 import { assertDateOrder, DATE_ORDER_INVALID } from '../utils/dateOrder';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
+import type { ApprovalRuleOverride } from './approvalAuthority';
 import type { RequestOrigin } from './approvalOrigin';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
 import {
@@ -56,7 +57,8 @@ async function purchaseInvoiceMatchError(db: Db, payload: PurchaseInvoiceResubmi
 export type PurchaseInvoiceResubmitPayload = z.infer<typeof CreatePurchaseInvoiceSchema>;
 export type ProductionRunResubmitPayload = z.infer<typeof CreateProductionRunSchema>;
 
-export type ResubmitAmountResult = { ok: true; amount: number } | { ok: false; error: string; code?: string };
+/** `rule`: decides the required role instead of the rules of the document type (approvalAuthority.ts). */
+export type ResubmitAmountResult = { ok: true; amount: number; rule?: ApprovalRuleOverride } | { ok: false; error: string; code?: string };
 
 // Approval amount of a resubmitted purchase invoice: the invoice grand total, the same figure
 // POST /purchase/invoices queues and the approval posts.

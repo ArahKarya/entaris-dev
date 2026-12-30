@@ -9,7 +9,9 @@
     "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
     "aiTool": "Permintaan AIRA",
     "PurchaseReturn": "Retur Pembelian",
-    "SalesInvoiceCloseRemainder": "Tutup Sisa Invoice Penjualan"
+    "SalesInvoiceCloseRemainder": "Tutup Sisa Invoice Penjualan",
+    "DeliveryOrderCloseRemainder": "Tutup Sisa Surat Jalan",
+    "StockOpname": "Stok Opname"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Invoice Pembelian",
@@ -24,6 +26,9 @@
     "ProductionRunEdit": "Ubah Data Produksi",
     "DeliveryOrder": "Surat Jalan",
     "SalesReturn": "Retur Penjualan",
+    "ProductionRunHpp": "Produksi dengan HPP diturunkan",
+    "DeliveryOrderCloseRemainder": "Tutup Sisa Surat Jalan",
+    "StockOpname": "Stok Opname",
     "AiraRequest": "Permintaan AIRA"
   },
   "lookup": {
@@ -633,6 +638,7 @@
     "editRule": "Ubah aturan",
     "deleteRule": "Hapus aturan",
     "tableLabel": "Daftar aturan persetujuan",
+    "hppDefault": "Produksi dengan HPP diturunkan: bawaan Super Admin. Tambah aturan untuk peran lain.",
     "itemLabel": "aturan",
     "emptyTitle": "Belum ada aturan persetujuan",
     "emptyDescription": "Tanpa aturan, pengajuan diputus oleh siapa saja yang berhak menyetujui, dan Purchase Order langsung diproses.",
@@ -647,6 +653,7 @@
       "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh peran yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
       "documentType": "Tipe Dokumen",
       "airaHint": "Untuk semua permintaan AIRA yang menunggu persetujuan, apa pun dokumennya. Panggilan yang berjalan langsung, seperti pada level Langsung, tidak menunggu dan tidak terkena aturan ini. Bila nilainya tidak diketahui, dipakai aturan dengan batas tertinggi; permintaan tanpa nilai (mis. Surat Jalan atau data master) memakai aturan dengan batas 0. Yang dibandingkan adalah total di permintaannya: Invoice Penjualan sesudah potongan, penerimaan barang dengan harga yang ditulis di sana. Nilai stok barangnya bisa jauh lebih besar.",
+      "hppHint": "Untuk Data Produksi yang HPP-nya diturunkan dengan tangan. Batasnya dibandingkan dengan selisih HPP dalam rupiah, bukan kg bahan. Aturan ini didahulukan dari aturan Data Produksi. Tanpa aturan, yang memutus Super Admin.",
       "minAmount": "Min. Nominal (Rp)",
       "minAmountPlaceholder": "Mis: 10000000",
       "minAmountError": "Isi nominal minimal (0 atau lebih).",

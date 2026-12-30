@@ -18,6 +18,7 @@ const REQUESTED_DOCUMENTS: Readonly<Record<string, AttachmentRefType>> = {
   SalesReturn: 'sales_return',
   SalesInvoiceCloseRemainder: 'sales_invoice',
   DeliveryOrder: 'delivery_order',
+  DeliveryOrderCloseRemainder: 'delivery_order',
   ProductionRun: 'production_run',
   ProductionRunEdit: 'production_run',
 };

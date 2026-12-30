@@ -20,6 +20,8 @@ const REQUEST_DOC_TYPES = [
   'PurchaseInvoiceRevisePrice',
   'PurchaseReturn',
   'SalesInvoiceCloseRemainder',
+  'DeliveryOrderCloseRemainder',
+  'StockOpname',
 ] as const;
 type RequestDocType = (typeof REQUEST_DOC_TYPES)[number];
 const isRequestDocType = (t: string): t is RequestDocType => (REQUEST_DOC_TYPES as readonly string[]).includes(t);

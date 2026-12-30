@@ -21,7 +21,7 @@ import type { Language } from '../utils/language';
 import { LOCALES } from './comparisonWords';
 import { detailRows, readEditDetails, RUN_DETAIL_SELECT, type DetailSource, type EditDetails } from './productionEditDetails';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
-import { snapshotRequiredRoleInTx } from './approvalAuthority';
+import { snapshotRequiredRoleInTx, type ApprovalRuleOverride } from './approvalAuthority';
 import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalOrigin';
 import { notifyApprovers } from './approvalNotice';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
@@ -386,7 +386,7 @@ export async function queueEditApproval(
   params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string; session?: RequestSession },
 ): Promise<QueueEditResult> {
   const { documentType, targetId, body, rawBody, userId, session } = params;
-  let prepared: { number: string; before: object; amount: number; summary: string; stored?: Record<string, unknown> };
+  let prepared: { number: string; before: object; amount: number; summary: string; stored?: Record<string, unknown>; rule?: ApprovalRuleOverride };
   try {
     prepared = documentType === 'ProductionRunEdit'
       ? await prepareProductionEdit(db, targetId, body, userId)
@@ -413,7 +413,7 @@ export async function queueEditApproval(
         amount: prepared.amount,
         payload: { ...(rawBody as object), ...prepared.stored, [BEFORE_KEY]: prepared.before } as Prisma.InputJsonValue,
         requestedBy: userId,
-        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, prepared.amount),
+        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, prepared.amount, undefined, prepared.rule),
         status: 'Pending',
         ...(await requestOriginInTx(tx, session, userId)),
       },

@@ -20,6 +20,7 @@ const ofCustomer = (d: { date: Date; customer: { name: string } | null } | null)
 const invoice: FactsReader = async (db, id) => ofSupplier(await db.purchaseInvoice.findUnique({ where: { id }, select: SUPPLIER }));
 const salesInvoice: FactsReader = async (db, id) => ofCustomer(await db.salesInvoice.findUnique({ where: { id }, select: CUSTOMER }));
 const receipt: FactsReader = async (db, id) => ofSupplier(await db.goodsReceipt.findUnique({ where: { id }, select: SUPPLIER }));
+const deliveryOrder: FactsReader = async (db, id) => ofCustomer(await db.deliveryOrder.findUnique({ where: { id }, select: CUSTOMER }));
 const productionRun: FactsReader = async (db, id) => {
   const run = await db.productionRun.findUnique({ where: { id }, select: { date: true } });
   return run && { party: null, date: run.date };
@@ -34,7 +35,12 @@ const DOCUMENT_FACTS: Readonly<Record<string, FactsReader>> = {
   ProductionRunEdit: productionRun,
   SalesReturn: async (db, id) => ofCustomer(await db.salesReturn.findUnique({ where: { id }, select: CUSTOMER })),
   SalesInvoiceCloseRemainder: salesInvoice,
-  DeliveryOrder: async (db, id) => ofCustomer(await db.deliveryOrder.findUnique({ where: { id }, select: CUSTOMER })),
+  DeliveryOrder: deliveryOrder,
+  DeliveryOrderCloseRemainder: deliveryOrder,
+  StockOpname: async (db, id) => {
+    const count = await db.stockOpname.findUnique({ where: { id }, select: { date: true } });
+    return count && { party: null, date: count.date };
+  },
   // It has no document date, only days it is to be paid or travelled on.
   PaymentRequest: async (db, id) => {
     const found = await db.paymentRequest.findUnique({ where: { id }, select: { payeeName: true, party: { select: { name: true } } } });

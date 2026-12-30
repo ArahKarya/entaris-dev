@@ -19,8 +19,13 @@ interface ApprovalFact {
   resubmit: boolean;
 }
 
+/** Step 12 types without a tool yet, so the guide leaves them out. Lane L14 describes them below and empties this list. */
+export const S12_PENDING_TYPES = ['DeliveryOrderCloseRemainder', 'StockOpname'] as const satisfies readonly GatedDocumentType[];
+const DESCRIBED_TYPES = ['PurchaseOrder', ...GATED_DOCUMENT_TYPES].filter((t): t is DescribedType => !(S12_PENDING_TYPES as readonly string[]).includes(t));
+type DescribedType = 'PurchaseOrder' | Exclude<GatedDocumentType, (typeof S12_PENDING_TYPES)[number]>;
+
 /** A new gated type does not compile until it is described here. */
-const APPROVAL_FACTS: Record<'PurchaseOrder' | GatedDocumentType, ApprovalFact> = {
+const APPROVAL_FACTS: Record<DescribedType, ApprovalFact> = {
   PurchaseOrder: {
     tools: ['po_create', 'po_submit'], when: 'bila grand total mencapai ambang aturan persetujuan yang aktif, juga bagi pemegang `approval.bypass`',
     until: 'PO tetap Draft dengan `approvalStatus` Pending', effect: 'Draft menjadi Submitted, tanpa jurnal', resubmit: false,
@@ -55,7 +60,7 @@ const table = (head: readonly string[], rows: readonly (readonly string[])[]): s
 
 const approvalTypes = (): string => table(
   ['documentType', 'Dokumen', 'Diajukan oleh', 'Saat disetujui', 'Ajukan ulang (`appr_resubmit`)'],
-  (['PurchaseOrder', ...GATED_DOCUMENT_TYPES] as const).map((type) => {
+  DESCRIBED_TYPES.map((type) => {
     const fact = APPROVAL_FACTS[type];
     const from = `${fact.tools.map((t) => `\`${t}\``).join(' atau ')}, ${whenAsked(fact)}`;
     return [`\`${type}\``, type === 'PurchaseOrder' ? 'Purchase Order' : GATED_LABELS[type], from, fact.effect, fact.resubmit ? 'bisa' : 'tidak'];

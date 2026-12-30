@@ -8,12 +8,15 @@ import { BusinessError } from '../utils/errors';
 import { submitPurchaseInvoiceInTx } from './purchaseInvoiceSubmit';
 import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 import { submitProductionRunInTx } from './productionRunSubmit';
+import { invoiceReturn } from './salesReturnPlan';
 import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
 import { notifyApprovalFailed } from './approvalFailureNotice';
+import { APPROVAL_HANDLERS } from './approvalHandlers';
+import type { CreatedDoc } from './approvalHandlers/types';
 import { GATED_LABELS } from './approvalGate';
 import { handOnToDocument } from './requestAttachments';
 import { editProductionRunInTx } from './productionRunEdit';
@@ -68,7 +71,6 @@ export interface DecideApprovalResult {
 }
 
 type Tx = Prisma.TransactionClient;
-type CreatedDoc = { id: string; number: string };
 
 // One transaction per decision: claim, document effects and the final request row commit together.
 const DECISION_TX_TIMEOUT_MS = 30_000;
@@ -256,7 +258,7 @@ async function executeApprovedDocument(
   if (request.documentType === 'SalesReturn') {
     const parsed = CreateSalesReturnSchema.safeParse(request.payload);
     if (!parsed.success) throw new Error('Payload retur tidak valid: ' + parsed.error.issues[0]?.message);
-    const ret = await submitSalesReturnInTx(tx, parsed.data as any, creator);
+    const ret = await submitSalesReturnInTx(tx, invoiceReturn(parsed.data), creator);
     if (!ret) throw new Error('Gagal membuat retur penjualan.');
     return { id: ret.id, number: ret.returnNumber };
   }
@@ -275,6 +277,8 @@ async function executeApprovedDocument(
     if (!doDoc) throw new Error('Gagal membuat surat jalan.');
     return { id: doDoc.id, number: doDoc.doNumber };
   }
+  const handler = APPROVAL_HANDLERS[request.documentType];
+  if (handler) return handler(tx, request, { actorUserId, note });
   if (isEditDocumentType(request.documentType)) {
     // Mutasi dokumen existing: payload = body asli + snapshot `_before` (dibuang).
     const targetId = request.documentId;

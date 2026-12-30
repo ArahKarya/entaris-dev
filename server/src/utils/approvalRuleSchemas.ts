@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { AIRA_RULE_TYPE } from '../services/approvalAuthority';
+import { AIRA_RULE_TYPE, HPP_RULE_TYPE } from '../services/approvalAuthority';
 import { GATED_DOCUMENT_TYPES } from '../services/approvalGate';
 
 /**
  * Document types an approval rule can target (owner decision #27): the types that actually make an
  * approval request (PurchaseOrder by rule, the gated types by role), the director step of a payment
- * request, and AiraRequest for every waiting call of AIRA (`ai_tool:*`). Every rule here decides who
+ * request, a production run with an HPP lowered by hand, and AiraRequest for every waiting call of AIRA (`ai_tool:*`). Every rule here decides who
  * may decide (services/approvalAuthority.ts).
  */
-export const APPROVAL_RULE_DOCUMENT_TYPES = ['PurchaseOrder', 'PaymentRequest', ...GATED_DOCUMENT_TYPES, AIRA_RULE_TYPE] as const;
+export const APPROVAL_RULE_DOCUMENT_TYPES = ['PurchaseOrder', 'PaymentRequest', ...GATED_DOCUMENT_TYPES, HPP_RULE_TYPE, AIRA_RULE_TYPE] as const;
 
 const DOC_TYPE_MESSAGE = `Tipe dokumen aturan harus salah satu dari: ${APPROVAL_RULE_DOCUMENT_TYPES.join(', ')}.`;
 

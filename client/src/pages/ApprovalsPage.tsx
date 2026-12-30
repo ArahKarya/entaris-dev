@@ -53,6 +53,8 @@ type Tab = 'requests' | 'rules';
 const TAB_PARAM = 'tab';
 
 const AIRA_RULE_TYPE = 'AiraRequest';
+/** A production run whose HPP was lowered by hand; its amount is in rupiah. Without a rule the Super Admin decides. */
+const HPP_RULE_TYPE = 'ProductionRunHpp';
 
 /**
  * Document types a rule can target (owner decision #27), the same list as the server's
@@ -62,8 +64,13 @@ const AIRA_RULE_TYPE = 'AiraRequest';
  */
 const DOC_TYPES = [
   'PurchaseOrder', 'PaymentRequest', 'PurchaseInvoice', 'PurchaseInvoiceRevisePrice', 'PurchaseReturn',
-  'ProductionRun', 'ProductionRunEdit', 'DeliveryOrder', 'SalesReturn', AIRA_RULE_TYPE,
+  'ProductionRun', 'ProductionRunEdit', HPP_RULE_TYPE, 'DeliveryOrder', 'DeliveryOrderCloseRemainder', 'SalesReturn', 'StockOpname',
+  AIRA_RULE_TYPE,
 ] as const;
+/** What a rule for this type covers, under the choice of type. */
+const TYPE_HINTS: Readonly<Partial<Record<string, 'page.form.airaHint' | 'page.form.hppHint'>>> = {
+  [AIRA_RULE_TYPE]: 'page.form.airaHint', [HPP_RULE_TYPE]: 'page.form.hppHint',
+};
 /** Types older rules may still carry; no request uses them, so the rule has no effect. Shown, never offered. */
 const UNUSED_DOC_TYPES = ['SalesInvoice', 'Payment', 'JournalEntry'] as const;
 type RuleDocType = (typeof DOC_TYPES)[number] | (typeof UNUSED_DOC_TYPES)[number];
@@ -267,6 +274,9 @@ export default function ApprovalsPage() {
               ) : undefined,
             }}
           />
+          {rulesQuery.data && !rulesQuery.data.some((r) => r.isActive && r.documentType === HPP_RULE_TYPE) && (
+            <p className="mt-3 text-sm text-muted-foreground">{t('page.hppDefault')}</p>
+          )}
         </TabsContent>
       )}
 
@@ -399,7 +409,7 @@ function RuleFormDialog({ open, rule, onClose }: RuleFormDialogProps) {
           </DialogHeader>
 
           <div className="grid gap-3">
-            <Field label={t('page.form.documentType')} required hint={documentType === AIRA_RULE_TYPE ? t('page.form.airaHint') : undefined}>
+            <Field label={t('page.form.documentType')} required hint={TYPE_HINTS[documentType] && t(TYPE_HINTS[documentType])}>
               {(control) => (
                 <Select value={documentType} onValueChange={setDocumentType}>
                   <SelectTrigger {...control}>

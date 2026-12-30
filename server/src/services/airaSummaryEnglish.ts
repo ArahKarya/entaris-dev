@@ -39,6 +39,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   'menyetujui': 'approved', 'menolak': 'rejected', 'meminta revisi': 'asked for a revision', 'mengembalikan': 'sent back', 'memutus': 'decided',
   'Pengajuan Pembayaran': 'payment request', 'pertanggungjawaban': 'an advance settlement', 'permintaan barang': 'a material request', 'servis kendaraan': 'a vehicle service', 'pajak kendaraan': 'a vehicle tax request',
   'Data Produksi': 'Production record', 'Ubah Data Produksi': 'Production record edit', 'Revisi Harga Invoice Pembelian': 'Purchase invoice price revision', 'Tutup Sisa Invoice Penjualan': 'Sales invoice balance close',
+  'Tutup Sisa Surat Jalan': 'Delivery Order rest close',
   'Invoice Penjualan': 'Sales invoice', 'Invoice Pembelian': 'Purchase invoice', 'Retur Penjualan': 'Sales return', 'Retur Pembelian': 'Purchase return',
   'membuat template': 'created a template', 'mengubah template': 'changed a template', 'mematikan template': 'switched off a template',
   'harian': 'daily', 'mingguan': 'weekly', 'bulanan': 'monthly', 'triwulanan': 'quarterly', 'tahunan': 'yearly', 'berikutnya': 'next', 'tidak aktif': 'not active',

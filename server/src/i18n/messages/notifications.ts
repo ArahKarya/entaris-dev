@@ -18,6 +18,8 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
   "🔔 Persetujuan: Surat Jalan": "🔔 Approval: Delivery order",
   "🔔 Persetujuan: Revisi Harga Invoice Pembelian": "🔔 Approval: Purchase Invoice price revision",
   "🔔 Persetujuan: Tutup Sisa Invoice Penjualan": "🔔 Approval: Close the balance of a Sales Invoice",
+  "🔔 Persetujuan: Tutup Sisa Surat Jalan": "🔔 Approval: Close the rest of a Delivery Order",
+  "🔔 Persetujuan: Stok Opname": "🔔 Approval: Stock count",
   "🔔 Persetujuan: permintaan beruntun": "🔔 Approval: many requests at once",
   "🔔 Persetujuan: pengajuan belum bisa Anda buka": "🔔 Approval: a request you cannot open yet",
   "{0} mengajukan lebih dari {1} permintaan dalam {2} menit. Permintaan berikutnya tidak diberitahukan satu per satu: lihat semuanya di menu Persetujuan.": "{0} submitted more than {1} requests in {2} minutes. The next ones are not announced one by one: see them all in the Approvals menu.",

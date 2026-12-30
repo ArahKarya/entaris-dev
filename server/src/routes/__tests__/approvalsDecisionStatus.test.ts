@@ -111,7 +111,7 @@ describe('PUT /requests/:id/resubmit', () => {
       params: { id: 'req-1' }, body: { payload }, userId: 'staff', role: 'Staff',
     });
     expect(res).toEqual({ status: 200, body: row });
-    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
+    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10, undefined, undefined);
     expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur', { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null, scheduledBy: null });
   });
 

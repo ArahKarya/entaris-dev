@@ -68,7 +68,8 @@ describe('ApprovalsPage rules tab', () => {
     const docTypes = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(docTypes).toEqual([
       'Purchase Order', 'Pengajuan Pembayaran (tahap Direktur)', 'Invoice Pembelian', 'Revisi Harga Invoice Pembelian',
-      'Retur Pembelian', 'Data Produksi', 'Ubah Data Produksi', 'Surat Jalan', 'Retur Penjualan', 'Permintaan AIRA',
+      'Retur Pembelian', 'Data Produksi', 'Ubah Data Produksi', 'Produksi dengan HPP diturunkan', 'Surat Jalan', 'Tutup Sisa Surat Jalan',
+      'Retur Penjualan', 'Stok Opname', 'Permintaan AIRA',
     ]);
     fireEvent.click(screen.getByRole('option', { name: 'Purchase Order' }));
 
