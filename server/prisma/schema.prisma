@@ -74,6 +74,7 @@ model Account {
   paymentRequestSettlementLines PaymentRequestSettlementLine[] @relation("PaymentRequestSettlementLineAccount")
   createdAt                     DateTime                       @default(now())
   updatedAt                     DateTime                       @updatedAt
+  deliveryAccrualLines          DeliveryAccrualLine[]
 
   @@index([rootType])
   @@index([accountNumber])
@@ -132,6 +133,11 @@ model Party {
   reorderSnoozedUntil    DateTime?               @map("reorder_snoozed_until")
   contacts               PartyContact[]          @relation("PartyContacts")
   crmActivities          CrmActivity[]           @relation("PartyCrmActivities")
+  consignmentItems       InventoryItem[]         @relation("ConsignmentOwner")
+  consignmentRuns        ProductionRun[]         @relation("RunConsignmentOwner")
+  stockOpnamesOwned      StockOpname[]           @relation("OpnameOwner")
+  stockOpnameDraftsOwned StockOpnameDraft[]      @relation("OpnameDraftOwner")
+  deliveryAccruals       DeliveryAccrual[]
 
   @@index([partyType])
   @@index([salesOwnerId])
@@ -205,7 +211,8 @@ model JournalEntry {
   /// Where the journal came from; NULL = unknown legacy row, treated as "not manual".
   sourceType                 JournalSourceType?          @map("source_type")
   /// Partial unique index journal_entries_recurring_source_key_key (20261204620000_recurring_due_day):
-  /// one active RECURRING journal per key, i.e. per template and due day.
+  /// one active RECURRING journal per key, i.e. per template and due day; and
+  /// journal_entries_delivery_source_key_key for the DELIVERY_* keys.
   sourceKey                  String?                     @map("source_key")
   cancelledAt                DateTime?                   @map("cancelled_at")
   /// Plain user id, no relation (same as GaWorkOrder.cancelledById).
@@ -217,11 +224,22 @@ model JournalEntry {
   reverses                   JournalEntry?               @relation("JournalReversal")
   createdAt                  DateTime                    @default(now()) @map("created_at")
   updatedAt                  DateTime                    @updatedAt @map("updated_at")
+  /// Why a person posted to a control account.
+  controlReason              String?                     @map("control_reason")
+  /// The closed year a correction against 3.2 belongs to.
+  originFiscalYearId         String?                     @map("origin_fiscal_year_id")
+  originFiscalYear           FiscalYear?                 @relation("JournalOriginFiscalYear", fields: [originFiscalYearId], references: [id], onDelete: Restrict)
+  deliveryCostOf             DeliveryOrder?              @relation("DeliveryCostJournal")
+  deliveryAccrual            DeliveryAccrual?            @relation("DeliveryAccrualJournal")
+  deliveryAccrualReversal    DeliveryAccrual?            @relation("DeliveryAccrualReversalJournal")
+  deliveryRestClosure        DeliveryRestClosure?        @relation("DeliveryRestVatJournal")
+  deliveryRestReopen         DeliveryRestClosure?        @relation("DeliveryRestReopenVatJournal")
 
   @@index([status])
   @@index([date])
   @@index([fiscalYearId])
   @@index([sourceType, sourceKey])
+  @@index([originFiscalYearId])
   @@map("journal_entries")
 }
 
@@ -276,11 +294,15 @@ model SalesInvoice {
   isDummy             Boolean                      @default(false) @map("is_dummy")
   createdAt           DateTime                     @default(now()) @map("created_at")
   updatedAt           DateTime                     @updatedAt @map("updated_at")
+  /// The consignment return note a processing fee belongs to; reference only.
+  consignmentReturnId String?                      @map("consignment_return_id")
+  consignmentReturn   DeliveryOrder?               @relation("ConsignmentFeeInvoice", fields: [consignmentReturnId], references: [id], onDelete: Restrict)
 
   @@index([partyId])
   @@index([status])
   @@index([date])
   @@index([fiscalYearId])
+  @@index([consignmentReturnId])
   @@map("sales_invoices")
 }
 
@@ -359,6 +381,9 @@ model SalesOrderItem {
   deliveredQty       Decimal             @default(0) @map("delivered_qty") @db.Decimal(15, 3)
   deliveryOrderItems DeliveryOrderItem[] @relation("DOLineFromSO")
   createdAt          DateTime            @default(now()) @map("created_at")
+  /// PPN % of the line; NULL = the rate of the order (SalesOrder.taxPct).
+  taxPct             Decimal?            @map("tax_pct") @db.Decimal(5, 2)
+  vatStatus          VatStatus?          @map("vat_status")
 
   @@index([salesOrderId])
   @@index([inventoryItemId])
@@ -433,6 +458,7 @@ model QuotationItem {
   pphPct          Decimal        @default(0) @map("pph_pct") @db.Decimal(5, 2)
   description     String?
   createdAt       DateTime       @default(now()) @map("created_at")
+  vatStatus       VatStatus?     @map("vat_status")
 
   @@index([quotationId])
   @@index([inventoryItemId])
@@ -519,6 +545,7 @@ model ProformaInvoiceItem {
   pphPct           Decimal         @default(0) @map("pph_pct") @db.Decimal(5, 2)
   description      String?
   createdAt        DateTime        @default(now()) @map("created_at")
+  vatStatus        VatStatus?      @map("vat_status")
 
   @@index([proformaId])
   @@index([inventoryItemId])
@@ -626,7 +653,7 @@ model SalesInvoiceItem {
   // From-DO lines: this invoice line was generated by aggregating an existing
   // delivery order item. Skip stock-out at invoice submit (DO already did);
   // COGS uses the locked unitCost from the DO's stockMovement.
-  deliveryOrderItemId String?             @unique @map("delivery_order_item_id")
+  deliveryOrderItemId String?             @map("delivery_order_item_id")
   deliveryOrderItem   DeliveryOrderItem?  @relation(fields: [deliveryOrderItemId], references: [id])
   cogsBackfills       CogsBackfillQueue[]
   returnItems         SalesReturnItem[]
@@ -646,12 +673,15 @@ model SalesInvoiceItem {
   sourceMovementId    String?             @map("source_movement_id")
   sourceMovement      StockMovement?      @relation("SalesBatchSource", fields: [sourceMovementId], references: [id])
   unitCostLoaded      Decimal?            @map("unit_cost_loaded") @db.Decimal(20, 6)
+  vatStatus           VatStatus?          @map("vat_status")
 
   @@index([salesInvoiceId])
   @@index([sourceMovementId])
   @@index([inventoryItemId])
   @@index([serviceItemId])
   @@index([warehouseId])
+  @@unique([salesInvoiceId, deliveryOrderItemId])
+  @@index([deliveryOrderItemId])
   @@map("sales_invoice_items")
 }
 
@@ -685,6 +715,19 @@ model DeliveryOrder {
   cancelledAt   DateTime?           @map("cancelled_at")
   createdAt     DateTime            @default(now()) @map("created_at")
   updatedAt     DateTime            @updatedAt @map("updated_at")
+  /// SALES, SAMPLE, DONATION, REPLACEMENT, CONSIGNMENT_RETURN (CHECK).
+  noteType      String              @default("SALES") @map("note_type")
+  /// The one cost journal of the note (services/deliveryCost.ts).
+  cogsJournalId String?             @unique @map("cogs_journal_id")
+  cogsJournal   JournalEntry?       @relation("DeliveryCostJournal", fields: [cogsJournalId], references: [id], onDelete: Restrict)
+  /// NOTE, TRANSITION, BILLING, INVOICE, ZERO (CHECK); NULL = cost not posted yet.
+  costPostedBy  String?             @map("cost_posted_by")
+  /// Unbilled, Partial, Billed, Closed, NotBillable (CHECK).
+  billingStatus String              @default("Unbilled") @map("billing_status")
+  returns       SalesReturn[]
+  accruals      DeliveryAccrual[]
+  restClosures  DeliveryRestClosure[]
+  consignmentFeeInvoices SalesInvoice[] @relation("ConsignmentFeeInvoice")
 
   @@index([date])
   @@index([partyId])
@@ -692,6 +735,7 @@ model DeliveryOrder {
   @@index([invoiceId])
   @@index([salesOrderId])
   @@index([fiscalYearId])
+  @@index([billingStatus])
   @@map("delivery_orders")
 }
 
@@ -715,8 +759,26 @@ model DeliveryOrderItem {
   // Link back to source SO line (for partial-delivery tracking).
   salesOrderItemId String?           @map("sales_order_item_id")
   salesOrderItem   SalesOrderItem?   @relation("DOLineFromSO", fields: [salesOrderItemId], references: [id])
-  // Back-relation: which sales invoice line picked this DO item up.
-  invoiceItem      SalesInvoiceItem?
+  // Back-relation: the sales invoice lines that bill this DO item, one per invoice, cancelled ones without link.
+  invoiceItems     SalesInvoiceItem[]
+  returnItems      SalesReturnItem[]
+  accrualLines     DeliveryAccrualLine[]
+  closureLines     DeliveryRestClosureLine[]
+  /// Billed + returned before billing + closed never exceeds quantity (CHECK).
+  qtyInvoiced      Decimal           @default(0) @map("qty_invoiced") @db.Decimal(15, 3)
+  qtyReturnedUnbilled Decimal        @default(0) @map("qty_returned_unbilled") @db.Decimal(15, 3)
+  qtyClosed        Decimal           @default(0) @map("qty_closed") @db.Decimal(15, 3)
+  /// Price typed on a note without a sales order, for the accrual and the invoice prefill.
+  price            Decimal?          @db.Decimal(15, 2)
+  priceDiscount    Decimal?          @map("price_discount") @db.Decimal(5, 2)
+  priceTaxPct      Decimal?          @map("price_tax_pct") @db.Decimal(5, 2)
+  priceSetBy       String?           @map("price_set_by")
+  priceSetAt       DateTime?         @map("price_set_at")
+  /// VAT of free goods (rate x cost), posted with the cost journal.
+  vatStatus        VatStatus?        @map("vat_status")
+  vatBase          Decimal?          @map("vat_base") @db.Decimal(15, 2)
+  vatPct           Decimal?          @map("vat_pct") @db.Decimal(5, 2)
+  vatAmount        Decimal?          @map("vat_amount") @db.Decimal(15, 2)
   createdAt        DateTime          @default(now()) @map("created_at")
 
   @@index([deliveryOrderId])
@@ -839,6 +901,12 @@ model PurchaseInvoiceItem {
   accrualReversed    Decimal?          @map("accrual_reversed") @db.Decimal(15, 2)
   // E5-R14: where this landed-cost line was spread (services/purchaseLandedCost.ts).
   landedAllocations  PurchaseLandedCostAllocation[]
+  /// Input VAT. amount keeps its meaning (what is owed); cost = amount - vatCredited (services/vat/inputVat.ts).
+  /// Lines from before step 12: vatAmount NULL, vatCredited 0, their VAT is in cost.
+  vatTreatment       VatTreatment?     @map("vat_treatment")
+  vatSharePct        Decimal?          @map("vat_share_pct") @db.Decimal(5, 2)
+  vatAmount          Decimal?          @map("vat_amount") @db.Decimal(15, 2)
+  vatCredited        Decimal           @default(0) @map("vat_credited") @db.Decimal(15, 2)
 
   @@index([purchaseInvoiceId])
   @@index([inventoryItemId])
@@ -874,6 +942,8 @@ model PurchaseInvoiceRevision {
   /// without a journal of its own, released when a cancel takes the over-settlement back. NO ACTION on delete.
   creditPaymentId   String?                       @unique @map("credit_payment_id")
   creditPayment     Payment?                      @relation("PurchaseRevisionCredit", fields: [creditPaymentId], references: [id], onDelete: NoAction)
+  /// Change of the credited input VAT (1.5.3).
+  vatCreditedDelta  Decimal                       @default(0) @map("vat_credited_delta") @db.Decimal(15, 2)
 
   @@unique([purchaseInvoiceId, seq])
   @@map("purchase_invoice_revisions")
@@ -967,6 +1037,8 @@ model Payment {
   cancelReason                String?                      @map("cancel_reason")
   createdAt                   DateTime                     @default(now()) @map("created_at")
   updatedAt                   DateTime                     @updatedAt @map("updated_at")
+  restDecisions               PaymentRestDecision[]        @relation("PaymentRestDecisions")
+  resultOfRestDecisions       PaymentRestDecision[]        @relation("PaymentRestResult")
 
   @@index([partyId])
   @@index([accountId])
@@ -1047,6 +1119,11 @@ model FiscalYear {
   events           FiscalYearEvent[]
   closeBaselines   CloseCheckBaseline[]
   createdAt        DateTime                @default(now()) @map("created_at")
+  /// Correction window of a reopened year: only these days pass the lock date. All three or none (CHECK).
+  reopenedFrom     DateTime?               @map("reopened_from") @db.Date
+  reopenedUntilDay DateTime?               @map("reopened_until_day") @db.Date
+  reopenDeadline   DateTime?               @map("reopen_deadline") @db.Date
+  originJournals   JournalEntry[]          @relation("JournalOriginFiscalYear")
 
   @@map("fiscal_years")
 }
@@ -1066,6 +1143,8 @@ model FiscalYearEvent {
   closeJournalId String?    @map("close_journal_id")
   profit         Decimal?   @db.Decimal(20, 2)
   createdAt      DateTime   @default(now()) @map("created_at")
+  /// Profit of the close that was undone by the reopen before this event.
+  previousProfit Decimal?   @map("previous_profit") @db.Decimal(20, 2)
 
   @@index([fiscalYearId, createdAt])
   @@map("fiscal_year_events")
@@ -1082,6 +1161,12 @@ model CloseCheckBaseline {
   fiscalYear   FiscalYear? @relation(fields: [fiscalYearId], references: [id], onDelete: Cascade)
   amount       Decimal     @db.Decimal(20, 2)
   capturedAt   DateTime    @default(now()) @map("captured_at") @db.Timestamptz(3)
+  /// The amount first accepted; `amount` only goes down after it, up only by memo.
+  initialAmount Decimal?   @map("initial_amount") @db.Decimal(20, 2)
+  reason        String?
+  approvedById  String?    @map("approved_by_id")
+  memoNumber    String?    @map("memo_number")
+  loweredAt     DateTime?  @map("lowered_at") @db.Timestamptz(3)
 
   @@id([checkId, itemKey])
   @@index([fiscalYearId])
@@ -1284,6 +1369,17 @@ model CompanySettings {
   cutoverDate          DateTime? @map("cutover_date") @db.Date
   /// Largest remainder one receivable adjustment may close (E4-R15, owner decision #15).
   smallBalanceLimit    Decimal   @default(10000) @map("small_balance_limit") @db.Decimal(15, 2)
+  /// NULL = not answered: every document behaves as before step 12 (services/vat/regime.ts).
+  taxStatus            CompanyTaxStatus? @map("tax_status")
+  /// Required when PKP (CHECK).
+  pkpSince             DateTime?         @map("pkp_since") @db.Date
+  pkpUntil             DateTime?         @map("pkp_until") @db.Date
+  defaultVatPct        Decimal?          @map("default_vat_pct") @db.Decimal(5, 2)
+  sharedVatCreditPct   Decimal?          @map("shared_vat_credit_pct") @db.Decimal(5, 2)
+  /// First month (day 1, CHECK) whose unbilled notes are accrued; NULL = off.
+  deliveryAccrualFrom  DateTime?         @map("delivery_accrual_from") @db.Date
+  /// Assets bought from this day on depreciate from their purchase month; NULL = every asset.
+  purchaseMonthDepreciationFrom DateTime? @map("purchase_month_depreciation_from") @db.Date
 
   @@map("company_settings")
 }
@@ -1317,6 +1413,26 @@ model SystemAccountRoleMove {
 
   @@index([role, fromAccountId])
   @@map("system_account_role_moves")
+}
+
+/// Tax status of the company; NULL in company_settings = not answered yet (behaviour before step 12).
+enum CompanyTaxStatus {
+  PKP
+  NON_PKP
+}
+
+/// VAT status of an item or service, copied to document lines.
+enum VatStatus {
+  TAXABLE
+  EXEMPT
+  NOT_TAXABLE
+}
+
+/// What happens to input VAT: all to 1.5.3, all to cost, or a percentage of it (vat_share_pct).
+enum VatTreatment {
+  CREDITABLE
+  NON_CREDITABLE
+  SHARED
 }
 
 enum JournalSourceType {
@@ -1466,9 +1582,19 @@ model InventoryItem {
   costStandards        ProductionCostStandard[] @relation("ItemCostStandards")
   createdAt            DateTime                 @default(now()) @map("created_at")
   updatedAt            DateTime                 @updatedAt @map("updated_at")
+  vatStatus            VatStatus?               @map("vat_status")
+  /// Consigned goods are a variant per base item and owner; both or neither (CHECK).
+  consignmentOwnerId   String?                  @map("consignment_owner_id")
+  consignmentOwner     Party?                   @relation("ConsignmentOwner", fields: [consignmentOwnerId], references: [id], onDelete: Restrict)
+  baseItemId           String?                  @map("base_item_id")
+  baseItem             InventoryItem?           @relation("ConsignmentVariant", fields: [baseItemId], references: [id], onDelete: Restrict)
+  consignmentVariants  InventoryItem[]          @relation("ConsignmentVariant")
+  accrualLines         DeliveryAccrualLine[]
 
   @@index([isActive])
   @@index([accountId])
+  @@unique([baseItemId, consignmentOwnerId])
+  @@index([consignmentOwnerId])
   @@map("inventory_items")
 }
 
@@ -1776,6 +1902,9 @@ model ProductionRun {
   createdBy           User                   @relation("ProductionCreatedBy", fields: [createdById], references: [id])
   createdAt           DateTime               @default(now()) @map("created_at")
   updatedAt           DateTime               @updatedAt @map("updated_at")
+  /// Run on goods of this Customer; NULL = own goods.
+  consignmentOwnerId  String?                @map("consignment_owner_id")
+  consignmentOwner    Party?                 @relation("RunConsignmentOwner", fields: [consignmentOwnerId], references: [id], onDelete: Restrict)
 
   @@index([date])
   @@index([fiscalYearId])
@@ -2014,6 +2143,9 @@ model StockOpname {
   cancelledAt  DateTime?         @map("cancelled_at")
   createdAt    DateTime          @default(now()) @map("created_at")
   updatedAt    DateTime          @updatedAt @map("updated_at")
+  /// Whose goods were counted; NULL = own goods.
+  ownerPartyId String?           @map("owner_party_id")
+  ownerParty   Party?            @relation("OpnameOwner", fields: [ownerPartyId], references: [id], onDelete: Restrict)
 
   @@index([date])
   @@index([status])
@@ -2038,6 +2170,17 @@ model StockOpnameItem {
   movementId    String?       @map("movement_id")
   notes         String?
   createdAt     DateTime      @default(now()) @map("created_at")
+  /// Normal and above-normal part, with the figures used; NULL on counts from before step 12.
+  normalRatePct Decimal?      @map("normal_rate_pct") @db.Decimal(9, 4)
+  /// ITEM, COMPANY or NONE (CHECK).
+  rateBasis     String?       @map("rate_basis")
+  rateRunCount  Int?          @map("rate_run_count")
+  limitQty      Decimal?      @map("limit_qty") @db.Decimal(15, 3)
+  normalQty     Decimal?      @map("normal_qty") @db.Decimal(15, 3)
+  aboveQty      Decimal?      @map("above_qty") @db.Decimal(15, 3)
+  normalValue   Decimal?      @map("normal_value") @db.Decimal(20, 2)
+  aboveValue    Decimal?      @map("above_value") @db.Decimal(20, 2)
+  reason        String?
 
   @@index([stockOpnameId])
   @@index([itemId])
@@ -2056,7 +2199,7 @@ model StockOpnameDraft {
   warehouseId    String                        @map("warehouse_id")
   warehouse      Warehouse                     @relation(fields: [warehouseId], references: [id])
   notes          String?
-  // Draft | Posted | Discarded (CHECK); at most one Draft per warehouse (partial unique index).
+  // Draft | Posted | Discarded (CHECK); at most one Draft per warehouse and owner (partial unique index).
   status         String                        @default("Draft")
   // Goes up by one with every change; a change names the version it was made on.
   version        Int                           @default(1)
@@ -2069,6 +2212,8 @@ model StockOpnameDraft {
   items          StockOpnameDraftItem[]
   changes        StockOpnameDraftChange[]
   itemHistory    StockOpnameDraftItemHistory[]
+  ownerPartyId   String?                       @map("owner_party_id")
+  ownerParty     Party?                        @relation("OpnameDraftOwner", fields: [ownerPartyId], references: [id], onDelete: Restrict)
 
   @@index([warehouseId])
   @@map("stock_opname_drafts")
@@ -2088,6 +2233,7 @@ model StockOpnameDraftItem {
   notes               String?
   // Who last added or changed the line; confirming its count (rechecked_at) does not change it.
   changedById         String           @map("changed_by_id")
+  reason              String?
 
   @@unique([draftId, itemId])
   @@index([itemId])
@@ -2284,6 +2430,7 @@ model ServiceItem {
   proformaItems ProformaInvoiceItem[] @relation("ProformaItemService")
   createdAt         DateTime           @default(now()) @map("created_at")
   updatedAt         DateTime           @updatedAt @map("updated_at")
+  vatStatus         VatStatus?         @map("vat_status")
 
   @@index([accountId])
   @@map("service_items")
@@ -2362,6 +2509,19 @@ model FixedAsset {
   depreciationEntries     DepreciationEntry[]
   createdAt               DateTime            @default(now()) @map("created_at")
   updatedAt               DateTime            @updatedAt @map("updated_at")
+  /// NEXT_MONTH or PURCHASE_MONTH (CHECK): the first depreciated month. The service always writes it; the
+  /// default serves assets stored before step 12.
+  depreciationStart       String              @default("NEXT_MONTH") @map("depreciation_start")
+  /// Price without PPN; when set, acquisitionCost = purchasePrice + vatAmount - vatCredited (CHECK).
+  purchasePrice           Decimal?            @map("purchase_price") @db.Decimal(20, 2)
+  vatPct                  Decimal?            @map("vat_pct") @db.Decimal(5, 2)
+  vatAmount               Decimal             @default(0) @map("vat_amount") @db.Decimal(20, 2)
+  vatTreatment            VatTreatment?       @map("vat_treatment")
+  vatSharePct             Decimal?            @map("vat_share_pct") @db.Decimal(5, 2)
+  vatCredited             Decimal             @default(0) @map("vat_credited") @db.Decimal(20, 2)
+  /// NULL = not known.
+  isLandOrBuilding        Boolean?            @map("is_land_or_building")
+  disposalProof           String?             @map("disposal_proof")
 
   @@index([category])
   @@index([status])
@@ -2567,6 +2727,8 @@ model PurchaseOrderItem {
   qtyReceived       Decimal            @default(0) @map("qty_received") @db.Decimal(15, 3)
   description       String?
   goodsReceiptItems GoodsReceiptItem[] @relation("GRItemFromPOItem")
+  vatTreatment      VatTreatment?      @map("vat_treatment")
+  vatSharePct       Decimal?           @map("vat_share_pct") @db.Decimal(5, 2)
 
   @@index([purchaseOrderId])
   @@index([inventoryItemId])
@@ -2686,8 +2848,13 @@ model SalesReturn {
   date                DateTime
   partyId             String            @map("party_id")
   customer            Party             @relation(fields: [partyId], references: [id])
-  salesInvoiceId      String            @map("sales_invoice_id")
-  salesInvoice        SalesInvoice      @relation(fields: [salesInvoiceId], references: [id])
+  /// The invoice returned, or the note when nothing of it was billed yet: exactly one (CHECK).
+  salesInvoiceId      String?           @map("sales_invoice_id")
+  salesInvoice        SalesInvoice?     @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  deliveryOrderId     String?           @map("delivery_order_id")
+  deliveryOrder       DeliveryOrder?    @relation(fields: [deliveryOrderId], references: [id], onDelete: Restrict)
+  /// Number of the buyer's own return note (Nota Retur), optional.
+  buyerNoteNumber     String?           @map("buyer_note_number")
   status              String            @default("Submitted")
   subtotal            Decimal           @db.Decimal(15, 2)
   taxAmount           Decimal           @default(0) @map("tax_amount") @db.Decimal(15, 2)
@@ -2711,6 +2878,7 @@ model SalesReturn {
 
   @@index([partyId])
   @@index([salesInvoiceId])
+  @@index([deliveryOrderId])
   @@index([status])
   @@index([date])
   @@map("sales_returns")
@@ -2721,8 +2889,11 @@ model SalesReturnItem {
   salesReturnId      String           @map("sales_return_id")
   salesReturn        SalesReturn      @relation(fields: [salesReturnId], references: [id], onDelete: Cascade)
   // Baris invoice asal — sumber harga & guard anti over-retur.
-  salesInvoiceItemId String           @map("sales_invoice_item_id")
-  salesInvoiceItem   SalesInvoiceItem @relation(fields: [salesInvoiceItemId], references: [id])
+  salesInvoiceItemId String?           @map("sales_invoice_item_id")
+  salesInvoiceItem   SalesInvoiceItem? @relation(fields: [salesInvoiceItemId], references: [id], onDelete: Restrict)
+  /// Or the note line, for a return before billing: exactly one of the two (CHECK).
+  deliveryOrderItemId String?          @map("delivery_order_item_id")
+  deliveryOrderItem  DeliveryOrderItem? @relation(fields: [deliveryOrderItemId], references: [id], onDelete: Restrict)
   // Scalar (tanpa relation) supaya tak menambah back-relation di banyak model.
   inventoryItemId    String?          @map("inventory_item_id")
   warehouseId        String?          @map("warehouse_id")
@@ -2749,6 +2920,7 @@ model SalesReturnItem {
 
   @@index([salesReturnId])
   @@index([salesInvoiceItemId])
+  @@index([deliveryOrderItemId])
   @@map("sales_return_items")
 }
 
@@ -2790,6 +2962,7 @@ model PurchaseReturn {
   cancelReason         String?              @map("cancel_reason")
   createdAt            DateTime             @default(now()) @map("created_at")
   updatedAt            DateTime             @updatedAt @map("updated_at")
+  vatCredited          Decimal              @default(0) @map("vat_credited") @db.Decimal(15, 2)
 
   @@index([partyId])
   @@index([purchaseInvoiceId])
@@ -2865,6 +3038,7 @@ model PurchaseReturnItem {
   stockMovement         StockMovement?       @relation(fields: [stockMovementId], references: [id], onDelete: Restrict)
   outValue              Decimal              @default(0) @map("out_value") @db.Decimal(15, 2)
   createdAt             DateTime             @default(now()) @map("created_at")
+  vatCredited           Decimal              @default(0) @map("vat_credited") @db.Decimal(15, 2)
 
   @@index([purchaseReturnId])
   @@index([purchaseInvoiceItemId])
@@ -4732,4 +4906,159 @@ model CrmSetting {
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   @@map("crm_settings")
+}
+
+/// Month-end revenue accrual of one note (services/revenueAccrual.ts): the accrual on the last day of
+/// `month` and its reversal on the next. seq > 1 is a delta pair of a reopened year. One Active row per
+/// (note, month, seq): partial unique index delivery_accruals_active_key.
+model DeliveryAccrual {
+  id                String                @id @default(uuid())
+  deliveryOrderId   String                @map("delivery_order_id")
+  deliveryOrder     DeliveryOrder         @relation(fields: [deliveryOrderId], references: [id], onDelete: Restrict)
+  /// First day of the month (CHECK).
+  month             DateTime              @db.Date
+  seq               Int                   @default(1)
+  partyId           String                @map("party_id")
+  party             Party                 @relation(fields: [partyId], references: [id])
+  net               Decimal               @db.Decimal(15, 2)
+  vat               Decimal               @default(0) @db.Decimal(15, 2)
+  accrualJournalId  String                @unique @map("accrual_journal_id")
+  accrualJournal    JournalEntry          @relation("DeliveryAccrualJournal", fields: [accrualJournalId], references: [id], onDelete: Restrict)
+  reversalJournalId String                @unique @map("reversal_journal_id")
+  reversalJournal   JournalEntry          @relation("DeliveryAccrualReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
+  /// Active or Voided (CHECK).
+  status            String                @default("Active")
+  createdAt         DateTime              @default(now()) @map("created_at")
+  voidedAt          DateTime?             @map("voided_at")
+  lines             DeliveryAccrualLine[]
+
+  @@index([deliveryOrderId])
+  @@index([month])
+  @@map("delivery_accruals")
+}
+
+/// Item, name and unit are copies: an edit may remove the note line, the row stays readable.
+model DeliveryAccrualLine {
+  id                  String             @id @default(uuid())
+  accrualId           String             @map("accrual_id")
+  accrual             DeliveryAccrual    @relation(fields: [accrualId], references: [id], onDelete: Cascade)
+  deliveryOrderItemId String?            @map("delivery_order_item_id")
+  deliveryOrderItem   DeliveryOrderItem? @relation(fields: [deliveryOrderItemId], references: [id], onDelete: SetNull)
+  inventoryItemId     String?            @map("inventory_item_id")
+  inventoryItem       InventoryItem?     @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  itemName            String             @map("item_name")
+  unit                String
+  quantity            Decimal            @db.Decimal(15, 3)
+  price               Decimal            @db.Decimal(15, 2)
+  /// SALES_ORDER or NOTE (CHECK).
+  priceSource         String             @map("price_source")
+  netAmount           Decimal            @map("net_amount") @db.Decimal(15, 2)
+  vatBase             Decimal            @default(0) @map("vat_base") @db.Decimal(15, 2)
+  vatPct              Decimal            @default(0) @map("vat_pct") @db.Decimal(5, 2)
+  vatAmount           Decimal            @default(0) @map("vat_amount") @db.Decimal(15, 2)
+  vatStatus           VatStatus?         @map("vat_status")
+  revenueAccountId    String             @map("revenue_account_id")
+  revenueAccount      Account            @relation(fields: [revenueAccountId], references: [id])
+
+  @@index([accrualId])
+  @@index([deliveryOrderItemId])
+  @@index([inventoryItemId])
+  @@map("delivery_accrual_lines")
+}
+
+/// One closing of what a note will not bill, dated, so an earlier month still sees the rest as it was.
+model DeliveryRestClosure {
+  id                 String                    @id @default(uuid())
+  deliveryOrderId    String                    @map("delivery_order_id")
+  deliveryOrder      DeliveryOrder             @relation(fields: [deliveryOrderId], references: [id], onDelete: Restrict)
+  no                 Int
+  /// SHORT (less was received) or NOT_CHARGED (received, not billed: the VAT stays due) (CHECK).
+  kind               String
+  reason             String
+  closedDay          DateTime                  @map("closed_day") @db.Date
+  closedBy           String                    @map("closed_by")
+  vatJournalId       String?                   @unique @map("vat_journal_id")
+  vatJournal         JournalEntry?             @relation("DeliveryRestVatJournal", fields: [vatJournalId], references: [id], onDelete: Restrict)
+  reopenedDay        DateTime?                 @map("reopened_day") @db.Date
+  reopenedBy         String?                   @map("reopened_by")
+  reopenReason       String?                   @map("reopen_reason")
+  reopenVatJournalId String?                   @unique @map("reopen_vat_journal_id")
+  reopenVatJournal   JournalEntry?             @relation("DeliveryRestReopenVatJournal", fields: [reopenVatJournalId], references: [id], onDelete: Restrict)
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  lines              DeliveryRestClosureLine[]
+
+  @@unique([deliveryOrderId, no])
+  @@map("delivery_rest_closures")
+}
+
+model DeliveryRestClosureLine {
+  id                  String              @id @default(uuid())
+  closureId           String              @map("closure_id")
+  closure             DeliveryRestClosure @relation(fields: [closureId], references: [id], onDelete: Cascade)
+  deliveryOrderItemId String              @map("delivery_order_item_id")
+  deliveryOrderItem   DeliveryOrderItem   @relation(fields: [deliveryOrderItemId], references: [id])
+  quantity            Decimal             @db.Decimal(15, 3)
+
+  @@unique([closureId, deliveryOrderItemId])
+  @@index([deliveryOrderItemId])
+  @@map("delivery_rest_closure_lines")
+}
+
+/// Decision about the part of a payment above its bills. Target invoice, users and repair run are plain ids.
+model PaymentRestDecision {
+  id                String    @id @default(uuid())
+  paymentId         String    @map("payment_id")
+  payment           Payment   @relation("PaymentRestDecisions", fields: [paymentId], references: [id])
+  /// deposit, refund, move, correct or leave (CHECK).
+  decision          String
+  amount            Decimal   @db.Decimal(15, 2)
+  /// SalesInvoice or PurchaseInvoice; only with decision move (CHECK).
+  targetInvoiceType String?   @map("target_invoice_type")
+  targetInvoiceId   String?   @map("target_invoice_id")
+  resultPaymentId   String?   @map("result_payment_id")
+  resultPayment     Payment?  @relation("PaymentRestResult", fields: [resultPaymentId], references: [id], onDelete: Restrict)
+  bankMutationDate  DateTime? @map("bank_mutation_date") @db.Date
+  bankReference     String?   @map("bank_reference")
+  reason            String?
+  decidedBy         String    @map("decided_by")
+  decidedAt         DateTime  @default(now()) @map("decided_at")
+  repairRunId       String?   @map("repair_run_id")
+  cancelledAt       DateTime? @map("cancelled_at")
+
+  @@index([paymentId])
+  @@index([resultPaymentId])
+  @@map("payment_rest_decisions")
+}
+
+/// Approval of one data repair list, tied to its rows by planHash and approvalHash and used once
+/// (services/repair/repairApproval.ts). Users are plain ids. At most one Pending or Approved row per
+/// (approvalHash, action): partial unique index repair_approvals_open_key.
+model RepairApproval {
+  id           String    @id @default(uuid())
+  /// Required once approved (CHECK).
+  memoNumber   String?   @map("memo_number")
+  script       String
+  /// run, undo or close (CHECK).
+  action       String
+  planHash     String    @map("plan_hash")
+  approvalHash String    @map("approval_hash")
+  rowCount     Int       @default(0) @map("row_count")
+  totalAmount  Decimal?  @map("total_amount") @db.Decimal(20, 2)
+  summary      String?
+  manifest     Json?
+  /// Pending, Approved, Rejected, Used, Expired or Revoked (CHECK).
+  status       String    @default("Pending")
+  /// screen or upgrade (CHECK).
+  source       String    @default("screen")
+  requestedBy  String    @map("requested_by")
+  requestedAt  DateTime  @default(now()) @map("requested_at")
+  approvedBy   String?   @map("approved_by")
+  approvedAt   DateTime? @map("approved_at")
+  note         String?
+  expiresAt    DateTime? @map("expires_at")
+  runId        String?   @unique @map("run_id")
+  usedAt       DateTime? @map("used_at")
+
+  @@index([status])
+  @@map("repair_approvals")
 }

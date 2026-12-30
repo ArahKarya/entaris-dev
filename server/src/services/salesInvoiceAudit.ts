@@ -125,7 +125,7 @@ async function expectedOutstanding(db: Db, invoices: readonly InvoiceLite[]): Pr
     activeAdjustments(db, ids),
   ]);
   const a = sumBy(allocs.map((r) => ({ key: r.invoiceId, amount: r._sum.allocatedAmount })));
-  const r = sumBy(returns.map((x) => ({ key: x.salesInvoiceId, amount: x._sum.arReducedAmount })));
+  const r = sumBy(returns.flatMap((x) => (x.salesInvoiceId === null ? [] : { key: x.salesInvoiceId, amount: x._sum.arReducedAmount })));
   const d = sumBy(apps.map((x) => ({ key: x.salesInvoiceId, amount: x._sum.appliedAmount })));
   const j = sumBy(adjustments);
   const zero = new Decimal(0);

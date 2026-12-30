@@ -9,7 +9,7 @@ import type { PeriodStatus, RepairClass, Tx } from './repairPlan';
 
 const lineSelect = {
   id: true, inventoryItemId: true, warehouseId: true, itemName: true, quantity: true, unit: true,
-  invoiceItem: { select: { id: true } },
+  invoiceItems: { orderBy: { id: 'asc' }, select: { id: true } },
   inventoryItem: { select: { accountId: true, name: true } },
   stockMovement: {
     select: {
@@ -53,7 +53,10 @@ export function loadNotes(tx: Tx, ids: readonly string[]): Promise<BilledNote[]>
   return tx.deliveryOrder.findMany({ where: { id: { in: [...ids] } }, orderBy: { id: 'asc' }, select: noteSelect });
 }
 
-export const unbilledLines = (note: BilledNote): NoteLine[] => note.items.filter((l) => l.invoiceItem === null);
+export const unbilledLines = (note: BilledNote): NoteLine[] => note.items.filter((l) => l.invoiceItems.length === 0);
+
+/** Ids of the invoice lines that bill the note line, null for none: what fingerprints and audit rows store. */
+export const billedByIds = (line: Pick<NoteLine, 'invoiceItems'>): string | null => line.invoiceItems.map((i) => i.id).join(',') || null;
 
 /** The Out the note itself posted for the line and that is still active: what an invoice takes the COGS from. */
 export function ownMovement(note: Pick<BilledNote, 'id'>, { stockMovement: out }: NoteLine): NoteLine['stockMovement'] {

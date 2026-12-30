@@ -15,7 +15,7 @@ import { relinkDeliveryMovements } from '../inventory/inventoryLedger';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
 import { unlinkTemporaryNotesFromDoInTx } from '../temporaryDeliveryNote';
 import {
-  classifyNote, findPartlyBilledNotes, itemAccounts, loadNotes, noteFacts, ownMovement, periodRefs, unbilledLines, unpostedCost,
+  billedByIds, classifyNote, findPartlyBilledNotes, itemAccounts, loadNotes, noteFacts, ownMovement, periodRefs, unbilledLines, unpostedCost,
   type BilledNote, type InventoryAccountRef, type NoteFacts, type NoteLine, type NoteVerdict, type SplitCause,
 } from './deliveryOrderFacts';
 import type { ApprovedRow } from './repairApproval';
@@ -161,7 +161,7 @@ function detailOf(c: Candidate, verdict: NoteVerdict, gaps: ReadonlyMap<string, 
     accounts: costs.map((a) => `${a.accountNumber} ${a.cost.toFixed(2)}`).join(', '),
     party: note.customer.name,
     invoice: invoice && `${invoice.invoiceNumber} ${invoice.status} ${businessDay(invoice.date)}`,
-    billed: note.items.filter((l) => l.invoiceItem).map(lineText(note)).join(', ') || null,
+    billed: note.items.filter((l) => l.invoiceItems.length > 0).map(lineText(note)).join(', ') || null,
     unbilled: unbilledLines(note).map(lineText(note)).join(', '),
     invoice_lines_without_note: invoice?.items.map((i) => `${i.itemName} ${i.quantity} ${i.unit} ${i.amount.toFixed(2)}`).join(', ') || null,
     // Today's gap, which accept and skip leave as it is, and the gap after this split alone. The effective CSV has it after all decisions.
@@ -187,7 +187,7 @@ function fingerprintOf(note: BilledNote, { cls, cause }: NoteVerdict): string {
     cause, note: [note.doNumber, note.status, note.date, note.fiscalYearId, note.partyId, note.invoiceId, note.salesOrderId],
     invoice: note.invoice?.status,
     lines: note.items.map((l) => [
-      l.id, l.inventoryItemId, l.warehouseId, l.quantity.toFixed(3), l.unit, l.invoiceItem?.id, l.inventoryItem?.accountId,
+      l.id, l.inventoryItemId, l.warehouseId, l.quantity.toFixed(3), l.unit, billedByIds(l), l.inventoryItem?.accountId,
       l.stockMovement && [l.stockMovement.id, l.stockMovement.isCancelled, l.stockMovement.referenceId, l.stockMovement.valueDelta.toFixed(2),
         l.stockMovement.date, l.stockMovement.fiscalYearId, l.stockMovement.journalEntryId],
     ]),
@@ -257,7 +257,7 @@ async function stateOf(tx: Tx, ids: readonly string[]): Promise<Record<string, u
   return ids.flatMap((id) => notes.find((n) => n.id === id) ?? []).map((n) => ({
     id: n.id, doNumber: n.doNumber, date: n.date, status: n.status, partyId: n.partyId, fiscalYearId: n.fiscalYearId, invoiceId: n.invoiceId, salesOrderId: n.salesOrderId,
     lines: n.items.map((l) => ({
-      id: l.id, inventoryItemId: l.inventoryItemId, warehouseId: l.warehouseId, quantity: l.quantity, unit: l.unit, invoiceItemId: l.invoiceItem?.id ?? null, movement: l.stockMovement,
+      id: l.id, inventoryItemId: l.inventoryItemId, warehouseId: l.warehouseId, quantity: l.quantity, unit: l.unit, invoiceItemId: billedByIds(l), movement: l.stockMovement,
     })),
   }));
 }
@@ -268,7 +268,7 @@ async function moveLines(tx: Tx, input: {
 }): Promise<void> {
   const { lineIds, from, to, movements } = input;
   const { count } = await tx.deliveryOrderItem.updateMany({
-    where: { id: { in: [...lineIds] }, deliveryOrderId: from, invoiceItem: { is: null } }, data: { deliveryOrderId: to },
+    where: { id: { in: [...lineIds] }, deliveryOrderId: from, invoiceItems: { none: {} } }, data: { deliveryOrderId: to },
   });
   if (count !== lineIds.length) throw new Error(`Lines of ${deliveryOrderKey(from)} changed under the lock: ${count} of ${lineIds.length} left`);
   for (const number of new Set(movements.map((m) => m.number))) {

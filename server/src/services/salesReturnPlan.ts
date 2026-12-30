@@ -124,7 +124,7 @@ async function returnedFromDelivery(tx: Tx, invoiceItemIds: string[]): Promise<M
   const out = new Map<string, ReturnedFromDelivery>();
   for (const p of prior) {
     const m = byId.get(p.stockMovementId!);
-    if (!m) continue;
+    if (!m || p.salesInvoiceItemId === null) continue;
     const sum = out.get(p.salesInvoiceItemId) ?? { quantity: new Decimal(0), value: new Decimal(0) };
     out.set(p.salesInvoiceItemId, {
       quantity: sum.quantity.plus(m.quantity.toString()), value: sum.value.plus(m.valueDelta.toString()),
@@ -140,10 +140,10 @@ async function returnedOfLines(tx: Tx, invoiceItemIds: string[]): Promise<Map<st
     where: { salesInvoiceItemId: { in: invoiceItemIds }, salesReturn: { status: { not: 'Cancelled' } } },
     _sum: { quantity: true, amount: true, adjustmentShare: true, taxAmount: true, pphAmount: true },
   });
-  return new Map(prior.map((r) => [r.salesInvoiceItemId, {
+  return new Map(prior.flatMap((r) => (r.salesInvoiceItemId === null ? [] : [[r.salesInvoiceItemId, {
     quantity: dec(r._sum.quantity), amount: dec(r._sum.amount), adjustmentShare: dec(r._sum.adjustmentShare),
     taxAmount: dec(r._sum.taxAmount), pphAmount: dec(r._sum.pphAmount),
-  }]));
+  }] as const])));
 }
 
 /**

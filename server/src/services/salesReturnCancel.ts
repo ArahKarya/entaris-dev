@@ -53,7 +53,7 @@ export async function cancelSalesReturnInTx(
   const head = await tx.salesReturn.findUnique({ where: { id: returnId }, select: { salesInvoiceId: true, customerDepositId: true } });
   if (!head) throw new BusinessError('Retur tidak ditemukan.');
   if (head.customerDepositId) await tx.$queryRaw`SELECT id FROM payments WHERE id = ${head.customerDepositId} FOR UPDATE`;
-  await lockArThenSalesInvoiceInTx(tx, head.salesInvoiceId);
+  if (head.salesInvoiceId) await lockArThenSalesInvoiceInTx(tx, head.salesInvoiceId);
   // Row lock: a second concurrent cancel waits here, then sees status Cancelled.
   await tx.$queryRaw`SELECT id FROM sales_returns WHERE id = ${returnId} FOR UPDATE`;
   const ret = await tx.salesReturn.findUnique({
@@ -111,8 +111,8 @@ export async function cancelSalesReturnInTx(
   // Restore invoice outstanding by the AR portion that was reduced. A Cancelled invoice keeps 0:
   // cancelling the return is how legacy data (invoice cancelled while a return was active) is fixed.
   const arReduced = Number(ret.arReducedAmount);
-  if (arReduced > 0 && ret.salesInvoice.status !== 'Cancelled') {
-    await setSalesInvoiceOutstandingInTx(tx, ret.salesInvoiceId, { delta: ret.arReducedAmount.toString() });
+  if (arReduced > 0 && ret.salesInvoice && ret.salesInvoice.status !== 'Cancelled') {
+    await setSalesInvoiceOutstandingInTx(tx, ret.salesInvoice.id, { delta: ret.arReducedAmount.toString() });
   }
 
   // Release the Customer credit (liability already reversed via main JE): its Payment cancelled,

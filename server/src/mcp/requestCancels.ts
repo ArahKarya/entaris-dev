@@ -138,7 +138,7 @@ const LOADERS: Readonly<Record<string, Load>> = {
   },
   sret_cancel: async (id) => {
     const d = await prisma.salesReturn.findUnique({ ...byId(id), include: { customer: PARTY, salesInvoice: { select: { invoiceNumber: true } } } });
-    return d && { ...d, party: d.customer, value: d.totalReturn, rujukan: [{ jenis: 'Invoice', nomor: d.salesInvoice.invoiceNumber }] };
+    return d && { ...d, party: d.customer, value: d.totalReturn, rujukan: d.salesInvoice ? [{ jenis: 'Invoice', nomor: d.salesInvoice.invoiceNumber }] : [] };
   },
   pret_cancel: async (id) => {
     const d = await prisma.purchaseReturn.findUnique({ ...byId(id), include: { supplier: PARTY, items: GOODS } });

@@ -42,8 +42,8 @@ describe('facts of a note', () => {
   const note = (line: object, direct: object[] = []) => ({
     id: 'note', status: 'Submitted', invoice: { status: 'Paid', items: direct },
     items: [
-      { id: 'a', inventoryItemId: 'beras', itemName: 'Beras', invoiceItem: { id: 'i' }, stockMovement: out() },
-      { id: 'b', inventoryItemId: 'bekatul', itemName: 'Bekatul', invoiceItem: null, stockMovement: out(), ...line },
+      { id: 'a', inventoryItemId: 'beras', itemName: 'Beras', invoiceItems: [{ id: 'i' }], stockMovement: out() },
+      { id: 'b', inventoryItemId: 'bekatul', itemName: 'Bekatul', invoiceItems: [], stockMovement: out(), ...line },
     ],
   }) as unknown as BilledNote;
 

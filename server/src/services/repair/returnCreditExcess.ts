@@ -329,21 +329,22 @@ const step: RepairStep = {
   ledger: true,
   lock: async (tx, items) => {
     const returns = await returnsOf(tx, items);
-    await lockCreditsAndInvoices(tx, returns.flatMap((r) => r.customerDepositId ?? []), returns.map((r) => r.salesInvoiceId));
+    await lockCreditsAndInvoices(tx, returns.flatMap((r) => r.customerDepositId ?? []), returns.flatMap((r) => r.salesInvoiceId ?? []));
   },
   current: async (tx, items) => {
-    const invoiceIds = (await returnsOf(tx, items)).map((r) => r.salesInvoiceId);
+    const invoiceIds = (await returnsOf(tx, items)).flatMap((r) => r.salesInvoiceId ?? []);
     return new Map((await planReturnCreditExcess(tx, null, { invoiceIds })).map((r) => [r.key, r.fingerprint]));
   },
   apply: async (tx, { row }, ctx) => {
-    const ret = await tx.salesReturn.findUniqueOrThrow({ where: { id: returnIdOf(row.key) }, include: { salesInvoice: true } });
+    const ret = await tx.salesReturn.findFirstOrThrow({ where: { id: returnIdOf(row.key), salesInvoiceId: { not: null } }, include: { salesInvoice: true } });
+    const invoice = ret.salesInvoice!;
     const application = await applyDepositInTx(tx, {
-      side: 'CUSTOMER', depositId: ret.customerDepositId!, invoiceId: ret.salesInvoiceId, amount: row.amount!.toFixed(2), date: businessToday(ctx.now), userId: ctx.operatorId,
+      side: 'CUSTOMER', depositId: ret.customerDepositId!, invoiceId: invoice.id, amount: row.amount!.toFixed(2), date: businessToday(ctx.now), userId: ctx.operatorId,
     });
     // The service writes the narration of any application, so the reason is told here.
     await recordRepairItem(tx, ctx, {
       action: ACTION, entityType: 'CustomerDepositApplication', entityId: application.id,
-      before: { reason: `credit of ${ret.returnNumber} above the money received on ${ret.salesInvoice.invoiceNumber}`, invoiceOutstanding: ret.salesInvoice.outstanding.toFixed(2) },
+      before: { reason: `credit of ${ret.returnNumber} above the money received on ${invoice.invoiceNumber}`, invoiceOutstanding: invoice.outstanding.toFixed(2) },
       after: await applicationState(tx, application.id), undo: { kind: 'cancel-deposit-application', id: application.id },
     });
     return { journalIds: application.journalEntryId ? [application.journalEntryId] : [] };

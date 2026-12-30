@@ -232,7 +232,7 @@ async function returnedDeliveries(tx: Tx, returns: readonly LaterRow[]): Promise
   });
   return new Map(lines.flatMap(({ stockMovementId, salesInvoiceItem }) => {
     const back = returns.find((m) => m.id === stockMovementId);
-    const out = salesInvoiceItem.deliveryOrderItem?.stockMovement;
+    const out = salesInvoiceItem?.deliveryOrderItem?.stockMovement;
     if (!back || !out || out.isCancelled || out.quantity.isZero() || back.quantity.isZero()) return [];
     return unitValue(back).minus(unitValue(out)).abs().lte(UNIT_COST_TOLERANCE) ? [[back.id, out.id] as const] : [];
   }));
