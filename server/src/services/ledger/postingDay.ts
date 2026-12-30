@@ -2,7 +2,8 @@
 // settlements, reimbursements, depreciation). The only place that works out "the first day of the
 // open period": callers never compute it themselves. A journal that moves keeps its origin day in
 // the narration (movedNarration) and in its sourceKey, so a repeat run finds the same journal. The
-// posting still goes through assertPeriodOpen.
+// posting still goes through assertPeriodOpen. Such a journal never lands in a year that was
+// reopened for corrections.
 
 import type { Prisma } from '@prisma/client';
 import { businessToday, startOfBusinessDay } from '../../utils/businessDate';
@@ -55,8 +56,10 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
     throw new BusinessError(`Belum ada tahun buku untuk tanggal ${originDay}. Buat tahun bukunya terlebih dahulu.`, FISCAL_YEAR_MISSING);
   }
   const today = businessToday(opts.now);
+  // A year reopened for corrections counts as closed: only a person corrects in it.
+  const originOpen = !!originYear && !originYear.isClosed && originYear.reopenDeadline == null;
   const afterLock = await firstOpenBusinessDay(tx);
-  if (originYear && !originYear.isClosed && (afterLock === null || afterLock <= originDay)) {
+  if (originOpen && (afterLock === null || afterLock <= originDay)) {
     if (originDay > today) {
       throw new BusinessError(`Tanggal posting ${originDay} belum tiba (hari ini ${today}). Posting mulai hari itu.`, PERIOD_LOCKED);
     }
@@ -73,7 +76,7 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
       PERIOD_LOCKED,
     );
   }
-  const openYear = originYear && !originYear.isClosed ? originYear : null;
+  const openYear = originOpen ? originYear : null;
   return {
     day,
     moved: true,

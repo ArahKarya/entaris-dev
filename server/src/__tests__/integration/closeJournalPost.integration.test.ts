@@ -7,7 +7,7 @@
  *   (reference JournalEntry, the year's id, no party) and the running balances of both accounts;
  *   after a reopen the next close is CLOSE-<name>-R2 with the same key;
  * - the close still posts while the period lock covers the year's last month (the close journal
- *   skips the lock date; the reopen requires the lock to move back first);
+ *   skips the lock date);
  * - a mapped account that can no longer be posted to (inactive) refuses the close with its code and
  *   leaves the year open (the shared posting function checks the accounts; the old writer did not).
  * The 0,30 - 0,10 - 0,20 case (no CLOSE journal) stays in fiscalYearReopen.integration.test.ts.
@@ -70,7 +70,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       state.tx = tx;
       invalidatePermissionCache();
       try {
-        actor = await createCapUser(tx, ['doc.cancel']);
+        actor = await createCapUser(tx, [], { superAdmin: true });
         await fn(tx);
       } finally {
         state.tx = null;

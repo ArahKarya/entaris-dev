@@ -10,7 +10,8 @@
  *   balances stay as they are, and both steps write a fiscal_year_events row. Closing again numbers CLOSE-<name>-R2; a second reopen voids
  *   only R2. A loss closes the other way round.
  * - Rejections leave the year closed: reopen without a reason (400), while Y+1 is closed
- *   (FY_LATER_CLOSED), with the lock date on the year end (PERIOD_LOCKED), without doc.cancel (403).
+ *   (FY_LATER_CLOSED), by a role with doc.cancel that is no Super Admin (403). A lock date on the year
+ *   end does not stop it (the days that open are in yearCorrection.integration.test.ts).
  * - Close with CURRENT_PROFIT unmapped: 400 ACCOUNT_MAPPING_MISSING. Decimal profit 0,3-0,1-0,2
  *   posts no CLOSE.
  * - DEP numbering after a reopen stays unique; bulk depreciation for December of a reopened year
@@ -42,8 +43,8 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import { updateAccountBalance } from '../../utils/accountBalance';
-import { PERIOD_LOCKED } from '../../utils/periodGuard';
-import fiscalYearsRouter, { ACCOUNT_MAPPING_MISSING, FY_LATER_CLOSED } from '../../routes/fiscalYears';
+import { FY_LATER_CLOSED } from '../../services/fiscalYearReopen';
+import fiscalYearsRouter, { ACCOUNT_MAPPING_MISSING, FY_REOPEN_SUPER_ADMIN } from '../../routes/fiscalYears';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -51,7 +52,7 @@ const d = hasDb ? describe : describe.skip;
 
 let prisma: PrismaClient;
 let pool: Pool;
-/** The acting user (doc.cancel) of the current test. */
+/** The acting user (a Super Admin) of the current test. */
 let actor: { userId: string; role: string };
 
 beforeAll(async () => {
@@ -79,7 +80,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       state.tx = tx;
       invalidatePermissionCache();
       try {
-        actor = await createCapUser(tx, ['doc.cancel']);
+        actor = await createCapUser(tx, [], { superAdmin: true });
         await fn(tx);
       } finally {
         state.tx = null;
@@ -299,7 +300,7 @@ d('POST /fiscal-years/:id/close and /:id/reopen', () => {
       await trade(tx, b, 10 * JT, 0);
       expect((await close(b.fy.id)).status).toBe(200);
 
-      for (const body of [{}, { reason: '   ' }, { reason: 'abc' }, { reason: 'x'.repeat(501) }]) {
+      for (const body of [{}, { reason: '   ' }, { reason: 'abc' }, { reason: 'x'.repeat(9) }, { reason: 'x'.repeat(501) }]) {
         const r = await reopen(b.fy.id, body);
         expect(r.status, JSON.stringify(body)).toBe(400);
         expect(r.body.error).toBeTruthy();
@@ -330,33 +331,30 @@ d('POST /fiscal-years/:id/close and /:id/reopen', () => {
     });
   });
 
-  it('reopen with the lock date on the year end: 400 PERIOD_LOCKED, the year stays closed', async () => {
+  it('a lock date on the year end does not stop the reopen, and does not move', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       await trade(tx, b, 10 * JT, 0);
       expect((await close(b.fy.id)).status).toBe(200);
-      // Kept to the end of this test: the lock row is global (held FOR UPDATE until the rollback).
       await setPeriodLockInTx(tx, { lockDate: `${Y}-12-31`, reason: 'Uji buka kembali tahun', userId: actor.userId, today: `${Y + 1}-02-01` });
 
       const r = await reopen(b.fy.id, { reason: 'koreksi tahun lalu' });
-      expect(r.status).toBe(400);
-      expect(r.body.code).toBe(PERIOD_LOCKED);
-      expect(await isClosed(tx, b.fy)).toBe(true);
-      expect((await closeJournals(tx, b.fy)).map((j) => j.status)).toEqual(['Submitted']);
-
-      // A lock inside the year leaves the year end open: the reopen goes through.
-      await setPeriodLockInTx(tx, { lockDate: `${Y}-12-30`, reason: 'Uji buka kembali tahun', userId: actor.userId, today: `${Y + 1}-02-01` });
-      expect((await reopen(b.fy.id, { reason: 'koreksi tahun lalu' })).status).toBe(200);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect((await closeJournals(tx, b.fy)).map((j) => j.status)).toEqual(['Cancelled']);
+      expect((await tx.periodLock.findUniqueOrThrow({ where: { id: 1 } })).lockDate).toEqual(new Date(`${Y}-12-31`));
     });
   });
 
-  it('reopen and close without doc.cancel: 403', async () => {
+  it('close without doc.cancel, and reopen by a role with doc.cancel that is no Super Admin: 403', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       const noCap = await createCapUser(tx, []);
+      const accountant = await createCapUser(tx, ['doc.cancel', 'period.lock', 'journal.control']);
       expect((await close(b.fy.id, noCap)).status).toBe(403);
-      expect((await close(b.fy.id)).status).toBe(200);
-      expect((await reopen(b.fy.id, { reason: 'koreksi tahun lalu' }, noCap)).status).toBe(403);
+      expect((await close(b.fy.id, accountant)).status).toBe(200);
+      const r = await reopen(b.fy.id, { reason: 'koreksi tahun lalu' }, accountant);
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe(FY_REOPEN_SUPER_ADMIN);
       expect(await isClosed(tx, b.fy)).toBe(true);
     });
   });
@@ -399,10 +397,11 @@ d('POST /fiscal-years/:id/close and /:id/reopen', () => {
 d('depreciation around a reopened year', () => {
   const MONTHLY = JT;
 
-  // Depreciation is not posted before its month: only the Date clock moves, past the fixture years.
+  // Depreciation is not posted before its month: only the Date clock moves, past
+  // the first fixture year and before the last day to reopen it.
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(`${Y + 2}-01-05T03:00:00Z`));
+    vi.setSystemTime(new Date(`${Y + 1}-04-05T03:00:00Z`));
   });
   afterEach(() => { vi.useRealTimers(); });
 

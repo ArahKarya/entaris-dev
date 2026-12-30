@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
@@ -6,15 +6,14 @@ import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { CreateFiscalYearSchema, ReopenFiscalYearSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { assertYearEndNotLocked } from '../utils/periodGuard';
-import { voidJournalInTx } from '../utils/journalCancel';
-import { cancelTrail } from '../utils/cancelClaim';
 import { systemAccounts } from '../services/systemAccounts';
 import { DOCUMENT_RULE } from '../services/ledger/accountGuard';
 import { sourceKeys } from '../services/ledger/journalSource';
 import { closeJournalPredicate } from '../services/ledger/closeJournals';
 import { postJournal } from '../services/ledger/postJournal';
 import { CloseChecklistFailedError, assertCloseChecklistPasses, runCloseChecklist } from '../services/fiscalYearClose';
+import { lastReopenDay, profitBeforeReopen, reopenFiscalYearInTx } from '../services/fiscalYearReopen';
+import { isSuperAdminRole } from '../services/permissionService';
 import { runMonthEndCheck } from '../services/monthEndCheck';
 import { firstString } from '../utils/listQuery';
 import { businessToday } from '../utils/businessDate';
@@ -25,10 +24,20 @@ type Tx = Prisma.TransactionClient;
 
 /** CURRENT_PROFIT or RETAINED_EARNINGS, which the year close posts to, is not mapped (defined with the roles). */
 export { ACCOUNT_MAPPING_MISSING };
-/** Error code: a reopen while a later fiscal year is still closed. */
-export const FY_LATER_CLOSED = 'FY_LATER_CLOSED';
+/** Error code (403): only a Super Admin reopens a year. */
+export const FY_REOPEN_SUPER_ADMIN = 'FY_REOPEN_SUPER_ADMIN';
 
 const router = Router();
+
+/** The role decides, not a capability a role can be given; an agent acts with the role of its user. */
+const requireReopenRight = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    if (req.user && (await isSuperAdminRole(req.user.role))) return next();
+    return res.status(403).json({ error: 'Hanya Super Admin yang dapat membuka kembali tahun buku.', code: FY_REOPEN_SUPER_ADMIN });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fiscal-years/:id/reopen', 'Gagal memeriksa hak pengguna. Coba lagi.');
+  }
+};
 
 /** First account mapped to `role`; a missing mapping is a 400 with its code, not a 500. */
 async function mappedAccountId(role: SystemAccountRole): Promise<string> {
@@ -57,7 +66,7 @@ interface CloseJournalInput {
  * CLOSE journals of the year (each cancelled by a reopen) it is CLOSE-<name>-R<n+1>. The caller holds
  * the year row FOR UPDATE, so the count cannot race. The lines are fixed by code (DOCUMENT_RULE, no
  * party); the year must be the one of the year's last day; the monthly lock date is skipped (the
- * close locks the year itself, and a reopen needs the lock moved back first).
+ * close locks the year itself).
  */
 async function postCloseJournalInTx(tx: Tx, input: CloseJournalInput): Promise<{ id: string; entryNumber: string }> {
   const { year, profit, userId } = input;
@@ -88,30 +97,11 @@ async function postCloseJournalInTx(tx: Tx, input: CloseJournalInput): Promise<{
   return { id: journal.id, entryNumber };
 }
 
-/**
- * A reopen finds no active CLOSE journal: right for a year closed at zero profit, but a year whose
- * last close recorded a profit lost its CLOSE some other way (deleted before reopen kept it). Logged
- * for the accountant, not refused.
- */
-async function warnIfCloseJournalMissing(tx: Tx, year: { id: string; name: string }): Promise<void> {
-  const lastClose = await tx.fiscalYearEvent.findFirst({
-    where: { fiscalYearId: year.id, action: 'close' },
-    orderBy: { createdAt: 'desc' },
-    select: { profit: true },
-  });
-  if (lastClose?.profit && !lastClose.profit.isZero()) {
-    logger.warn(
-      { fiscalYearId: year.id, fiscalYear: year.name, profit: lastClose.profit.toString() },
-      'Reopen: no active CLOSE journal although the last close recorded a profit',
-    );
-  }
-}
-
-// GET /api/fiscal-years
+// GET /api/fiscal-years. lastReopenDay: until when a closed year may be reopened (its deadline).
 router.get('/', async (req, res) => {
   try {
     const years = await prisma.fiscalYear.findMany({ orderBy: { startDate: 'desc' } });
-    return res.json(years);
+    return res.json(years.map((year) => ({ ...year, lastReopenDay: lastReopenDay(year) })));
   } catch (error) {
     logger.error({ error }, 'GET /fiscal-years error');
     return res.status(500).json({ error: 'Gagal mengambil data tahun fiskal.' });
@@ -231,12 +221,15 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
         : await postCloseJournalInTx(tx, { year, profit, currentProfitAccountId, retainedEarningsAccountId, userId });
 
       await tx.fiscalYearEvent.create({
-        data: { fiscalYearId: id, action: 'close', userId, closeJournalId: closeJournal?.id ?? null, profit },
+        data: {
+          fiscalYearId: id, action: 'close', userId, closeJournalId: closeJournal?.id ?? null, profit,
+          previousProfit: await profitBeforeReopen(tx, id),
+        },
       });
 
       return tx.fiscalYear.update({
         where: { id },
-        data: { isClosed: true, closedAt: new Date(), closedBy: userId },
+        data: { isClosed: true, closedAt: new Date(), closedBy: userId, reopenedFrom: null, reopenedUntilDay: null, reopenDeadline: null },
       });
     }, { timeout: 30000 }); // heavy transaction: 30s timeout
 
@@ -249,63 +242,20 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
   }
 });
 
-// POST /api/fiscal-years/:id/reopen: requires settings edit permission and the doc.cancel capability.
-// Body { reason } (5..500). Cancels the active CLOSE journal (kept, status Cancelled, with the reason)
-// instead of deleting it, and refuses while a later year is closed or the lock date covers the year end.
-// Stored account balances do not change (see POST /:id/close).
-router.post('/:id/reopen', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.cancel'), async (req: AuthRequest, res) => {
-  const fyId = req.params.id as string;
+// POST /api/fiscal-years/:id/reopen: requires settings edit permission and the Super Admin role.
+// Body { reason (10..500), fromDay?, untilDay? }. Cancels the active CLOSE journal (kept, status Cancelled,
+// with the reason), opens the days given (default the whole year) under the lock date, which does not move,
+// and refuses after the deadline (FY_REOPEN_DEADLINE) or while a later year is closed.
+router.post('/:id/reopen', humanOnlyWhen('kendali_oleh_orang'), requireReopenRight, async (req: AuthRequest, res) => {
+  const fiscalYearId = req.params.id as string;
   const body = validateBody(ReopenFiscalYearSchema, req.body ?? {}, res);
   if (!body) return;
-  const userId = req.user!.userId;
 
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Same row lock as the close; see POST /:id/close.
-      await tx.$queryRaw`SELECT id FROM fiscal_years WHERE id = ${fyId} FOR UPDATE`;
-      const year = await tx.fiscalYear.findUnique({ where: { id: fyId } });
-      if (!year) throw new BusinessError('Tahun buku tidak ditemukan.');
-      if (!year.isClosed) throw new BusinessError('Tahun buku belum ditutup.');
-
-      // Share-locks every later year, so a close of one of them waits for this reopen (or this
-      // reopen waits for it and then sees it closed): an open year never sits before a closed one.
-      const later = await tx.$queryRaw<{ name: string; is_closed: boolean }[]>`
-        SELECT name, is_closed FROM fiscal_years WHERE start_date > ${year.endDate} ORDER BY start_date FOR SHARE`;
-      const laterClosed = later.find((y) => y.is_closed);
-      if (laterClosed) {
-        throw new BusinessError(
-          `Tahun buku ${laterClosed.name} sesudahnya sudah ditutup. Buka kembali ${laterClosed.name} dulu, lalu buka tahun buku ${year.name}.`,
-          FY_LATER_CLOSED,
-        );
-      }
-      await assertYearEndNotLocked(tx, year);
-
-      // Open the year first: voidJournalInTx checks the journal's own year (PERIOD_CLOSED otherwise).
-      const reopened = await tx.fiscalYear.update({
-        where: { id: fyId },
-        data: { isClosed: false, closedAt: null, closedBy: null },
-      });
-
-      // The active CLOSE journal(s); ones cancelled by earlier reopens stay as they are.
-      const closeJournals = await tx.journalEntry.findMany({
-        where: { ...closeJournalPredicate(year), status: 'Submitted' },
-        include: { items: true },
-        orderBy: { createdAt: 'asc' },
-      });
-      const trail = cancelTrail(userId, body.reason);
-      for (const journal of closeJournals) {
-        await voidJournalInTx(tx, journal, 'jurnal', trail);
-      }
-
-      if (closeJournals.length === 0) await warnIfCloseJournalMissing(tx, year);
-
-      await tx.fiscalYearEvent.create({
-        data: { fiscalYearId: fyId, action: 'reopen', userId, reason: trail.cancelReason, closeJournalId: closeJournals[0]?.id ?? null },
-      });
-
-      return reopened;
-    }, { timeout: 30000 });
-
+    const result = await prisma.$transaction(
+      (tx: Prisma.TransactionClient) => reopenFiscalYearInTx(tx, { ...body, fiscalYearId, userId: req.user!.userId }),
+      { timeout: 30000 },
+    );
     return res.json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /fiscal-years/:id/reopen', 'Gagal membuka kembali tahun buku.');
