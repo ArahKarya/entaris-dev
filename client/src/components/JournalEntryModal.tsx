@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
+import { ControlJournalFields } from '@/components/journal/ControlJournalFields';
+import { controlBody, controlComplete, EMPTY_CONTROL, useControlNeed } from '@/components/journal/controlJournal';
 import { DateInput, Field, withValidDates } from '@/components/shared';
 import { FormError, PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { todayLocal } from '@/lib/date';
@@ -53,6 +55,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
     { id: crypto.randomUUID(), accountId: '', partyId: null, debit: 0, credit: 0, description: '' },
     { id: crypto.randomUUID(), accountId: '', partyId: null, debit: 0, credit: 0, description: '' }
   ]);
+  const [control, setControl] = useState(EMPTY_CONTROL);
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
   const questions = useSaveQuestions();
@@ -97,6 +100,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
         { id: crypto.randomUUID(), accountId: '', partyId: null, debit: 0, credit: 0, description: '' },
         { id: crypto.randomUUID(), accountId: '', partyId: null, debit: 0, credit: 0, description: '' },
       ]);
+      setControl(EMPTY_CONTROL);
       setError('');
       onClose();
     },
@@ -126,8 +130,9 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
     setItems(newItems);
   };
 
+  const controlNeed = useControlNeed(items.map((i) => i.accountId), isOpen);
   const pending = mutation.isPending;
-  const canPost = isBalanced && !!narration;
+  const canPost = isBalanced && !!narration && controlComplete(controlNeed, control);
   const th = 'px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   // On a phone every line is a small block: account and description over debit and credit.
   const cell = 'px-3 py-2 max-sm:min-w-0 max-sm:p-0';
@@ -264,6 +269,8 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
             </div>
           </section>
 
+          <ControlJournalFields need={controlNeed} value={control} onChange={setControl} />
+
           <FormError message={error} />
         </PinnedBody>
 
@@ -275,7 +282,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
           </DialogClose>
           <Button
             type="button"
-            onClick={withValidDates(() => questions.ask(unusualDates([{ label: t('journalEntryModal.date'), value: date, kind: 'event' }]), () => mutation.mutate({ date, narration, items })))}
+            onClick={withValidDates(() => questions.ask(unusualDates([{ label: t('journalEntryModal.date'), value: date, kind: 'event' }]), () => mutation.mutate({ date, narration, items, ...controlBody(controlNeed, control) })))}
             disabled={!canPost}
             loading={pending}
           >

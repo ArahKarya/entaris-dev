@@ -33,7 +33,7 @@ export interface RequestAccount {
   credit: string;
 }
 
-/** The stored manifest of a request; the client reads this shape (components/audit/repairApprovals.ts). */
+/** The stored manifest of a request; the client reads this shape (components/audit/repairRequests.ts). */
 export function requestManifest(rows: readonly RequestRow[], accounts: readonly RequestAccount[] = []): Prisma.InputJsonValue {
   return toJson({ rows: rows.slice(0, SHOWN_ROWS), omitted: Math.max(0, rows.length - SHOWN_ROWS), accounts }) as Prisma.InputJsonValue;
 }

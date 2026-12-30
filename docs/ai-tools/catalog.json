@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 690
+    "routes": 691
   },
   "toolsets": [
     {
@@ -47411,7 +47411,8 @@
         "GET /api/reports/receivable-schedule/export",
         "GET /api/reports/payable-schedule/export",
         "GET /api/fixed-assets/export",
-        "GET /api/project-guarantees/export"
+        "GET /api/project-guarantees/export",
+        "GET /api/journals/export"
       ],
       "reason": "Unduhan .xlsx (stream biner) dari daftar yang sama. Agen membaca datanya lewat tool daftar atau laporan masing-masing."
     },

@@ -38,6 +38,10 @@ import {
 import JournalEntryModal from '@/components/JournalEntryModal';
 import ImportModal from '@/components/ImportModal';
 import JournalDetailDrawer from '@/components/JournalDetailDrawer';
+import { ControlJournalNote } from '@/components/journal/ControlJournalNote';
+import { ExportMenu } from '@/components/report-kit/ExportMenu';
+import { todayLocal } from '@/lib/date';
+import { downloadExcel } from '@/lib/exportExcel';
 import { showDay, usePeriodLock } from '@/lib/periodLock';
 
 type Money = string | number;
@@ -62,6 +66,9 @@ interface JournalRow {
   user?: { fullName: string } | null;
   /** Journal that reverses this one (legacy STT cancel pairs); the two net to zero. */
   reversedBy?: { id: string; entryNumber: string } | null;
+  /** Why a hand-made journal posts to a control account, and the closed year it corrects. */
+  controlReason?: string | null;
+  originFiscalYear?: { name: string } | null;
 }
 
 interface AccountOption {
@@ -72,7 +79,7 @@ interface AccountOption {
 }
 
 const ENDPOINT = '/journals';
-const FILTER_KEYS = ['status', 'accountId', 'startDate', 'endDate'] as const;
+const FILTER_KEYS = ['status', 'accountId', 'controlOnly', 'startDate', 'endDate'] as const;
 const STATUS_FILTER = statusOptions(['Submitted', 'Cancelled'], 'journal');
 /** URL params that mean "the user already chose what to see". */
 const LIST_URL_KEYS = ['q', 'page', 'sort', ...FILTER_KEYS];
@@ -146,8 +153,9 @@ function useAccountOptions() {
 }
 
 export const GeneralLedger = () => {
-  const { t } = useTranslation('finance');
+  const { t } = useTranslation(['finance', 'yearRepair']);
   const list = useListState({ filters: FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
+  const controlOnly = list.filters.controlOnly === 'true';
   const [density, setDensity] = useTableDensity();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -183,6 +191,11 @@ export const GeneralLedger = () => {
     enabled: !pendingDefault,
   });
   const total = journalsQuery.data?.total;
+
+  const exportExcel = () => {
+    const { page: _page, limit: _limit, ...filters } = list.params;
+    return downloadExcel(`${ENDPOINT}/export`, filters, t('yearRepair:journal.exportFileName', { date: todayLocal() }));
+  };
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/journals/${id}/cancel`),
@@ -232,6 +245,7 @@ export const GeneralLedger = () => {
             <p className="line-clamp-2 break-words" title={row.original.narration ?? undefined}>
               {row.original.narration || '—'}
             </p>
+            <ControlJournalNote reason={row.original.controlReason} year={row.original.originFiscalYear?.name} />
             {row.original.user?.fullName && (
               <p className="truncate text-xs text-muted-foreground group-data-[density=compact]/table:hidden">
                 {t('generalLedger.by', { name: row.original.user.fullName })}
@@ -341,20 +355,21 @@ export const GeneralLedger = () => {
         title={t('generalLedger.title')}
         description={t('generalLedger.description')}
         actions={
-          canEdit ? (
-            <>
-              {canImport() && (
-                <Button variant="outline" onClick={() => setIsImportOpen(true)}>
-                  <Upload aria-hidden />
-                  <span className="sr-only sm:not-sr-only">{t('generalLedger.import')}</span>
-                </Button>
-              )}
+          <>
+            <ExportMenu onExcel={exportExcel} disabled={!total} />
+            {canEdit && canImport() && (
+              <Button variant="outline" onClick={() => setIsImportOpen(true)}>
+                <Upload aria-hidden />
+                <span className="sr-only sm:not-sr-only">{t('generalLedger.import')}</span>
+              </Button>
+            )}
+            {canEdit && (
               <Button onClick={() => setIsModalOpen(true)}>
                 <Plus aria-hidden />
                 {t('generalLedger.create')}
               </Button>
-            </>
-          ) : undefined
+            )}
+          </>
         }
       />
 
@@ -395,6 +410,14 @@ export const GeneralLedger = () => {
             loading={accounts.loading}
             className="w-[calc(50%-0.25rem)] sm:w-52"
           />
+          <Button
+            variant={controlOnly ? 'default' : 'outline'}
+            aria-pressed={controlOnly}
+            className="w-full sm:w-auto"
+            onClick={() => list.setFilter('controlOnly', controlOnly ? '' : 'true')}
+          >
+            {t('yearRepair:journal.filter')}
+          </Button>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="w-full sm:w-auto">

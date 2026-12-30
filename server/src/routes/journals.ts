@@ -28,8 +28,12 @@ import {
   JOURNAL_USE_DEPOSIT_REFUND_CANCEL,
 } from '../services/depositRefundCancel';
 import { assertPeriodOpen } from '../utils/periodGuard';
+import { sendExcel } from '../services/exports/excelFile';
+import { journalExport } from '../services/exports/journalExport';
 import { logger } from '../lib/logger';
-import { parseListPaging, parseSort } from '../utils/listQuery';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
+import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildJournalWhere,
   DEFAULT_JOURNAL_SORT,
@@ -38,6 +42,13 @@ import {
 } from '../services/journalList';
 
 const router = Router();
+
+/** The list filter of a query, with controlOnly=true: hand-made journals on a control account. */
+async function journalFilter(query: Record<string, unknown>): Promise<ReturnType<typeof buildJournalWhere>> {
+  const filter = buildJournalWhere(query);
+  if (!filter.ok || firstString(query.controlOnly) !== 'true') return filter;
+  return { ok: true, where: { AND: [filter.where, await controlJournalWhere(prisma)] } };
+}
 
 /**
  * The journal that reverses this one (reversedById; today only legacy STT cancels paired by
@@ -54,9 +65,9 @@ router.get('/', async (req, res) => {
     const query = req.query as Record<string, unknown>;
     // maxLimit 200: same cap as the original endpoint.
     const { page, limit: take, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
-    const filter = buildJournalWhere(query);
+    const filter = await journalFilter(query);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
-    const where = query.controlOnly === 'true' ? { AND: [filter.where, await controlJournalWhere(prisma)] } : filter.where;
+    const { where } = filter;
     const sort = parseSort(query.sort, JOURNAL_SORT_FIELDS, DEFAULT_JOURNAL_SORT);
 
     const [entries, total] = await Promise.all([
@@ -114,6 +125,18 @@ router.post('/', async (req: AuthRequest, res) => {
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /journals', 'Gagal menyimpan jurnal.');
+  }
+});
+
+// GET /api/journals/export — every line of the journals the list shows, as an Excel file
+router.get('/export', async (req, res) => {
+  try {
+    const filter = await journalFilter(req.query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const orderBy = journalOrderBy(parseSort(req.query.sort, JOURNAL_SORT_FIELDS, DEFAULT_JOURNAL_SORT));
+    return await sendExcel(res, prisma, journalExport(filter.where, orderBy, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /journals/export', 'Gagal mengekspor data.');
   }
 });
 

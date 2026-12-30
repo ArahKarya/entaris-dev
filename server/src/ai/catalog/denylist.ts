@@ -168,7 +168,7 @@ export const DENY_RULES: DenyRule[] = [
       'GET /api/payments/ledger/export', 'GET /api/sales/invoices/export', 'GET /api/purchase/invoices/export', 'GET /api/quotations/export',
       'GET /api/parties/export', 'GET /api/inventory/items/export', 'GET /api/payment-requests/export', 'GET /api/audit-logs/export',
       'GET /api/reports/ledger-book/export', 'GET /api/reports/receivable-schedule/export', 'GET /api/reports/payable-schedule/export',
-      'GET /api/fixed-assets/export', 'GET /api/project-guarantees/export',
+      'GET /api/fixed-assets/export', 'GET /api/project-guarantees/export', 'GET /api/journals/export',
     ],
     reason: 'Unduhan .xlsx (stream biner) dari daftar yang sama. Agen membaca datanya lewat tool daftar atau laporan masing-masing.',
   },

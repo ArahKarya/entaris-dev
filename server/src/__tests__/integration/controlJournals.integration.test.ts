@@ -21,6 +21,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import coaRouter from '../../routes/coa';
 import journalsRouter from '../../routes/journals';
 import { assertPostableAccounts, TEMPLATE_RULE } from '../../services/ledger/accountGuard';
+import type { Row } from '../../services/exports/excelFile';
+import { journalExport } from '../../services/exports/journalExport';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -155,6 +157,12 @@ d('hand-made journals on control accounts', () => {
         (await callRoute(journalsRouter, 'get', '/', { query: { search: 'IT-CJ', limit: '200', ...query }, ...w.accountant })).body.data.map((j: any) => j.id);
       expect(await list({})).toEqual(expect.arrayContaining([made.id, plain.id]));
       expect(await list({ controlOnly: 'true' })).toEqual([made.id]);
+
+      const spec = journalExport({ id: made.id }, [{ entryNumber: 'asc' }], 'id');
+      const rows: Row[] = [];
+      for await (const page of spec.rows(w.tx)) rows.push(...page);
+      const reasonColumn = spec.headers.indexOf('Alasan akun kontrol');
+      expect(rows.map((r) => [r.length, r[reasonColumn], r[spec.headers.indexOf('Debit')]])).toEqual([[spec.headers.length, REASON, 20_000], [spec.headers.length, REASON, 0]]);
 
       const { data } = (await callRoute(journalsRouter, 'get', '/control-accounts', w.accountant)).body;
       expect(data).toEqual(expect.arrayContaining([{ accountId: w.idle, kind: 'INVENTORY' }, { accountId: await w.of('RETAINED_EARNINGS'), kind: 'RETAINED_EARNINGS' }]));

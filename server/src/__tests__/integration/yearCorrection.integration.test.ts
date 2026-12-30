@@ -34,6 +34,8 @@ import { postJournal } from '../../services/ledger/postJournal';
 import { postingDayFor } from '../../services/ledger/postingDay';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import { invalidatePermissionCache } from '../../services/permissionService';
+import { confirmUpgradeRepair } from '../../services/repair/repairApprovalRequests';
+import { yearCorrectionChecks } from '../../services/step12Checks/yearCorrectionChecks';
 import { systemAccounts } from '../../services/systemAccounts';
 import { FISCAL_YEAR_MISSING, FY_REOPEN_DEADLINE, PERIOD_LOCKED, assertPeriodsOpen } from '../../utils/periodGuard';
 
@@ -309,6 +311,33 @@ d('correctionTarget', () => {
         .toEqual({ kind: 'POST', day: `${NEXT}-12-31`, contra: 'RETAINED_EARNINGS', originFiscalYearId: null });
       expect(await correctionTarget(tx, `${running.startDate.getUTCFullYear() + 1}-01-05`, at(`${NEXT + 1}-12-20`)))
         .toMatchObject({ kind: 'REFUSED', code: FISCAL_YEAR_MISSING });
+    });
+  });
+});
+
+d('what the close and the month check report', () => {
+  it('a repair of the upgrade until a Super Admin confirms it; a past year open from the month of its deadline', async () => {
+    await inRollback(async (tx) => {
+      await tx.fiscalYear.updateMany({ where: { isClosed: false }, data: { isClosed: true } });
+      const { fy, next } = await books(tx);
+      const find = (id: string) => [...yearCorrectionChecks.yearClose, ...yearCorrectionChecks.monthEnd].find((c) => c.id === id)!;
+      const year = { ...fy, startDay: '', endDay: '', gte: fy.startDate, lt: fy.endDate };
+      const labels = async (id: string, of = year) => (await find(id).run(tx, of)).items.map((i) => [i.label, i.date]);
+
+      const repair = await tx.repairApproval.create({ data: {
+        script: 'e1-uji', action: 'run', planHash: 'a', approvalHash: 'a', rowCount: 1, summary: 'uji', manifest: {}, requestedBy: admin.userId, source: 'upgrade', memoNumber: 'MEMO-01', requestedAt: new Date(`${Y}-05-02T03:00:00Z`),
+      } });
+      expect(await labels('repairs-unconfirmed')).toContainEqual(['e1-uji MEMO-01', `${Y}-05-02`]);
+      await confirmUpgradeRepair(tx, { id: repair.id, actor: { userId: admin.userId } });
+      expect(await labels('repairs-unconfirmed')).not.toContainEqual(['e1-uji MEMO-01', `${Y}-05-02`]);
+
+      const running = { ...next, startDay: '', endDay: '', gte: next.startDate, lt: next.endDate };
+      clock(`${NEXT}-03-31T10:00:00Z`);
+      expect(await labels('past-year-open', running)).toEqual([]);
+      clock(`${NEXT}-03-31T17:00:00Z`);
+      expect(await labels('past-year-open', running)).toEqual([[fy.name, `${NEXT}-04-30`]]);
+      await tx.fiscalYear.update({ where: { id: fy.id }, data: { isClosed: true } });
+      expect(await labels('past-year-open', running)).toEqual([]);
     });
   });
 });
