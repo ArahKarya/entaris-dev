@@ -13,7 +13,9 @@
  *   is 6.000 and posts without a reason; a PO line priced 0 has no price to compare (as on the STT);
  * - a second invoice on a PO line already billed in full (a second STT received past the PO with a
  *   reason) is held without a reason; the preview counts the other invoice, and the invoice detail
- *   does not count itself twice.
+ *   does not count itself twice;
+ * - a line sent without taxPct is posted at 0%, so against a PO line with 11% the approval dialog, the
+ *   stored snapshot and the detail all say 'variance'.
  * Every posting scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2136.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -94,8 +96,8 @@ const day = (md: string) => `${YEAR}-${md}`;
 const REASON = 'Harga naik sesuai surat Supplier 3 Maret';
 
 /** PO 10.000 kg @6.000 and an STT of all of it at the PO price (6.000). */
-async function orderAndReceive(tx: Tx, w: PurchaseFlowWorld) {
-  const po = await orderPurchase(tx, w, { day: day('03-01'), lines: [{ qty: 10_000, rate: 6_000 }] });
+async function orderAndReceive(tx: Tx, w: PurchaseFlowWorld, taxPct = 0) {
+  const po = await orderPurchase(tx, w, { day: day('03-01'), lines: [{ qty: 10_000, rate: 6_000, taxPct }] });
   const stt = await receiveGoods(tx, w, {
     day: day('03-02'), purchaseOrderId: po.id, lines: [{ qty: 10_000, purchaseOrderItemId: po.items[0].id }],
   });
@@ -172,6 +174,30 @@ d('purchase invoice soft match rules (E5-R11)', () => {
       expect(pi.matchOverrideBy).toBe(approver.userId);
       expect((pi.matchStatus as unknown as MatchSnapshot).override).toMatchObject({ via: 'approval', requestId });
       await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a line without taxPct counts as the 0% it is posted at: tax variance in the dialog, the snapshot and the detail', async () => {
+    await inWorld(async (tx, w) => {
+      const staff = await createCapUser(tx, []);
+      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit', purchase: 'view' } });
+      const { line } = await orderAndReceive(tx, w, 11);
+      const payload = invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty: 10_000, rate: 6_000 }] });
+      const queued = await postPi(staff, { ...payload, items: payload.items.map(({ taxPct: _left, ...rest }) => rest) });
+      expect(queued.status).toBe(202);
+      const params = { id: queued.body.request.id as string };
+      const differs = { status: 'variance', summary: { taxVariance: 1 }, lines: [{ status: 'tax', invoiceTaxPct: 0, poTaxPct: 11 }] };
+
+      const ctx = await callRoute(approvalsRouter, 'get', '/requests/:id/context', { params, ...approver });
+      expect(ctx.body.piMatch).toMatchObject({ noteRequired: false, match: differs });
+      expect((await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params, body: { notes: '' }, ...approver })).status).toBe(200);
+
+      const { documentId } = await tx.approvalRequest.findUniqueOrThrow({ where: params });
+      const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: documentId! }, include: { items: true } });
+      expect(pi.items[0].taxPct?.toString()).toBe('0');
+      expect(pi.matchStatus).toMatchObject({ status: differs.status, lines: differs.lines });
+      const detail = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, ...approver });
+      expect(detail.body.match).toMatchObject(differs);
     });
   });
 

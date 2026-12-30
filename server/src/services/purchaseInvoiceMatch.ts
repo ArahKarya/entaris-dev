@@ -318,14 +318,15 @@ export type MatchSnapshot = ReturnType<typeof matchSnapshot>;
 
 /**
  * The soft rules on invoice lines: the three-way match (with what other active invoices billed on
- * each PO line) and its variances. Posting calls it after the PO lines are locked; the approval
- * dialog and the preview read it without locks.
+ * each PO line) and its variances. Posting calls it after the PO lines are locked, the approval
+ * dialog without locks. A line without a PPN rate is posted at 0%, so it is compared as 0% here; only
+ * the preview (POST /match-preview) leaves such a line out of the PPN comparison.
  */
 export async function assessSoftMatch(
   db: Parameters<typeof matchPurchaseInvoiceLines>[0],
   lines: MatchInvoiceLine[],
 ): Promise<{ match: MatchResult; variances: SoftVariance[] }> {
-  const match = await matchPurchaseInvoiceLines(db, lines);
+  const match = await matchPurchaseInvoiceLines(db, lines.map((line) => ({ ...line, taxPct: line.taxPct ?? 0 })));
   return { match, variances: softVariancesOf(match) };
 }
 
