@@ -96,7 +96,7 @@ async function buildWorld(tx: Tx) {
   const whole = await invoiceDelivery(tx, w, `${Y}-02-05`, { items: noteLines }, { rate: 10000 });
   await tx.salesInvoiceItem.deleteMany({ where: { salesInvoiceId: whole.id, deliveryOrderItemId: noteLines[1]!.id } });
   const billedLine = await tx.salesInvoiceItem.update({
-    where: { deliveryOrderItemId: noteLines[0]!.id }, data: { quantity: 8, amount: 80000 },
+    where: { salesInvoiceId_deliveryOrderItemId: { salesInvoiceId: whole.id, deliveryOrderItemId: noteLines[0]!.id } }, data: { quantity: 8, amount: 80000 },
   });
   // The header and journal keep the whole note's Rp 150.000: the GL checks below read the posted amounts.
   const billed = whole;

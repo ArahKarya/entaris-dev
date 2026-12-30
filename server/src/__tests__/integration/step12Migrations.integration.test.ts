@@ -64,6 +64,12 @@ describe('folder and loose pairs', () => {
     expect(block).toContain('information_schema');
     expect(blockOf(sqlOf(`${name}_loose.sql`), tag)).toBe(block);
   });
+
+  it('the folder that adds the journal source before the purchase backfill holds the loose file unchanged', () => {
+    const early = '20261129000000_journal_entry_source';
+    expect(sqlOf(`${early}/migration.sql`)).toContain(sqlOf('2026102700000_journal_entry_source.sql'));
+    expect(early < '20261130100000_purchase_line_accounts').toBe(true);
+  });
 });
 
 d('accounts and roles', () => {

@@ -39,7 +39,7 @@ let pool: Pool;
 beforeAll(async () => {
   if (!hasDb) return;
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+  prisma = new PrismaClient({ adapter: new PrismaPg(pool as never) });
 });
 
 afterAll(async () => {
