@@ -4,3 +4,7 @@
 import './ledger/arSubledgerCloseChecks';
 import './inventory/inventoryCloseCheck';
 import './registerCloseChecks';
+import { registerCloseCheck } from './fiscalYearClose';
+import { STEP12_CLOSE_CHECKS } from './step12Checks';
+
+for (const check of STEP12_CLOSE_CHECKS) registerCloseCheck(check);

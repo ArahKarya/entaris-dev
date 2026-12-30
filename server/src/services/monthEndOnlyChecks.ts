@@ -7,6 +7,7 @@ import { receiptLineAccrual, unbilledRemainder } from './purchaseBilling';
 import { qtyAsOfByWarehouse } from './inventory/stockAsOf';
 import { stockKey } from './inventory/stockLocks';
 import { accountBalancesAsOf, accountMovements } from './ledger/ledgerQueries';
+import { STEP12_MONTH_CHECKS } from './step12Checks';
 import { systemAccounts } from './systemAccounts';
 
 const LIMIT = CLOSE_CHECK_ITEM_LIMIT;
@@ -95,4 +96,4 @@ const negativeStock: CloseCheck = {
   },
 };
 
-export const MONTH_ONLY_CHECKS: readonly CloseCheck[] = [goodsReceiptsUnbilled, cashUnreconciled, negativeStock];
+export const MONTH_ONLY_CHECKS: readonly CloseCheck[] = [goodsReceiptsUnbilled, cashUnreconciled, negativeStock, ...STEP12_MONTH_CHECKS];

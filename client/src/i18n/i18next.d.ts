@@ -16,6 +16,14 @@ import type approvals from '../locales/id/approvals.json';
 import type aira from '../locales/id/aira.json';
 import type pdf from '../locales/id/pdf.json';
 import type crm from '../locales/id/crm.json';
+import type delivery from '../locales/id/delivery.json';
+import type deliveryReturn from '../locales/id/deliveryReturn.json';
+import type vat from '../locales/id/vat.json';
+import type stockCount from '../locales/id/stockCount.json';
+import type yearRepair from '../locales/id/yearRepair.json';
+import type assetTax from '../locales/id/assetTax.json';
+import type paymentRest from '../locales/id/paymentRest.json';
+import type consignment from '../locales/id/consignment.json';
 
 declare module 'i18next' {
   interface CustomTypeOptions {
@@ -37,6 +45,14 @@ declare module 'i18next' {
       aira: typeof aira;
       pdf: typeof pdf;
       crm: typeof crm;
+      delivery: typeof delivery;
+      deliveryReturn: typeof deliveryReturn;
+      vat: typeof vat;
+      stockCount: typeof stockCount;
+      yearRepair: typeof yearRepair;
+      assetTax: typeof assetTax;
+      paymentRest: typeof paymentRest;
+      consignment: typeof consignment;
     };
   }
 }

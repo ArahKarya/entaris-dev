@@ -16,6 +16,14 @@ import { PURCHASING_MESSAGES } from './messages/purchasing';
 import { REPAIR_MESSAGES } from './messages/repair';
 import { SALES_MESSAGES } from './messages/sales';
 import { SYSTEM_MESSAGES } from './messages/system';
+import { DELIVERY_MESSAGES } from './messages/delivery';
+import { DELIVERY_RETURN_MESSAGES } from './messages/deliveryReturn';
+import { VAT_MESSAGES } from './messages/vat';
+import { STOCK_COUNT_MESSAGES } from './messages/stockCount';
+import { YEAR_REPAIR_MESSAGES } from './messages/yearRepair';
+import { ASSET_TAX_MESSAGES } from './messages/assetTax';
+import { PAYMENT_REST_MESSAGES } from './messages/paymentRest';
+import { CONSIGNMENT_MESSAGES } from './messages/consignment';
 
 export const MESSAGE_DICTIONARIES: readonly MessageDictionary[] = [
   SYSTEM_MESSAGES,
@@ -28,6 +36,14 @@ export const MESSAGE_DICTIONARIES: readonly MessageDictionary[] = [
   DATA_MESSAGES,
   CRM_MESSAGES,
   REPAIR_MESSAGES,
+  DELIVERY_MESSAGES,
+  DELIVERY_RETURN_MESSAGES,
+  VAT_MESSAGES,
+  STOCK_COUNT_MESSAGES,
+  YEAR_REPAIR_MESSAGES,
+  ASSET_TAX_MESSAGES,
+  PAYMENT_REST_MESSAGES,
+  CONSIGNMENT_MESSAGES,
 ];
 
 const PLACEHOLDER = /\{(\d+)\}/g;
