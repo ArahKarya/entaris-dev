@@ -9,7 +9,7 @@ import { CreateSalesReturnSchema } from '../utils/schemas';
 import { canDecideApprovals } from './approvalAuthority';
 import type { DocumentReader } from './approvalRequestDocument';
 import { can } from './permissionService';
-import { deliveredFromWarehouse, planSalesReturnInTx, salesReturnPreviewBody } from './salesReturnPlan';
+import { deliveredFromWarehouse, invoiceReturn, planSalesReturnInTx, salesReturnPreviewBody } from './salesReturnPlan';
 
 /** What of the preview the approval shows; the balances of the invoice stay behind the sales return rights. */
 const SHOWN_VALUES = ['grossAmount', 'adjustment', 'subtotal', 'taxAmount', 'pphAmount', 'totalReturn', 'arReduce', 'credit'] as const;
@@ -69,8 +69,8 @@ export async function salesReturnApprovalView(
 ): Promise<SalesReturnApprovalView | null> {
   if (request.documentType !== 'SalesReturn') return null;
   const parsed = CreateSalesReturnSchema.safeParse(request.payload);
-  if (!parsed.success) return null;
-  const body = parsed.data;
+  if (!parsed.success || !parsed.data.salesInvoiceId) return null;
+  const body = invoiceReturn(parsed.data);
   const invoice = await db.salesInvoice.findUnique({
     where: { id: body.salesInvoiceId },
     select: {

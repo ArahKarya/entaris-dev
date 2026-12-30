@@ -6,7 +6,7 @@ import { CancelReasonSchema, CreateSalesReturnSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { estimateSalesReturnAmount, submitSalesReturnInTx } from '../services/salesReturnSubmit';
-import { planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesReturnPlan';
+import { invoiceReturn, planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesReturnPlan';
 import { cancelSalesReturnInTx } from '../services/salesReturnCancel';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
@@ -180,7 +180,7 @@ router.post('/', async (req: AuthRequest, res) => {
           documentType: 'SalesReturn',
           payload: req.body,
           // Shown to the approver: the preview's total; the posted value is recomputed at approval.
-          amount: await estimateSalesReturnAmount(tx, body),
+          amount: await estimateSalesReturnAmount(tx, invoiceReturn(body)),
           requestedBy: req.user!.userId,
           session: req.user,
           label: 'Retur Penjualan (menunggu approval)',
@@ -196,7 +196,7 @@ router.post('/', async (req: AuthRequest, res) => {
     }
 
     const result = await prisma.$transaction(
-      (tx) => submitSalesReturnInTx(tx, body, req.user!.userId),
+      (tx) => submitSalesReturnInTx(tx, invoiceReturn(body), req.user!.userId),
       { timeout: 30000 },
     );
     return res.status(201).json(result);
@@ -211,7 +211,7 @@ router.post('/preview', async (req: AuthRequest, res) => {
   const body = validateBody(CreateSalesReturnSchema, req.body, res);
   if (!body) return;
   try {
-    const plan = await prisma.$transaction((tx) => planSalesReturnInTx(tx, body, { lock: false }));
+    const plan = await prisma.$transaction((tx) => planSalesReturnInTx(tx, invoiceReturn(body), { lock: false }));
     return res.json(salesReturnPreviewBody(plan));
   } catch (error: unknown) {
     return handleRouteError(res, error, 'POST /sales-returns/preview', 'Gagal menghitung pratinjau retur penjualan.');

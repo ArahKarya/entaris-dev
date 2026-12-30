@@ -7,4 +7,10 @@ export const VAT_MESSAGES: MessageDictionary = {
   "Perusahaan belum berstatus PKP pada tanggal ini, jadi PPN harus 0.": "The company is not VAT registered (PKP) on this date, so VAT must be 0.",
   "Pilih perlakuan PPN baris ini: dikreditkan, tidak dikreditkan, atau dipakai bersama.": "Choose how to treat the VAT of this line: creditable, not creditable, or shared.",
   "Persentase PPN bersama belum diisi di Pengaturan > Perusahaan.": "The shared VAT percentage is not set under Settings > Company.",
+  "Status PPN harus TAXABLE, EXEMPT, atau NOT_TAXABLE.": "VAT status must be TAXABLE, EXEMPT or NOT_TAXABLE.",
+  "Perlakuan PPN harus CREDITABLE, NON_CREDITABLE, atau SHARED.": "VAT treatment must be CREDITABLE, NON_CREDITABLE or SHARED.",
+  "Status pajak harus PKP atau NON_PKP.": "Tax status must be PKP or NON_PKP.",
+  "Persentase harus berupa angka.": "The percentage must be a number.",
+  "Persentase tidak boleh negatif.": "The percentage cannot be negative.",
+  "Persentase maksimal 100%.": "The percentage may be at most 100%.",
 };

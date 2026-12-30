@@ -13,7 +13,7 @@ import { estimateProductionRun } from '../services/production/productionEstimate
 import { parseDraftPayload } from '../services/productionRunDraft';
 import type { SubmitProductionRunInput } from '../services/productionRunSubmit';
 import { previewPurchaseReturnInTx } from '../services/purchaseReturnSubmit';
-import { planSalesReturnInTx } from '../services/salesReturnPlan';
+import { invoiceReturn, planSalesReturnInTx } from '../services/salesReturnPlan';
 import { CreateStockTransferSchema } from '../services/stockTransfer';
 import {
   CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, PostOpnameDraftSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
@@ -134,7 +134,7 @@ async function movementEdit(input: CallInput): Promise<BoundSummary> {
 
 async function salesReturn(input: CallInput): Promise<BoundSummary> {
   const body = parseBody(CreateSalesReturnSchema, input);
-  const plan = await planSalesReturnInTx(prisma, body, { lock: false });
+  const plan = await planSalesReturnInTx(prisma, invoiceReturn(body), { lock: false });
   const [names, warehouses] = await Promise.all([namesOf(plan.invoice.partyId, ids(plan.lines.map((l) => l.inventoryItemId)), []), warehouseNames(ids(plan.lines.map((l) => l.warehouseId)))]);
   return {
     state: 'rupiah',

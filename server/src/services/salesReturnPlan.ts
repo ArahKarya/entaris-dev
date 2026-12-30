@@ -14,7 +14,9 @@
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import type { z } from 'zod';
 import { BusinessError } from '../utils/errors';
+import type { CreateSalesReturnSchema } from '../utils/schemas';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 import { assertNoActiveArAdjustment, SALES_RETURN_HAS_AR_ADJUSTMENT } from './arAdjustment';
@@ -35,7 +37,20 @@ export const SALES_RETURN_EXCEEDS_RECEIVED = 'SALES_RETURN_EXCEEDS_RECEIVED';
 /** Error code (400): the invoice grand total does not match its lines and header (not a pre-per-line-PPN invoice). */
 export const SALES_RETURN_INVOICE_TOTAL_MISMATCH = 'SALES_RETURN_INVOICE_TOTAL_MISMATCH';
 
-// Mirrors CreateSalesReturnSchema (already Zod-validated at the route).
+/** A return names a Surat Jalan instead of an Invoice. Lane L10 posts these. */
+export const SALES_RETURN_BEFORE_BILLING = 'SALES_RETURN_BEFORE_BILLING';
+
+/** The request as a return of an Invoice, which is all this module posts. */
+export function invoiceReturn(request: z.infer<typeof CreateSalesReturnSchema>): SubmitSalesReturnInput {
+  const { salesInvoiceId, items } = request;
+  const lines = items.flatMap(({ salesInvoiceItemId, ...line }) => (salesInvoiceItemId ? [{ ...line, salesInvoiceItemId }] : []));
+  if (!salesInvoiceId || lines.length !== items.length) {
+    throw new BusinessError('Retur Surat Jalan yang belum ditagih belum tersedia.', SALES_RETURN_BEFORE_BILLING);
+  }
+  return { ...request, salesInvoiceId, items: lines };
+}
+
+// CreateSalesReturnSchema (already Zod-validated at the route) for a return of an Invoice.
 export interface SubmitSalesReturnInput {
   salesInvoiceId: string;
   date: string;

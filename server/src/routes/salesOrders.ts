@@ -45,7 +45,7 @@ type SalesOrderLineInput = {
  * the Invoice (services/salesDocTotals.ts, E4-R12, owner decision #32), so the Sales Order equals its
  * Invoice.
  */
-function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan: number; biayaLain: number; taxPct: number }) {
+function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan: number; biayaLain: number; taxPct?: number }) {
   const lines = body.items.map((i) => ({
     inventoryItemId: i.inventoryItemId ?? null,
     itemName: i.itemName,
@@ -57,7 +57,7 @@ function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan
     amount: lineAmount(i.quantity, i.rate, i.discount).toNumber(),
     description: i.description ?? null,
   }));
-  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct, pphPct: l.pphPct })), body.potongan, body.biayaLain);
+  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct ?? 0, pphPct: l.pphPct })), body.potongan, body.biayaLain);
   return { lines, subtotal: totals.subtotal, grandTotal: totals.grandTotal };
 }
 
@@ -204,7 +204,7 @@ router.post('/', async (req: AuthRequest, res) => {
           status: 'Draft',
           notes: body.notes ?? null,
           subtotal,
-          taxPct: body.taxPct,
+          taxPct: body.taxPct ?? 0,
           potongan: body.potongan,
           biayaLain: body.biayaLain,
           grandTotal,
@@ -247,7 +247,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
           quotationId,
           notes: body.notes ?? null,
           subtotal,
-          taxPct: body.taxPct,
+          taxPct: body.taxPct ?? 0,
           potongan: body.potongan,
           biayaLain: body.biayaLain,
           grandTotal,

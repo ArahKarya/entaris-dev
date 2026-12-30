@@ -237,6 +237,28 @@ export const DENY_RULES: DenyRule[] = [
     exact: ['POST /api/notifications/check'],
     reason: 'Memicu job pemeriksaan notifikasi manual (tugas penjadwal). Dijalankan scheduler, bukan agen.',
   },
+  {
+    // Planned routes of step 12. A lane that adds another route adds its path here; lane L14 gives each a
+    // tool or a reason of its own, and removes this rule.
+    id: 'S12_PENDING',
+    category: 'infra',
+    exact: [
+      'GET /api/delivery-orders/unbilled', 'PUT /api/delivery-orders/:id/prices',
+      'POST /api/delivery-orders/:id/close-remainder', 'POST /api/delivery-orders/:id/reopen-remainder',
+      'GET /api/period-lock/accruals',
+      'GET /api/stock-opname/shrinkage',
+      'PUT /api/inventory/items/vat-status',
+      'GET /api/fixed-assets/disposals', 'GET /api/fixed-assets/disposals/export', 'POST /api/fixed-assets/import/check',
+      'GET /api/audit-logs/repair-approvals', 'GET /api/audit-logs/repair-approvals/:id',
+      'POST /api/audit-logs/repair-approvals/:id/approve', 'POST /api/audit-logs/repair-approvals/:id/reject',
+      'POST /api/audit-logs/repair-approvals/:id/revoke', 'POST /api/audit-logs/repair-approvals/:id/confirm',
+      'GET /api/fiscal-years/:id/baseline', 'POST /api/fiscal-years/:id/baseline',
+      'GET /api/payments/rests', 'POST /api/payments/:id/rest-decisions', 'POST /api/payments/rest-decisions/:id/cancel',
+      'GET /api/sales-returns/eligible-delivery/:deliveryOrderId',
+      'GET /api/reports/stock-ledger', 'GET /api/reports/stock-ledger/export',
+    ],
+    reason: 'Rute langkah 12 yang tool-nya belum dibuat.',
+  },
 ];
 
 /** Normalisasi param path (`:id`, `:kind`) → `:p`. */

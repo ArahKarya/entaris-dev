@@ -1,6 +1,7 @@
 // Bodies of the fixed asset routes (routes/fixedAssets.ts); the summary of an AIRA request that waits
 // for approval reads a request with the same ones (mcp/requestFinance.ts).
 import { z } from 'zod';
+import { VatTreatmentField } from '../../utils/schemas';
 import { REGISTRATION_SOURCES } from './fixedAssetAcquisition';
 import { DEPRECIATION_METHODS } from './fixedAssetCreate';
 import { DISPOSAL_KINDS } from './fixedAssetDisposal';
@@ -33,6 +34,13 @@ export const CreateFixedAssetSchema = z.object({
   alreadyInGl: z.boolean().optional().default(false),
   confirmNotInGl: z.boolean().optional().default(false),
   closedMonths: z.enum(CLOSED_MONTHS_DECISIONS).nullable().optional(),
+  // Price without PPN and the PPN of the purchase; acquisitionCost is then the price plus the PPN that is not credited.
+  purchasePrice: z.coerce.number().positive('Harga beli harus lebih dari 0.').optional(),
+  vatPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').optional(),
+  vatAmount: z.coerce.number().min(0, 'PPN tidak boleh negatif.').optional(),
+  vatTreatment: VatTreatmentField,
+  // Left out = decided by the asset account.
+  isLandOrBuilding: z.boolean().nullable().optional(),
   gaAssetId: GaAssetIdField,
 });
 
@@ -77,6 +85,8 @@ export const DisposeSchema = z.object({
   buyerPartyId: z.string().uuid('buyerPartyId harus UUID valid.').nullable().optional(),
   notes: z.string().trim().max(500, 'Keterangan maksimal 500 karakter.').nullable().optional(),
   acknowledgeUnposted: z.boolean().optional().default(false),
+  // What proves the disposal, e.g. the number of the sale letter or the minutes.
+  disposalProof: z.string().trim().max(500, 'Bukti pelepasan maksimal 500 karakter.').nullable().optional(),
 });
 
 export const DisposalPreviewQuerySchema = z.object({

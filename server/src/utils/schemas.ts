@@ -96,8 +96,15 @@ export const CreateJournalSchema = z.object({
     .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00.000Z`)) && new Date(`${d}T00:00:00.000Z`).toISOString().startsWith(d), 'Format tanggal harus YYYY-MM-DD.'),
   narration: z.string().min(1, 'Keterangan wajib diisi.'),
   items: z.array(JournalItemSchema).min(2, 'Jurnal minimal memiliki 2 baris bernilai.'),
+  // Why a person posts to a control account or to 3.2, and the closed year a 3.2 line corrects.
+  controlReason: z.string().trim().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
+  originFiscalYearId: z.string().uuid('Tahun koreksi tidak valid.').nullable().optional(),
 });
 export type CreateJournalInput = z.infer<typeof CreateJournalSchema>;
+
+// VAT: status of an item or service, and what happens to the input VAT of a purchase line (services/vat/).
+const VatStatusField = z.enum(['TAXABLE', 'EXEMPT', 'NOT_TAXABLE'], { message: 'Status PPN harus TAXABLE, EXEMPT, atau NOT_TAXABLE.' }).nullable().optional();
+export const VatTreatmentField = z.enum(['CREDITABLE', 'NON_CREDITABLE', 'SHARED'], { message: 'Perlakuan PPN harus CREDITABLE, NON_CREDITABLE, atau SHARED.' }).nullable().optional();
 
 // Sales Invoice
 const InvoiceItemSchema = z.object({
@@ -111,7 +118,8 @@ const InvoiceItemSchema = z.object({
   unit: z.string().nullable().optional(),
   rate: z.coerce.number().min(0, 'Harga tidak boleh negatif.'),
   discount: z.coerce.number().min(0).max(100).optional().default(0), // persen diskon per baris
-  taxPct: z.coerce.number().min(0).max(100).optional().default(0),   // PPN % per baris
+  // PPN % per baris. No default: left out, the rate follows the item (services/vat/lineRate.ts); 0 stays 0.
+  taxPct: z.coerce.number().min(0).max(100).optional(),
   pphPct: z.coerce.number().min(0).max(100).optional().default(0),   // PPh % per baris
   description: z.string().nullable().optional(),
   // From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement.
@@ -135,26 +143,39 @@ export const CreateSalesInvoiceSchema = z.object({
   labelBiaya: z.string().nullable().optional(),
   terms: z.string().nullable().optional(),
   allowNegativeStock: z.boolean().optional().default(false),
+  // The consignment return note (Pengembalian Titipan) this processing fee belongs to; reference only.
+  consignmentReturnId: z.string().uuid('Surat Jalan titipan tidak valid.').nullable().optional(),
 });
 
 // Retur Penjualan (Sales Return)
 // Klien hanya mengirim baris invoice yang diretur + qty + flag restock. Harga,
 // cost HPP, dan akun diturunkan server dari baris invoice asal (tidak dipercaya
 // dari klien) untuk mencegah manipulasi nilai.
+// One source, an Invoice or a Surat Jalan of which the returned quantity is not billed yet, like a purchase return.
 export const SalesReturnItemSchema = z.object({
-  salesInvoiceItemId: z.string().min(1, 'Baris invoice wajib dipilih.'),
+  salesInvoiceItemId: z.string().min(1, 'Baris invoice wajib dipilih.').nullable().optional(),
+  deliveryOrderItemId: z.string().min(1).nullable().optional(),
   quantity: z.coerce.number().positive('Qty retur harus > 0.'),
   restock: z.boolean().optional().default(true),
   // Opsional override gudang tujuan masuk-stok; default = gudang baris invoice.
   warehouseId: z.string().nullable().optional(),
+}).refine((l) => !l.salesInvoiceItemId !== !l.deliveryOrderItemId, {
+  message: 'Setiap baris retur merujuk tepat satu baris: baris Invoice atau baris Surat Jalan.',
 });
 
 export const CreateSalesReturnSchema = z.object({
-  salesInvoiceId: z.string().min(1, 'Invoice penjualan wajib dipilih.'),
+  salesInvoiceId: z.string().min(1, 'Invoice penjualan wajib dipilih.').nullable().optional(),
+  deliveryOrderId: z.string().min(1).nullable().optional(),
   date: z.string().min(1, 'Tanggal wajib diisi.'),
   items: z.array(SalesReturnItemSchema).min(1, 'Minimal satu baris retur.'),
   reason: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  // Number of the buyer's own return note (Nota Retur).
+  buyerNoteNumber: z.string().trim().max(100, 'Nomor nota retur maksimal 100 karakter.').nullable().optional(),
+}).refine((r) => !r.salesInvoiceId !== !r.deliveryOrderId, {
+  message: 'Retur merujuk tepat satu dokumen: Invoice Penjualan atau Surat Jalan.',
+}).refine((r) => r.items.every((l) => !l.salesInvoiceItemId === !r.salesInvoiceId), {
+  message: 'Baris retur harus berasal dari dokumen yang diretur.', path: ['items'],
 });
 
 // Retur Pembelian (purchase return, E5-R15): one source, an invoice or an STT (owner decision #18).
@@ -241,6 +262,8 @@ const SOItemSchema = z.object({
   discount: z.coerce.number().min(0).max(100).default(0),
   // No default: a line without it keeps the PPh it has (services/salesOrderPph.ts).
   pphPct: z.coerce.number().min(0).max(100).nullable().optional(),
+  // PPN % of the line; left out, the line follows the order's taxPct.
+  taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').nullable().optional(),
   // Ignored: the server computes the line amount (routes/salesOrders.ts, E4-R12). Still accepted so
   // older clients and AIRA calls that send it are not refused.
   amount: z.coerce.number().min(0).optional(),
@@ -257,7 +280,8 @@ export const CreateSalesOrderSchema = z.object({
   notes: z.string().nullable().optional(),
   potongan: z.coerce.number().min(0).optional().default(0),
   biayaLain: z.coerce.number().optional().default(0),
-  taxPct: z.coerce.number().min(0).max(100).optional().default(0),
+  // No default: left out, the lines follow their items.
+  taxPct: z.coerce.number().min(0).max(100).optional(),
 }).superRefine(dateOrder('salesOrderDelivery', 'date', 'expectedDelivery'));
 
 export const UpdateSalesOrderSchema = CreateSalesOrderSchema;
@@ -355,6 +379,8 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // STT lines (services/purchaseLandedTargets.ts), weighed by landedBasis (DPP when left out).
   landedTargets: z.array(z.object({ goodsReceiptItemId: z.string().uuid() })).max(200, 'Maksimal 200 STT tujuan.').nullable().optional(),
   landedBasis: z.enum(['DPP', 'QTY']).nullable().optional(),
+  // Needed at a PKP company when the line carries PPN (services/vat/inputVat.ts).
+  vatTreatment: VatTreatmentField,
 });
 
 // Without the header-potongan rule: the repair script reads old queued payloads with it.
@@ -605,6 +631,12 @@ export const UpdateMyLanguageSchema = z.object({
   language: LanguageSchema.nullable(),
 });
 
+const SettingDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.')
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00.000Z`)) && new Date(`${d}T00:00:00.000Z`).toISOString().startsWith(d), 'Tanggal tidak valid.');
+// No coercion of a blank: it would store 0.
+const SettingPct = z.union([z.number(), z.string().trim().min(1)], { message: 'Persentase harus berupa angka.' })
+  .pipe(z.coerce.number<string | number>({ message: 'Persentase harus berupa angka.' }).min(0, 'Persentase tidak boleh negatif.').max(100, 'Persentase maksimal 100%.'));
+
 export const UpdateCompanySettingsSchema = z.object({
   companyName: z.string().min(1, 'Nama perusahaan wajib diisi.').optional(),
   address: z.string().nullable().optional(),
@@ -631,6 +663,15 @@ export const UpdateCompanySettingsSchema = z.object({
       signatureLabels: z.array(z.string()).optional(),
     }).optional(),
   }).nullable().optional(),
+  // Tax status and its dates. A field left out keeps its value: routes/settings.ts must not clear it.
+  taxStatus: z.enum(['PKP', 'NON_PKP'], { message: 'Status pajak harus PKP atau NON_PKP.' }).optional(),
+  pkpSince: SettingDay.nullable().optional(),
+  pkpUntil: SettingDay.nullable().optional(),
+  defaultVatPct: SettingPct.nullable().optional(),
+  sharedVatCreditPct: SettingPct.nullable().optional(),
+  // Super Admin only.
+  deliveryAccrualFrom: SettingDay.refine((d) => d.endsWith('-01'), 'Akrual pendapatan mulai pada tanggal 1.').nullable().optional(),
+  purchaseMonthDepreciationFrom: SettingDay.nullable().optional(),
 });
 
 // Fiscal Year
@@ -648,6 +689,9 @@ export const ReopenFiscalYearSchema = z.object({
     .trim()
     .min(5, 'Alasan membuka kembali tahun buku wajib diisi (minimal 5 karakter).')
     .max(500, 'Alasan maksimal 500 karakter.'),
+  // The days of that year that may be posted while it is open for corrections; left out, the whole year.
+  fromDay: SettingDay.optional(),
+  untilDay: SettingDay.optional(),
 });
 
 // Monthly period lock (PUT /period-lock). lockDate null, or clear: true (AIRA tool calls cannot
@@ -683,6 +727,7 @@ export const CreateInventoryItemSchema = z.object({
   description: z.string().nullable().optional(),
   minimumStock: z.coerce.number().min(0).optional(),
   accountId: z.string().nullable().optional(),
+  vatStatus: VatStatusField,
 });
 
 export const UpdateInventoryItemSchema = CreateInventoryItemSchema.partial().extend({
@@ -1018,6 +1063,8 @@ export const CreateProductionRunSchema = z.object({
   // Alasan bypass — wajib min 10 karakter kalau allowNegativeStock=true.
   // Disimpan ke audit log + ditampilkan di Dashboard "Stok Minus Aktif".
   negativeStockReason: z.string().max(500).nullable().optional(),
+  // The Customer whose goods this run processes; left out for own goods.
+  consignmentOwnerId: z.string().uuid('Customer pemilik titipan tidak valid.').nullable().optional(),
 }).superRefine((data, ctx) => {
   if (data.allowNegativeStock && (!data.negativeStockReason || data.negativeStockReason.trim().length < 10)) {
     ctx.addIssue({
@@ -1094,6 +1141,7 @@ export const CreateServiceItemSchema = z.object({
   defaultRate: z.coerce.number().min(0).optional(),
   accountId: z.string().uuid('Akun pendapatan wajib dipilih.'),
   description: z.string().nullable().optional(),
+  vatStatus: VatStatusField,
 });
 
 export const UpdateServiceItemSchema = CreateServiceItemSchema.partial().extend({
@@ -1114,6 +1162,8 @@ const StockOpnameItemSchema = z.object({
   // document later (E3-PR9).
   unitCost: z.never({ error: 'Nilai satuan tidak dapat diubah lewat stok opname. Penyesuaian nilai persediaan akan tersedia sebagai dokumen tersendiri.' }).optional(),
   notes: z.string().nullable().optional(),
+  // Why this much is missing or too much, for the part above normal shrinkage.
+  reason: z.string().trim().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
 });
 
 /** An item once per count (or per change of a count draft). */
@@ -1123,6 +1173,8 @@ const ONCE_PER_ITEM = 'Satu item hanya boleh muncul sekali dalam satu stok opnam
 export const CreateStockOpnameSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal wajib diisi (YYYY-MM-DD).'),
   warehouseId: z.string({ error: 'Gudang opname wajib dipilih.' }).uuid('Gudang opname wajib dipilih.'),
+  // The Customer whose consigned goods are counted; left out for own goods.
+  ownerPartyId: z.string().uuid('Customer pemilik titipan tidak valid.').nullable().optional(),
   notes: z.string().nullable().optional(),
   items: z.array(StockOpnameItemSchema).min(1, 'Minimal satu item stok opname.')
     .refine(oncePerItem, ONCE_PER_ITEM),
@@ -1202,9 +1254,15 @@ const DeliveryOrderItemSchema = z.object({
   description: z.string().nullable().optional(),
   // Sales Order line the line delivers (edit of a note made from a Sales Order, E4-R14).
   salesOrderItemId: z.string().uuid().nullable().optional(),
+  // Price of a line without a Sales Order, for the month-end revenue accrual and the Invoice prefill.
+  price: z.coerce.number().min(0, 'Harga tidak boleh negatif.').nullable().optional(),
+  priceDiscount: z.coerce.number().min(0, 'Diskon tidak boleh negatif.').max(100, 'Diskon maksimal 100%.').nullable().optional(),
+  priceTaxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').nullable().optional(),
 });
 
 export const CreateDeliveryOrderSchema = z.object({
+  // Left out = SALES (services/deliveryCost.ts NOTE_TYPES).
+  noteType: z.enum(['SALES', 'SAMPLE', 'DONATION', 'REPLACEMENT', 'CONSIGNMENT_RETURN'], { message: 'Jenis Surat Jalan tidak dikenal.' }).optional(),
   date: z.string().min(1, 'Tanggal wajib diisi.'),
   partyId: z.string().uuid('Customer wajib dipilih.'),
   nomorMobil: z.string().max(50).nullable().optional(),
@@ -1311,7 +1369,8 @@ const PurchaseOrderItemSchema = z.object({
   unit: z.string().min(1, 'Satuan wajib diisi.'),
   estimatedRate: z.coerce.number().min(0).optional().default(0),
   discount: z.coerce.number().min(0, 'Diskon tidak boleh negatif.').max(100, 'Diskon maksimal 100%.').optional().default(0),
-  taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').optional().default(0),
+  taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').optional(),
+  vatTreatment: VatTreatmentField,
   description: z.string().nullable().optional(),
 });
 
@@ -1360,6 +1419,7 @@ export const RevisePurchaseInvoiceSchema = z.object({
     taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').optional(),
     pphPct: z.coerce.number().min(0, 'PPh tidak boleh negatif.').max(100, 'PPh maksimal 100%.').optional(),
     potonganItem: z.coerce.number().min(0, 'Potongan tidak boleh negatif.').optional(),
+    vatTreatment: VatTreatmentField,
   })).min(1, 'Minimal satu baris untuk direvisi.'),
   reason: z.string().min(10, 'Alasan revisi minimal 10 karakter.').max(500),
   previewTotalDelta: z.coerce.number().finite().optional(),

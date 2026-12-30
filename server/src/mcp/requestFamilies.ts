@@ -248,7 +248,7 @@ async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
     systemAccounts.getAccountId('SERVICE_REVENUE'),
     prisma.deliveryOrder.findMany({ where: { items: { some: { id: { in: ids(body.items.map((l) => l.deliveryOrderItemId)) } } } }, select: { doNumber: true }, orderBy: { doNumber: 'asc' } }),
   ]);
-  const amounts = body.items.map((l) => ({ amount: lineAmount(l.quantity, l.rate, l.discount), taxPct: l.taxPct, pphPct: l.pphPct }));
+  const amounts = body.items.map((l) => ({ amount: lineAmount(l.quantity, l.rate, l.discount), taxPct: l.taxPct ?? 0, pphPct: l.pphPct }));
   const totals = salesDocTotals(amounts, body.potongan, body.biayaLain);
   const parts = [
     { kode: 'subtotal' as const, jumlah: totals.subtotal }, { kode: 'ppn' as const, jumlah: totals.taxAmount }, { kode: 'pph' as const, jumlah: totals.pphAmount },
