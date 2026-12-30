@@ -168,7 +168,7 @@ export async function ensureNoteCostInTx(tx: Tx, noteId: string, input: EnsureNo
   if (note.status !== 'Submitted') throw new Error(`ensureNoteCostInTx: note ${note.doNumber} is ${note.status}`);
 
   const type = note.noteType as NoteType;
-  const date = input.day === undefined ? note.date : startOfBusinessDay(input.day);
+  const date = input.day === undefined ? note.date : new Date(input.day);
   const costs = await costByInventoryAccount(tx, noteId);
   const vat = isFreeGoodsNote(type) ? await storeFreeGoodsVat(tx, noteId, businessDay(date)) : ZERO;
   if (vat.isZero() && [...costs.values()].every((c) => c.isZero())) {
