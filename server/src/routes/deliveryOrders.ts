@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { hasCap } from '../services/permissionService';
@@ -9,7 +10,7 @@ import { submitDeliveryOrderInTx } from '../services/deliveryOrderSubmit';
 import { cancelDeliveryOrderInTx } from '../services/deliveryOrderCancel';
 import { editDeliveryOrderHeaderInTx, editDeliveryOrderInTx } from '../services/deliveryOrderEdit';
 import { createDeliveryOrderFromInvoiceInTx } from '../services/deliveryOrderFromInvoice';
-import { isDeliveryOrderBillable } from '../services/deliveryOrderBilling';
+import { isDeliveryOrderBillable, openQuantity } from '../services/deliveryOrderBilling';
 import { billingShareOf, loadOrderBilling } from '../services/salesOrderBilling';
 import { CreateDOFromInvoiceSchema, PatchDeliveryOrderHeaderSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
@@ -20,12 +21,21 @@ import {
   DELIVERY_ORDER_SORT_FIELDS,
   deliveryOrderOrderBy,
 } from '../services/deliveryOrderList';
-import { assertStockUnits } from '../services/inventory/stockUnit';
-import { queueApproval, approvalsLink } from '../services/approvalGate';
-import { viaAiraNote } from '../services/approvalOrigin';
-import { notifyApprovers } from '../services/approvalNotice';
+import { needsApproval } from '../services/approvalGate';
+import { noteQueueReason, queueDeliveryOrder } from '../services/deliveryOrderQueue';
+import { assertEditKeepsApproval } from '../services/deliveryOrderRules';
+import { setNotePricesInTx } from '../services/deliveryPrices';
 
 const router = Router();
+
+const DeliveryOrderPricesSchema = z.object({
+  items: z.array(z.object({
+    deliveryOrderItemId: z.string().uuid(),
+    price: z.coerce.number().min(0, 'Harga tidak boleh negatif.').nullable(),
+    discountPct: z.coerce.number().min(0, 'Diskon tidak boleh negatif.').max(100, 'Diskon maksimal 100%.').nullable().optional(),
+    taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').nullable().optional(),
+  })).min(1, 'Minimal satu item.'),
+});
 
 // Akses modul 'delivery_order' di-enforce di mount (index.ts). Cancel = capability
 // 'doc.cancel'; bypass stok minus = capability 'inventory.negative_stock'.
@@ -69,9 +79,10 @@ router.get('/', async (req, res) => {
 });
 
 // GET /pending
-// Used by the invoice modal to pick DOs that still need billing. Only notes an invoice can bill
-// whole (services/deliveryOrderBilling.ts): every inventory line has the active Out movement the
-// note itself posted. A note made from an invoice, or one whose movement was cancelled, is left out.
+// Used by the invoice modal to pick DOs that still have something to bill (services/deliveryOrderBilling.ts).
+// Each line carries openQty, what an Invoice can still bill of it: quantity less billed, returned before
+// billing and closed. A line without an open quantity is still listed. A note whose lines have no active
+// Out movement of its own is left out.
 router.get('/pending', async (req, res) => {
   try {
     const { partyId } = req.query;
@@ -79,7 +90,7 @@ router.get('/pending', async (req, res) => {
       return res.status(400).json({ error: 'partyId wajib diisi.' });
     }
     const notes = await prisma.deliveryOrder.findMany({
-      where: { partyId, status: 'Submitted', invoiceId: null },
+      where: { partyId, status: 'Submitted', billingStatus: { in: ['Unbilled', 'Partial'] } },
       include: {
         // salesOrderItem → harga jual, diskon & PPh dari SO, supaya baris invoice
         // dari Surat Jalan terisi otomatis (bukan rate 0).
@@ -104,8 +115,8 @@ router.get('/pending', async (req, res) => {
       return {
         ...note,
         salesOrder,
-        billingShare: salesOrder && billingShareOf(salesOrder, note.items),
-        items: note.items.map(({ stockMovement: _movement, ...line }) => line),
+        billingShare: salesOrder && billingShareOf(salesOrder, note.items.map((line) => ({ ...line, quantity: openQuantity(line) }))),
+        items: note.items.map(({ stockMovement: _movement, ...line }) => ({ ...line, openQty: openQuantity(line).toNumber() })),
       };
     });
     return res.json(data);
@@ -148,32 +159,13 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateDeliveryOrderSchema, req.body, res);
   if (!body) return;
 
-  // Stok minus: punya capability → bypass langsung. Tidak punya → tidak lagi
-  // diblok, tapi MASUK ANTRIAN APPROVAL (staf tetap bisa buat SJ, manajer
-  // setujui). Dokumen dibuat saat approve (dgn bypass). Lihat approvalDecision.
-  if (body.allowNegativeStock && !(await hasCap(req.user!.role, 'inventory.negative_stock'))) {
-    try {
-      const request = await prisma.$transaction(async (tx) => {
-        await assertStockUnits(tx, body.items);
-        return queueApproval(tx, {
-          documentType: 'DeliveryOrder',
-          payload: req.body,
-          amount: 0,
-          requestedBy: req.user!.userId,
-          session: req.user,
-          label: 'Surat Jalan (menunggu approval, stok minus)',
-        });
-      });
-      const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
-      const link = approvalsLink(request.id);
-      await notifyApprovers(request, {
-        title: '🔔 Persetujuan: Surat Jalan (stok minus)',
-        message: `Surat Jalan dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} butuh persetujuan karena stok minus.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-      });
-      return res.status(202).json({ pendingApproval: true, request, message: 'Surat jalan menunggu persetujuan manajer (stok minus).' });
-    } catch (error) {
-      return handleRouteError(res, error, 'POST /delivery-orders (approval)', 'Gagal mengajukan surat jalan.');
-    }
+  // Negative stock without its capability, and goods given away by a role without approval.bypass, wait for
+  // approval (services/deliveryOrderQueue.ts); the note is made when the request is approved.
+  try {
+    const reason = await noteQueueReason(body, req.user!.role);
+    if (reason) return res.status(202).json(await queueDeliveryOrder({ body, payload: req.body, reason, user: req.user! }));
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /delivery-orders (approval)', 'Gagal mengajukan surat jalan.');
   }
 
   try {
@@ -230,7 +222,7 @@ router.patch('/:id', async (req: AuthRequest, res) => {
 });
 
 // PUT /:id full edit: reverse old movements, re-apply new items
-// Allowed only when DO is Submitted and not yet linked to an invoice.
+// Allowed only when DO is Submitted and nothing of it is billed, returned or closed.
 // doNumber is preserved. Reversing posted movements needs the doc.cancel capability.
 router.put('/:id', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CreateDeliveryOrderSchema, req.body, res);
@@ -240,13 +232,34 @@ router.put('/:id', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   }
   try {
     const result = await prisma.$transaction(
-      (tx) => editDeliveryOrderInTx(tx, req.params.id as string, body, req.user!.userId),
+      async (tx) => {
+        if (await needsApproval(req.user!.role)) await assertEditKeepsApproval(tx, req.params.id as string);
+        return editDeliveryOrderInTx(tx, req.params.id as string, body, req.user!.userId);
+      },
       { timeout: 15000 },
     );
     logger.info({ doId: req.params.id, userId: req.user!.userId, negativeBypass: body.allowNegativeStock }, 'Delivery order edited');
     return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'PUT /delivery-orders/:id', 'Gagal mengedit surat jalan.');
+  }
+});
+
+// PUT /:id/prices saves the prices of lines without a Sales Order: for the Invoice prefill and the month-end
+// revenue accrual. Lines left out keep their price; price null clears it. No stock moves.
+router.put('/:id/prices', async (req: AuthRequest, res) => {
+  const body = validateBody(DeliveryOrderPricesSchema, req.body, res);
+  if (!body) return;
+  try {
+    const id = req.params.id as string;
+    await prisma.$transaction((tx) => setNotePricesInTx(tx, id, body.items, req.user!.userId), { timeout: 15000 });
+    const items = await prisma.deliveryOrderItem.findMany({
+      where: { deliveryOrderId: id }, orderBy: { id: 'asc' },
+      select: { id: true, itemName: true, quantity: true, unit: true, price: true, priceDiscount: true, priceTaxPct: true, priceSetBy: true, priceSetAt: true },
+    });
+    return res.json({ id, items });
+  } catch (error) {
+    return handleRouteError(res, error, 'PUT /delivery-orders/:id/prices', 'Gagal menyimpan harga surat jalan.');
   }
 });
 

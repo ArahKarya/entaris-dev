@@ -119,8 +119,8 @@ async function uninvoicedNoteValue(tx: Tx, w: SalesFlowWorld): Promise<Decimal> 
     where: { itemId: w.item.id, referenceType: 'DeliveryOrder', movementType: 'Out', isCancelled: false },
     select: { valueDelta: true, referenceId: true },
   });
-  const notes = await tx.deliveryOrder.findMany({ where: { id: { in: rows.map((r) => r.referenceId!) } }, select: { id: true, invoiceId: true } });
-  const open = new Set(notes.filter((n) => !n.invoiceId).map((n) => n.id));
+  const notes = await tx.deliveryOrder.findMany({ where: { id: { in: rows.map((r) => r.referenceId!) } }, select: { id: true, costPostedBy: true } });
+  const open = new Set(notes.filter((n) => !n.costPostedBy).map((n) => n.id));
   return rows.filter((r) => open.has(r.referenceId!)).reduce((s, r) => s.minus(r.valueDelta.toString()), new Decimal(0));
 }
 

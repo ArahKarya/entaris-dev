@@ -160,9 +160,8 @@ d('stock count as of its date (E3-R11, PR-6.8a)', () => {
       expect(je.items.map((l) => [l.accountId, money(l.debit.toString()), money(l.credit.toString())]).sort()).toEqual([
         [w.accounts.inventory.id, '0.00', '10000.00'], [w.variance.id, '10000.00', '0.00'],
       ].sort());
-      // Inventory GL = book of both items (48.000.000 + 90.000) + the 12.000.000 of the delivery,
-      // which leaves the GL only when it is invoiced.
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('60090000.00');
+      // Inventory GL = book of both items (48.000.000 + 90.000).
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('48090000.00');
     });
   });
 
@@ -183,8 +182,8 @@ d('stock count as of its date (E3-R11, PR-6.8a)', () => {
       expect([row!.movementType, row!.quantity.toFixed(3), money(row!.valueDelta.toString()), row!.offsetAccountId])
         .toEqual(['AdjustmentOut', '100.000', '-600000.00', w.variance.id]);
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '7900.000', value: '47400000.00', average: '6000.000000' });
-      // Book + the unbilled delivery (12.000.000): the count moved the GL by exactly its deficit.
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('59400000.00');
+      // The count moved the GL by exactly its deficit.
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('47400000.00');
       expect(money(await glBalance(tx, w.variance.id))).toBe('600000.00');
     });
   });

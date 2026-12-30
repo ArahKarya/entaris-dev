@@ -23,7 +23,7 @@ export type SourceDocumentType =
   | 'VendorDepositApplication' | 'CustomerDepositApplication' | 'ArAdjustment'
   | 'PaymentRequest' | 'CashBookDraft' | 'ProjectGuarantee' | 'ProjectGuaranteeSettlement'
   | 'FixedAsset' | 'DepreciationEntry' | 'GaMaterialRequest' | 'GaVehicleServiceLog' | 'GaVehicleTax'
-  | 'FiscalYear';
+  | 'FiscalYear' | 'DeliveryOrder';
 
 export interface JournalSourceDocument {
   /**
@@ -57,7 +57,8 @@ type Slot =
   | 'cashBook' | 'depreciation' | 'disposal' | 'acquisition' | 'gaInvoice' | 'gaMaterial' | 'gaService' | 'gaTax'
   | 'cogsSettlement' | 'movement'
   | 'salesInvoice' | 'purchaseInvoice' | 'goodsReceipt' | 'salesReturn' | 'purchaseReturn' | 'opname'
-  | 'productionRun' | 'fiscalYear';
+  | 'productionRun' | 'fiscalYear'
+  | 'deliveryCost' | 'deliveryAccrual' | 'deliveryReversal' | 'deliveryCloseVat' | 'deliveryCloseVatBack';
 
 interface SlotDef {
   type: SourceDocumentType;
@@ -72,6 +73,15 @@ const cancelFlag = (column: string) => Prisma.raw(`CASE WHEN ${column} THEN 'Can
 /** status and active of a table whose status is Draft, Cancelled, or in force. */
 const documentStatus = Prisma.sql`status::text, status::text NOT IN ('Draft', 'Cancelled')`;
 const NO_LINK = Prisma.sql`NULL::text`;
+
+/** A month-end accrual or its reversal, of the note it accrues. */
+const ofAccrual = (column: string) => Prisma.sql`
+  SELECT n.id, n.do_number, n.status::text, n.status::text <> 'Cancelled' AND a.status = 'Active', a.${Prisma.raw(column)}
+    FROM delivery_accruals a JOIN delivery_orders n ON n.id = a.delivery_order_id`;
+/** The VAT of a rest that is not charged, or its opposite after a reopening. */
+const ofClosure = (column: string) => Prisma.sql`
+  SELECT n.id, n.do_number, n.status::text, n.status::text <> 'Cancelled', c.${Prisma.raw(column)}
+    FROM delivery_rest_closures c JOIN delivery_orders n ON n.id = c.delivery_order_id`;
 
 const SLOTS: Record<Slot, SlotDef> = {
   payment: { type: 'Payment', numbered: true, sql: Prisma.sql`SELECT id, payment_number, ${documentStatus}, journal_entry_id FROM payments` },
@@ -164,6 +174,15 @@ const SLOTS: Record<Slot, SlotDef> = {
   opname: { type: 'StockOpname', numbered: true, sql: Prisma.sql`SELECT id, opname_number, ${documentStatus}, ${NO_LINK} FROM stock_opnames` },
   productionRun: { type: 'ProductionRun', numbered: true, sql: Prisma.sql`SELECT id, run_number, ${cancelFlag('is_cancelled')}, ${NO_LINK} FROM production_runs` },
   fiscalYear: { type: 'FiscalYear', sql: Prisma.sql`SELECT id, name, CASE WHEN is_closed THEN 'Closed' ELSE 'Open' END, is_closed, ${NO_LINK} FROM fiscal_years` },
+  // A cost journal the note does not name any more was voided by a cancel or an edit of the note.
+  deliveryCost: {
+    type: 'DeliveryOrder',
+    sql: Prisma.sql`SELECT id, do_number, status::text, status::text <> 'Cancelled' AND cogs_journal_id IS NOT NULL, cogs_journal_id FROM delivery_orders`,
+  },
+  deliveryAccrual: { type: 'DeliveryOrder', sql: ofAccrual('accrual_journal_id') },
+  deliveryReversal: { type: 'DeliveryOrder', sql: ofAccrual('reversal_journal_id') },
+  deliveryCloseVat: { type: 'DeliveryOrder', sql: ofClosure('vat_journal_id') },
+  deliveryCloseVatBack: { type: 'DeliveryOrder', sql: ofClosure('reopen_vat_journal_id') },
 };
 const SLOT_ORDER = Object.keys(SLOTS) as Slot[];
 
@@ -202,6 +221,7 @@ const KEY_SLOTS: Record<string, Slot> = {
   PAYMENT_REQUEST_SETTLEMENT: 'requestSettlement',
   PAYMENT_REQUEST_ADVANCE_MOVE: 'requestSettlement',
   PAYMENT_REQUEST_ACCRUAL: 'requestPayment',
+  DELIVERY_COST: 'deliveryCost',
 };
 /** Keys that name a document whose status does not decide this journal: only the link does. */
 const KEYS_WITHOUT_STATE = new Set(['DEPOSIT_REFUND', 'INVENTORY_TRUE_UP', 'INVENTORY_NEGATIVE_SETTLE', 'PAYMENT_REQUEST_ACCRUAL']);

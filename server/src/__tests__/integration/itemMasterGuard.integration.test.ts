@@ -143,7 +143,7 @@ async function suratJalan(tx: Tx, itemId: string, warehouseId: string, opts: { s
   return tx.deliveryOrder.create({
     data: {
       doNumber: `IT-IMG-DO-${tag()}`, date: new Date(`${Y}-04-01`), partyId: customer.id, fiscalYearId: fy.id, createdBy: owner.userId,
-      status: opts.status ?? 'Submitted', invoiceId,
+      status: opts.status ?? 'Submitted', invoiceId, ...(opts.invoiced && { billingStatus: 'Billed', costPostedBy: 'INVOICE' }),
       items: { create: [{ inventoryItemId: itemId, warehouseId, itemName: 'Bekatul (uji)', quantity: 1, unit: 'Kg' }] },
     },
   });

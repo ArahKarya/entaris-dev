@@ -133,13 +133,14 @@ d('invoice from delivery order', () => {
         // Locked at 10_000 (cost at DO time), not 15_000 (current avgCost).
         expect(Number(movements[0].unitCost)).toBe(10_000);
 
-        // COGS journal posts using the LOCKED cost.
+        // The note's cost journal uses the LOCKED cost; the invoice posts none.
         const cogsJe = await tx.journalEntry.findUnique({
-          where: { entryNumber: `JV-COGS-${invoice.invoiceNumber}` },
+          where: { entryNumber: `JV-COGS-${doResult.doNumber}` },
           include: { items: true },
         });
         expect(cogsJe).not.toBeNull();
         const totalDR = cogsJe!.items.reduce((s, ji) => s + Number(ji.debit), 0);
+        expect(await tx.journalEntry.count({ where: { entryNumber: `JV-COGS-${invoice.invoiceNumber}` } })).toBe(0);
         // 30 × 10_000 = 300_000 (NOT 30 × 15_000 = 450_000)
         expect(totalDR).toBe(300_000);
 

@@ -34,7 +34,7 @@ import { sourceKeys } from '../../services/ledger/journalSource';
 import { systemAccounts } from '../../services/systemAccounts';
 import { postJournal } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
-import { DELIVERY_BILLING_LINE_MISMATCH } from '../../services/deliveryOrderBilling';
+import { DELIVERY_BILLING_OVER_REST } from '../../services/deliveryOrderBilling';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -102,8 +102,8 @@ function inRouteTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 
 const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
 
-async function cogsJournal(tx: Tx, w: SalesFlowWorld, invoiceNumber: string) {
-  const je = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-COGS-${invoiceNumber}` }, include: { items: true } });
+async function cogsJournal(tx: Tx, w: SalesFlowWorld, doNumber: string) {
+  const je = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-COGS-${doNumber}` }, include: { items: true } });
   const line = (accountId: string) => je.items.find((i) => i.accountId === accountId);
   return {
     status: je.status,
@@ -141,27 +141,28 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
 
       const invoice = await invoiceDelivery(tx, w, DAY, doc, { rate: 6_000 });
       // qty x unit cost would be 45.000 x 5.000,666667 = 225.030.000,02; the book took 225.030.000,00.
-      expect(await cogsJournal(tx, w, invoice.invoiceNumber)).toEqual({ status: 'Submitted', cogsDebit: '225030000.00', inventoryCredit: '225030000.00' });
+      expect(await cogsJournal(tx, w, doc.doNumber)).toEqual({ status: 'Submitted', cogsDebit: '225030000.00', inventoryCredit: '225030000.00' });
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('225030000.00');
       expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: doc.id } })).invoiceId).toBe(invoice.id);
 
       // The rest of the stock: the whole remaining value leaves, the book and the GL end at 0.
       const rest = await deliver(tx, w, LATER, [{ qty: 45_000 }]);
-      const restInvoice = await invoiceDelivery(tx, w, LATER, rest, { rate: 6_000 });
-      expect((await cogsJournal(tx, w, restInvoice.invoiceNumber)).cogsDebit).toBe('225030000.00');
+      await invoiceDelivery(tx, w, LATER, rest, { rate: 6_000 });
+      expect((await cogsJournal(tx, w, rest.doNumber)).cogsDebit).toBe('225030000.00');
       expect((await bookOf(tx, w.item.id)).value).toBe('0.00');
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('0.00');
     });
   });
 
-  it('an invoice quantity that differs from the note is refused (E3-R13); billed as delivered it posts the note\'s movement value', async () => {
+  it('an invoice of a part of the note leaves its cost alone; over the rest is refused', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 12_000, day: DAY });
       const doc = await deliver(tx, w, DAY, [{ qty: 300 }]);
-      await expect(inRouteTx((t) => invoiceDelivery(t, w, DAY, doc, { rate: 15_000, qty: 250 })))
-        .rejects.toMatchObject({ code: DELIVERY_BILLING_LINE_MISMATCH });
-      const invoice = await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000 });
-      expect(await cogsJournal(tx, w, invoice.invoiceNumber)).toEqual({ status: 'Submitted', cogsDebit: '3600000.00', inventoryCredit: '3600000.00' });
+      await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000, qty: 250 });
+      await expect(inRouteTx((t) => invoiceDelivery(t, w, DAY, doc, { rate: 15_000, qty: 60 })))
+        .rejects.toMatchObject({ code: DELIVERY_BILLING_OVER_REST });
+      await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000, qty: 50 });
+      expect(await cogsJournal(tx, w, doc.doNumber)).toEqual({ status: 'Submitted', cogsDebit: '3600000.00', inventoryCredit: '3600000.00' });
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '700.000', value: '8400000.00', average: '12000.000000' });
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('8400000.00');
     });
@@ -172,8 +173,8 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 12_000, day: DAY });
       const doc = await deliver(tx, w, DAY, [{ qty: 100 }]);
       await tx.inventoryItem.update({ where: { id: w.item.id }, data: { isActive: false } });
-      const invoice = await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000 });
-      expect(await cogsJournal(tx, w, invoice.invoiceNumber)).toEqual({ status: 'Submitted', cogsDebit: '1200000.00', inventoryCredit: '1200000.00' });
+      await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000 });
+      expect(await cogsJournal(tx, w, doc.doNumber)).toEqual({ status: 'Submitted', cogsDebit: '1200000.00', inventoryCredit: '1200000.00' });
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('10800000.00');
       expect((await bookOf(tx, w.item.id)).value).toBe('10800000.00');
     });
@@ -199,12 +200,12 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
       expect((await tx.stockMovement.findUniqueOrThrow({ where: { id: newRow.id } })).isCancelled).toBe(true);
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '1000.000', value: '12000000.00', average: '12000.000000' });
       expect(await warehouseStock(tx, w, w.warehouseA.id)).toBe('1000.000');
-      // The note never had a journal: the GL kept the receipt.
+      // Its cost journals are void: the GL is the receipt again.
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('12000000.00');
     });
   });
 
-  it('cancelling the invoice voids its COGS; the note\'s value stays out until the note is cancelled', async () => {
+  it('cancelling the invoice leaves the cost with the note; cancelling the note takes it back', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 12_000, day: DAY });
       const doc = await deliver(tx, w, DAY, [{ qty: 300 }]);
@@ -212,10 +213,9 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('8400000.00');
 
       await cancelSalesInvoiceInTx(tx, invoice.id, { cancelledById: w.userId, cancelReason: null });
-      expect((await cogsJournal(tx, w, invoice.invoiceNumber)).status).toBe('Cancelled');
-      // The DO's Out stays active: book 8.400.000, GL 12.000.000, the gap is the note not billed.
+      expect((await cogsJournal(tx, w, doc.doNumber)).status).toBe('Submitted');
       expect((await bookOf(tx, w.item.id)).value).toBe('8400000.00');
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('12000000.00');
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('8400000.00');
       expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: doc.id } })).invoiceId).toBeNull();
 
       await cancelDeliveryOrderInTx(tx, doc.id, w.userId);
@@ -255,7 +255,7 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
       // round(450.060.000 x 100 / 90.000, 2)
       expect(money(out.valueDelta.toString())).toBe('-500066.67');
       expect(await warehouseStock(tx, w, w.warehouseB.id)).toBe('150.000');
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('450060000.00');
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('449559933.33');
     });
   });
 
@@ -332,8 +332,7 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
       expect(money(journal.items.find((i) => i.accountId === w.accounts.inventory.id)!.debit.toString())).toBe('5000.00');
       expect(money(journal.items.find((i) => i.accountId === w.accounts.cogs.id)!.credit.toString())).toBe('5000.00');
       expect((await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } })).status).toBe('Cancelled');
-      // GL = book + the 10 on the note not invoiced yet (105.000).
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('1005000.00');
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('900000.00');
     });
   });
 

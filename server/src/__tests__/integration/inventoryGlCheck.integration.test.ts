@@ -21,7 +21,8 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createCapUser } from '../helpers/rbacFixture';
-import { createSalesFlowWorld, deliver, invoiceDelivery, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { v425Invoice, v425Note } from '../helpers/v425SalesFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 
@@ -136,6 +137,11 @@ async function accountRow(tx: Tx, accountId: string) {
   };
 }
 
+/** A note of v4.2.5: its goods left the book, no journal took them out of the ledger yet. */
+const oldNote = (tx: Tx, w: SalesFlowWorld, qty: number) => v425Note(tx, { fyId: w.fyId, userId: w.userId }, {
+  partyId: w.customer.id, day: DAY, lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty, unitCost: 10_000 }],
+});
+
 d('inventory vs GL check (PR-6.13a)', () => {
   it('GL Persediaan PK 1.000.000 with stock 0 -> error 1.000.000 on the PK leaf, listed by the audit', async () => {
     await inWorld(async (tx, w) => {
@@ -153,23 +159,27 @@ d('inventory vs GL check (PR-6.13a)', () => {
     });
   });
 
-  it('a delivery note not invoiced is a reconciliation item (difference 0); after the invoice nothing is left', async () => {
+  it('a delivery note of v4.2.5 not invoiced is a reconciliation item (difference 0); after the invoice nothing is left', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 10_000, day: DAY });
-      const doc = await deliver(tx, w, DAY, [{ qty: 400 }]);
+      const doc = await oldNote(tx, w, 400);
       expect(await accountRow(tx, w.accounts.inventory.id)).toEqual({
         gl: '10000000.00', book: '6000000.00', qtyTimesAvg: '6000000.00', doUninvoiced: '4000000.00', difference: '0.00',
         broken: false, reconciling: true,
       });
-      const audit = (await findInventoryGlAuditRows(tx)).filter((f) => f.reference === doc.doNumber);
+      const audit = (await findInventoryGlAuditRows(tx)).filter((f) => f.reference === doc.number);
       expect(audit.map((f) => [f.class, f.kind, f.amount.toFixed(2)])).toEqual([['R', 'do-uninvoiced', '4000000.00']]);
 
-      await invoiceDelivery(tx, w, LATER, doc, { rate: 15_000 });
+      const accounts = {
+        receivable: (await systemAccounts.getAccount('AR')).id, revenue: (await systemAccounts.getAccount('SALES')).id,
+        cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id,
+      };
+      await v425Invoice(tx, { fyId: w.fyId, userId: w.userId }, { partyId: w.customer.id, day: LATER, deliveryOrderId: doc.id, rate: 15_000, accounts });
       expect(await accountRow(tx, w.accounts.inventory.id)).toEqual({
         gl: '6000000.00', book: '6000000.00', qtyTimesAvg: '6000000.00', doUninvoiced: '0.00', difference: '0.00',
         broken: false, reconciling: false,
       });
-      expect((await findInventoryGlAuditRows(tx)).filter((f) => f.reference === doc.doNumber)).toEqual([]);
+      expect((await findInventoryGlAuditRows(tx)).filter((f) => f.reference === doc.number)).toEqual([]);
 
       const asOf = await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id], asOf: new Date(`${LATER}T00:00:00+07:00`) });
       expect(money(asOf.accounts[0]!.doUninvoiced)).toBe('4000000.00');
@@ -181,10 +191,10 @@ d('inventory vs GL check (PR-6.13a)', () => {
   it('a delivery note whose Out carries its own journal (JV-DO shape) is not counted as uninvoiced', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 10_000, day: DAY });
-      const doc = await deliver(tx, w, DAY, [{ qty: 400 }]);
+      const doc = await oldNote(tx, w, 400);
       // Delivery journal: DR a clearing account (stand-in) / CR the item's inventory account, the Out's value.
       const je = await journal(tx, w, DAY, w.accounts.receiptOffset.id, w.accounts.inventory.id, 4 * JT);
-      await linkMovementJournal(tx, doc.items[0]!.stockMovementId!, je.id);
+      await linkMovementJournal(tx, doc.lines[0]!.movementId, je.id);
       expect(await accountRow(tx, w.accounts.inventory.id)).toEqual({
         gl: '6000000.00', book: '6000000.00', qtyTimesAvg: '6000000.00', doUninvoiced: '0.00', difference: '0.00',
         broken: false, reconciling: false,

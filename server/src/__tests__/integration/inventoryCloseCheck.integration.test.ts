@@ -3,7 +3,7 @@
  * inside a rollback transaction (helpers/salesFlowFixture.ts; the item's account and two leaves
  * "Persediaan PK" without items sit under one fixture group). Assertions are limited to the fixture
  * accounts, except the total row, whose expected amount is measured on the same database first.
- * - A delivery note of 4.000.000 in December 2125 invoiced in January 2126 is a reconciliation item
+ * - A delivery note of v4.2.5 of 4.000.000 in December 2125 invoiced in January 2126 is a reconciliation item
  *   at the 2125 year end: no difference, nothing blocks.
  * - GL Persediaan PK 1.000.000 without stock blocks 2125; once baselined and 2125 is closed, the
  *   2126 close is not blocked by it (the account key has no year); reduced to 400.000 it stays
@@ -23,7 +23,8 @@ import { Pool } from 'pg';
 import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createFiscalYear } from '../helpers/periodFixture';
-import { createSalesFlowWorld, deliver, invoiceDelivery, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { v425Invoice, v425Note } from '../helpers/v425SalesFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { startOfBusinessDay } from '../../utils/businessDate';
@@ -150,11 +151,18 @@ const yearEnd = (fy: FiscalYear) => closeCheckYear(fy).lt;
 const account = (id: string) => `Account:${id}`;
 
 d('inventory vs GL year-close check (PR-6.13b)', () => {
-  it('a delivery note invoiced after the year end counts as a year-end reconciliation item: nothing blocks', async () => {
+  it('a delivery note of v4.2.5 invoiced after the year end counts as a year-end reconciliation item: nothing blocks', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 10_000, day: `${YEAR}-12-10` });
-      const doc = await deliver(tx, w, `${YEAR}-12-20`, [{ qty: 400 }]);
-      await invoiceDelivery(tx, w, `${NEXT}-01-05`, doc, { rate: 15_000 });
+      const book = { fyId: w.fy.id, userId: w.userId };
+      const note = await v425Note(tx, book, {
+        partyId: w.customer.id, day: `${YEAR}-12-20`, lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 400, unitCost: 10_000 }],
+      });
+      const accounts = {
+        receivable: (await systemAccounts.getAccount('AR')).id, revenue: (await systemAccounts.getAccount('SALES')).id,
+        cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id,
+      };
+      await v425Invoice(tx, { ...book, fyId: w.next.id }, { partyId: w.customer.id, day: `${NEXT}-01-05`, deliveryOrderId: note.id, rate: 15_000, accounts });
 
       const atEnd = await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id], asOf: yearEnd(w.fy) });
       expect(atEnd.accounts.map((r) => [r.gl.toFixed(2), r.bookValue.toFixed(2), r.doUninvoiced.toFixed(2), r.difference.toFixed(2)]))

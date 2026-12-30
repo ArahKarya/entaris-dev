@@ -29,11 +29,18 @@ const lineAmount = (t: string): Prisma.Sql =>
   Prisma.sql`ROUND(${Prisma.raw(t)}.quantity * ${Prisma.raw(t)}.rate * (1 - ${Prisma.raw(t)}.discount / 100), 2)`;
 
 /**
- * delivery-billing: lines of a billed Surat Jalan that no invoice line picked up; invoice lines that
+ * The note was billed before notes were billed per line (step 12): one Invoice took all of it. Read through
+ * to_jsonb, because the audit also runs on a database from before the column exists, where every note is one.
+ */
+const BILLED_WHOLE = Prisma.sql`COALESCE(to_jsonb(dn) ->> 'cost_posted_by', 'INVOICE') = 'INVOICE'`;
+
+/**
+ * delivery-billing: lines of an old billed Surat Jalan that no invoice line picked up; invoice lines that
  * differ from their Surat Jalan line (qty, item, warehouse, unit, Customer, note on another invoice,
  * invoice dated before the note); notes made from an invoice (/from-invoice, their lines point at
  * the invoice's own stock-out) that are pending again after that invoice was cancelled; and lines of
- * pending notes without an inventory item.
+ * pending notes without an inventory item. A note that is billed per line may be billed in parts, by
+ * several invoices: its quantities differ only when more is billed than was delivered.
  */
 export function deliveryBillingSql(): Prisma.Sql {
   const unbilled = Prisma.sql`
@@ -44,7 +51,7 @@ export function deliveryBillingSql(): Prisma.Sql {
       JOIN delivery_orders dn ON dn.id = doi.delivery_order_id
       JOIN sales_invoices si ON si.id = dn.invoice_id
       LEFT JOIN parties p ON p.id = dn.party_id
-     WHERE dn.status::text <> 'Cancelled'
+     WHERE dn.status::text <> 'Cancelled' AND ${BILLED_WHOLE}
        AND NOT EXISTS (SELECT 1 FROM sales_invoice_items sii WHERE sii.delivery_order_item_id = doi.id)`;
   const differs = Prisma.sql`
     SELECT sii.id AS key, si.invoice_number AS document, si.date AS "date", p.name AS party, sii.amount::text AS amount, c.cause,
@@ -58,12 +65,14 @@ export function deliveryBillingSql(): Prisma.Sql {
       LEFT JOIN inventory_items di ON di.id = doi.inventory_item_id
       LEFT JOIN inventory_items ii ON ii.id = sii.inventory_item_id
       CROSS JOIN LATERAL (VALUES
-        (CASE WHEN sii.quantity <> doi.quantity THEN 'qty-differs' END),
+        (CASE WHEN ${BILLED_WHOLE} THEN CASE WHEN sii.quantity <> doi.quantity THEN 'qty-differs' END
+              WHEN doi.quantity < (SELECT SUM(b.quantity) FROM sales_invoice_items b JOIN sales_invoices bi ON bi.id = b.sales_invoice_id
+                                    WHERE b.delivery_order_item_id = doi.id AND bi.status::text <> 'Cancelled') THEN 'qty-differs' END),
         (CASE WHEN sii.inventory_item_id IS DISTINCT FROM doi.inventory_item_id THEN 'item-differs' END),
         (CASE WHEN sii.warehouse_id <> doi.warehouse_id THEN 'warehouse-differs' END),
         (CASE WHEN lower(btrim(sii.unit)) <> lower(btrim(doi.unit)) THEN 'unit-differs' END),
         (CASE WHEN si.party_id <> dn.party_id THEN 'customer-differs' END),
-        (CASE WHEN dn.invoice_id IS DISTINCT FROM si.id THEN 'note-on-other-invoice' END),
+        (CASE WHEN dn.invoice_id IS NULL OR (${BILLED_WHOLE} AND dn.invoice_id <> si.id) THEN 'note-on-other-invoice' END),
         (CASE WHEN ${bday(Prisma.sql`si.date`)} < ${bday(Prisma.sql`dn.date`)} THEN 'invoice-before-note' END)
       ) AS c(cause)
      WHERE si.status::text <> 'Cancelled' AND c.cause IS NOT NULL`;
@@ -80,7 +89,8 @@ export function deliveryBillingSql(): Prisma.Sql {
       ) src ON true
       LEFT JOIN sales_invoices si ON si.id = src.reference_id
       LEFT JOIN parties p ON p.id = dn.party_id
-     WHERE dn.status::text <> 'Cancelled' AND dn.invoice_id IS NULL`;
+     WHERE dn.status::text <> 'Cancelled' AND dn.invoice_id IS NULL
+       AND COALESCE(to_jsonb(dn) ->> 'billing_status', 'Unbilled') <> 'NotBillable'`;
   const noItem = Prisma.sql`
     SELECT doi.id AS key, dn.do_number AS document, dn.date AS "date", p.name AS party, NULL::text AS amount,
            'pending-line-no-item'::text AS cause,
@@ -88,7 +98,8 @@ export function deliveryBillingSql(): Prisma.Sql {
       FROM delivery_order_items doi
       JOIN delivery_orders dn ON dn.id = doi.delivery_order_id
       LEFT JOIN parties p ON p.id = dn.party_id
-     WHERE dn.status::text = 'Submitted' AND dn.invoice_id IS NULL AND doi.inventory_item_id IS NULL`;
+     WHERE dn.status::text = 'Submitted' AND dn.invoice_id IS NULL AND doi.inventory_item_id IS NULL
+       AND COALESCE(to_jsonb(dn) ->> 'note_type', 'SALES') = 'SALES'`;
   return ordered([unbilled, differs, released, noItem]);
 }
 

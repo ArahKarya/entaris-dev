@@ -20,6 +20,9 @@ export const DO_IN_USE = 'DO_IN_USE';
 /** Error code (400): the note was made from a direct Invoice that is cancelled; nothing is delivered on it. */
 export const DO_RELEASED = 'DO_RELEASED';
 
+/** Error code (400): a role that needs approval edits goods given away. */
+export const DO_APPROVED = 'DO_APPROVED';
+
 export interface TypedPrice {
   price?: Decimal.Value | null;
   priceDiscount?: Decimal.Value | null;
@@ -83,6 +86,16 @@ export async function estimateNoteCost(tx: Tx, lines: readonly { inventoryItemId
 
 /** Goods given away need approval from a role that does not bypass it; a consignment return gives nothing away. */
 export const noteNeedsApproval = isFreeGoodsNote;
+
+/**
+ * Goods given away were approved for these lines: a role that must ask for approval cannot change them
+ * afterwards. Header fields stay open to it (PATCH), and so does a cancel.
+ */
+export async function assertEditKeepsApproval(tx: Tx, noteId: string): Promise<void> {
+  const note = await tx.deliveryOrder.findUnique({ where: { id: noteId }, select: { doNumber: true, noteType: true } });
+  if (!note || !noteNeedsApproval(note.noteType as NoteType)) return;
+  throw new BusinessError(`Isi Surat Jalan ${note.doNumber} sudah disetujui sebagai barang tanpa ditagih. Batalkan lalu ajukan yang baru.`, DO_APPROVED);
+}
 
 export interface NoteUse {
   invoiceId: string | null;

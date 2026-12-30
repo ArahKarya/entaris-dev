@@ -7,7 +7,8 @@
  * zero journals and no system account balance moves; they still need COGS mapped to a postable
  * account (the CI seed maps it to 5.1), otherwise the races are skipped with a message:
  * - invoice submit and delivery note cancel at once, either first: never "Cancelled and invoiced";
- * - two invoices billing one delivery note at once: one 201, one 400;
+ * - two invoices billing one delivery note at once: one 201, one 400; 200 and 200 of 300 likewise;
+ * - two part invoices cancelled at once, and an invoice cancel against the note's cancel, either first;
  * - delivery note edit and invoice submit at once, either first: the second is refused;
  * - two delivery notes of 4 t from 5 t at once: one 201, one 400 STOCK_INSUFFICIENT;
  * - sales return cancel waits for the AR row before it locks the return or its items (the order
@@ -184,7 +185,7 @@ function postDelivery(s: Setup, lines: { itemId: string; name: string; warehouse
 }
 
 /** Invoice of every line of one delivery note at rate 0 (no amount, no COGS). */
-async function postInvoice(s: Setup, deliveryOrderId: string): Promise<RouteResult> {
+async function postInvoice(s: Setup, deliveryOrderId: string, quantity?: number): Promise<RouteResult> {
   const lines = await prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId } });
   return callRoute(salesRouter, 'post', '/', {
     body: {
@@ -192,7 +193,7 @@ async function postInvoice(s: Setup, deliveryOrderId: string): Promise<RouteResu
       partyId: s.customerId,
       items: lines.map((l) => ({
         itemName: l.itemName, itemType: 'product', inventoryItemId: l.inventoryItemId, warehouseId: l.warehouseId,
-        deliveryOrderItemId: l.id, quantity: Number(l.quantity), unit: l.unit, rate: 0,
+        deliveryOrderItemId: l.id, quantity: quantity ?? Number(l.quantity), unit: l.unit, rate: 0,
       })),
     },
     ...as(s),
@@ -289,6 +290,8 @@ async function race(first: () => Promise<RouteResult>, second: () => Promise<Rou
   return Promise.all([a, b]);
 }
 
+const noteLines = (deliveryOrderId: string) => prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId }, orderBy: { id: 'asc' } });
+const cancelInvoice = (s: Setup, id: string) => callRoute(salesRouter, 'post', '/:id/cancel', { params: { id }, body: {}, ...as(s) });
 const cancelDelivery = (s: Setup, id: string) =>
   callRoute(deliveryOrdersRouter, 'post', '/:id/cancel', { params: { id }, ...as(s) });
 
@@ -302,7 +305,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       const [inv, cancel] = await race(() => postInvoice(f.s, doId), () => cancelDelivery(f.s, doId));
       expect(inv.status, JSON.stringify(inv.body)).toBe(201);
       expect(cancel.status, JSON.stringify(cancel.body)).toBe(400);
-      expect(cancel.body.error).toBe('Batalkan invoice terkait dulu sebelum batalkan surat jalan.');
+      expect(cancel.body.error).toMatch(/^Surat Jalan sudah masuk Invoice/);
       const note = await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } });
       expect(note).toMatchObject({ status: 'Submitted', invoiceId: inv.body.id });
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 200, warehouse: 200 });
@@ -338,9 +341,62 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       const [a, b] = await race(() => postInvoice(f.s, doId), () => postInvoice(f.s, doId));
       expect(a.status, JSON.stringify(a.body)).toBe(201);
       expect(b.status, JSON.stringify(b.body)).toBe(400);
-      expect(b.body.error).toMatch(/^Surat Jalan .+ sudah ada di invoice lain\.$/);
+      expect(b.body.error).toMatch(/^Sisa /);
       expect(await prisma.salesInvoice.count({ where: { fiscalYearId: f.s.fy.id } })).toBe(1);
       expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).invoiceId).toBe(a.body.id);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('two users billing 200 each of a rest of 300 at once: one passes, the other is refused, 100 stays open', async (ctx) => {
+    const skip = await cogsUnpostable();
+    if (skip) return ctx.skip(skip);
+    const f = await committedSetup();
+    try {
+      const { doId } = await f.delivered();
+      const [a, b] = await race(() => postInvoice(f.s, doId, 200), () => postInvoice(f.s, doId, 200));
+      expect([a.status, b.status], JSON.stringify([a.body, b.body])).toEqual([201, 400]);
+      expect(b.body.code).toBe('DELIVERY_BILLING_OVER_REST');
+      expect((await noteLines(doId)).map((l) => Number(l.qtyInvoiced))).toEqual([200]);
+      expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ billingStatus: 'Partial', invoiceId: a.body.id });
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('two part invoices of one note cancelled at once: both pass and the note is open again', async (ctx) => {
+    const skip = await cogsUnpostable();
+    if (skip) return ctx.skip(skip);
+    const f = await committedSetup();
+    try {
+      const { doId } = await f.delivered();
+      const [first, second] = [await postInvoice(f.s, doId, 180), await postInvoice(f.s, doId, 120)];
+      expect([first.status, second.status]).toEqual([201, 201]);
+      const [a, b] = await race(() => cancelInvoice(f.s, first.body.id), () => cancelInvoice(f.s, second.body.id));
+      expect([a.status, b.status], JSON.stringify([a.body, b.body])).toEqual([200, 200]);
+      expect((await noteLines(doId)).map((l) => Number(l.qtyInvoiced))).toEqual([0]);
+      expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ billingStatus: 'Unbilled', invoiceId: null });
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('invoice cancel against the cancel of its note, either first: the note only goes once its invoice is gone', async (ctx) => {
+    const skip = await cogsUnpostable();
+    if (skip) return ctx.skip(skip);
+    const f = await committedSetup();
+    try {
+      const { beras, doId } = await f.delivered();
+      const part = await postInvoice(f.s, doId, 100);
+      expect(part.status, JSON.stringify(part.body)).toBe(201);
+      // The note refuses at once or after waiting; the invoice cancel passes either way.
+      const refusedNote = await cancelDelivery(f.s, doId);
+      expect(refusedNote.status).toBe(400);
+      const [inv, note] = await race(() => cancelInvoice(f.s, part.body.id), () => cancelDelivery(f.s, doId));
+      expect([inv.status, note.status], JSON.stringify([inv.body, note.body])).toEqual([200, 200]);
+      expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ status: 'Cancelled', invoiceId: null });
+      expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 500, warehouse: 500 });
     } finally {
       await f.cleanup();
     }
@@ -352,24 +408,26 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     const f = await committedSetup();
     try {
       const { beras, doId } = await f.delivered();
+      const before = await noteLines(doId);
       const edit = () => callRoute(deliveryOrdersRouter, 'put', '/:id', {
         params: { id: doId },
         body: { date: DATE, partyId: f.s.customerId, items: [{ inventoryItemId: beras.id, warehouseId: f.s.whA, itemName: beras.name, quantity: 250, unit: 'kg' }] },
         ...as(f.s),
       });
 
-      // Edit first: its new lines replace the ones the invoice bills.
+      // Edit first: the line keeps its id, the 300 the invoice bills are now over the rest of 250.
       const [edited, inv] = await race(edit, () => postInvoice(f.s, doId));
       expect(edited.status, JSON.stringify(edited.body)).toBe(200);
       expect(inv.status, JSON.stringify(inv.body)).toBe(400);
-      expect(inv.body.error).toMatch(/^Baris dari Surat Jalan tidak ditemukan/);
+      expect(inv.body.error).toMatch(/^Sisa /);
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 250, warehouse: 250 });
 
+      expect((await noteLines(doId)).map((l) => l.id)).toEqual(before.map((l) => l.id));
       // Invoice first: the edit then sees the note invoiced.
       const [inv2, edited2] = await race(() => postInvoice(f.s, doId), edit);
       expect(inv2.status, JSON.stringify(inv2.body)).toBe(201);
       expect(edited2.status, JSON.stringify(edited2.body)).toBe(400);
-      expect(edited2.body.error).toBe('Surat jalan sudah masuk invoice. Batalkan dulu Invoice-nya sebelum mengubah.');
+      expect(edited2.body.error).toMatch(/^Surat Jalan sudah masuk Invoice/);
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 250, warehouse: 250 });
     } finally {
       await f.cleanup();

@@ -38,10 +38,12 @@ import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { cancelSalesReturnInTx } from '../../services/salesReturnCancel';
 import { createDeliveryOrderFromInvoiceInTx } from '../../services/deliveryOrderFromInvoice';
 import { postJournal } from '../../services/ledger/postJournal';
+import { ensureNoteCostInTx } from '../../services/deliveryCost';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { productionJournalBase } from '../../services/production/productionPosting';
 import { postOutbound } from '../../services/inventory/inventoryLedger';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
+import { v425Note } from '../helpers/v425SalesFixture';
 import { seedStock } from '../helpers/inventoryFixture';
 import {
   createSalesFlowWorld, deliver, invoiceDelivery, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld,
@@ -173,7 +175,7 @@ d('posted COGS reports (E3-R14)', () => {
       expect(jan.summary).toMatchObject({ totalRevenue: 95_000_000, totalCogs: 10_000_000, grossProfit: 85_000_000 });
       expect(jan.glCheck).toEqual({
         glCogs: 10_000_000, salesGlCogs: 10_000_000, reportCogs: 10_000_000, difference: 0, salesDifference: 0,
-        sources: [{ source: 'SalesInvoice', amount: 10_000_000 }],
+        sources: [{ source: 'DeliveryOrder', amount: 10_000_000 }],
       });
 
       const janSku = await report('/profitability-per-sku', '01-01', '01-31');
@@ -195,6 +197,38 @@ d('posted COGS reports (E3-R14)', () => {
     });
   });
 
+  it('counts the cost of a note once in the month of its own journal, however many Invoices bill it', async () => {
+    await inWorld(async (tx, w) => {
+      await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 1_000, day: day('01-02') });
+      const note = await deliver(tx, w, day('01-10'), [{ qty: 100 }]);
+      await invoiceDelivery(tx, w, day('02-10'), { items: [{ id: note.items[0]!.id, quantity: 60 }] }, { rate: 2_000 });
+      await invoiceDelivery(tx, w, day('03-10'), { items: [{ id: note.items[0]!.id, quantity: 40 }] }, { rate: 2_000 });
+
+      const months = [await report('/hpp', '01-01', '01-31'), await report('/hpp', '02-01', '02-28'), await report('/hpp', '03-01', '03-31')];
+      expect(months.map((m) => [m.summary.totalCogs, m.summary.totalRevenue, m.glCheck.salesDifference]))
+        .toEqual([[100_000, 0, 0], [0, 120_000, 0], [0, 80_000, 0]]);
+      const quarter = await report('/profitability-per-sku', '01-01', '03-31');
+      expect(rowOf(quarter, w.item.id)).toMatchObject({ postedCogs: 100_000, totalQty: 100, linesWithBatch: 2, totalLines: 2, coveragePct: 100 });
+    });
+  });
+
+  it('cost the transition posted to retained earnings is no COGS, neither is its return', async () => {
+    await inWorld(async (tx, w) => {
+      await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 10, avg: 1_000, day: day('01-02') });
+      const equity = await tx.account.create({ data: { name: 'IT-PCR 3.2', accountNumber: `IT-PCR-RE-${tag()}`, accountType: 'EQUITY', rootType: 'EQUITY' } });
+      const note = await v425Note(tx, { fyId: w.fyId, userId: w.userId }, {
+        partyId: w.customer.id, day: day('01-10'), lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 10, unitCost: 1_000 }],
+      });
+      await ensureNoteCostInTx(tx, note.id, { by: 'TRANSITION', actorId: w.userId, contraAccountId: equity.id });
+      const invoice = await invoiceDelivery(tx, w, day('01-15'), { items: [{ id: note.lines[0]!.id, quantity: 10 }] }, { rate: 2_000 });
+      await submitSalesReturnInTx(tx, { salesInvoiceId: invoice.id, date: day('01-20'), items: [{ salesInvoiceItemId: invoice.items[0]!.id, quantity: 4 }] }, w.userId);
+
+      const jan = await report('/hpp', '01-01', '01-31');
+      expect(rowOf(jan, w.item.id)).toMatchObject({ soldQty: 10, returnedQty: 4, totalRevenue: 12_000, totalCogs: 0 });
+      expect(jan.glCheck).toMatchObject({ glCogs: 0, reportCogs: 0, salesDifference: 0 });
+    });
+  });
+
   it('a remap of the COGS role leaves no difference for the sales posted before it', async () => {
     await inWorld(async (tx, w) => {
       await januarySale(tx, w);
@@ -209,7 +243,7 @@ d('posted COGS reports (E3-R14)', () => {
       const jan = await report('/hpp', '01-01', '01-31');
       expect(jan.glCheck).toEqual({
         glCogs: 11_000_000, salesGlCogs: 11_000_000, reportCogs: 11_000_000, difference: 0, salesDifference: 0,
-        sources: [{ source: 'SalesInvoice', amount: 11_000_000 }],
+        sources: [{ source: 'DeliveryOrder', amount: 11_000_000 }],
       });
     });
   });
@@ -299,10 +333,10 @@ d('posted COGS reports (E3-R14)', () => {
       expect(jul.glCheck).toEqual({
         glCogs: 1_485_000, salesGlCogs: 1_200_000, reportCogs: 1_200_000, difference: 285_000, salesDifference: 0,
         sources: [
+          { source: 'DeliveryOrder', amount: 1_200_000 },
           { source: 'InventoryTrueUp', amount: 15_000 },
           { source: 'Other', amount: 15_000 },
           { source: 'ProductionRun', amount: 255_000 },
-          { source: 'SalesInvoice', amount: 1_200_000 },
         ],
       });
     }, day('07-20'));
@@ -325,8 +359,8 @@ d('posted COGS reports (E3-R14)', () => {
         SELECT gen_random_uuid()::text, ${n('SI')}::text || g, ${date}, ${w.customer.id}, 'Submitted'::"InvoiceStatus", 1000, 1000, ${w.fyId}, ${w.userId}, now()
           FROM generate_series(1, 1000) g`;
       await tx.$executeRaw`
-        INSERT INTO delivery_orders (id, do_number, date, party_id, status, fiscal_year_id, created_by, updated_at, invoice_id)
-        SELECT gen_random_uuid()::text, ${n('DO')}::text || g, ${date}, ${w.customer.id}, 'Submitted'::"DocumentStatus", ${w.fyId}, ${w.userId}, now(), s.id
+        INSERT INTO delivery_orders (id, do_number, date, party_id, status, fiscal_year_id, created_by, updated_at, invoice_id, cost_posted_by, billing_status)
+        SELECT gen_random_uuid()::text, ${n('DO')}::text || g, ${date}, ${w.customer.id}, 'Submitted'::"DocumentStatus", ${w.fyId}, ${w.userId}, now(), s.id, 'INVOICE', 'Billed'
           FROM generate_series(1, 1000) g JOIN sales_invoices s ON s.invoice_number = ${n('SI')}::text || g`;
       // 1,000 Outs of 1 kg at 600 each, the way the note submit posts them through the value ledger.
       await tx.$executeRaw`

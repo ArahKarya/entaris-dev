@@ -143,7 +143,7 @@ async function soldInvoice(tx: Tx) {
     } as any,
     userId,
   );
-  return { invoice, item, wh };
+  return { delivery, invoice, item, wh };
 }
 
 async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
@@ -185,24 +185,17 @@ d('COGS and sales return post to mapped accounts', () => {
       const hpp = await tx.account.findFirst({ where: { accountNumber: '5.1' } });
       if (hpp) await tx.account.update({ where: { id: hpp.id }, data: { isActive: false } });
 
-      const { invoice } = await soldInvoice(tx);
-      const line = await lineOn(tx, `JV-COGS-${invoice.invoiceNumber}`, cogs.id);
+      const { delivery } = await soldInvoice(tx);
+      const line = await lineOn(tx, `JV-COGS-${delivery.doNumber}`, cogs.id);
       expect(line.debit).toBe(80_000_000);
       if (hpp) expect(line.accountIds).not.toContain(hpp.id);
     });
   });
 
-  it('fails the invoice with ACCOUNT_MAPPING_MISSING when COGS is unmapped', async () => {
+  it('fails the delivery note with ACCOUNT_MAPPING_MISSING when COGS is unmapped', async () => {
     await inRollback(async (tx) => {
       await mapRole(tx, 'COGS', null);
-      const customer = await tx.party.create({ data: { name: `IT-4.13a Customer ${tag()}`, partyType: 'Customer', isActive: true } });
-      const code = await codeOf(
-        submitSalesInvoiceInTx(
-          tx,
-          { date: `${Y}-03-01`, partyId: customer.id, items: [{ itemName: 'jasa', itemType: 'service', quantity: 1, rate: 1_000 }] } as any,
-          userId,
-        ),
-      );
+      const code = await codeOf(soldInvoice(tx));
       expect(code).toBe(ACCOUNT_MAPPING_MISSING);
     });
   });
@@ -210,19 +203,12 @@ d('COGS and sales return post to mapped accounts', () => {
   it.each([
     ['a group account', { isGroup: true }, ACCOUNT_GROUP],
     ['an inactive account', { isActive: false }, ACCOUNT_INACTIVE],
-  ])('rejects the invoice when COGS is mapped to %s', async (_label, patch, expected) => {
+  ])('rejects the delivery note when COGS is mapped to %s', async (_label, patch, expected) => {
     await inRollback(async (tx) => {
       const cogs = await fixtureAccount(tx, 'COGS', 'EXPENSE');
       await tx.account.update({ where: { id: cogs.id }, data: patch });
       await mapRole(tx, 'COGS', cogs.id);
-      const customer = await tx.party.create({ data: { name: `IT-4.13a Customer ${tag()}`, partyType: 'Customer', isActive: true } });
-      const code = await codeOf(
-        submitSalesInvoiceInTx(
-          tx,
-          { date: `${Y}-03-01`, partyId: customer.id, items: [{ itemName: 'jasa', itemType: 'service', quantity: 1, rate: 1_000 }] } as any,
-          userId,
-        ),
-      );
+      const code = await codeOf(soldInvoice(tx));
       expect(code).toBe(expected);
     });
   });

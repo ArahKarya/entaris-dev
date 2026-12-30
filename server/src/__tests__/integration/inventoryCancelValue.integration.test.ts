@@ -105,19 +105,19 @@ async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
 
 const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
 
-/** The value of delivery notes not invoiced yet: in the book's outflow, not yet in the GL (no journal). */
+/** The value of delivery notes whose cost no journal carries yet (step 12: none of the notes made here). */
 async function uninvoicedNoteValue(tx: Tx, w: SalesFlowWorld): Promise<Decimal> {
   const rows = await tx.stockMovement.findMany({
     // The note's own Out rows: a true-up row of a cancelled note carries its journal already.
     where: { itemId: w.item.id, referenceType: 'DeliveryOrder', movementType: 'Out', isCancelled: false },
     select: { valueDelta: true, referenceId: true },
   });
-  const notes = await tx.deliveryOrder.findMany({ where: { id: { in: rows.map((r) => r.referenceId!) } }, select: { id: true, invoiceId: true } });
-  const open = new Set(notes.filter((n) => !n.invoiceId).map((n) => n.id));
+  const notes = await tx.deliveryOrder.findMany({ where: { id: { in: rows.map((r) => r.referenceId!) } }, select: { id: true, costPostedBy: true } });
+  const open = new Set(notes.filter((n) => !n.costPostedBy).map((n) => n.id));
   return rows.filter((r) => open.has(r.referenceId!)).reduce((s, r) => s.minus(r.valueDelta.toString()), new Decimal(0));
 }
 
-/** GL of the item's inventory account = stock_value + the value of notes not invoiced yet. */
+/** GL of the item's inventory account = stock_value + the value of notes without a cost journal. */
 async function expectBookEqualsGl(tx: Tx, w: SalesFlowWorld): Promise<void> {
   const book = await bookOf(tx, w.item.id);
   const gl = await glBalance(tx, w.accounts.inventory.id);

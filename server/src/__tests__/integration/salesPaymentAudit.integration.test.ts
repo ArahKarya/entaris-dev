@@ -94,6 +94,8 @@ async function buildWorld(tx: Tx) {
   // A note is billed whole since PR-8.S1, so the older partial billing is written over a whole one:
   // line 2's invoice line is removed and line 1 is cut to 8 kg, as older code left the lines.
   const whole = await invoiceDelivery(tx, w, `${Y}-02-05`, { items: noteLines }, { rate: 10000 });
+  // Billed the way of before step 12: the Invoice took the whole note and posted its cost.
+  await tx.deliveryOrder.update({ where: { id: note.id }, data: { costPostedBy: 'INVOICE' } });
   await tx.salesInvoiceItem.deleteMany({ where: { salesInvoiceId: whole.id, deliveryOrderItemId: noteLines[1]!.id } });
   const billedLine = await tx.salesInvoiceItem.update({
     where: { salesInvoiceId_deliveryOrderItemId: { salesInvoiceId: whole.id, deliveryOrderItemId: noteLines[0]!.id } }, data: { quantity: 8, amount: 80000 },
