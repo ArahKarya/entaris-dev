@@ -205,7 +205,7 @@ d('reports audit (read-only)', () => {
       const groupOf = async (number: string) => rowOf(results, 'report-groups', (await byNumber(tx, number)).id, 'pattern')?.who;
       expect(await groupOf('6.17')).toBe('INCOME_TAX / OPERATING');
       expect(await groupOf('1.2.3')).toBe('NON_CURRENT_ASSET / INVESTING');
-      expect(await groupOf('1.8')).toBe('NON_CURRENT_ASSET / INVESTING');
+      expect(await groupOf('1.8')).toBe('CURRENT_ASSET / OPERATING');
       expect(rowOf(results, 'report-groups', f.truck.id, 'inherited')?.detail).toContain('inherited from 1.6');
       expect(rowOf(results, 'report-groups', f.truck.id, 'inherited')?.who).toBe('NON_CURRENT_ASSET / INVESTING');
       expect(rowOf(results, 'report-groups', f.interest.id, 'inherited')?.who).toBe('OTHER_INCOME / OPERATING');

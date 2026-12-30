@@ -72,8 +72,8 @@ type RoleGroupKey =
 /** Titles and descriptions live under systemAccountsTab.groups.<key>. */
 const ROLE_GROUPS: { key: RoleGroupKey; roles: string[] }[] = [
   { key: 'cash', roles: ['CASH'] },
-  { key: 'receivablesPayables', roles: ['AR', 'AP', 'ALLOWANCE_DOUBTFUL', 'BAD_DEBT_EXPENSE'] },
-  { key: 'inventory', roles: ['INVENTORY', 'COGS', 'INVENTORY_VARIANCE'] },
+  { key: 'receivablesPayables', roles: ['AR', 'UNBILLED_RECEIVABLE', 'AP', 'ALLOWANCE_DOUBTFUL', 'BAD_DEBT_EXPENSE'] },
+  { key: 'inventory', roles: ['INVENTORY', 'COGS', 'INVENTORY_VARIANCE', 'INVENTORY_LOSS', 'SAMPLE_EXPENSE', 'DONATION_EXPENSE', 'REPLACEMENT_EXPENSE'] },
   { key: 'revenue', roles: ['SALES', 'SERVICE_REVENUE', 'SALES_DISCOUNT', 'SALES_RETURN'] },
   { key: 'tax', roles: ['TAX_INPUT', 'TAX_OUTPUT', 'INCOME_TAX_EXPENSE'] },
   { key: 'deposits', roles: ['VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT'] },

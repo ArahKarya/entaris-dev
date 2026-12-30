@@ -5,6 +5,7 @@ import { translateMessage } from '../../../i18n/translateMessage';
 import { sourceKeys } from '../journalSource';
 import {
   ACCOUNT_CONTROL,
+  ACCRUAL_ACCOUNT_ROLES,
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
   ACCOUNT_NOT_FOUND,
@@ -231,7 +232,7 @@ describe('named rules', () => {
 
   it('manualJournalRule(false) refuses control and tax accounts, naming the journal.control right', () => {
     const r = manualJournalRule(false);
-    expect(r.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
+    expect(r.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES]);
     for (const kind of [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const) expect(kindsOk(r, [kind]), kind).toBe(false);
     expect(postableAccountProblem(ar, r, ['AR'])?.message).toBe(
       'Akun jurnal: akun 1.2.1 Piutang Usaha (Dagang) adalah akun kontrol Piutang Usaha dan tidak boleh diposting langsung. Butuh hak Jurnal ke akun kontrol (journal.control); akun uang muka hanya lewat modul Uang Muka.',
@@ -250,7 +251,7 @@ describe('named rules', () => {
     const all = [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const;
     for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(false, 'MANUAL'), [kind])?.code, kind).toBe(ACCOUNT_CONTROL);
     for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(true, 'MANUAL'), [kind]), kind).toBeNull();
-    expect(manualCancelRule(false, 'MANUAL').alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
+    expect(manualCancelRule(false, 'MANUAL').alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES]);
     expect(restrictedKindProblem(ar, manualCancelRule(false, 'MANUAL'), null)).toBeNull();
     // Only the control part: an inactive or group account does not stop a reversal.
     expect(restrictedKindProblem(acc({ isActive: false, isGroup: true }), manualCancelRule(false, 'MANUAL'), null)).toBeNull();
@@ -261,7 +262,7 @@ describe('named rules', () => {
 
   it('TEMPLATE_RULE refuses every control and tax account', () => {
     for (const kind of [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const) expect(kindsOk(TEMPLATE_RULE, [kind]), kind).toBe(false);
-    expect(TEMPLATE_RULE.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
+    expect(TEMPLATE_RULE.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES]);
   });
 
   describe('register accounts (plan step 10 §2.9)', () => {
@@ -370,7 +371,7 @@ describe('OPENING_ACCOUNT_RULE (E2-R11)', () => {
 
   it('accepts cash, input VAT, retained earnings and fixed assets', () => {
     // Tax roles are not restricted by this rule, so the control map never lists them for it.
-    expect(OPENING_ACCOUNT_RULE.alsoRestrict).toEqual([]);
+    expect(OPENING_ACCOUNT_RULE.alsoRestrict).toEqual(ACCRUAL_ACCOUNT_ROLES);
     expect(check({ accountNumber: '1.1.1', rootType: 'ASSET' })).toBeNull();
     expect(check({ accountNumber: '1.5.1', rootType: 'ASSET' })).toBeNull();
     expect(check({ accountNumber: '3.2', rootType: 'EQUITY' })).toBeNull();

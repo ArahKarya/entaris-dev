@@ -5,6 +5,7 @@ import bcrypt from 'bcrypt';
 import "dotenv/config";
 import { shouldSeedAccruedExpense } from './seedAccruedExpense';
 import { seedAssetDisposalMapping } from './seedAssetDisposal';
+import { seedStep12Accounts } from './seedStep12Accounts';
 import { SEED_REPORT_PATTERN } from './seedReportPattern';
 
 // Kept in sync with prisma/migrations/2026100700000_payment_requests.sql (the
@@ -488,6 +489,9 @@ async function main() {
     console.log('- Mapped system account ASSET_DISPOSAL_GAIN_LOSS -> 8.6');
   }
 
+  // Accounts and roles of step 12 (accrual, free goods, count loss, production variance, reimbursements).
+  for (const line of await seedStep12Accounts(prisma)) console.log(`- Mapped system account ${line}`);
+
   // Pengajuan Pembayaran: "Uang Muka Karyawan" (EMPLOYEE_ADVANCE) — debited
   // when a cash advance / travel request is paid. Same guards as above: the
   // account is created only when 1.5.6 is free, mapped only when the role is
@@ -523,6 +527,10 @@ async function main() {
   }
 
   // 6. Seed Company Settings
+  // A new installation accrues unbilled deliveries from the first month of its first year; on a database that
+  // already has notes the start is set by the delivery cost transition.
+  const firstYear = await prisma.fiscalYear.findFirst({ orderBy: { startDate: 'asc' }, select: { startDate: true } });
+  const isNewBook = (await prisma.deliveryOrder.count()) === 0;
   await prisma.companySettings.upsert({
     where: { slug: 'default' },
     update: {},
@@ -536,6 +544,7 @@ async function main() {
       email: '',
       taxId: '',
       defaultCurrency: 'IDR',
+      deliveryAccrualFrom: isNewBook && firstYear ? firstYear.startDate : null,
     },
   });
   console.log('- Created default Company Settings');

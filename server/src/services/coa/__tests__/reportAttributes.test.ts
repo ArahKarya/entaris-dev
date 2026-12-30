@@ -147,14 +147,20 @@ describe('seed pattern', () => {
     '../../../../prisma/migrations/20261203100000_account_report_attributes/migration.sql',
   );
 
-  it('is what the migration backfills, row for row', () => {
+  const STEP12_MIGRATION = path.resolve(__dirname, '../../../../prisma/migrations/20261231100000_s12_accounts_roles/migration.sql');
+
+  it('is what the migrations backfill, row for row', () => {
     const sql = fs.readFileSync(MIGRATION, 'utf8');
-    const rows = [...sql.matchAll(/\('([\d.]+)',\s*'([A-Z]+)',\s*'([A-Z_]+)',\s*(?:'([A-Z_]+)'|NULL)\)/g)].map((m) => ({
+    const backfilled = [...sql.matchAll(/\('([\d.]+)',\s*'([A-Z]+)',\s*'([A-Z_]+)',\s*(?:'([A-Z_]+)'|NULL)\)/g)].map((m) => ({
       accountNumber: m[1],
       rootType: m[2],
       reportGroup: m[3],
       cashFlowCategory: m[4] ?? null,
     }));
+    const later = fs.readFileSync(STEP12_MIGRATION, 'utf8').match(
+      /SET "report_group" = '(\w+)', "cash_flow_category" = '(\w+)'\s+WHERE "accountNumber" = '([\d.]+)' AND "rootType" = '(\w+)'/,
+    )!;
+    const rows = backfilled.map((r) => (r.accountNumber === later[3] && r.rootType === later[4] ? { ...r, reportGroup: later[1], cashFlowCategory: later[2] } : r));
     expect(rows).toEqual(SEED_PATTERN);
   });
 
@@ -163,10 +169,13 @@ describe('seed pattern', () => {
     expect(SEED_REPORT_PATTERN).toEqual(SEED_PATTERN);
   });
 
-  it('lists the same parentless system accounts in the migration self-check as the resolver', () => {
+  it('lists the system accounts of the migrations as the resolver does', () => {
     const sql = fs.readFileSync(MIGRATION, 'utf8');
     const list = sql.match(/c\.node_number IN \(([^)]*)\)/)![1];
-    expect([...list.matchAll(/'([\d.]+)'/g)].map((m) => m[1])).toEqual([...PATTERN_FALLBACK_NUMBERS]);
+    const first = [...list.matchAll(/'([\d.]+)'/g)].map((m) => m[1]);
+    const added = [...fs.readFileSync(STEP12_MIGRATION, 'utf8').matchAll(/'([\d.]+)',\s*'[^']+',\s*'[\d.]+',\s*'EXPENSE',\s*true/g)].map((m) => m[1]);
+    expect(added).toHaveLength(4);
+    expect([...first, ...added].sort()).toEqual([...PATTERN_FALLBACK_NUMBERS].sort());
   });
 
   it('fits its own root types and lists the PRD defaults of open question #1', () => {
@@ -175,7 +184,7 @@ describe('seed pattern', () => {
       if (row.cashFlowCategory) expect(cashFlowCategoryFits(row.rootType, row.cashFlowCategory)).toBe(true);
     }
     const find = (n: string) => SEED_PATTERN.find((r) => r.accountNumber === n)!;
-    expect(find('1.8')).toMatchObject({ reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' });
+    expect(find('1.8')).toMatchObject({ reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'OPERATING' });
     expect(find('1.2.3')).toMatchObject({ reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' });
     expect(find('6.17').reportGroup).toBe('INCOME_TAX');
   });

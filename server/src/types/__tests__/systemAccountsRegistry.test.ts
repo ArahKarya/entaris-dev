@@ -59,8 +59,8 @@ describe('system account role registry', () => {
     expect(bad).toEqual([]);
   });
 
-  it('does not require TAX_INPUT and marks the unused roles belum', () => {
-    expect(SYSTEM_ACCOUNT_ROLES.TAX_INPUT.required).toBe(false);
+  it('posts to TAX_INPUT without requiring it, and marks the unused roles belum', () => {
+    expect(SYSTEM_ACCOUNT_ROLES.TAX_INPUT).toMatchObject({ usage: 'posting', required: false });
     expect(SYSTEM_ACCOUNT_ROLES.SALES_DISCOUNT.usage).toBe('belum');
     expect(SYSTEM_ACCOUNT_ROLES.BANK_CHARGE.usage).toBe('belum');
   });
@@ -70,5 +70,13 @@ describe('system account role registry', () => {
     expect(SYSTEM_ACCOUNT_ROLES.EMPLOYEE_REIMBURSE_PAYABLE).toMatchObject({ usage: 'posting', required: false, multiAccount: false, expectedRootType: 'LIABILITY' });
     expect(EXCLUSIVE_MAPPING_ROLES).toContain('EMPLOYEE_REIMBURSE_PAYABLE');
     expect(EXCLUSIVE_MAPPING_ROLES).not.toContain('ASSET_DISPOSAL_GAIN_LOSS');
+  });
+
+  it('has the optional roles of step 12; the accrual and loss accounts are never shared', () => {
+    for (const role of ['INVENTORY_LOSS', 'SAMPLE_EXPENSE', 'DONATION_EXPENSE', 'REPLACEMENT_EXPENSE'] as const) {
+      expect(SYSTEM_ACCOUNT_ROLES[role]).toMatchObject({ usage: 'posting', required: false, multiAccount: false, expectedRootType: 'EXPENSE' });
+    }
+    expect(SYSTEM_ACCOUNT_ROLES.UNBILLED_RECEIVABLE).toMatchObject({ usage: 'posting', required: false, multiAccount: false, expectedRootType: 'ASSET' });
+    expect(EXCLUSIVE_MAPPING_ROLES).toEqual(expect.arrayContaining(['UNBILLED_RECEIVABLE', 'INVENTORY_LOSS']));
   });
 });

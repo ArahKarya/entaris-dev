@@ -26,6 +26,16 @@ export const SYSTEM_ACCOUNT_ROLES = {
     usage: 'posting' as RoleUsage,
     expectedRootType: 'ASSET' as const,
   },
+  // Stays out of AR aging, credit limits and party outstanding (services/revenueAccrual.ts).
+  UNBILLED_RECEIVABLE: {
+    key: 'UNBILLED_RECEIVABLE',
+    label: 'Piutang Belum Ditagih',
+    description: 'Barang yang sudah dikirim tetapi belum dibuatkan Invoice. Diisi akrual akhir bulan dan dibalik tanggal 1; tertutup untuk jurnal manual.',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'ASSET' as const,
+  },
   AP: {
     key: 'AP',
     label: 'Hutang Usaha',
@@ -139,10 +149,10 @@ export const SYSTEM_ACCOUNT_ROLES = {
   TAX_INPUT: {
     key: 'TAX_INPUT',
     label: 'PPN Masukan',
-    description: 'PPN dari pembelian barang atau jasa',
+    description: 'PPN pembelian yang dikreditkan. Perusahaan Non PKP tidak memerlukannya.',
     multiAccount: false,
     required: false,
-    usage: 'manual' as RoleUsage,
+    usage: 'posting' as RoleUsage,
     expectedRootType: 'ASSET' as const,
   },
   TAX_OUTPUT: {
@@ -322,7 +332,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
     usage: 'manual' as RoleUsage,
     expectedRootType: 'LIABILITY' as const,
   },
-  // No default account: the accountant creates a dedicated one and maps it (step 10 #11). While it is
+  // Default 2.2.8 since step 12. While it is
   // unmapped a reimbursement stays an expense on its payment day.
   EMPLOYEE_REIMBURSE_PAYABLE: {
     key: 'EMPLOYEE_REIMBURSE_PAYABLE',
@@ -398,6 +408,45 @@ export const SYSTEM_ACCOUNT_ROLES = {
     expectedRootType: 'EXPENSE' as const,
   },
 
+  INVENTORY_LOSS: {
+    key: 'INVENTORY_LOSS',
+    label: 'Kehilangan Persediaan',
+    description: 'Kekurangan stok opname di atas batas susut wajar; pakai akun khusus, tidak dibagi dengan peran lain',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
+
+  // Barang keluar tanpa Invoice (jenis Surat Jalan)
+  SAMPLE_EXPENSE: {
+    key: 'SAMPLE_EXPENSE',
+    label: 'Beban Sampel dan Promosi',
+    description: 'Biaya barang di Surat Jalan jenis Sampel',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
+  DONATION_EXPENSE: {
+    key: 'DONATION_EXPENSE',
+    label: 'Beban Sumbangan Sosial',
+    description: 'Biaya barang di Surat Jalan jenis Sumbangan',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
+  REPLACEMENT_EXPENSE: {
+    key: 'REPLACEMENT_EXPENSE',
+    label: 'Beban Penggantian Barang Rusak',
+    description: 'Biaya barang di Surat Jalan jenis Pengganti',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
+
   // Pembulatan
   ROUNDING_ACCOUNT: {
     key: 'ROUNDING_ACCOUNT',
@@ -450,7 +499,8 @@ export const POSTING_SYSTEM_ROLES = [
   'COGS', 'OPENING_EQUITY', 'RETAINED_EARNINGS', 'CURRENT_PROFIT', 'TAX_OUTPUT', 'ACCRUED_PAYABLE',
   'PROJECT_GUARANTEE', 'INVENTORY_VARIANCE', 'OTHER_EXPENSE', 'EMPLOYEE_ADVANCE',
   'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE', 'PURCHASE_PRICE_VARIANCE', 'ROUNDING_ACCOUNT',
-  'ASSET_DISPOSAL_GAIN_LOSS', 'EMPLOYEE_REIMBURSE_PAYABLE',
+  'ASSET_DISPOSAL_GAIN_LOSS', 'EMPLOYEE_REIMBURSE_PAYABLE', 'TAX_INPUT',
+  'UNBILLED_RECEIVABLE', 'INVENTORY_LOSS', 'SAMPLE_EXPENSE', 'DONATION_EXPENSE', 'REPLACEMENT_EXPENSE',
 ] as const satisfies readonly SystemAccountRole[];
 
 /**
@@ -462,7 +512,7 @@ export const POSTING_SYSTEM_ROLES = [
 export const EXCLUSIVE_MAPPING_ROLES = [
   'AR', 'AP', 'INVENTORY', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT', 'ACCRUED_PAYABLE',
   'SALES', 'COGS', 'TAX_INPUT', 'TAX_OUTPUT', 'RETAINED_EARNINGS', 'CURRENT_PROFIT',
-  'EMPLOYEE_REIMBURSE_PAYABLE',
+  'EMPLOYEE_REIMBURSE_PAYABLE', 'UNBILLED_RECEIVABLE', 'INVENTORY_LOSS',
 ] as const satisfies readonly SystemAccountRole[];
 
 export const ALL_SYSTEM_ROLES = Object.keys(SYSTEM_ACCOUNT_ROLES) as SystemAccountRole[];

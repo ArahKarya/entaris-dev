@@ -62,7 +62,8 @@ export interface SeedPatternRow {
 
 /**
  * The seed pattern (open question #1, PRD defaults). The migration
- * 20261203100000_account_report_attributes backfills exactly these rows, and prisma/seedReportPattern.ts
+ * 20261203100000_account_report_attributes backfills these rows (20261231100000_s12_accounts_roles then makes
+ * 1.8 a current, operating asset), and prisma/seedReportPattern.ts
  * is the seed's copy (unit tests compare all three). Here they are the last fallback, and only for a
  * chain that passes a pattern account or a PATTERN_FALLBACK_NUMBERS account (see resolveOne). A row
  * applies to its number and every number below it, the longest matching row wins, and only for the
@@ -77,7 +78,7 @@ export const SEED_PATTERN: readonly SeedPatternRow[] = [
   { accountNumber: '1.5', rootType: 'ASSET', reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'OPERATING' },
   { accountNumber: '1.6', rootType: 'ASSET', reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' },
   { accountNumber: '1.7', rootType: 'ASSET', reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' },
-  { accountNumber: '1.8', rootType: 'ASSET', reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' },
+  { accountNumber: '1.8', rootType: 'ASSET', reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'OPERATING' },
   { accountNumber: '2.1', rootType: 'LIABILITY', reportGroup: 'CURRENT_LIABILITY', cashFlowCategory: 'OPERATING' },
   { accountNumber: '2.2', rootType: 'LIABILITY', reportGroup: 'CURRENT_LIABILITY', cashFlowCategory: 'OPERATING' },
   { accountNumber: '2.3', rootType: 'LIABILITY', reportGroup: 'NON_CURRENT_LIABILITY', cashFlowCategory: 'FINANCING' },
@@ -98,9 +99,9 @@ export const SEED_PATTERN: readonly SeedPatternRow[] = [
  * runs before the seed on a new database, so 5.12 and 6.41 find no 5 / 6 to hang under). With the
  * seed pattern numbers they are the only accounts the pattern classifies by number; any other
  * account without a fitting value on itself or an ancestor stays unclassified for the accountant
- * (open question #1). The migration NOTICE lists the same numbers (a unit test compares them).
+ * (open question #1). The migration NOTICE lists the numbers of its day, step 12 added its own (a unit test compares them).
  */
-export const PATTERN_FALLBACK_NUMBERS: readonly string[] = ['5.12', '6.38', '6.39', '6.41'];
+export const PATTERN_FALLBACK_NUMBERS: readonly string[] = ['5.12', '5.13', '6.38', '6.39', '6.41', '6.42', '6.43', '6.44'];
 
 const PATTERN_ANCHORS: ReadonlySet<string> = new Set([...SEED_PATTERN.map((r) => r.accountNumber), ...PATTERN_FALLBACK_NUMBERS]);
 

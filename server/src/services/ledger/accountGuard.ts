@@ -28,8 +28,15 @@ export const CONTROL_ACCOUNT_ROLES = [
 /** Not control accounts (the tax report is built from documents); opt in per rule via alsoRestrict. */
 export const TAX_ACCOUNT_ROLES = ['TAX_INPUT', 'TAX_OUTPUT'] as const satisfies readonly SystemAccountRole[];
 
-/** Roles a rule for accounts people pick restricts next to the control accounts: tax and the enforced registers. */
-const PICKED_ACCOUNT_RESTRICTED: readonly SystemAccountRole[] = [...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES];
+/** Filled only by the month-end accrual of unbilled deliveries (step 12): closed to every free journal, whatever the rights. */
+export const ACCRUAL_ACCOUNT_ROLES = ['UNBILLED_RECEIVABLE'] as const satisfies readonly SystemAccountRole[];
+
+/** Roles a rule for accounts people pick restricts next to the control accounts: tax, the enforced registers and the accrual. */
+const PICKED_ACCOUNT_RESTRICTED: readonly SystemAccountRole[] = [...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES];
+
+const ACCRUAL_HINT = 'Piutang Belum Ditagih hanya diisi akrual akhir bulan.';
+/** Where a posting to a register or accrual account belongs, appended to the refusal. */
+const MODULE_HINTS: Partial<Record<RestrictedKind, string>> = { ...REGISTER_HINTS, UNBILLED_RECEIVABLE: ACCRUAL_HINT };
 
 /** Item inventory accounts (InventoryItem.accountId with rootType ASSET) that no role maps. */
 export const INVENTORY_ITEM = 'INVENTORY_ITEM';
@@ -70,6 +77,7 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
   INCOME_TAX: 'Pajak Penghasilan (PPh)',
   PREPAID_EXPENSE: 'Biaya Dibayar Dimuka',
+  UNBILLED_RECEIVABLE: 'Piutang Belum Ditagih',
 };
 
 const roleLabels = (roles: readonly SystemAccountRole[]): string => roles.map((role) => KIND_LABELS[role] ?? role).join('/');
@@ -165,7 +173,7 @@ export function manualJournalRule(canControl: boolean): PostableRule {
     allowControl: canControl ? MANUAL_CONTROL_KINDS : false,
     alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
     controlHint: canControl ? DEPOSIT_HINT : NO_CONTROL_RIGHT_HINT,
-    kindHints: canControl ? REGISTER_HINTS : { ...REGISTER_HINTS, FIXED_ASSET: ASSET_RIGHT_HINT, ACCUM_DEPRECIATION: ASSET_RIGHT_HINT },
+    kindHints: canControl ? MODULE_HINTS : { ...MODULE_HINTS, FIXED_ASSET: ASSET_RIGHT_HINT, ACCUM_DEPRECIATION: ASSET_RIGHT_HINT },
   };
 }
 
@@ -192,7 +200,7 @@ export const TEMPLATE_RULE: PostableRule = {
   allowControl: false,
   alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
   controlHint: 'Template jurnal berulang tidak boleh memakai akun kontrol atau pajak.',
-  kindHints: REGISTER_HINTS,
+  kindHints: MODULE_HINTS,
 };
 
 /**
@@ -207,7 +215,7 @@ export const PAYMENT_REQUEST_RULE: PostableRule = {
   allowControl: ['FIXED_ASSET'],
   alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
   controlHint: 'Pengajuan Pembayaran tidak boleh memakai akun kontrol atau pajak; gunakan modul Pembayaran atau Uang Muka.',
-  kindHints: REGISTER_HINTS,
+  kindHints: MODULE_HINTS,
 };
 
 /**
@@ -240,7 +248,8 @@ export const OPENING_ACCOUNT_RULE: PostableRule = {
   label: 'Akun saldo awal',
   rootTypes: ['ASSET', 'LIABILITY', 'EQUITY'],
   allowControl: false,
-  alsoRestrict: [],
+  alsoRestrict: ACCRUAL_ACCOUNT_ROLES,
+  kindHints: MODULE_HINTS,
   controlHint: 'Saldo awal piutang, hutang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.',
 };
 
@@ -258,7 +267,7 @@ export const STOCK_OFFSET_RULE: PostableRule = {
   allowControl: false,
   alsoRestrict: ['OPENING_EQUITY', ...PICKED_ACCOUNT_RESTRICTED],
   controlHint: 'Pilih akun lawan biasa; stok awal diisi lewat impor stok awal.',
-  kindHints: { ...REGISTER_HINTS, FIXED_ASSET: 'Material untuk membangun aset dikeluarkan ke akun beban, lalu dipindah ke aset dengan jurnal manual.' },
+  kindHints: { ...MODULE_HINTS, FIXED_ASSET: 'Material untuk membangun aset dikeluarkan ke akun beban, lalu dipindah ke aset dengan jurnal manual.' },
   outsideGroupOf: { role: 'INVENTORY', code: STOCK_OFFSET_INVENTORY },
 };
 
@@ -380,7 +389,7 @@ export function cashBookRule(canControl: boolean): PostableRule {
     allowControl: canControl ? TAX_ACCOUNT_ROLES : false,
     alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
     controlHint: canControl ? CASH_BOOK_CONTROL_HINT : CASH_BOOK_NO_TAX_RIGHT_HINT,
-    kindHints: REGISTER_HINTS,
+    kindHints: MODULE_HINTS,
     outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
   };
 }
@@ -426,7 +435,7 @@ export const DISPOSAL_PROCEEDS_RULE: PostableRule = {
   label: 'Akun hasil pelepasan aset',
   rootTypes: ['ASSET'],
   allowControl: false,
-  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES, 'ALLOWANCE_DOUBTFUL'],
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES, ...ACCRUAL_ACCOUNT_ROLES, 'ALLOWANCE_DOUBTFUL'],
   denyTaxAccountNumbers: INCOME_TAX_ACCOUNT_NUMBERS,
   controlHint: 'Pilih akun Kas & Bank, atau Piutang Lain-lain untuk penjualan kredit.',
   outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },

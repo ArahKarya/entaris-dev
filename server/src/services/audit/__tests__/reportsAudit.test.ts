@@ -46,7 +46,7 @@ describe('report group proposal (open question #1 defaults)', () => {
   const pairOf = (n: string) => REPORT_GROUP_PROPOSAL.find(([number]) => number === n)?.slice(1);
 
   it('puts 1.8 and 1.2.3 under non-current assets and investing, 6.17 under income tax, 7.x and 8.x by root type', () => {
-    expect(pairOf('1.8')).toEqual(['NON_CURRENT_ASSET', 'INVESTING']);
+    expect(pairOf('1.8')).toEqual(['CURRENT_ASSET', 'OPERATING']);
     expect(pairOf('1.2.3')).toEqual(['NON_CURRENT_ASSET', 'INVESTING']);
     expect(pairOf('1.1')).toEqual(['CURRENT_ASSET', 'CASH']);
     expect(pairOf('6.17')).toEqual(['INCOME_TAX', 'OPERATING']);

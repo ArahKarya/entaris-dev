@@ -7,8 +7,8 @@
  * - The backfill (migration on an existing chart, seed on a fresh one) stores the pattern values on
  *   the pattern accounts (source OWN), and every other seed account but the mixed roots 1 and 2
  *   inherits them (source INHERITED); only the parentless system accounts (5.12, 6.41 on a new
- *   database) fall back to the pattern by number. 6.17 is INCOME_TAX, 1.8 and 1.2.3 non-current +
- *   investing, a cash account CASH.
+ *   database) fall back to the pattern by number. 6.17 is INCOME_TAX, 1.2.3 non-current +
+ *   investing, 1.8 current + operating (step 12, rule 38), a cash account CASH.
  * - A user account created under 1.6 without attributes inherits NON_CURRENT_ASSET from 1.6; its own
  *   value wins once set, and null brings the inheritance back.
  * - A revenue account with COGS is 400 ACCOUNT_REPORT_GROUP_MISMATCH on create and update, CASH on a
@@ -143,9 +143,9 @@ d('account report attributes (E2-R22)', () => {
 
       expect(rows.get('6.17')!.reportAttributes.reportGroup.value).toBe('INCOME_TAX');
       expect(rows.get('6.17')!.reportAttributes.cashFlowCategory.value).toBe('OPERATING');
-      for (const n of ['1.8', '1.2.3']) {
-        expect(rows.get(n)!.reportAttributes.reportGroup.value).toBe('NON_CURRENT_ASSET');
-        expect(rows.get(n)!.reportAttributes.cashFlowCategory.value).toBe('INVESTING');
+      for (const [n, group, category] of [['1.8', 'CURRENT_ASSET', 'OPERATING'], ['1.2.3', 'NON_CURRENT_ASSET', 'INVESTING']]) {
+        expect(rows.get(n)!.reportAttributes.reportGroup.value).toBe(group);
+        expect(rows.get(n)!.reportAttributes.cashFlowCategory.value).toBe(category);
       }
       expect(rows.get('1.1.1')!.reportAttributes.cashFlowCategory).toMatchObject({ value: 'CASH', from: '1.1' });
       expect(rows.get('1.2.1')!.reportAttributes.reportGroup).toMatchObject({ value: 'CURRENT_ASSET', source: 'INHERITED', from: '1.2' });
