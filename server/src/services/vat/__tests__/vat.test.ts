@@ -67,6 +67,32 @@ describe('resolveLineVat', () => {
     }
   });
 
+  it('never refuses a rate nobody sent: the rate of the source line stays, the rate of the old order header gives way to the item', () => {
+    const line = (over: Partial<LineVatInput>) => {
+      const { pct: rate, status } = resolveLineVat({ ...base, ...over });
+      return [rate.toNumber(), status];
+    };
+    for (const itemStatus of ['EXEMPT', 'NOT_TAXABLE'] as const) {
+      expect(line({ itemStatus, headerPct: 11 })).toEqual([0, itemStatus]);
+      expect(line({ itemStatus, sourcePct: 11, sourceStatus: 'TAXABLE', headerPct: 12 })).toEqual([11, 'TAXABLE']);
+      // Stored before the item had a status: the rate stays, and the line does not claim to be exempt.
+      expect(line({ itemStatus, sourcePct: 11 })).toEqual([11, null]);
+      expect(line({ itemStatus, sourcePct: 0 })).toEqual([0, itemStatus]);
+    }
+    expect(line({ sourcePct: 0, sourceStatus: 'EXEMPT' })).toEqual([0, 'EXEMPT']);
+    expect(line({ sentPct: 11, sourcePct: 0, sourceStatus: 'EXEMPT' })).toEqual([11, 'TAXABLE']);
+  });
+
+  it('an old order at 11% for the whole order: the exempt line gets 0, the taxable one 110.000', () => {
+    const vat = (net: number, itemStatus: LineVatInput['itemStatus']) => resolveLineVat({ ...base, itemStatus, headerPct: 11 }).pct.times(net).div(100).toNumber();
+    expect([vat(1_000_000, 'TAXABLE'), vat(500_000, 'EXEMPT')]).toEqual([110_000, 0]);
+    expect(pct({ headerPct: 10 })).toBe(10);
+    expect(pct({ headerPct: 0 })).toBe(0);
+    expect(pct({ itemStatus: null, headerPct: 11 })).toBe(11);
+    expect(pct({ regime: 'UNSET', itemStatus: 'EXEMPT', headerPct: 11 })).toBe(11);
+    expect(pct({ regime: 'NON_PKP', headerPct: 11 })).toBe(0);
+  });
+
   it('refuses a sent rate at a Non PKP company, and otherwise gives 0', () => {
     expect(codeOf(() => resolveLineVat({ ...base, regime: 'NON_PKP', sentPct: 11 }))).toBe('VAT_NOT_PKP');
     expect(pct({ regime: 'NON_PKP' })).toBe(0);
