@@ -253,6 +253,7 @@ export const DENY_RULES: DenyRule[] = [
       'POST /api/audit-logs/repair-approvals/:id/approve', 'POST /api/audit-logs/repair-approvals/:id/reject',
       'POST /api/audit-logs/repair-approvals/:id/revoke', 'POST /api/audit-logs/repair-approvals/:id/confirm',
       'GET /api/fiscal-years/:id/baseline', 'POST /api/fiscal-years/:id/baseline',
+      'GET /api/journals/control-accounts',
       'GET /api/payments/rests', 'POST /api/payments/:id/rest-decisions', 'POST /api/payments/rest-decisions/:id/cancel',
       'GET /api/sales-returns/eligible-delivery/:deliveryOrderId',
       'GET /api/reports/stock-ledger', 'GET /api/reports/stock-ledger/export',

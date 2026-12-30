@@ -170,7 +170,7 @@ d('fixed asset register against the ledger', () => {
   it('shows a journal.control journal of 5 jt to a fixed asset account as a difference of 5 jt', async () => {
     await inWorld(async (tx, w) => {
       ok(await callRoute(journalsRouter, 'post', '/', { ...w.actor, body: {
-        date: `${Y}-06-10`, narration: 'IT-A9 aset tanpa register',
+        date: `${Y}-06-10`, narration: 'IT-A9 aset tanpa register', controlReason: 'Alasan uji akun kontrol',
         items: [{ accountId: w.assets.asset.id, debit: 5 * JT, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: 5 * JT }],
       } }));
       expect(await diffs(tx, w, `${Y}-06-09`)).toEqual([]);

@@ -96,7 +96,7 @@ const customer = (tx: Tx, name: string) => tx.party.create({ data: { name, party
 type Row = Record<string, string>;
 /** Dr `debitNo` / Cr `creditNo` for 10 jt; `partyCode` on the debit row. */
 const journal = (debitNo: string, creditNo: string, partyCode = '', narration = 'IT-IJ piutang'): Row[] => [
-  { date: DAY, narration, accountNumber: debitNo, debit: String(JT), credit: '0', description: '', ref: '', partyCode },
+  { date: DAY, narration, accountNumber: debitNo, debit: String(JT), credit: '0', description: '', ref: '', partyCode, alasan: 'Alasan uji akun kontrol' },
   { date: DAY, narration, accountNumber: creditNo, debit: '0', credit: String(JT), description: '', ref: '', partyCode: '' },
 ];
 

@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Response } from 'express';
 import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
@@ -11,12 +12,16 @@ import { DOCUMENT_RULE } from '../services/ledger/accountGuard';
 import { sourceKeys } from '../services/ledger/journalSource';
 import { closeJournalPredicate } from '../services/ledger/closeJournals';
 import { postJournal } from '../services/ledger/postJournal';
-import { CloseChecklistFailedError, assertCloseChecklistPasses, runCloseChecklist } from '../services/fiscalYearClose';
+import { BASELINE_REASON_MESSAGE, acceptBaselineInTx, yearBaseline } from '../services/closeBaselineAccept';
+import { ratchetBaselineInTx } from '../services/closeBaselineRatchet';
+import { BASELINE_REASON_MIN, CloseChecklistFailedError, assertCloseChecklistPasses, runCloseChecklist } from '../services/fiscalYearClose';
 import { lastReopenDay, profitBeforeReopen, reopenFiscalYearInTx } from '../services/fiscalYearReopen';
 import { isSuperAdminRole } from '../services/permissionService';
+import { requireSuperAdmin } from '../services/superAdminGuard';
 import { runMonthEndCheck } from '../services/monthEndCheck';
 import { firstString } from '../utils/listQuery';
 import { businessToday } from '../utils/businessDate';
+import { fiscalYearRange } from '../utils/periodGuard';
 import { ACCOUNT_MAPPING_MISSING, SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../types/systemAccounts';
 import { logger } from '../lib/logger';
 
@@ -125,6 +130,41 @@ router.get('/:id/close-checklist', requireCap('doc.cancel'), async (req, res) =>
   }
 });
 
+const AcceptBaselineSchema = z.object({
+  memoNumber: z.string({ error: 'Nomor memo wajib diisi.' }).trim().min(1, 'Nomor memo wajib diisi.').max(100, 'Nomor memo maksimal 100 karakter.'),
+  rows: z.array(z.object({
+    checkId: z.string().min(1),
+    key: z.string().min(1),
+    amount: z.string().regex(/^-?\d{1,18}(\.\d{1,2})?$/, 'Jumlah selisih tidak valid.'),
+    reason: z.string({ error: BASELINE_REASON_MESSAGE }).trim().min(BASELINE_REASON_MIN, BASELINE_REASON_MESSAGE).max(500, 'Alasan maksimal 500 karakter.'),
+  })).min(1, 'Pilih minimal satu selisih.').max(500, 'Terima paling banyak 500 selisih sekaligus.'),
+});
+
+// GET /api/fiscal-years/:id/baseline: every difference of the year that can be accepted, and what was accepted.
+router.get('/:id/baseline', requireCap('doc.cancel'), async (req, res) => {
+  try {
+    return res.json(await prisma.$transaction((tx: Prisma.TransactionClient) => yearBaseline(tx, req.params.id as string), { timeout: 30000 }));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /fiscal-years/:id/baseline', 'Gagal memuat selisih yang diterima.');
+  }
+});
+
+// POST /api/fiscal-years/:id/baseline { memoNumber, rows: [{ checkId, key, amount, reason }] }: accepts new or
+// larger differences at the amount shown. A Super Admin in person; the only way a baseline goes up.
+router.post('/:id/baseline', requireSuperAdmin('Hanya Super Admin sendiri yang dapat menerima selisih tutup buku.'), async (req: AuthRequest, res) => {
+  const body = validateBody(AcceptBaselineSchema, req.body ?? {}, res);
+  if (!body) return;
+  const actor = { userId: req.user!.userId, via: req.user!.via };
+  try {
+    const result = await prisma.$transaction(
+      (tx: Prisma.TransactionClient) => acceptBaselineInTx(tx, { ...body, fiscalYearId: req.params.id as string, actor }), { timeout: 30000 },
+    );
+    return res.json(result);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fiscal-years/:id/baseline', 'Gagal menerima selisih tutup buku.');
+  }
+});
+
 // GET /api/fiscal-years/month-check?month=YYYY-MM[&check=<id>]: what is still open in one month. Reads one
 // snapshot and locks nothing. It needs doc.cancel like the year's checklist, and journal view, as its AIRA
 // tool does: it also lists bank balances, unbilled purchases per Supplier and colleagues' claims.
@@ -198,6 +238,8 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
       const currentProfitAccountId = await mappedAccountId('CURRENT_PROFIT');
       // After FOR UPDATE, so nothing the checklist counts can change before this close commits.
       await assertCloseChecklistPasses(tx, year);
+      // What the checklist accepted goes down to what is left; it rolls back with a failed close.
+      await ratchetBaselineInTx(tx, { endDay: fiscalYearRange(year).endDay, trigger: 'CLOSE', userId });
 
       const [revAgg, expAgg] = await Promise.all([
         tx.accountingLedgerEntry.aggregate({

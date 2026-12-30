@@ -1,8 +1,7 @@
 // One-time capture of the year-close checklist baseline (E1-R8, PR-8b). Ledger mismatches that
 // already exist at release (checks ledger-balanced and ale-vs-journal, plus any later
 // baseline-aware check) are written to close_check_baselines, so they no longer block a year close;
-// a new mismatch, or a known one whose amount changes (beyond what the check's baselineCovers
-// accepts), still blocks. Run it once at release, after
+// a new mismatch, or a known one that grew or changed sign, still blocks. Run it once at release, after
 // the STT legacy-data fix (PR-6b) and after the accountant has reviewed the dry-run list.
 //
 // Dry run by default: it lists what would be captured and writes nothing. --apply writes the rows in one
@@ -18,8 +17,8 @@
 // closed year. With several open years and different amounts in the CSV, name the year with --fy.
 //
 // --prune is another mode (plan step 11, PR-11.X1): after the data repairs it lowers the rows to the differences
-// that are left and removes those of 0 (services/repair/baselinePrune.ts). A row that blocks today and would be
-// accepted once lowered needs 'apply' in the decision column and a second dry run. It is a repair run on the framework
+// that are left and removes those of 0 (services/repair/baselinePrune.ts). A month lock and a year close
+// lower it by themselves (services/closeBaselineRatchet.ts); the prune also reaches the other years. It is a repair run on the framework
 // of lib/repairCli.ts, with its dry run, approval and undo; a capture never uses it. --undo and --close take a
 // prune run back or end it, without --prune.
 //

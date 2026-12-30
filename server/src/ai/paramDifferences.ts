@@ -67,6 +67,7 @@ export const S12_PENDING_PARAMS: Reasons = {
   'inv_item_update.vatStatus': 'L7',
   'je_create.controlReason': 'L3',
   'je_create.originFiscalYearId': 'L3',
+  'je_list.controlOnly': 'L3',
   'opn_create.items.reason': 'L4',
   'opn_create.ownerPartyId': 'L9',
   'opn_draft_create.items.reason': 'L4',

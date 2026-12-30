@@ -7,7 +7,7 @@
  * accounts are the seed's AR, INVENTORY and CUSTOMER_DEPOSIT mappings.
  * - Dr 100.000,01 / Cr 100.000,00 -> 400 JOURNAL_UNBALANCED (no tolerance); a 0/0 line -> 400 LINE_EMPTY.
  * - A Supplier on an expense line -> 400 PARTY_NOT_ALLOWED.
- * - Dr inventory 50 jt without journal.control -> 400 ACCOUNT_CONTROL; with it -> 201 MANUAL.
+ * - Dr inventory 50 jt without journal.control -> 403 ACCOUNT_CONTROL; with it -> 201 MANUAL.
  * - Dr Piutang 5 jt for Customer B with journal.control -> outstanding B 5 jt, still 5 jt after
  *   recalcPartyOutstanding, AR check green for B; the menu cancel brings it back to 0.
  * - Dr Piutang for a Supplier -> 400 PARTY_TYPE_MISMATCH; without a party -> 400 PARTY_REQUIRED.
@@ -120,7 +120,7 @@ type Item = { accountId: string; debit?: number | string; credit?: number | stri
 
 function post(who: Actor, items: Item[], narration = `IT-JMN ${tag()}`) {
   return callRoute(journalsRouter, 'post', '/', {
-    body: { date: `${Y}-03-10`, narration, items: items.map((i) => ({ debit: 0, credit: 0, ...i })) },
+    body: { date: `${Y}-03-10`, narration, controlReason: 'Alasan uji akun kontrol', items: items.map((i) => ({ debit: 0, credit: 0, ...i })) },
     ...who,
   });
 }
@@ -129,8 +129,8 @@ function cancel(who: Actor, id: string) {
   return callRoute(journalsRouter, 'patch', '/:id/cancel', { params: { id }, body: { reason: 'Uji jurnal manual' }, ...who });
 }
 
-function expectCode(r: RouteResult, code: string) {
-  expect(r.status, JSON.stringify(r.body)).toBe(400);
+function expectCode(r: RouteResult, code: string, status = 400) {
+  expect(r.status, JSON.stringify(r.body)).toBe(status);
   expect(r.body.code).toBe(code);
 }
 
@@ -200,7 +200,7 @@ d('manual journal: accounts and parties (E2-R4)', () => {
       const b = await books(tx);
       const lines = [{ accountId: b.inventoryId, debit: 50 * JT }, { accountId: b.cashId, credit: 50 * JT }];
       const before = (await tx.account.findUniqueOrThrow({ where: { id: b.inventoryId } })).balance;
-      expectCode(await post(b.plain, lines), 'ACCOUNT_CONTROL');
+      expectCode(await post(b.plain, lines), 'ACCOUNT_CONTROL', 403);
       expect((await tx.account.findUniqueOrThrow({ where: { id: b.inventoryId } })).balance.toFixed(2)).toBe(before.toFixed(2));
 
       const ok = await post(b.control, lines);

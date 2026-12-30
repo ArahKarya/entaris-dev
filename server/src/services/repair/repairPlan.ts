@@ -104,7 +104,7 @@ export interface PeriodStatus {
   yearClosed: boolean;
 }
 
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+export const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** JSON with sorted object keys; Decimals and dates in their JSON form. Array order counts: sort lists first. */

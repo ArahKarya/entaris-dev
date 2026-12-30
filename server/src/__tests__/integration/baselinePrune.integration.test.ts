@@ -453,21 +453,11 @@ d('rows of a fiscal year', () => {
         [key(half.id, w.open)]: ['repair', 'lower', null], [mismatch]: ['repair', 'remove', null], [noParty]: ['repair', 'lower', null],
         [odd[0]!]: ['review', 'keep', 'year-gone'], [odd[1]!]: ['review', 'keep', 'unknown-check'],
       });
-      // This check wants the exact amount: 4 blocks until the baseline says 4.
-      expect(await itemsOn(tx, w.open, 'ledger-balanced', [key(half.id, w.open)])).toEqual([[4, false]]);
+      // A difference that became smaller passes, in this check as in every other one.
+      expect(await itemsOn(tx, w.open, 'ledger-balanced', [key(half.id, w.open)])).toEqual([[4, true]]);
       const before = await rowsOf(tx, [...closedKeys, ...odd]);
-      // Lowering it would accept an item that blocks today: it takes a decision of its own, and the default writes nothing.
-      const halfPlan = planKey('ledger-balanced', key(half.id, w.open));
-      await expect(prune(tx, [key(half.id, w.open)])).rejects.toThrow('run the dry run again with --decisions');
-      const undecided = await prune(tx, [key(half.id, w.open)], { decisions: {} });
-      expect(undecided.run.matches.map((m) => [m.key, m.status, m.decision])).toEqual([[halfPlan, 'skipped-by-decision', 'skip']]);
-      expect(await stored(tx, [key(half.id, w.open)])).toEqual({ [key(half.id, w.open)]: 9 });
-      const decided = await runRepairInTx(pruneScript({ itemKeys: keys }), { mode: 'dry-run', now: NOW, decisions: { [halfPlan]: 'skip' } }, tx);
-      expect(decided.plan.rows.filter((r) => r.choices).map((r) => r.key)).toEqual([halfPlan]);
-      await expect(runRepairInTx(pruneScript({ itemKeys: keys }), { mode: 'apply', now: NOW, approved: decided, decisions: { [halfPlan]: 'apply' } }, tx))
-        .rejects.toThrow('the decisions differ');
 
-      const { script, run } = await assertClosedYearUntouched(tx, [closed.id], () => prune(tx, keys, { decisions: { [halfPlan]: 'apply' } }));
+      const { script, run } = await assertClosedYearUntouched(tx, [closed.id], () => prune(tx, keys));
       expect(await rowsOf(tx, [...closedKeys, ...odd])).toEqual(before);
       expect(await stored(tx, [key(mixed.id, w.open), key(half.id, w.open), mismatch, noParty])).toEqual({
         [key(mixed.id, w.open)]: 10, [key(half.id, w.open)]: 4, [noParty]: 2,
@@ -506,9 +496,9 @@ d('a document the check lists with 0.00', () => {
       expect(await planOf(tx, [accepted.key])).toEqual({});
       // The debit side is gone since the capture: the row is lowered to 0.00, not removed.
       const lowered = planKey(checks[1]!, shrunk.key);
-      const { approved } = await prune(tx, [accepted.key, shrunk.key], { decisions: { [lowered]: 'apply' } });
-      expect(approved.plan.rows.map((r) => [r.key, r.cls, r.action, r.detail.current, r.detail.covered_now, r.choices]))
-        .toEqual([[lowered, 'repair', 'lower', '0.00', 'no', ['skip', 'apply']]]);
+      const { approved } = await prune(tx, [accepted.key, shrunk.key]);
+      expect(approved.plan.rows.map((r) => [r.key, r.cls, r.action, r.detail.current, r.detail.covered_now]))
+        .toEqual([[lowered, 'repair', 'lower', '0.00', 'yes']]);
       for (const { key } of [accepted, shrunk]) {
         expect(await amounts(key)).toEqual([[checks[0], 100], [checks[1], 0]]);
         expect(await items(key)).toEqual([[[100, true]], [[0, true]]]);

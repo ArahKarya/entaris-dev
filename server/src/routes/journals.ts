@@ -6,7 +6,8 @@ import { recalcPartyOutstanding, updateBalancesForItems } from '../utils/account
 import { reverseManualDepositLines } from '../utils/partyBalance';
 import { hasCap } from '../services/permissionService';
 import { createManualJournalInTx } from '../services/manualJournal';
-import { loadControlAccountMap, manualCancelRule, restrictedKindProblem } from '../services/ledger/accountGuard';
+import { loadRuleControlMap, manualCancelRule, restrictedKindProblem } from '../services/ledger/accountGuard';
+import { controlAccountKinds, controlJournalWhere } from '../services/controlJournalList';
 import { assetRegisterWarnings } from '../services/ledger/registerWarnings';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateJournalSchema } from '../utils/schemas';
@@ -43,8 +44,11 @@ const router = Router();
  * scripts/repair/e1-stt-cancel-model.ts): such an original stays Submitted and nets to zero with it.
  */
 const REVERSED_BY = { select: { id: true, entryNumber: true } } as const;
+/** The closed year a journal on retained earnings corrects. */
+const ORIGIN_YEAR = { select: { id: true, name: true } } as const;
 
-// GET /api/journals — list journal entries (filters/sort: services/journalList.ts)
+// GET /api/journals — list journal entries (filters/sort: services/journalList.ts; controlOnly=true:
+// hand-made journals on a control account)
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
@@ -52,7 +56,7 @@ router.get('/', async (req, res) => {
     const { page, limit: take, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
     const filter = buildJournalWhere(query);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
-    const { where } = filter;
+    const where = query.controlOnly === 'true' ? { AND: [filter.where, await controlJournalWhere(prisma)] } : filter.where;
     const sort = parseSort(query.sort, JOURNAL_SORT_FIELDS, DEFAULT_JOURNAL_SORT);
 
     const [entries, total] = await Promise.all([
@@ -62,6 +66,7 @@ router.get('/', async (req, res) => {
           items: { include: { account: { select: { accountNumber: true, name: true } } } },
           user: { select: { fullName: true } },
           reversedBy: REVERSED_BY,
+          originFiscalYear: ORIGIN_YEAR,
         },
         orderBy: journalOrderBy(sort),
         skip,
@@ -78,7 +83,8 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/journals — create a manual journal (MANUAL) through postJournal: one line validator
-// (Decimal, exact balance), detail active accounts, control/tax accounts only with journal.control,
+// (Decimal, exact balance), detail active accounts, control/tax accounts and retained earnings only
+// with journal.control and controlReason (retained earnings also originFiscalYearId),
 // never a deposit, guarantee or employee register account, a party exactly on receivable/payable
 // lines; outstanding recalculated. `warnings` names the fixed asset register accounts it touched.
 router.post('/', async (req: AuthRequest, res) => {
@@ -99,6 +105,7 @@ router.post('/', async (req: AuthRequest, res) => {
           items: {
             include: { account: { select: { accountNumber: true, name: true, rootType: true } } },
           },
+          originFiscalYear: ORIGIN_YEAR,
         },
       });
       return { ...saved, warnings: await assetRegisterWarnings(tx, saved.items.map((i) => i.accountId)) };
@@ -107,6 +114,16 @@ router.post('/', async (req: AuthRequest, res) => {
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /journals', 'Gagal menyimpan jurnal.');
+  }
+});
+
+// GET /api/journals/control-accounts — the accounts a manual journal needs journal.control and a reason
+// for, with their kind, so the form can ask before it sends.
+router.get('/control-accounts', async (_req, res) => {
+  try {
+    return res.json({ data: await controlAccountKinds(prisma) });
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /journals/control-accounts', 'Gagal mengambil data akun kontrol.');
   }
 });
 
@@ -120,6 +137,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
         items: { include: { account: { select: { id: true, accountNumber: true, name: true, rootType: true } } } },
         user: { select: { fullName: true } },
         reversedBy: REVERSED_BY,
+        originFiscalYear: ORIGIN_YEAR,
       },
     });
     if (!entry) return res.status(404).json({ error: 'Jurnal tidak ditemukan.' });
@@ -139,7 +157,7 @@ async function assertMayReverseLines(
 ): Promise<void> {
   const rule = manualCancelRule(canControl, sourceType);
   if (rule.allowControl === true) return;
-  const control = await loadControlAccountMap(tx, rule.alsoRestrict);
+  const control = await loadRuleControlMap(tx, rule);
   for (const item of items) {
     const problem = restrictedKindProblem(item.account, rule, control.get(item.accountId) ?? null);
     if (problem) throw new BusinessError(problem.message, problem.code);

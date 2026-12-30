@@ -29,6 +29,10 @@ export interface BaselineRow {
   fiscalYearId: string | null;
   amount: Prisma.Decimal;
   capturedAt: Date;
+  initialAmount?: Prisma.Decimal | null;
+  reason?: string | null;
+  approvedById?: string | null;
+  memoNumber?: string | null;
 }
 
 /**
@@ -73,6 +77,8 @@ export interface BaselineScope {
   checkIds?: readonly string[];
   /** Only these rows; name all rows of a group. */
   itemKeys?: readonly string[];
+  /** Only what this year measures: its own keys, the balances of today, and the accounts at its end. */
+  yearId?: string;
 }
 
 interface CheckRows {
@@ -270,15 +276,16 @@ function measureForm(tx: Tx, form: Form, input: CheckRows): Promise<CurrentBasel
 }
 
 /** The baseline next to the difference each row covers now, measured as its close check measures it. Writes and locks nothing. */
-export async function currentBaselineAmounts(tx: Tx, { checkIds, itemKeys }: BaselineScope = {}): Promise<CurrentBaselineAmount[]> {
+export async function currentBaselineAmounts(tx: Tx, { checkIds, itemKeys, yearId }: BaselineScope = {}): Promise<CurrentBaselineAmount[]> {
   const stored = await tx.closeCheckBaseline.findMany({
     where: { ...(checkIds && { checkId: { in: [...checkIds] } }), ...(itemKeys && { itemKey: { in: [...itemKeys] } }) },
     orderBy: [{ checkId: 'asc' }, { capturedAt: 'desc' }, { itemKey: 'asc' }],
   });
-  const years = await tx.fiscalYear.findMany({ orderBy: { startDate: 'asc' } });
+  const years = await tx.fiscalYear.findMany({ where: yearId ? { id: yearId } : {}, orderBy: { startDate: 'asc' } });
+  const ofYear = (r: BaselineRow & { checkId: string }): boolean => yearId === undefined || [null, yearId].includes(yearIdOf(r.checkId, r.itemKey));
   const out: CurrentBaselineAmount[] = [];
   for (const checkId of new Set(stored.map((r) => r.checkId))) {
-    const own = stored.filter((r) => r.checkId === checkId);
+    const own = stored.filter((r) => r.checkId === checkId && ofYear(r));
     for (const form of new Set(own.map((r) => formOf(checkId, r.itemKey)))) {
       out.push(...(await measureForm(tx, form, { checkId, rows: own.filter((r) => formOf(checkId, r.itemKey) === form), years })));
     }

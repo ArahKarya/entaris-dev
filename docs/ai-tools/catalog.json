@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 681
+    "routes": 690
   },
   "toolsets": [
     {
@@ -47521,6 +47521,7 @@
         "POST /api/audit-logs/repair-approvals/:id/confirm",
         "GET /api/fiscal-years/:id/baseline",
         "POST /api/fiscal-years/:id/baseline",
+        "GET /api/journals/control-accounts",
         "GET /api/payments/rests",
         "POST /api/payments/:id/rest-decisions",
         "POST /api/payments/rest-decisions/:id/cancel",

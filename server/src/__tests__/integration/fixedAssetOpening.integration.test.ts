@@ -485,10 +485,10 @@ d('assets without depreciation and the asset account', () => {
     await inWorld(async (tx, w) => {
       const clerk = await createCapUser(tx, [], { perms: { journal: 'edit' } });
       const post = (actor: World['actor']) => callRoute(journalsRouter, 'post', '/', { ...actor, body: {
-        date: `${Y}-03-10`, narration: 'IT-A4B jurnal bebas',
+        date: `${Y}-03-10`, narration: 'IT-A4B jurnal bebas', controlReason: 'Alasan uji akun kontrol',
         items: [{ accountId: w.registers.fixedAsset.id, debit: 5 * JT, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: 5 * JT }],
       } });
-      expect(await post(clerk)).toMatchObject(refused(ACCOUNT_CONTROL));
+      expect(await post(clerk)).toMatchObject({ ...refused(ACCOUNT_CONTROL), status: 403 });
       const allowed = expectCreated(await post(w.actor));
       expect(allowed.body.warnings).toHaveLength(1);
       expectCreated(await late(w, allowed.body.id, { acquisitionCost: 5 * JT }));

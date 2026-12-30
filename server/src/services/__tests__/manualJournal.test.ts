@@ -26,6 +26,7 @@ function makeTx() {
   return {
     $queryRaw: vi.fn(async () => []),
     account: {
+      findUniqueOrThrow: vi.fn(async ({ where }: any) => acc(where.id, 'ASSET')),
       findMany: vi.fn(async () => [acc('ar', 'ASSET'), acc('cdep', 'LIABILITY'), acc('exp', 'EXPENSE'), acc('cash', 'ASSET')]),
       update: vi.fn(async () => ({})),
     },
@@ -41,6 +42,7 @@ function makeTx() {
     fixedAsset: { findMany: vi.fn(async () => []) },
     journalEntry: {
       findMany: vi.fn(async () => []),
+      update: vi.fn(async () => ({})),
       create: vi.fn(async ({ data }: any) => ({
         id: 'je-1', ...data, items: data.items.create.map((i: any, n: number) => ({ id: `ji-${n}`, journalEntryId: 'je-1', ...i })),
       })),
@@ -98,7 +100,8 @@ describe('one validator: L0, postJournal and createManualJournalInTx agree', () 
 });
 
 describe('createManualJournalInTx', () => {
-  const input = (items: any[]) => ({ date: DATE, narration: 'Koreksi', items });
+  const REASON = 'Koreksi saldo piutang lama';
+  const input = (items: any[]) => ({ date: DATE, narration: 'Koreksi', items, controlReason: REASON });
 
   it('refuses a single line with the validator message before touching the database', async () => {
     const tx = makeTx();
@@ -113,6 +116,7 @@ describe('createManualJournalInTx', () => {
       { accountId: 'ar', partyId: 'cust', debit: 5_000_000, credit: 0 },
       { accountId: 'exp', debit: 0, credit: 5_000_000, description: 'Lawan' },
     ]), { userId: 'u1', sourceType: 'IMPORT', sourceKey: 'IMPORT:abc:1', canControl: true });
+    expect(tx.journalEntry.update).toHaveBeenCalledWith({ where: { id: 'je-1' }, data: { controlReason: REASON, originFiscalYearId: null } });
     const data = tx.journalEntry.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ sourceType: 'IMPORT', sourceKey: 'IMPORT:abc:1', createdBy: 'u1', narration: 'Koreksi' });
     expect(data.items.create.map((i: any) => i.description)).toEqual(['Koreksi', 'Lawan']);
@@ -123,7 +127,9 @@ describe('createManualJournalInTx', () => {
   it('a receivable line needs journal.control', async () => {
     const lines = [{ accountId: 'ar', partyId: 'cust', debit: 10, credit: 0 }, { accountId: 'exp', debit: 0, credit: 10 }];
     await expect(createManualJournalInTx(makeTx() as any, input(lines), { userId: 'u1', sourceType: 'MANUAL', canControl: false }))
-      .rejects.toMatchObject({ code: 'ACCOUNT_CONTROL' });
+      .rejects.toMatchObject({ code: 'ACCOUNT_CONTROL', status: 403 });
+    await expect(createManualJournalInTx(makeTx() as any, { ...input(lines), controlReason: 'pendek   ' }, { userId: 'u1', sourceType: 'MANUAL', canControl: true }))
+      .rejects.toMatchObject({ code: 'JOURNAL_CONTROL_REASON_REQUIRED', status: 400 });
     await expect(createManualJournalInTx(makeTx() as any, input(lines), { userId: 'u1', sourceType: 'MANUAL', canControl: true }))
       .resolves.toBeTruthy();
   });

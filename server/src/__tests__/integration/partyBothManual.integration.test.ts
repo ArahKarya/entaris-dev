@@ -109,7 +109,7 @@ type Item = { accountId: string; debit?: number; credit?: number; partyId?: stri
 
 function post(who: Actor, items: Item[]) {
   return callRoute(journalsRouter, 'post', '/', {
-    body: { date: `${Y}-03-10`, narration: `IT-PBM ${tag()}`, items: items.map((i) => ({ debit: 0, credit: 0, ...i })) },
+    body: { date: `${Y}-03-10`, narration: `IT-PBM ${tag()}`, controlReason: 'Alasan uji akun kontrol', items: items.map((i) => ({ debit: 0, credit: 0, ...i })) },
     ...who,
   });
 }

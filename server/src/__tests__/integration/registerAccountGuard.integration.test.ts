@@ -160,12 +160,12 @@ type Path = (tx: Tx, w: RegisterWorld, u: User, accountId: string) => Promise<Ou
 const PATHS: Record<'manual' | 'import' | 'template' | 'paymentRequest' | 'cashBook' | 'stock', Path> = {
   manual: async (_tx, w, u, accountId) => {
     const res = await callRoute(journalsRouter, 'post', '/', {
-      ...u, body: { date: DAY, narration: 'IT-G1 manual', items: [{ accountId, debit: JT, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: JT }] },
+      ...u, body: { date: DAY, narration: 'IT-G1 manual', controlReason: 'Alasan uji akun kontrol', items: [{ accountId, debit: JT, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: JT }] },
     });
     return outcome(res.body, res.status === 201);
   },
   import: async (tx, w, u, accountId) => {
-    const row = { date: DAY, narration: `IT-G1 impor ${tag()}`, description: '', ref: '', partyCode: '' };
+    const row = { date: DAY, narration: `IT-G1 impor ${tag()}`, description: '', ref: '', partyCode: '', alasan: 'Alasan uji akun kontrol' };
     state.rows = [
       { ...row, accountNumber: await accountNumber(tx, accountId), debit: String(JT), credit: '0' },
       { ...row, accountNumber: await accountNumber(tx, w.accounts.cash.id), debit: '0', credit: String(JT) },

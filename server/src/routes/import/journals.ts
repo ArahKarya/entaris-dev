@@ -7,7 +7,7 @@ import { importDateToInstant } from '../../utils/importDate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { hasCap } from '../../services/permissionService';
 import {
-  loadControlAccountMap,
+  loadRuleControlMap,
   manualJournalRule,
   postableAccountProblem,
   type AccountLite,
@@ -25,6 +25,7 @@ import {
   type ImportRowError,
 } from '../../services/journalImport';
 import { PARTY_NOT_FOUND, PARTY_AMBIGUOUS_NAME } from '../../services/ledger/partyRules';
+import { resolveImportControl } from '../../services/journalImportControl';
 import { resolveImportParties } from '../../services/journalImportParties';
 import { upload, parseFileDetailed, sanitizeCellValue } from './shared';
 
@@ -117,6 +118,8 @@ router.post(
         errors.push(...(await accountErrors(tx, todo, accounts, canControl)));
         errors.push(...resolved.errors.filter((e) => todoRows.has(e.row) || e.code === PARTY_NOT_FOUND || e.code === PARTY_AMBIGUOUS_NAME));
         errors.push(...(await periodErrors(tx, todo)));
+        const control = await resolveImportControl(tx, todo, accountIds, canControl);
+        errors.push(...control.errors);
 
         const ready = todo;
         const warnings = errors.length > 0 ? [] : await assetRegisterWarnings(tx, ready.flatMap((k) => k.lines.map((l) => accountIds.get(l.accountId)!)));
@@ -132,6 +135,8 @@ router.post(
             {
               date: group.day,
               narration: group.narration,
+              controlReason: group.controlReason,
+              originFiscalYearId: control.originYearIds.get(group.groupKey),
               items: lines.map((l) => ({
                 accountId: accountIds.get(l.accountId)!,
                 debit: l.debit.toFixed(2),
@@ -154,6 +159,8 @@ router.post(
             date: g.group.day,
             ref: g.group.ref,
             narration: g.group.narration,
+            controlReason: g.group.controlReason ?? null,
+            originYear: g.group.originYear ?? null,
             items: g.group.items.map((i) => ({ accountNumber: i.accountNumber, debit: i.debit, credit: i.credit, description: i.description, partyCode: i.partyCode })),
           })),
           errors: outcome.errors,
@@ -200,7 +207,7 @@ async function accountErrors(
 ): Promise<ImportRowError[]> {
   if (groups.length === 0) return [];
   const rule = manualJournalRule(canControl);
-  const controlMap = await loadControlAccountMap(tx, rule.alsoRestrict);
+  const controlMap = await loadRuleControlMap(tx, rule);
   const errors: ImportRowError[] = [];
   for (const { group } of groups) {
     for (const item of group.items) {
