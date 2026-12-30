@@ -265,6 +265,32 @@ describe('named rules', () => {
     expect(TEMPLATE_RULE.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES]);
   });
 
+  describe('the accrual account 1.2.6 (step 12, number 13)', () => {
+    const unbilled = acc({ accountNumber: '1.2.6', name: 'Piutang Akrual', rootType: 'ASSET' });
+    const problem = (r: Parameters<typeof postableAccountProblem>[1]) => postableAccountProblem(unbilled, r, ['UNBILLED_RECEIVABLE']);
+
+    it.each([
+      ['a manual journal with journal.control', manualJournalRule(true)],
+      ['a manual journal', manualJournalRule(false)],
+      ['a recurring template', TEMPLATE_RULE],
+      ['the cash book, control rows allowed', cashBookRule(true)],
+      ['the cash book', cashBookRule(false)],
+      ['a payment request', PAYMENT_REQUEST_RULE],
+      ['an opening balance', OPENING_ACCOUNT_RULE],
+      ['the offset of a stock movement', STOCK_OFFSET_RULE],
+      ['the proceeds of a disposal', DISPOSAL_PROCEEDS_RULE],
+    ])('is closed to %s, and the rule asks for its mapping', (_name, r) => {
+      expect(problem(r)?.code).toBe(ACCOUNT_CONTROL);
+      expect(r.alsoRestrict).toContain('UNBILLED_RECEIVABLE');
+    });
+
+    it('the refusal says what fills it, in both languages', () => {
+      const message = problem(manualJournalRule(true))!.message;
+      expect(message).toBe('Akun jurnal: akun 1.2.6 Piutang Akrual adalah akun kontrol Piutang Belum Ditagih dan tidak boleh diposting langsung. Piutang Belum Ditagih hanya diisi akrual akhir bulan.');
+      expect(translateMessage(message, 'en')).toBe('Journal account: account 1.2.6 Piutang Akrual is a control account (Unbilled Receivables) and cannot be posted to directly. Unbilled Receivables is filled only by the month-end accrual.');
+    });
+  });
+
   describe('register accounts (plan step 10 §2.9)', () => {
     const guarantee = acc({ accountNumber: '1.8', name: 'Jaminan Tender', rootType: 'ASSET' });
     const refused = (r: Parameters<typeof postableAccountProblem>[1]) =>

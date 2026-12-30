@@ -902,6 +902,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   " Penyusutan hanya lewat modul Aset Tetap.": " Depreciation is posted only through the Fixed Assets module.",
   " Setoran dan penyelesaian jaminan hanya lewat modul Uang Jaminan Proyek.": " Guarantee deposits and settlements are posted only through the Project Guarantees module.",
   " Uang muka karyawan hanya lewat Pengajuan Pembayaran, baris kasbon Buku Kas, atau saldo awal per karyawan.": " Employee advances go only through Payment Requests, the cash book's advance lines, or an opening balance per employee.",
+  "Piutang Belum Ditagih": "Unbilled Receivables",
   " Piutang Belum Ditagih hanya diisi akrual akhir bulan.": " Unbilled Receivables is filled only by the month-end accrual.",
   " Hutang reimburse karyawan hanya lewat Pengajuan Pembayaran.": " The employee reimbursement payable is posted only through Payment Requests.",
   " Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.": " Requires the Journal to control accounts right (journal.control), or use the Fixed Assets module.",
