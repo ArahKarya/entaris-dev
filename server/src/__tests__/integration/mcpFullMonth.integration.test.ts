@@ -116,13 +116,13 @@ async function sell({ desk, w, customer, beras }: Month, who: Who, firstDay: num
   return { invoiceId: invoice.id as string, received: rest };
 }
 
-/** Day 2: capital, a machine bought in February, the rent as a recurring journal, and the first parties and goods. */
+/** Day 2: capital, a machine depreciated from this month, the rent as a recurring journal, and the first parties and goods. */
 async function start(tx: Tx, w: MonthCompany, desk: MonthDesk): Promise<Month> {
   await desk.on(on(2));
   const { cash, capital, expense } = w.accounts;
   await desk.work('Ani', 'je_create', { date: on(2), narration: 'Setoran modal', items: [{ accountId: cash.id, debit: 500_000_000, credit: 0 }, { accountId: capital.id, debit: 0, credit: 500_000_000 }] });
   await desk.work('Ani', 'fa_create', {
-    name: 'Mesin giling', category: 'Mesin', acquisitionDate: `${Y}-02-20`, acquisitionCost: 48_000_000, usefulLifeMonths: 60, acquisitionSource: 'NEW_JOURNAL', counterAccountId: cash.id,
+    name: 'Mesin giling', category: 'Mesin', acquisitionDate: on(2), acquisitionCost: 48_000_000, usefulLifeMonths: 60, acquisitionSource: 'NEW_JOURNAL', counterAccountId: cash.id,
     assetAccountId: w.registers.fixedAsset.id, depreciationAccountId: w.registers.depreciationExpense.id, accumulatedDepAccountId: w.registers.accumulated.id,
   });
   const rent = await desk.work('Ani', 'rec_create', {

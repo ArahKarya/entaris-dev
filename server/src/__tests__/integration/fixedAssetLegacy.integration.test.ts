@@ -134,7 +134,7 @@ async function legacy(tx: Tx, w: World, { acquisitionDate = `${Y - 3}-01-10`, ..
   const [[assetNumber]] = await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: new Date(), count: 1 }]);
   const { id } = await createFixedAssetInTx(tx, {
     name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionCost: 100 * JT, usefulLifeMonths: 60, salvageValue: 0, ...accountsOf(w), ...over,
-  }, { assetNumber, acquisitionDay: acquisitionDate, fiscalYearId: w.fy.id, createdBy: w.userId });
+  }, { assetNumber, acquisitionDay: acquisitionDate, fiscalYearId: w.fy.id, createdBy: w.userId, start: 'NEXT_MONTH' });
   expect((await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).acquisitionSource).toBe('LEGACY');
   return id;
 }
