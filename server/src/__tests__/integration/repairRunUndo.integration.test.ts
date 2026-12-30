@@ -33,12 +33,13 @@ import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import {
   activeRevisionOfCancelledInvoice, closeFixtureYear, excessReturnCredit, legacyCogsQueue, legacyJournal, legacyLedger, negativeDocument,
-  overpaidPayment, partlyBilledNote, reversedJournal, type LegacyBook,
+  overpaidPayment, reversedJournal, type LegacyBook,
 } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx,
 } from '../helpers/repairRun';
 import { createSalesFlowWorld } from '../helpers/salesFlowFixture';
+import { partlyBilledNote } from '../helpers/v425SalesFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;

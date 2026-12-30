@@ -7,7 +7,7 @@ import {
   findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositCounterDiffs, findCustomerDepositDiffs,
 } from '../../services/ledger/arSubledgerCheck';
 import { findVendorDepositCounterDiffs, findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
-import { createFiscalYear } from './periodFixture';
+import { createFiscalYear, ensureOpenYear } from './periodFixture';
 import { createPurchaseLineAccount, piServiceLine } from './purchaseFlowFixture';
 import { mappedCashAccountId } from './systemAccountNumbers';
 
@@ -23,6 +23,8 @@ export interface PaymentFlowParty {
 export interface PaymentFlowWorld {
   year: number;
   fyId: string;
+  /** The open year after it, with `nextYear`. */
+  nextFyId: string | null;
   userId: string;
   customerA: PaymentFlowParty;
   customerB: PaymentFlowParty;
@@ -66,8 +68,9 @@ async function party(tx: Tx, label: string, partyType: 'Customer' | 'Supplier'):
  * rounding and COGS accounts mapped to their roles. Invoices, payments and deposits go through the real
  * services below. Invalidate the system-account cache again once the transaction has rolled back.
  */
-export async function createPaymentFlowWorld(tx: Tx, year: number): Promise<PaymentFlowWorld> {
+export async function createPaymentFlowWorld(tx: Tx, year: number, { nextYear = false }: { nextYear?: boolean } = {}): Promise<PaymentFlowWorld> {
   const fy = await createFiscalYear(tx, { year });
+  const next = nextYear ? await ensureOpenYear(tx, year + 1) : null;
   const user = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
   const cash = { id: await mappedCashAccountId(tx) };
   const customerDeposit = await leaf(tx, 'CDEP', 'LIABILITY');
@@ -81,7 +84,7 @@ export async function createPaymentFlowWorld(tx: Tx, year: number): Promise<Paym
   systemAccounts.invalidateCache();
   const expense = await createPurchaseLineAccount(tx);
   return {
-    year, fyId: fy.id, userId: user.id,
+    year, fyId: fy.id, nextFyId: next?.id ?? null, userId: user.id,
     customerA: await party(tx, 'Customer A', 'Customer'),
     customerB: await party(tx, 'Customer B', 'Customer'),
     supplierA: await party(tx, 'Supplier A', 'Supplier'),

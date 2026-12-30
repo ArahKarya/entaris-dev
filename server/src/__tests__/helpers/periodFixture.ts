@@ -30,3 +30,10 @@ export async function closedThenOpenYears(tx: Tx, closedYear: number): Promise<{
   const open = await createFiscalYear(tx, { year: closedYear + 1 });
   return { closed, open };
 }
+
+/** The open year that holds `year`: the stored one, else a new one (a test may already have made it). */
+export async function ensureOpenYear(tx: Tx, year: number): Promise<FiscalYear> {
+  const day = new Date(`${year}-06-30`);
+  const stored = await tx.fiscalYear.findFirst({ where: { isClosed: false, startDate: { lte: day }, endDate: { gte: day } } });
+  return stored ?? createFiscalYear(tx, { year });
+}

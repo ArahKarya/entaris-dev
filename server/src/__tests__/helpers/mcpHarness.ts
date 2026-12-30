@@ -69,6 +69,7 @@ import temporaryDeliveryNotesRouter from '../../routes/temporaryDeliveryNotes';
 import vendorDepositsRouter from '../../routes/vendorDeposits';
 import warehousesRouter from '../../routes/warehouses';
 import { signActor, type ActorClaims } from './actorSigner';
+import { ensureOpenYear } from './periodFixture';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
 
@@ -277,6 +278,18 @@ export async function resetAira(tx: Tx): Promise<void> {
   await tx.approvalRule.updateMany({ where: { isActive: true }, data: { isActive: false } });
   const { count } = await tx.aiSetting.updateMany({ data: { agenticEnabled: true } });
   if (count === 0) await tx.aiSetting.create({ data: { agenticEnabled: true } });
+}
+
+/**
+ * Books a delivery note can be posted in, for a test without a sales or payment world: COGS on a detail
+ * account, `year` and the year after it open.
+ */
+export async function openBooks(tx: Tx, year: number): Promise<{ fyId: string; nextFyId: string; cogsId: string }> {
+  const cogs = await tx.account.create({ data: { name: 'IT-MCP COGS', accountNumber: `IT-MCP-COGS-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
+  await tx.systemAccountMapping.deleteMany({ where: { role: 'COGS' } });
+  await tx.systemAccountMapping.create({ data: { role: 'COGS', accountId: cogs.id } });
+  systemAccounts.invalidateCache();
+  return { fyId: (await ensureOpenYear(tx, year)).id, nextFyId: (await ensureOpenYear(tx, year + 1)).id, cogsId: cogs.id };
 }
 
 /** A super-admin with AIRA access at `level`. */

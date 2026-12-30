@@ -25,17 +25,17 @@ import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAu
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { REPAIR_CASH_ACCOUNT, REPAIR_INVENTORY_ACCOUNT } from '../../services/repair/repairJournal';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
-import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import {
-  activeRevisionOfCancelledInvoice, closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal, legacyLedger, partlyBilledNote, type LegacyBook,
+  activeRevisionOfCancelledInvoice, closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal, legacyLedger, type LegacyBook,
 } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
 import { assertReportsAgree } from '../helpers/reportFixture';
-import { addItem, billLinesOf, createSalesFlowWorld, deliver, glBalance, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { addItem, createSalesFlowWorld, glBalance, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { partlyBilledNote, v425Invoice, v425Note, type V425Accounts } from '../helpers/v425SalesFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -119,11 +119,22 @@ async function oldSettlement(tx: Tx, w: World, day: string, amount: number): Pro
   return id;
 }
 
+const salesAccounts = async (tx: Tx, w: World): Promise<V425Accounts> => ({
+  receivable: (await mappedAccount(tx, 'AR')).id, revenue: (await mappedAccount(tx, 'SALES')).id, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id,
+});
+
+/** `qty` of the world's item, bought at Rp 10.000, delivered and not billed. */
+const oldDelivery = (tx: Tx, w: World, day: string, qty: number) => v425Note(tx, bookOf(w, day), {
+  partyId: w.customer.id, day, lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty, unitCost: 10_000 }],
+});
+const oldBill = async (tx: Tx, w: World, day: string, deliveryOrderId: string, rate: number) =>
+  v425Invoice(tx, bookOf(w, day), { partyId: w.customer.id, day, deliveryOrderId, rate, accounts: await salesAccounts(tx, w) });
+
 /** 10 kg billed and 5 kg (Rp 50.000) of the same item left out of the invoice. */
 async function oldNote(tx: Tx, w: World, day = NEW) {
   return partlyBilledNote(tx, bookOf(w, day), {
     partyId: w.customer.id, day, itemId: w.item.id, warehouseId: w.warehouseA.id, billedQty: 10, unbilledQty: 5, unitCost: 10_000, rate: 15_000,
-    accounts: { receivable: (await mappedAccount(tx, 'AR')).id, revenue: (await mappedAccount(tx, 'SALES')).id, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id },
+    accounts: await salesAccounts(tx, w),
   });
 }
 
@@ -193,7 +204,7 @@ d('e11-inventory-gl-align', () => {
     await ledgerOnly(tx, w, OLD, JT);
     // All stock is delivered and not invoiced: Rp 4.000.000 the ledger rightly holds.
     await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 300, avg: 10_000, day: `${Y}-08-01` });
-    await deliver(tx, w, NEW, [{ qty: 400 }]);
+    await oldDelivery(tx, w, NEW, 400);
     await closeFixtureYear(tx, w.oldBook.fyId);
     expect([await gap(tx, w), (await checkInventoryVsGl()).status]).toEqual([JT, 'error']);
     const stock = await tx.stockMovement.count();
@@ -674,7 +685,7 @@ d('e11-inventory-gl-align', () => {
     expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
 
     const cogs = await gl(tx, w.accounts.cogs.id);
-    await submitSalesInvoiceInTx(tx, { date: `${Y}-09-16`, partyId: w.customer.id, items: billLinesOf(newNote, 15_000) }, w.userId);
+    await oldBill(tx, w, `${Y}-09-16`, newNote.id, 15_000);
     expect([await gl(tx, w.accounts.cogs.id) - cogs, await gap(tx, w), await balanceSheetGap(tx, w), await plannedRows(tx, w)]).toEqual([50_000, 0, 0, {}]);
   }), 180_000);
 });
@@ -729,7 +740,6 @@ async function revision(tx: Tx, w: World, day: string) {
 }
 
 async function deliverAndBill(tx: Tx, w: World, qty: number): Promise<void> {
-  const note = await deliver(tx, w, `${Y}-08-15`, [{ qty }]);
-  const { items } = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id }, include: { items: true } });
-  await submitSalesInvoiceInTx(tx, { date: `${Y}-08-15`, partyId: w.customer.id, items: billLinesOf({ items }, 20_000) }, w.userId);
+  const note = await oldDelivery(tx, w, `${Y}-08-15`, qty);
+  await oldBill(tx, w, `${Y}-08-15`, note.id, 20_000);
 }

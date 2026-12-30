@@ -6,7 +6,7 @@ import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { submitSalesInvoiceInTx, type SubmitSalesInvoiceInput } from '../../services/salesInvoiceSubmit';
 import { createDeliveryOrderFromInvoiceInTx } from '../../services/deliveryOrderFromInvoice';
 import { postOutbound } from '../../services/inventory/inventoryLedger';
-import { createFiscalYear } from './periodFixture';
+import { createFiscalYear, ensureOpenYear } from './periodFixture';
 
 type Tx = Prisma.TransactionClient;
 
@@ -15,6 +15,8 @@ const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(
 export interface SalesFlowWorld {
   year: number;
   fyId: string;
+  /** The open year after it, with `nextYear`. */
+  nextFyId: string | null;
   userId: string;
   warehouseA: { id: string };
   warehouseB: { id: string };
@@ -36,10 +38,12 @@ async function leaf(tx: Tx, label: string, type: 'ASSET' | 'EXPENSE' | 'LIABILIT
  * Self-contained sales-flow fixture, built inside a rollback transaction: a fiscal year, two
  * warehouses, a customer, a Supplier, an item on its own leaf inventory account, and a leaf COGS account mapped
  * to the COGS role (a database may map COGS to a group account, which posting refuses). Invalidate
- * the system-account cache again once the transaction has rolled back.
+ * the system-account cache again once the transaction has rolled back. `nextYear` opens the year after
+ * it too, for a note billed, returned or cancelled across the year end.
  */
-export async function createSalesFlowWorld(tx: Tx, year: number): Promise<SalesFlowWorld> {
+export async function createSalesFlowWorld(tx: Tx, year: number, { nextYear = false }: { nextYear?: boolean } = {}): Promise<SalesFlowWorld> {
   const fy = await createFiscalYear(tx, { year });
+  const next = nextYear ? await ensureOpenYear(tx, year + 1) : null;
   const user = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
   const t = tag();
   const [inventory, cogs, receiptOffset] = [await leaf(tx, 'INV', 'ASSET'), await leaf(tx, 'COGS', 'EXPENSE'), await leaf(tx, 'GRNI', 'LIABILITY')];
@@ -54,7 +58,7 @@ export async function createSalesFlowWorld(tx: Tx, year: number): Promise<SalesF
     data: { code: `SF-${t}`, name: `Beras SF ${t}`, unit: 'kg', isActive: true, accountId: inventory.id },
   });
   return {
-    year, fyId: fy.id, userId: user.id, warehouseA, warehouseB, customer, supplier,
+    year, fyId: fy.id, nextFyId: next?.id ?? null, userId: user.id, warehouseA, warehouseB, customer, supplier,
     accounts: { inventory, cogs, receiptOffset }, item: { id: item.id, name: item.name },
   };
 }

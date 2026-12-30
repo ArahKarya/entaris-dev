@@ -23,16 +23,16 @@ import { INVENTORY_ALIGN_SCRIPT } from '../../services/repair/registry';
 import { REPAIR_RUN, REPAIR_RUN_ENTITY } from '../../services/repair/repairApproval';
 import { DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderKey } from '../../services/repair/deliveryOrderSplit';
 import { loadRepairDecisions } from '../../services/repair/repairDecisions';
-import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { createTemporaryNoteInTx, getTemporaryNote, linkTemporaryNoteToExistingDoInTx } from '../../services/temporaryDeliveryNote';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { closeFixtureYear, insertRow, legacyJournal, partlyBilledNote, type LegacyBook } from '../helpers/repairFixture';
+import { closeFixtureYear, insertRow, legacyJournal, type LegacyBook } from '../helpers/repairFixture';
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
 import { assertReportsAgree } from '../helpers/reportFixture';
-import { addItem, billLinesOf, bookOf, createSalesFlowWorld, glBalance, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { addItem, bookOf, createSalesFlowWorld, glBalance, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { partlyBilledNote, v425Invoice, type V425Accounts } from '../helpers/v425SalesFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -92,12 +92,16 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
   }
 }
 
+const salesAccounts = async (tx: Tx, w: World): Promise<V425Accounts> => ({
+  receivable: (await mappedAccount(tx, 'AR')).id, revenue: (await mappedAccount(tx, 'SALES')).id, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id,
+});
+
 /** 10 kg beras billed at Rp 10.000 and 5 kg bekatul left out. */
 async function oldNote(tx: Tx, w: World, day = `${Y}-07-10`, book = day < `${Y}-07` ? w.oldBook : w.book) {
   const note = await partlyBilledNote(tx, book, {
     partyId: w.customer.id, day, itemId: w.item.id, unbilledItemId: w.bekatul.id, warehouseId: w.warehouseA.id, billedQty: 10, unbilledQty: 5,
     unitCost: COST, rate: 10_000,
-    accounts: { receivable: (await mappedAccount(tx, 'AR')).id, revenue: (await mappedAccount(tx, 'SALES')).id, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id },
+    accounts: await salesAccounts(tx, w),
   });
   return { ...note, key: deliveryOrderKey(note.deliveryOrderId) };
 }
@@ -147,7 +151,7 @@ const freeLine = (tx: Tx, n: OldNote, itemName: string, accountId: string) =>
   tx.salesInvoiceItem.create({ data: { salesInvoiceId: n.invoiceId, itemName, quantity: 5, unit: 'kg', rate: 0, amount: 0, accountId } });
 
 async function bill(tx: Tx, w: World, note: Awaited<ReturnType<typeof splitOf>>, date: string) {
-  return submitSalesInvoiceInTx(tx, { date, partyId: w.customer.id, items: billLinesOf(note, 3000) }, w.userId);
+  return v425Invoice(tx, w.book, { partyId: w.customer.id, day: date, deliveryOrderId: note.id, rate: 3000, accounts: await salesAccounts(tx, w) });
 }
 
 d('e11-delivery-order-split', () => {
