@@ -41,6 +41,7 @@ import { startRun } from '../../services/repair/repairAudit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { approvePrinted } from '../helpers/repairApprovalFixture';
 import {
   assertRegistersMatchGl, createRegisterWorld, depositGuarantee, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld,
 } from '../helpers/registerFixture';
@@ -388,12 +389,12 @@ d('guarantees from before the cut-over date', () => {
         const text: string[] = [];
         return { code: await runRepairCli(script, ['--guarantees', lines, ...argv], { now: () => w.now, log: (l) => text.push(l), audit }), text: text.join('\n') };
       };
-      const dry = await cli(w.script, ['--out', file('plan.csv')]);
+      const owner = await createCapUser(tx, [], { superAdmin: true });
+      const dry = await cli(w.script, ['--out', file('plan.csv'), '--request-approval', '--operator-user', operator.role]);
       expect(dry.code, dry.text).toBe(0);
-      const { approvalHash } = JSON.parse(readFileSync(file('plan.manifest.json'), 'utf8')) as { approvalHash: string };
+      const approvalId = await approvePrinted(tx, dry.text, { userId: owner.userId, memoNumber: 'MEMO-UJI-1', now: w.now });
       const args = [
-        '--apply', '--approved-plan', file('plan.manifest.json'), '--approved-hash', approvalHash.slice(0, 12), '--approved-by', 'Akuntan Uji',
-        '--approval-ref', 'MEMO-UJI-1', '--operator-user', operator.role, '--batch-size', '1',
+        '--apply', '--approved-plan', file('plan.manifest.json'), '--approval', approvalId, '--operator-user', operator.role, '--batch-size', '1',
       ];
 
       // The process dies at REG-B, and at the first resume before it writes the end of the run.

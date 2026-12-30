@@ -4,7 +4,7 @@ import { expect } from 'vitest';
 import { planToApply, readDryRun, type DryRunReading, type RepairScript } from '../../scripts/repair/lib/repairCli';
 import { registryEntry } from '../../services/repair/registry';
 import {
-  approvalHashOf, approvalProblems, findApprovedRuns, matchApproval, needsDecisions, reuseProblem, APPROVED_HASH_LENGTH, type ApprovedRow, type RepairDecision, type RowMatch,
+  approvalHashOf, approvalProblems, findApprovedRuns, matchApproval, needsDecisions, reuseProblem, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../services/repair/repairApproval';
 import { endRun, loadAppliedKeys, startRun } from '../../services/repair/repairAudit';
 import { RepairBatchError, withRepairBatch, type RepairRunContext, type RowOutcome } from '../../services/repair/repairBatch';
@@ -97,8 +97,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   const { name, version } = script;
   const approvalHash = approvalHashOf(manifest.planHash, decisions, manifest.attempt);
   refuse(approvalProblems(manifest, {
-    script: name, version, instance: await readInstance(tx), options: manifest.options, decisions, now,
-    approvedHash: (manifest.approvalHash ?? '').slice(0, APPROVED_HASH_LENGTH),
+    script: name, version, instance: await readInstance(tx), options: manifest.options, decisions,
   }));
   const reuse = reuseProblem(await findApprovedRuns(tx, approvalHash), resumeRunId);
   if (reuse) refuse([reuse]);

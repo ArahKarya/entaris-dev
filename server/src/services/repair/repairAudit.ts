@@ -70,11 +70,15 @@ function countBy(values: readonly string[]): Record<string, number> {
 
 /**
  * Writes REPAIR_RUN and the decisions that never reach a batch (`skip`), before the first batch. A
- * resumed run keeps the rows of its start.
+ * resumed run keeps the rows of its start. `claim` marks the approval used (requireRepairApproval) in the
+ * same transaction, so an approval is used exactly when a run started with it.
  */
-export async function startRun(ctx: RepairRunContext, plan: RepairPlan, matches: readonly RowMatch[]): Promise<void> {
+export async function startRun(
+  ctx: RepairRunContext, plan: RepairPlan, matches: readonly RowMatch[], claim?: (tx: Tx) => Promise<unknown>,
+): Promise<void> {
   await ctx.transaction(async (tx) => {
     if (await loadRun(tx, ctx.runId)) return;
+    await claim?.(tx);
     await writeRepairAudit(tx, ctx, {
       action: REPAIR_RUN, entityType: REPAIR_RUN_ENTITY, entityId: ctx.runId,
       after: {

@@ -1,9 +1,9 @@
-// Approval of a repair (plan step 11 §2.2, question #1): the accountant's memo names the first 12
-// characters of approvalHash, which covers the plan and every decision. The apply recomputes it.
+// Approval of a repair (plan step 11 §2.2, step 12 rule 23): approvalHash covers the plan and every decision.
+// The apply recomputes it, and the repair_approvals row (repairPermit.ts) must name the same one.
 
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { MANIFEST_TTL_MS, csvColumns, readCsv, sameInstance, type InstanceIdentity, type RepairManifest } from './repairManifest';
+import { csvColumns, readCsv, sameInstance, type InstanceIdentity, type RepairManifest } from './repairManifest';
 import {
   approvalEntry, approvedDefault, defaultDecision, needsApproval, planHashOf, type RepairPlan, type RepairPlanRow,
 } from './repairPlan';
@@ -16,6 +16,7 @@ export const REPAIR_RUN = 'REPAIR_RUN';
 export const REPAIR_RUN_END = 'REPAIR_RUN_END';
 export const REPAIR_UNDO = 'REPAIR_UNDO';
 
+/** Characters of a hash shown on the console. */
 export const APPROVED_HASH_LENGTH = 12;
 
 /** One decided line of the decisions CSV: `decision` as in RepairPlanRow.choices, 'apply' or 'skip'. */
@@ -78,7 +79,7 @@ export function parseDecisionsCsv(text: string, ownKeys: readonly string[] = [])
 export const decisionKeys = (text: string): Set<string> => new Set(readCsv(text).map((r) => r.key.trim()));
 
 /**
- * Hash of the memo: the plan and every decision, whatever the order of the lines. A plan that was run
+ * Hash of the approval: the plan and every decision, whatever the order of the lines. A plan that was run
  * before under the same decisions (it failed, or was undone and its rows are back) has the same rows
  * again: `attempt` counts those runs, so the new dry run gets a hash of its own to approve.
  */
@@ -120,10 +121,13 @@ export function decisionProblems(plan: RepairPlan, decisions: readonly RepairDec
   });
 }
 
-/** Everything that stops an apply before any row is looked at; empty when the approval holds. */
+/** What an approval of `--undo` or `--close` stands for: this run, and nothing else. */
+export const wholeRunHash = (action: 'undo' | 'close', script: string, runId: string): string => sha256(JSON.stringify([action, script, runId]));
+
+/** Everything in the manifest that stops an apply before any row is looked at; empty when it holds. */
 export function approvalProblems(manifest: RepairManifest, run: {
   script: string; version: number; instance: InstanceIdentity; options: Record<string, string>;
-  decisions: readonly RepairDecision[]; approvedHash: string; now: Date;
+  decisions: readonly RepairDecision[];
 }): string[] {
   const hash = approvalHashOf(manifest.planHash, run.decisions, manifest.attempt);
   const sortedOptions = (o: Record<string, string>) => JSON.stringify(Object.entries(o).sort());
@@ -132,11 +136,9 @@ export function approvalProblems(manifest: RepairManifest, run: {
       `the manifest is of ${manifest.script} version ${manifest.version}, this is ${run.script} version ${run.version}`],
     [sortedOptions(manifest.options) !== sortedOptions(run.options), 'the script options differ from those of the dry run'],
     [!sameInstance(manifest.instance, run.instance), 'the manifest was made on another database'],
-    [run.now.getTime() >= Date.parse(manifest.createdAt) + MANIFEST_TTL_MS, `the manifest expired at ${manifest.expiresAt}`],
     [planHashOf(manifest.rows) !== manifest.planHash, 'the rows of the manifest do not match its planHash'],
     [manifest.approvalHash === null, 'the plan has rows to decide: run the dry run again with --decisions'],
     [manifest.approvalHash !== null && manifest.approvalHash !== hash, 'the decisions differ from those of the dry run'],
-    [run.approvedHash !== hash.slice(0, APPROVED_HASH_LENGTH), '--approved-hash is not the hash of this plan and these decisions'],
   ];
   return checks.filter(([failed]) => failed).map(([, text]) => text);
 }
@@ -210,7 +212,7 @@ export async function nextAttempt(db: Db, planHash: string, decisions: readonly 
 /** One approval, one run: refuses a used hash, unless `resumeRunId` is that run and it never ended. */
 export function reuseProblem(runs: readonly ApprovedRun[], resumeRunId: string | null): string | null {
   if (resumeRunId === null) {
-    return runs.length === 0 ? null : `this approval was already used by run ${runs[0].runId}; make a new dry run and a new memo`;
+    return runs.length === 0 ? null : `this approval was already used by run ${runs[0].runId}; make a new dry run and ask for a new approval`;
   }
   if (runs.length !== 1 || runs[0].runId !== resumeRunId) return `run ${resumeRunId} was not started with this approval`;
   return runs[0].ended ? `run ${resumeRunId} has ended or was undone; it cannot be resumed` : null;

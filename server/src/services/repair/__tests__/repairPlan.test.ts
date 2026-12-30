@@ -16,7 +16,6 @@ import { approvalRows, buildRepairPlan, rowFingerprint, type RepairClass, type R
 
 const dec = (v: string) => new Prisma.Decimal(v);
 const NOW = new Date('2502-03-01T02:00:00Z');
-const HOUR = 3_600_000;
 const INSTANCE: InstanceIdentity = { systemIdentifier: '7001', host: 'localhost', port: 5435, database: 'uji', databaseOid: '16400' };
 
 function row(key: string, cls: RepairClass = 'repair', extra: Partial<RepairPlanRow> = {}): RepairPlanRow {
@@ -154,7 +153,6 @@ describe('matching the approved plan', () => {
 
   const run = {
     script: 'e11-uji', version: 1, instance: INSTANCE, options: {}, decisions: [] as RepairDecision[],
-    approvedHash: approvalHashOf(plan.planHash, []).slice(0, 12), now: new Date(NOW.getTime() + 71 * HOUR),
   };
 
   it('accepts the approved run on the same database', () => {
@@ -163,11 +161,9 @@ describe('matching the approved plan', () => {
 
   it.each([
     ['another database under the same name', { instance: { ...INSTANCE, databaseOid: '16401' } }, 'another database'],
-    ['an expired manifest', { now: new Date(NOW.getTime() + 72 * HOUR) }, 'expired'],
     ['another script', { script: 'e11-lain' }, 'the manifest is of e11-uji'],
     ['another version', { version: 2 }, 'this is e11-uji version 2'],
     ['other script options', { options: { phase: 'rest' } }, 'options differ'],
-    ['a wrong hash', { approvedHash: '000000000000' }, '--approved-hash'],
     ['a decision changed after the dry run', { decisions: [decided('B', 'apply')] }, 'decisions differ'],
   ])('refuses %s', (_name, change, text) => {
     expect(approvalProblems(manifest, { ...run, ...change }).join('; ')).toContain(text);
@@ -175,7 +171,6 @@ describe('matching the approved plan', () => {
 
   it('refuses an edited manifest and one that still waits for decisions', () => {
     expect(approvalProblems({ ...manifest, rows: { ...manifest.rows, X: 'f' } }, run)).toEqual(['the rows of the manifest do not match its planHash']);
-    expect(approvalProblems({ ...manifest, expiresAt: '2599-01-01T00:00:00.000Z' }, { ...run, now: new Date(NOW.getTime() + 73 * HOUR) })).toHaveLength(1);
     expect(approvalProblems({ ...manifest, approvalHash: null }, run)).toEqual([expect.stringContaining('--decisions')]);
   });
 

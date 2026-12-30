@@ -98,7 +98,11 @@ const auditRow = (action: string, runId: string, approvalHash: string) => prisma
   data: { userId: operator.userId, action, entityType: REPAIR_RUN_ENTITY, entityId: runId, via: 'repair', viaMeta: { script: SCRIPT, runId, approvalHash } },
 });
 const audit: RepairRunAudit = {
-  startRun: async (ctx) => { await auditRow(REPAIR_RUN, ctx.runId, ctx.approvalHash); },
+  startRun: async (ctx, _plan, _matches, claim) => {
+    const resumed = (await findApprovedRuns(prisma, ctx.approvalHash)).length > 0;
+    if (!resumed) await prisma.$transaction(async (tx) => { await claim?.(tx); });
+    await auditRow(REPAIR_RUN, ctx.runId, ctx.approvalHash);
+  },
   endRun: async (ctx) => { await auditRow(REPAIR_RUN_END, ctx.runId, ctx.approvalHash); },
 };
 
@@ -109,11 +113,19 @@ async function cli(script: RepairScript, argv: string[], deps: { audit?: RepairR
 }
 
 const file = (name: string) => path.join(dir, name);
-const memo = (manifest: string, hash: string) => [
-  '--apply', '--approved-plan', file(manifest), '--approved-hash', hash, '--approved-by', 'Akuntan Uji', '--approval-ref', 'MEMO-UJI-1',
-  '--operator-user', operator.role,
-];
-const manifestOf = (name: string) => JSON.parse(readFileSync(file(name), 'utf8')) as { approvalHash: string | null; rows: Record<string, string> };
+/** The arguments of an apply of this manifest, with an approval of its own; `runId`: the run that used it already. */
+const memo = async (manifest: string, runId?: string): Promise<string[]> => {
+  const { planHash, approvalHash } = manifestOf(manifest);
+  await prisma.repairApproval.updateMany({ where: { approvalHash: approvalHash ?? '-', status: 'Approved' }, data: { status: 'Revoked' } });
+  const { id } = await prisma.repairApproval.create({
+    data: {
+      script: SCRIPT, action: 'run', planHash, approvalHash: approvalHash ?? '-', requestedBy: operator.userId, memoNumber: 'MEMO-UJI-1', approvedBy: operator.userId,
+      approvedAt: NOW, expiresAt: new Date(NOW.getTime() + 7 * 24 * 3_600_000), ...(runId ? { status: 'Used', runId, usedAt: NOW } : { status: 'Approved' }),
+    },
+  });
+  return ['--apply', '--approved-plan', file(manifest), '--approval', id, '--operator-user', operator.role];
+};
+const manifestOf = (name: string) => JSON.parse(readFileSync(file(name), 'utf8')) as { planHash: string; approvalHash: string | null; rows: Record<string, string> };
 
 async function accounts(letters: string): Promise<string> {
   const prefix = `${TAG}-${++seq}`;
@@ -148,6 +160,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!hasDb) return;
   await purgeAuditRows(prisma, { userId: operator.userId });
+  await prisma.repairApproval.deleteMany({ where: { requestedBy: operator.userId } });
   await prisma.accountingLedgerEntry.deleteMany({ where: { fiscalYearId: fy.id } });
   await prisma.journalEntry.deleteMany({ where: { fiscalYearId: fy.id } });
   await prisma.account.deleteMany({ where: { accountNumber: { startsWith: TAG } } });
@@ -419,13 +432,13 @@ d('command line', () => {
     expect(await namesOf(prefix)).toEqual({ A: 'nama lama', B: 'nama lama', C: 'nama lama', X: 'nama lama' });
     expect(await prisma.auditLog.count()).toBe(before);
 
-    const args = [...memo('2.manifest.json', hash), '--decisions', file('keputusan.csv')];
+    const args = [...(await memo('2.manifest.json')), '--decisions', file('keputusan.csv')];
     const refused = async (argv: string[], text: string, deps: Parameters<typeof cli>[2] = { audit }) =>
       expect(await cli(toy, argv, deps)).toMatchObject({ code: 2, text: expect.stringContaining(text) });
-    await refused([...memo('1.manifest.json', hash), '--decisions', file('keputusan.csv')], '--decisions');
-    await refused([...memo('2.manifest.json', hash), '--decisions', file('diubah.csv')], 'decisions differ');
-    await refused([...memo('2.manifest.json', '000000000000'), '--decisions', file('keputusan.csv')], '--approved-hash');
-    await refused(args, 'expired', { audit, now: new Date(NOW.getTime() + 73 * 3_600_000) });
+    await refused([...(await memo('1.manifest.json')), '--decisions', file('keputusan.csv')], '--decisions');
+    await refused([...args.slice(0, -1), file('diubah.csv')], 'decisions differ');
+    await refused(args.map((a) => (a === args[4] ? 'tidak-ada' : a)), 'REPAIR_APPROVAL_MISSING');
+    await refused(args, 'REPAIR_APPROVAL_EXPIRED', { audit, now: new Date(NOW.getTime() + 7 * 24 * 3_600_000) });
     await refused(args.map((a) => (a === operator.role ? outsider.role : a)), 'access to the audit trail');
     const running = await acquireRunLock(SCRIPT);
     await refused(args, `Another run of ${SCRIPT} is active`);
@@ -441,7 +454,7 @@ d('command line', () => {
     const appliedCell = (letter: string) => result.find((l) => l.includes(`,${prefix}-${letter},`))?.split(',').at(-3);
     expect(['A', 'B', 'C', 'X'].map(appliedCell)).toEqual(['yes', 'changed-since-plan', 'yes', 'skipped-by-decision']);
 
-    await refused([...args, '--out', file('lagi.csv')], 'already used by run');
+    await refused([...args, '--out', file('lagi.csv')], 'REPAIR_APPROVAL_USED');
     const runId = result.find((l) => l.includes(`,${prefix}-A,`))?.split(',').at(-2) ?? '';
     await refused([...args, '--resume', runId], 'cannot be resumed');
   });
@@ -451,7 +464,7 @@ d('command line', () => {
     const blocked: RepairScript = { ...toyScript(prefix), blockers: async () => ['e11-lain first'] };
     const dry = await cli(blocked, ['--out', file('blokir.csv')]);
     expect(dry).toMatchObject({ code: 0, text: expect.stringContaining('An apply would be refused: e11-lain first') });
-    const args = memo('blokir.manifest.json', (manifestOf('blokir.manifest.json').approvalHash ?? '').slice(0, 12));
+    const args = await memo('blokir.manifest.json');
     const runs = await prisma.auditLog.count();
     expect(await cli(blocked, [...args, '--out', file('blokir-hasil.csv')], { audit })).toMatchObject({ code: 2, text: expect.stringContaining('Refused: e11-lain first') });
     expect([await namesOf(prefix), await prisma.auditLog.count()]).toEqual([{ A: 'nama lama' }, runs]);
@@ -463,7 +476,7 @@ d('command line', () => {
     expect((await cli(toy, ['--out', file('3.csv')])).code).toBe(0);
     const { approvalHash } = manifestOf('3.manifest.json');
     await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: 'diubah pengguna' } });
-    const run = await cli(toy, [...memo('3.manifest.json', (approvalHash ?? '').slice(0, 12)), '--out', file('3-hasil.csv')], { audit });
+    const run = await cli(toy, [...(await memo('3.manifest.json')), '--out', file('3-hasil.csv')], { audit });
     expect(run.code, run.text).toBe(3);
     expect(await findApprovedRuns(prisma, approvalHash ?? '')).toEqual([]);
     expect(await namesOf(prefix)).toEqual({ A: 'diubah pengguna' });
@@ -476,7 +489,7 @@ d('command line', () => {
     const recording: RepairRunAudit = { ...audit, endRun: async (ctx, status, outcomes) => { statuses.push(status); await audit.endRun(ctx, status, outcomes); } };
     const plan = async (out: string) => {
       await cli(toyScript(prefix), ['--decisions', file('c.csv'), '--out', file(`${out}.csv`)]);
-      return [...memo(`${out}.manifest.json`, (manifestOf(`${out}.manifest.json`).approvalHash ?? '').slice(0, 12)), '--decisions', file('c.csv'), '--out', file(`${out}-hasil.csv`)];
+      return [...(await memo(`${out}.manifest.json`)), '--decisions', file('c.csv'), '--out', file(`${out}-hasil.csv`)];
     };
     const failedArgs = await plan('6');
     const failing = await cli(toyScript(prefix, () => Promise.reject(new Error('gagal buatan'))), failedArgs, { audit: recording });
@@ -486,7 +499,7 @@ d('command line', () => {
 
     // The approval of the failed run is used up; a new dry run of the same rows and decisions gets a hash of its own.
     expect(await cli(toyScript(prefix), failedArgs.map((a) => a.replace('6-hasil', '6-lagi')), { audit: recording }))
-      .toMatchObject({ code: 2, text: expect.stringContaining('already used by run') });
+      .toMatchObject({ code: 2, text: expect.stringContaining('REPAIR_APPROVAL_USED') });
     const args = await plan('7');
     expect(manifestOf('7.manifest.json').rows).toEqual(manifestOf('6.manifest.json').rows);
     expect(manifestOf('7.manifest.json').approvalHash).not.toBe(manifestOf('6.manifest.json').approvalHash);
@@ -503,7 +516,7 @@ d('command line', () => {
     const toy = toyScript(prefix);
     await cli(toy, ['--decisions', file('x.csv'), '--out', file('4.csv')]);
     const { approvalHash } = manifestOf('4.manifest.json');
-    const args = [...memo('4.manifest.json', (approvalHash ?? '').slice(0, 12)), '--decisions', file('x.csv')];
+    const args = [...(await memo('4.manifest.json')), '--decisions', file('x.csv')];
     const other = await stranger('pengguna-uji');
     try {
       const refused = await cli(toy, [...args, '--out', file('4a.csv')], { audit });
@@ -526,7 +539,7 @@ d('command line', () => {
     await auditRow(REPAIR_RUN, runId, approvalHash);
     await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: FIXED } });
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: false }]);
-    const args = memo('5.manifest.json', approvalHash.slice(0, 12));
+    const args = await memo('5.manifest.json', runId);
     expect(await cli(toy, [...args, '--out', file('5a.csv')], { audit })).toMatchObject({ code: 2, text: expect.stringContaining(runId) });
     const resumed = await cli(toy, [...args, '--resume', runId, '--out', file('5b.csv')], { audit });
     expect(resumed.code, resumed.text).toBe(0);
@@ -546,7 +559,7 @@ d('command line', () => {
       data: { userId: operator.userId, action: 'rename', entityType: 'Account', entityId: `${prefix}-A`, via: 'repair', viaMeta: { script: SCRIPT, runId, part: 'item', rowKey: `${prefix}-A` } },
     });
     await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: 'sebagian' } });
-    const resumed = await cli(toy, [...memo(`${out}.manifest.json`, approvalHash.slice(0, 12)), '--resume', runId, '--out', file(`${out}-hasil.csv`)], { audit });
+    const resumed = await cli(toy, [...(await memo(`${out}.manifest.json`, runId)), '--resume', runId, '--out', file(`${out}-hasil.csv`)], { audit });
     expect(resumed.code, resumed.text).toBe(0);
     expect(resumed.text).toContain(`Written by this run before the interruption (1): ${prefix}-A`);
     expect(resumed.text).not.toContain('Changed since the plan');
@@ -562,7 +575,7 @@ d('command line', () => {
     const runId = `${TAG}-tanpa-akhir-${letter}`;
     await auditRow(REPAIR_RUN, runId, approvalHash);
     await prisma.account.update({ where: { accountNumber: `${prefix}-${letter}` }, data: { name: FIXED } });
-    const resumed = await cli(toy, [...memo(`8${letter}.manifest.json`, approvalHash.slice(0, 12)), '--resume', runId, '--out', file(`8${letter}-a.csv`)], { audit });
+    const resumed = await cli(toy, [...(await memo(`8${letter}.manifest.json`, runId)), '--resume', runId, '--out', file(`8${letter}-a.csv`)], { audit });
     expect(resumed.code, resumed.text).toBe(code);
     expect(resumed.text).toContain(`changed since (1): ${prefix}-${letter}`);
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
@@ -576,7 +589,7 @@ d('command line', () => {
     const toy = toyScript(prefix, async () => { rmSync(out); mkdirSync(out); });
     await cli(toy, ['--out', file('9.csv')]);
     const approvalHash = manifestOf('9.manifest.json').approvalHash ?? '';
-    const run = await cli(toy, [...memo('9.manifest.json', approvalHash.slice(0, 12)), '--out', out], { audit });
+    const run = await cli(toy, [...(await memo('9.manifest.json')), '--out', out], { audit });
     expect(run).toMatchObject({ code: 2, text: expect.stringContaining('its result file could not be written') });
     expect(await namesOf(prefix)).toEqual({ A: FIXED });
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([expect.objectContaining({ ended: true })]);
@@ -590,7 +603,7 @@ d('command line', () => {
     const approvalHash = manifestOf('10.manifest.json').approvalHash ?? '';
     await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: 'diubah pengguna' } });
     await prisma.account.create({ data: { name: 'nama lama', accountNumber: `${prefix}-B`, accountType: 'ASSET', rootType: 'ASSET' } });
-    const args = [...memo('10.manifest.json', approvalHash.slice(0, 12)), '--decisions', file('lewati.csv')];
+    const args = [...(await memo('10.manifest.json')), '--decisions', file('lewati.csv')];
     const run = await cli(toy, [...args, '--out', file('10a.csv')], { audit });
     expect(run.code, run.text).toBe(3);
     expect(run.text).toContain(`Changed since the plan, not written (1): ${prefix}-A`);
@@ -602,9 +615,8 @@ d('command line', () => {
     const prefix = await accounts('AB');
     const toy = toyScript(prefix);
     await cli(toy, ['--out', file('11.csv')]);
-    const hash = (manifestOf('11.manifest.json').approvalHash ?? '').slice(0, 12);
     await prisma.account.delete({ where: { accountNumber: `${prefix}-B` } });
-    const run = await cli(toy, [...memo('11.manifest.json', hash), '--out', file('11a.csv')], { audit });
+    const run = await cli(toy, [...(await memo('11.manifest.json')), '--out', file('11a.csv')], { audit });
     expect(run.code, run.text).toBe(1);
     expect(run.text).toContain(`Changed since the plan, not written (1): ${prefix}-B`);
     expect(readCsv(readFileSync(file('11a.csv'), 'utf8')).map((r) => [r.key, r.applied, r.decision])).toEqual([
@@ -623,8 +635,7 @@ d('command line', () => {
     expect(dry.code, dry.text).toBe(0);
     const party = readCsv(readFileSync(file('12.effective.csv'), 'utf8')).find((r) => r.section === 'party');
     expect(party).toMatchObject({ party: 'PT Uji', before: '-2000000.00', after: '-2000000.00' });
-    const hash = (manifestOf('12.manifest.json').approvalHash ?? '').slice(0, 12);
-    const run = await cli(toy, [...memo('12.manifest.json', hash), '--decisions', file('pilihan.csv'), '--out', file('12a.csv')], { audit });
+    const run = await cli(toy, [...(await memo('12.manifest.json')), '--decisions', file('pilihan.csv'), '--out', file('12a.csv')], { audit });
     expect(run.code, run.text).toBe(0);
     expect(decided).toEqual(['leave', 'void-only']);
   });
@@ -642,8 +653,7 @@ d('command line', () => {
     const dry = await cli(script, ['--decisions', file('satu.csv'), '--out', file('15.csv')]);
     expect(dry.text).toContain(message);
     expect(readCsv(readFileSync(file('15.effective.csv'), 'utf8')).filter((r) => r.section === 'widened')).toHaveLength(1);
-    const hash = (manifestOf('15.manifest.json').approvalHash ?? '').slice(0, 12);
-    const run = await cli(script, [...memo('15.manifest.json', hash), '--decisions', file('satu.csv'), '--out', file('15a.csv')], { audit });
+    const run = await cli(script, [...(await memo('15.manifest.json')), '--decisions', file('satu.csv'), '--out', file('15a.csv')], { audit });
     expect(run.text).toContain(message.replace('under these decisions', 'left by this run'));
   });
 
@@ -669,8 +679,7 @@ d('command line', () => {
     });
     const dry = await cli(script, ['--out', file(`lawan-${how}.csv`)]);
     expect(dry.text).not.toContain('WIDER DIFFERENCE');
-    const hash = (manifestOf(`lawan-${how}.manifest.json`).approvalHash ?? '').slice(0, 12);
-    const run = await cli(script, [...memo(`lawan-${how}.manifest.json`, hash), '--batch-size', '1', '--out', file(`lawan-${how}-hasil.csv`)], { audit });
+    const run = await cli(script, [...(await memo(`lawan-${how}.manifest.json`)), '--batch-size', '1', '--out', file(`lawan-${how}-hasil.csv`)], { audit });
     expect(run.code, run.text).toBe(how === 'fails' ? 2 : 1);
     expect(await namesOf(prefix)).toEqual({ A: FIXED, B: how === 'fails' ? 'nama lama' : 'diubah pengguna' });
     expect(run.text).toContain(opened(prefix));
@@ -681,8 +690,7 @@ d('command line', () => {
     const prefix = await accounts('AB');
     const script = oppositeToy(prefix);
     await cli(script, ['--out', file('lawan-dua.csv')]);
-    const hash = (manifestOf('lawan-dua.manifest.json').approvalHash ?? '').slice(0, 12);
-    const run = await cli(script, [...memo('lawan-dua.manifest.json', hash), '--batch-size', '1', '--out', file('lawan-dua-hasil.csv')], { audit });
+    const run = await cli(script, [...(await memo('lawan-dua.manifest.json')), '--batch-size', '1', '--out', file('lawan-dua-hasil.csv')], { audit });
     expect(run.code, run.text).toBe(0);
     expect(run.text).not.toContain('WIDER DIFFERENCE');
   });
@@ -699,7 +707,7 @@ d('command line', () => {
     });
     await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: FIXED } });
     await prisma.account.update({ where: { accountNumber: `${prefix}-B` }, data: { name: 'diubah pengguna' } });
-    const resumed = await cli(script, [...memo('lawan-lanjut.manifest.json', approvalHash.slice(0, 12)), '--resume', runId, '--out', file('lawan-lanjut-hasil.csv')], { audit });
+    const resumed = await cli(script, [...(await memo('lawan-lanjut.manifest.json', runId)), '--resume', runId, '--out', file('lawan-lanjut-hasil.csv')], { audit });
     expect(resumed.code, resumed.text).toBe(1);
     expect(resumed.text).toContain(opened(prefix));
     expect(resumed.text).toContain(unwritten(prefix));

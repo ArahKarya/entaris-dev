@@ -5,7 +5,7 @@ import { parseListPaging } from '../utils/listQuery';
 import { getRepairRun, listLegacyRepairs, listRepairRunRows, listRepairRuns } from '../services/repair/repairRunHistory';
 
 // Mounted by routes/audit.ts under /api/audit-logs/repair-runs, behind its requirePerm('audit').
-// Read-only: a repair is started, approved and undone from the command line only.
+// Read-only: a repair is started and undone from the command line only, and approved in auditRepairApprovals.ts.
 const router = Router();
 
 // GET /api/audit-logs/repair-runs?page&limit — repair runs, newest first, and the older repairs without a run
