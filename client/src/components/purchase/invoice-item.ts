@@ -2,6 +2,7 @@
 // Flow: timbanganTruk (info only) → refaksi (kg deducted) → timbanganDiterima (net received)
 // → rate → ppn/pph → potonganItem → hargaAkhir.
 import type { LandedBasis, LandedTargetRef } from './landed-targets';
+import type { VatTreatment } from './purchase-vat';
 
 export type ItemType = 'material' | 'service';
 /** How a line billing an STT line bills it (E5-R12): part of the remainder, or the closing billing. */
@@ -12,6 +13,7 @@ export interface PoTerms {
   poNumber: string;
   unitPrice: number | null;
   taxPct: number;
+  vatTreatment?: VatTreatment | null;
   paymentTermDays?: number | null;
 }
 
@@ -29,6 +31,8 @@ export interface InvoiceItem {
   timbanganDiterima: number;   // kg (material) atau qty (service) — selalu jadi quantity
   rate: number;                // harga per kg (material) atau total harga per unit (service)
   taxPct: number;              // PPN % per item
+  /** Credited, in the cost or shared; asked only at a PKP company. Unset = not chosen yet. */
+  vatTreatment?: VatTreatment | null;
   pphPct: number;              // PPh % per item
   potonganItem: number;        // IDR per item
   nomorMobil: string;          // plat nomor mobil (material only, optional)

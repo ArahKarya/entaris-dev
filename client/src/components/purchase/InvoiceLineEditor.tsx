@@ -19,6 +19,9 @@ import { accountAllowed, type LandedPlan } from './invoice-line-accounts';
 import { billingModeOf, partialClosesLine, receiptBillingIssue } from './receipt-billing';
 import { usesLandedTargets } from './landed-targets';
 import { LandedTargetsField } from './LandedTargetsField';
+import { asksTreatment } from './purchase-vat';
+import { usePurchaseVat } from './usePurchaseVat';
+import { VatTreatmentPicker } from './VatTreatmentPicker';
 
 interface InventoryOption {
   id: string;
@@ -86,6 +89,8 @@ export function InvoiceLineEditor({
   landed,
 }: InvoiceLineEditorProps) {
   const { t } = useTranslation('purchasing');
+  const { t: tv } = useTranslation('vat');
+  const vat = usePurchaseVat(invoiceDate);
   const allowedIds = accountOptions ? new Set(accountOptions.map((o) => o.value)) : null;
   const clampPct = (v: string) => Math.max(0, Math.min(100, Number(v)));
   const ownReceiptLines = new Set(items.flatMap((i) => (i.goodsReceiptItemId ? [i.goodsReceiptItemId] : [])));
@@ -353,6 +358,21 @@ export function InvoiceLineEditor({
                   />
                 </Cell>
               </div>
+              {asksTreatment(vat.regime, calc.ppn) && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Cell label={tv('purchase.label')} htmlFor={`pi-vat-${k}`}>
+                    <VatTreatmentPicker
+                      id={`pi-vat-${k}`}
+                      line={n}
+                      value={item.vatTreatment}
+                      onChange={(v) => onUpdate(idx, 'vatTreatment', v)}
+                      sharedPct={vat.sharedPct}
+                      deduction={calc.ppn < 0}
+                    />
+                    {calc.ppn < 0 && <p className="text-xs text-muted-foreground">{tv('purchase.deduction')}</p>}
+                  </Cell>
+                </div>
+              )}
               {item.poTerms && (
                 <p className="text-xs text-muted-foreground">
                   {t(item.poTerms.unitPrice == null ? 'lineEditor.vatFromPo' : 'lineEditor.fromPo', { number: item.poTerms.poNumber })}

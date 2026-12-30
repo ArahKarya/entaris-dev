@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReviseLines, initialReviseForm, previewChanged, setReviseField, type ReviseSourceLine } from './revise-price';
+import { buildReviseLines, initialReviseForm, previewChanged, queuedRevisionLines, setReviseField, setReviseTreatment, type ReviseSourceLine } from './revise-price';
 
 const lines: ReviseSourceLine[] = [
   { id: 'a', rate: '6000', discount: '0', taxPct: '0', pphPct: '0', potonganItem: '0' },
@@ -42,6 +42,40 @@ describe('revise price form', () => {
     form = setReviseField(form, 'b', 'discount', '101');
     expect(buildReviseLines(lines, form)).toEqual({ ok: false, invalidLineIds: ['a', 'b'] });
     expect(buildReviseLines(lines, setReviseField(initialReviseForm(lines), 'a', 'potonganItem', '-1'))).toEqual({ ok: false, invalidLineIds: ['a'] });
+  });
+});
+
+describe('VAT treatment of a revised line (step 12)', () => {
+  const split: ReviseSourceLine = { id: 'v', rate: '10000', taxPct: '11', vatTreatment: 'NON_CREDITABLE', vatAmount: '1100000' };
+
+  it('sends the treatment when only it changed, and nothing when it is the stored one', () => {
+    const form = initialReviseForm([split]);
+    expect(buildReviseLines([split], setReviseTreatment(form, 'v', 'SHARED'), 'PKP')).toEqual({
+      ok: true, lines: [{ itemId: 'v', newRate: 10_000, vatTreatment: 'SHARED' }],
+    });
+    expect(buildReviseLines([split], setReviseTreatment(form, 'v', 'NON_CREDITABLE'), 'PKP')).toEqual({ ok: true, lines: [] });
+  });
+
+  it('asks for a treatment when the revision adds VAT to a line without it', () => {
+    const line: ReviseSourceLine = { id: 'v', rate: '10000', taxPct: '0', vatTreatment: null, vatAmount: '0' };
+    const form = setReviseField(initialReviseForm([line]), 'v', 'taxPct', '11');
+    expect(buildReviseLines([line], form, 'PKP')).toEqual({ ok: false, invalidLineIds: ['v'] });
+    expect(buildReviseLines([line], setReviseTreatment(form, 'v', 'CREDITABLE'), 'PKP')).toEqual({
+      ok: true, lines: [{ itemId: 'v', newRate: 10_000, taxPct: 11, vatTreatment: 'CREDITABLE' }],
+    });
+    expect(buildReviseLines([line], form, 'NON_PKP')).toEqual({ ok: true, lines: [{ itemId: 'v', newRate: 10_000, taxPct: 11 }] });
+  });
+
+  it('leaves a line from before the split alone', () => {
+    const old: ReviseSourceLine = { ...split, vatTreatment: null, vatAmount: null };
+    expect(buildReviseLines([old], setReviseField(initialReviseForm([old]), 'v', 'rate', '11000'), 'PKP')).toEqual({
+      ok: true, lines: [{ itemId: 'v', newRate: 11_000 }],
+    });
+  });
+
+  it('keeps the treatment of a queued revision and drops an unknown one', () => {
+    expect(queuedRevisionLines([{ itemId: 'v', newRate: 1, vatTreatment: 'SHARED' }, { itemId: 'w', newRate: 1, vatTreatment: 'X' }]))
+      .toEqual([{ itemId: 'v', newRate: 1, vatTreatment: 'SHARED' }, { itemId: 'w', newRate: 1 }]);
   });
 });
 

@@ -4,6 +4,7 @@ import { Package, Truck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatNumber, formatRupiah, formatPercentRate } from '@/lib/format';
+import type { VatTreatment } from '@/components/purchase/purchase-vat';
 import { Button } from '@/components/ui/button';
 import {
   TableRegion,
@@ -99,6 +100,7 @@ function LinkedDocsBanner({ items, isSales, invoice, onCreateDO }: Omit<InvoiceI
 
 export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, onCreateDO }: InvoiceItemsSectionProps) {
   const { t } = useTranslation('inventory');
+  const { t: tv } = useTranslation('vat');
   const dash = <span className="text-muted-foreground">—</span>;
   return (
     <div className="border-b border-border px-6 py-4">
@@ -151,6 +153,11 @@ export function InvoiceItemsSection({ invoice, items, isSales, hasPerItemPph, on
                       hasPerItemPph && Number(item.pphPct) > 0 && `${t('invoiceItemsSection.columns.pph')} ${formatPercentRate(item.pphPct)}`,
                     ].filter(Boolean).join(' · ')}
                   </p>
+                  {!isSales && item.vatTreatment && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('invoiceItemsSection.columns.vat')}: {tv(`purchase.${item.vatTreatment as VatTreatment}`, { pct: formatNumber(Number(item.vatSharePct ?? 0), { maxDecimals: 2 }) })}
+                    </p>
+                  )}
                   {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
                   {!isSales && (item.kualitas || item.timbanganTruk || item.refaksi || item.nomorMobil) && (
                     <div className="mt-0.5 space-x-2 text-xs text-muted-foreground">

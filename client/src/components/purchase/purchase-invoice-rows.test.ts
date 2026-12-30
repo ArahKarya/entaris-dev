@@ -91,6 +91,13 @@ describe('toPurchaseInvoicePrefill', () => {
     expect(edit.items[0]).not.toHaveProperty('billingMode');
   });
 
+  it('keeps the VAT treatment of each line; a request from before it has none', () => {
+    const treatments = toPurchaseInvoicePrefill(
+      { items: [{ itemName: 'Sekam', taxPct: 11, vatTreatment: 'SHARED' }, { itemName: 'Sekam', taxPct: 11 }] }, { keepLinks: true },
+    ).items.map((i) => i.vatTreatment);
+    expect(treatments).toEqual(['SHARED', null]);
+  });
+
   it('uses the stored service type even when the line has a quantity', () => {
     const rows = [{ itemName: 'Jasa bongkar', itemType: 'service', quantity: '3', timbanganDiterima: '3', rate: '10000' }];
     const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });

@@ -1,1 +1,28 @@
-{}
+{
+  "purchase": {
+    "label": "PPN masukan *",
+    "treatmentRow": "PPN masukan baris {{line}}",
+    "pick": "Pilih perlakuan PPN...",
+    "CREDITABLE": "Dikreditkan",
+    "NON_CREDITABLE": "Tidak dikreditkan",
+    "SHARED": "Dipakai bersama ({{pct}}%)",
+    "sharedNotSet": "Dipakai bersama (isi persentasenya di Pengaturan > Perusahaan)",
+    "missing": "Baris {{n}}: pilih PPN dikreditkan, tidak dikreditkan, atau dipakai bersama.",
+    "nonPkp": "Perusahaan Non PKP: PPN masuk harga barang.",
+    "otherCosts": "Biaya Lain tidak punya PPN. Ongkos angkut atau biaya lain yang ber-PPN diisi sebagai baris Jasa/Biaya.",
+    "deduction": "Baris pengurang tidak bisa memakai PPN yang dikreditkan.",
+    "draftHint": "Boleh dikosongkan di draft PO; wajib dipilih sebelum PO diajukan.",
+    "totals": {
+      "credited": "PPN dikreditkan (1.5.3)",
+      "inCost": "PPN masuk harga barang"
+    },
+    "revision": {
+      "toInputVat": "Ke PPN Masukan (1.5.3)",
+      "oldValue": "Semula: {{value}}",
+      "none": "belum ada",
+      "oldLine": "PPN baris ini sudah masuk harga barang sejak Invoice dicatat, jadi tidak bisa dikreditkan lewat revisi.",
+      "history": "PPN Masukan {{amount}}"
+    },
+    "returnCredited": "PPN dikreditkan yang dibalik"
+  }
+}

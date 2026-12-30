@@ -3,10 +3,11 @@
  * discount %, PPN %, PPh % and deduction (owner decision #14; the quantity is never revised). The
  * server recomputes everything; this only turns the form into the request lines.
  */
+import { asksTreatment, type VatRegime, type VatTreatment } from '@/components/purchase/purchase-vat';
 
 export const REVISE_FIELDS = ['rate', 'discount', 'taxPct', 'pphPct', 'potonganItem'] as const;
 export type ReviseField = (typeof REVISE_FIELDS)[number];
-export type ReviseLineForm = Record<ReviseField, string>;
+export type ReviseLineForm = Record<ReviseField, string> & { vatTreatment?: VatTreatment | null };
 export type ReviseForm = Record<string, ReviseLineForm>;
 
 /** The stored terms of an invoice line (API numbers arrive as numbers or decimal strings). */
@@ -17,6 +18,11 @@ export interface ReviseSourceLine {
   taxPct?: number | string | null;
   pphPct?: number | string | null;
   potonganItem?: number | string | null;
+  vatTreatment?: VatTreatment | null;
+  vatSharePct?: number | string | null;
+  /** Null on a line whose VAT is in the cost since before the company had a VAT status. */
+  vatAmount?: number | string | null;
+  vatCredited?: number | string | null;
   /** A landed-cost line cannot be revised yet (PI_REVISE_LANDED_LINE). */
   isLandedCost?: boolean | null;
 }
@@ -29,6 +35,7 @@ export interface ReviseRequestLine {
   taxPct?: number;
   pphPct?: number;
   potonganItem?: number;
+  vatTreatment?: VatTreatment;
 }
 
 export type ReviseLinesResult = { ok: true; lines: ReviseRequestLine[] } | { ok: false; invalidLineIds: string[] };
@@ -44,7 +51,7 @@ export const isRevisable = (line: ReviseSourceLine): boolean => !line.isLandedCo
 export function initialReviseForm(lines: readonly ReviseSourceLine[]): ReviseForm {
   return Object.fromEntries(lines.filter(isRevisable).map((line) => [
     line.id,
-    Object.fromEntries(REVISE_FIELDS.map((f) => [f, String(stored(line, f))])) as ReviseLineForm,
+    { ...(Object.fromEntries(REVISE_FIELDS.map((f) => [f, String(stored(line, f))])) as Record<ReviseField, string>), ...(line.vatTreatment ? { vatTreatment: line.vatTreatment } : {}) },
   ]));
 }
 
@@ -53,6 +60,16 @@ export function setReviseField(form: ReviseForm, lineId: string, field: ReviseFi
   const current = form[lineId];
   return current ? { ...form, [lineId]: { ...current, [field]: value } } : form;
 }
+
+/** A copy of the form with another VAT treatment of one line. */
+export function setReviseTreatment(form: ReviseForm, lineId: string, vatTreatment: VatTreatment): ReviseForm {
+  const current = form[lineId];
+  return current ? { ...form, [lineId]: { ...current, vatTreatment } } : form;
+}
+
+/** The line has VAT after the revision, the company was PKP on the Invoice date and the line's VAT was split when posted. */
+export const revisesTreatment = (line: ReviseSourceLine, entry: ReviseLineForm, regime: VatRegime): boolean =>
+  line.vatAmount != null && asksTreatment(regime, Number(entry.taxPct) * Number(entry.rate));
 
 function parseField(field: ReviseField, raw: string): number | null {
   if (raw.trim() === '') return null;
@@ -65,9 +82,9 @@ function parseField(field: ReviseField, raw: string): number | null {
 /**
  * The request lines of the changed lines only (any term differs from the stored one), with the
  * price always and each other term only when changed. A line with an empty, negative or > 100%
- * value makes the whole form invalid.
+ * value makes the whole form invalid, and so does one that needs a VAT treatment and has none.
  */
-export function buildReviseLines(lines: readonly ReviseSourceLine[], form: ReviseForm): ReviseLinesResult {
+export function buildReviseLines(lines: readonly ReviseSourceLine[], form: ReviseForm, regime: VatRegime = 'UNSET'): ReviseLinesResult {
   const out: ReviseRequestLine[] = [];
   const invalidLineIds: string[] = [];
   for (const line of lines) {
@@ -79,12 +96,18 @@ export function buildReviseLines(lines: readonly ReviseSourceLine[], form: Revis
       continue;
     }
     const changed = parsed.filter(([f, v]) => v !== stored(line, f));
-    if (changed.length === 0) continue;
+    const treatment = revisesTreatment(line, entry, regime) ? (entry.vatTreatment ?? null) : null;
+    const newTreatment = treatment !== null && treatment !== (line.vatTreatment ?? null) ? treatment : null;
+    if (changed.length === 0 && newTreatment === null) continue;
+    if (revisesTreatment(line, entry, regime) && treatment === null) {
+      invalidLineIds.push(line.id);
+      continue;
+    }
     const values = Object.fromEntries(parsed) as Record<ReviseField, number>;
     const extra = Object.fromEntries(
       changed.flatMap(([f]) => (f === 'rate' ? [] : [[f, values[f]]])),
     ) as Omit<ReviseRequestLine, 'itemId' | 'newRate'>;
-    out.push({ itemId: line.id, newRate: values.rate, ...extra });
+    out.push({ itemId: line.id, newRate: values.rate, ...extra, ...(newTreatment ? { vatTreatment: newTreatment } : {}) });
   }
   return invalidLineIds.length > 0 ? { ok: false, invalidLineIds } : { ok: true, lines: out };
 }
@@ -97,6 +120,8 @@ export interface RevisionLineTerms {
   pphPct: string;
   potonganItem: string;
   amount: string;
+  vatTreatment?: VatTreatment | null;
+  vatCredited?: string;
 }
 
 /** POST .../revise-price/preview and the `revision` of a posted revision (server RevisionSummary). */
@@ -104,6 +129,8 @@ export interface RevisionPreview {
   seq: number;
   entryNumber: string | null;
   totalDelta: string;
+  /** Change of PPN Masukan (absent in an older stored preview). */
+  toInputVat?: string;
   toStock: string;
   toVariance: string;
   toLineAccounts: string;
@@ -127,12 +154,14 @@ export function previewChanged(storedTotalDelta: number | null | undefined, late
 
 const OPTIONAL_LINE_TERMS = ['discount', 'taxPct', 'pphPct', 'potonganItem'] as const;
 
+const isTreatment = (v: unknown): v is VatTreatment => v === 'CREDITABLE' || v === 'NON_CREDITABLE' || v === 'SHARED';
+
 /** The request lines of a queued payload (only the fields the revision reads); a malformed line is dropped. */
 export function queuedRevisionLines(lines: unknown): ReviseRequestLine[] {
   if (!Array.isArray(lines)) return [];
   return lines.flatMap((l: Record<string, unknown>) => {
     if (typeof l?.itemId !== 'string' || !Number.isFinite(Number(l.newRate))) return [];
     const extra = Object.fromEntries(OPTIONAL_LINE_TERMS.flatMap((k) => (l[k] == null ? [] : [[k, Number(l[k])]])));
-    return [{ itemId: l.itemId, newRate: Number(l.newRate), ...extra }];
+    return [{ itemId: l.itemId, newRate: Number(l.newRate), ...extra, ...(isTreatment(l.vatTreatment) ? { vatTreatment: l.vatTreatment } : {}) }];
   });
 }

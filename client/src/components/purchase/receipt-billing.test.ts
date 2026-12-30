@@ -48,6 +48,12 @@ describe('receiptLinesToItems', () => {
     });
   });
 
+  it('takes price, rate and VAT treatment from the PO, and leaves the treatment open without one', () => {
+    const poTerms = { poNumber: 'PO-1', unitPrice: 5000, taxPct: 11, vatTreatment: 'SHARED' as const };
+    expect(receiptLinesToItems({ ...stt, items: [{ ...stt.items![0]!, poTerms }] })[0]).toMatchObject({ rate: 5000, taxPct: 11, vatTreatment: 'SHARED' });
+    expect(receiptLinesToItems(stt)[0]!.vatTreatment).toBeNull();
+  });
+
   it('falls back to the STT quantity when the server sends no remainder', () => {
     const [line] = receiptLinesToItems({ ...stt, items: [{ id: 'gri-2', quantity: '750.5' }] });
     expect(line.timbanganDiterima).toBe(750.5);
