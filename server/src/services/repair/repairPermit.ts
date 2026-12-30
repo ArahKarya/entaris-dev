@@ -30,6 +30,8 @@ export interface RepairPermit {
   memoNumber: string;
   /** Full name of the approver. */
   approvedBy: string;
+  /** User id of the approver. */
+  approvedById: string;
 }
 
 type Tx = Prisma.TransactionClient;
@@ -56,7 +58,7 @@ function assertSameList(row: RepairApproval, input: RepairPermitInput): void {
 
 async function permitOf(tx: Tx, row: RepairApproval): Promise<RepairPermit> {
   const approver = row.approvedBy ? await tx.user.findUnique({ where: { id: row.approvedBy }, select: { fullName: true } }) : null;
-  return { memoNumber: row.memoNumber ?? '', approvedBy: approver?.fullName ?? row.approvedBy ?? '' };
+  return { memoNumber: row.memoNumber ?? '', approvedBy: approver?.fullName ?? row.approvedBy ?? '', approvedById: row.approvedBy ?? '' };
 }
 
 async function findApproval(tx: Tx, id: string): Promise<RepairApproval> {

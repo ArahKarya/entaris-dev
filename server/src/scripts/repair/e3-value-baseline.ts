@@ -6,7 +6,7 @@
 //
 // Dry run (default): runs it in a transaction that is rolled back. After the deploy it must report 0
 // new rows (§8 step 9); a gap means a path wrote stock without value. --out writes the rows as CSV.
-// --apply --approved-by "<accountant name>" --not-production commits it, with one audit row per new
+// --apply --approval <id> --not-production commits it (lib/plainApproval.ts), with one audit row per new
 // row: dev/staging only (a database that ran mixed code during the value-ledger train). Every deployed
 // container runs with NODE_ENV=production, staging included, so the operator states it with
 // --not-production; on production the migration writes the baseline and a gap afterwards is fixed at
@@ -20,7 +20,7 @@
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e3-value-baseline.js [--out baseline.csv]
-//   node dist/scripts/repair/e3-value-baseline.js --apply --approved-by "<name>" --not-production [--out result.csv]
+//   node dist/scripts/repair/e3-value-baseline.js --apply --approval <id> --not-production [--out result.csv]
 //   (or `npx tsx src/scripts/repair/e3-value-baseline.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -35,11 +35,11 @@ import {
   type ValueBaselineNotes,
   type ValueBaselineReport,
 } from '../../services/inventory/valueBaselineSql';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
   notProduction: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
@@ -50,16 +50,14 @@ class DryRunRollback extends Error {
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, notProduction: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, notProduction: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--not-production') opts.notProduction = true;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
   if (opts.apply && !opts.notProduction) {
     throw new Error('--apply is for dev/staging only: add --not-production to confirm this is not the production database (there the migration writes the baseline).');
   }
@@ -118,31 +116,42 @@ async function dryRun(sql: string): Promise<ValueBaselineReport> {
 const fingerprint = (r: ValueBaselineReport) =>
   r.newRows.map((row) => `${row.movementNumber}:${row.valueDelta.toFixed(2)}`).join('|');
 
+/** What an approval stands for: the Revaluation rows, without the ids each run makes anew. */
+const toWrite = (report: ValueBaselineReport) => ({
+  script: 'e3-value-baseline',
+  rows: report.newRows.map((r) => ({
+    movementNumber: r.movementNumber, itemCode: r.itemCode, date: r.date.toISOString().slice(0, 10), value: r.valueDelta.toFixed(2),
+    reference: r.referenceNumber ?? r.referenceType ?? 'Revaluation',
+  })),
+  show: (r) => ({ key: r.movementNumber, action: r.reference, document: r.itemCode, amount: r.value }),
+}) satisfies PlainPlan<{ movementNumber: string; itemCode: string; date: string; value: string; reference: string }>;
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const sql = readValueBaselineSql();
   const preview = await dryRun(sql);
   if (!opts.apply) {
     printReport(preview, false);
     if (opts.out) writeCsv(opts.out, preview, false, null);
+    if (await requestPlainApproval(approval, toWrite(preview))) return;
     console.log(preview.newRows.length === 0
       ? 'Clean: every item stock value is explained by its movements.'
-      : 'Nothing written. Pass --apply --approved-by "<accountant name>" on dev/staging to write these rows.');
+      : 'Nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> on dev/staging to write these rows.');
     return;
   }
-  const approvedBy = opts.approvedBy as string;
   const out = opts.out ?? `e3-value-baseline-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
-  writeCsv(out, preview, false, approvedBy);
-  const report = await prisma.$transaction(async (tx) => {
+  writeCsv(out, preview, false, null);
+  const { report, approvedBy } = await withPlainApproval(approval, toWrite(preview), async (tx, by) => {
     const admin = await tx.user.findFirst({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
     if (!admin) throw new Error('No active Admin user to record the audit rows under.');
     const result = await runValueBaselineData(tx, sql);
     if (fingerprint(result) !== fingerprint(preview)) {
       throw new Error('The data changed since the dry run; nothing was applied. Run the script again.');
     }
-    await auditValueBaselineRows(tx, result, { userId: admin.id, approvedBy });
-    return result;
-  }, { timeout: 120000 });
+    await auditValueBaselineRows(tx, result, { userId: admin.id, approvedBy: by });
+    return { report: result, approvedBy: by };
+  });
   printReport(report, true);
   writeCsv(out, report, true, approvedBy);
 }

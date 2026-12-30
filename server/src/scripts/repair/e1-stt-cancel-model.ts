@@ -11,7 +11,7 @@
 //           (stored-balance-drift) the pair is skipped: the old ALE sync fix never touched balances.
 //   C       a journal booked to another fiscal year than its date: report only (owner decision #5d).
 //   REVIEW  any other shape (column reason): report only.  PAIRED: already fixed.
-// --apply needs --approved-by "<accountant name>"; the name goes on one audit row per fixed journal
+// --apply needs an approval of these pairs (lib/plainApproval.ts); the approver goes on one audit row per fixed journal
 // and in the CSV, which --apply always writes (default file name when --out is not given) before
 // the transaction starts. A second run finds the fixed pairs PAIRED and writes nothing.
 //
@@ -23,7 +23,7 @@
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e1-stt-cancel-model.js [--fy <name>] [--out file.csv]
-//   node dist/scripts/repair/e1-stt-cancel-model.js --apply --approved-by "<name>" [--include-ale-fix] [--fy <name>] [--out file.csv]
+//   node dist/scripts/repair/e1-stt-cancel-model.js --apply --approval <id> [--include-ale-fix] [--fy <name>] [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e1-stt-cancel-model.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -39,6 +39,7 @@ import {
   type LegacySttScope,
 } from '../../services/ledger/sttCancelLegacy';
 import { parseSttCancelArgs } from '../../services/ledger/sttCancelLegacyArgs';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'stt_number', 'stt_status', 'class', 'reason', 'original_journal', 'original_status', 'original_date', 'original_year',
@@ -86,6 +87,13 @@ function printPlan(rows: readonly LegacySttRow[], runs: Runs) {
   console.log(`Old health-check fixes: ALE sync ${runs.aleSync.length}x (last ${last(runs.aleSync)}), balance drift ${runs.balanceDrift.length}x (last ${last(runs.balanceDrift)})`);
 }
 
+/** What an approval stands for: the pairs fixed. */
+const toWrite = (plan: readonly LegacySttRow[], includeAleFix: boolean): PlainPlan<LegacySttRow> => ({
+  script: 'e1-stt-cancel-model', options: { includeAleFix },
+  rows: plan.filter((r) => r.action === 'fix' || (includeAleFix && r.action === 'fix-ledger' && r.ledgerFixBlocked === null)),
+  show: (r) => ({ key: r.sttNumber, action: r.action, document: r.original?.entryNumber, amount: r.amount.toFixed(2), detail: `${r.cls}, ${r.cxl.entryNumber}` }),
+});
+
 /** The ledger check for the journals of every pair: 0 once A and B are fixed. */
 async function printLedgerLeft(plan: readonly LegacySttRow[]) {
   const journalIds = plan.flatMap((r) => (r.original ? [r.original.id, r.cxl.id] : [r.cxl.id]));
@@ -95,7 +103,8 @@ async function printLedgerLeft(plan: readonly LegacySttRow[]) {
 }
 
 async function main() {
-  const opts = parseSttCancelArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseSttCancelArgs(argv);
   const scope: LegacySttScope = {};
   if (opts.fiscalYear) {
     const fy = await prisma.fiscalYear.findFirst({ where: { name: opts.fiscalYear }, select: { id: true } });
@@ -110,22 +119,22 @@ async function main() {
 
   if (!opts.apply) {
     if (out) writeCsv(out, plan, runs, applied, null);
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to fix class A (add --include-ale-fix for B).');
+    if (await requestPlainApproval(approval, toWrite(plan, opts.includeAleFix))) return;
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to fix class A (add --include-ale-fix for B).');
     await printLedgerLeft(plan);
     return;
   }
 
-  if (out) writeCsv(out, plan, runs, applied, opts.approvedBy);
-  const result = await prisma.$transaction(
-    (tx) => applySttCancelLegacy(tx, plan, { approvedBy: opts.approvedBy!, includeAleFix: opts.includeAleFix }),
-    { timeout: 60000 },
+  if (out) writeCsv(out, plan, runs, applied, null);
+  const result = await withPlainApproval(
+    approval, toWrite(plan, opts.includeAleFix), (tx, by) => applySttCancelLegacy(tx, plan, { approvedBy: by, includeAleFix: opts.includeAleFix }),
   );
   for (const n of result.fixed) applied.set(n, 'fixed');
   for (const n of result.ledgerFixed) applied.set(n, 'fixed-ledger');
   for (const s of result.skipped) applied.set(s.sttNumber, `skipped: ${s.why}`);
   console.log(`Fixed ${result.fixed.length} class A and ${result.ledgerFixed.length} class B pair(s), approved by ${result.approvedBy}.`);
   for (const s of result.skipped) console.log(`  skipped ${s.sttNumber}: ${s.why}`);
-  if (out) writeCsv(out, plan, runs, applied, opts.approvedBy);
+  if (out) writeCsv(out, plan, runs, applied, result.approvedBy);
 
   await printLedgerLeft(plan);
 }

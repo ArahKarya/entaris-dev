@@ -201,7 +201,7 @@ describe('runCloseChecklist', () => {
       expect(captured.map((c) => [c.checkId, c.item.key, c.added])).toEqual([[blockCheck.id, 'n1', true]]);
       for (const run of ledgerRuns) expect(run).not.toHaveBeenCalled();
       expect(fn('closeCheckBaseline.createMany').mock.calls[0]![0].data).toEqual([
-        { checkId: blockCheck.id, itemKey: 'n1', fiscalYearId: YEAR.id, amount: new Prisma.Decimal('3.00') },
+        { checkId: blockCheck.id, itemKey: 'n1', fiscalYearId: YEAR.id, amount: new Prisma.Decimal('3.00'), initialAmount: new Prisma.Decimal('3.00') },
       ]);
       plugged.block = [];
     });

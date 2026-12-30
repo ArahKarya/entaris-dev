@@ -2,20 +2,19 @@
 // Dry run (default): lists every item whose total stock differs from the sum of its warehouse rows,
 // with the average, the value carried without warehouse stock and the active movements without a
 // warehouse that usually explain it. --out writes that list as the plan CSV: per item the
-// accountant fills in `action` (assign | writeoff), `warehouse_code` and `quantity` from a count
+// accountant fills in `action` (assign), `warehouse_code` and `quantity` from a count
 // per warehouse (rules in services/inventory/stockDriftPlan.ts). The script never decides.
 //
-// --plan <csv> reads the filled-in plan and runs it in a transaction that is rolled back (shows
-// the journals, refuses a stale plan or an unusable Inventory Variance account); with --apply
-// --approved-by "<accountant name>" it commits: assign books the quantity into the warehouse (no
-// journal, value kept); writeoff posts an Adjustment − at the average, DR Inventory Variance /
-// CR the item's inventory account, dated today (WIB) in an open period. One audit row per item.
+// --plan <csv> reads the filled-in plan and runs it in a transaction that is rolled back (refuses a stale plan); with --apply
+// --approval <id> (lib/plainApproval.ts) it commits: assign books the quantity into the warehouse (no
+// journal, value kept). One audit row per item. A plan with the old action `writeoff` is refused: missing goods
+// are counted and booked with a stok opname, which has its own approval and its own journal.
 // --apply writes its result CSV (default name when --out is not given) before the transaction.
 // Afterwards the dry run must list 0 items.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e3-stock-drift.js [--out drift.csv]
-//   node dist/scripts/repair/e3-stock-drift.js --plan drift.csv [--apply --approved-by "<name>"] [--out result.csv]
+//   node dist/scripts/repair/e3-stock-drift.js --plan drift.csv [--apply --approval <id>] [--out result.csv]
 //   (or `npx tsx src/scripts/repair/e3-stock-drift.ts …` from a source checkout)
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -24,10 +23,10 @@ import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { parseDriftPlanCsv, DRIFT_PLAN_COLUMNS, type DriftItemPlan } from '../../services/inventory/stockDriftPlan';
 import { applyStockDriftPlan, findStockDrift, type DriftApplyResult } from '../../services/inventory/stockDriftRepair';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   plan: string | null;
   out: string | null;
 }
@@ -39,16 +38,14 @@ class DryRunRollback extends Error {
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, plan: null, out: null };
+  const opts: Options = { apply: false, plan: null, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--plan') opts.plan = argv[++i] ?? null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
   if (opts.apply && !opts.plan) throw new Error('--apply needs --plan <csv> filled in by the accountant');
   return opts;
 }
@@ -96,36 +93,53 @@ function printResult(result: DriftApplyResult, committed: boolean) {
   }
 }
 
-async function runPlan(opts: Options & { plan: string }): Promise<void> {
+/** The write-off of missing goods moved to the stok opname. */
+function refuseWriteOff(items: readonly DriftItemPlan[]): void {
+  const refused = items.filter((p) => !p.writeOff.isZero());
+  if (refused.length === 0) return;
+  throw new Error(`Gunakan stok opname: writeoff is no longer booked here (line ${refused.flatMap((p) => p.lines).join(', ')}). Nothing was applied.`);
+}
+
+/** What an approval stands for: the quantity booked into each warehouse. */
+const toWrite = (items: readonly DriftItemPlan[]) => ({
+  script: 'e3-stock-drift',
+  rows: items.map((p) => ({ itemId: p.itemId, drift: p.drift.toString(), to: p.assignments.map((a) => `${a.warehouseCode}:${a.quantity.toString()}`).sort() })),
+  show: (r) => ({ key: r.itemId, action: 'assign', amount: r.drift, detail: r.to.join('; ') }),
+}) satisfies PlainPlan<{ itemId: string; drift: string; to: string[] }>;
+
+async function runPlan(opts: Options & { plan: string }, approval: PlainApproval): Promise<void> {
   const plan = parseDriftPlanCsv(readFileSync(opts.plan, 'utf8'));
   console.log(`Plan ${opts.plan}: ${plan.items.length} decided item(s), ${plan.blank} undecided row(s)`);
   if (plan.errors.length > 0) {
     for (const e of plan.errors) console.error(`  ${e}`);
     throw new Error('The plan has errors; nothing was applied.');
   }
-  const approvedBy = opts.approvedBy ?? 'dry run';
+  refuseWriteOff(plan.items);
   if (!opts.apply) {
     try {
       await prisma.$transaction(async (tx) => {
-        throw new DryRunRollback(await applyStockDriftPlan(tx, plan.items, { approvedBy }));
+        throw new DryRunRollback(await applyStockDriftPlan(tx, plan.items, { approvedBy: 'dry run' }));
       }, { timeout: 60000 });
     } catch (e) {
       if (!(e instanceof DryRunRollback)) throw e;
       printResult(e.result, false);
     }
-    console.log('Nothing written. Pass --apply --approved-by "<accountant name>" to apply the plan.');
+    if (await requestPlainApproval(approval, toWrite(plan.items))) return;
+    console.log('Nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to apply the plan.');
     return;
   }
   const out = opts.out ?? `e3-stock-drift-${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
-  writeResult(out, plan.items, null, approvedBy);
-  const result = await prisma.$transaction((tx) => applyStockDriftPlan(tx, plan.items, { approvedBy }), { timeout: 60000 });
+  writeResult(out, plan.items, null, null);
+  const result = await withPlainApproval(approval, toWrite(plan.items), (tx, by) => applyStockDriftPlan(tx, plan.items, { approvedBy: by }));
   printResult(result, true);
-  writeResult(out, plan.items, result, approvedBy);
+  writeResult(out, plan.items, result, result.approvedBy);
 }
 
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.plan) await runPlan({ ...opts, plan: opts.plan });
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
+  if (opts.plan) await runPlan({ ...opts, plan: opts.plan }, approval);
+  else if (approval.requestApproval) throw new Error('--request-approval needs --plan <csv> filled in by the accountant');
   else await report(opts.out);
 }
 

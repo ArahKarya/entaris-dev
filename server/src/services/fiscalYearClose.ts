@@ -166,6 +166,16 @@ export async function assertCloseChecklistPasses(
   return checklist;
 }
 
+/** Shortest reason for accepting a difference. */
+export const BASELINE_REASON_MIN = 10;
+
+/** Who accepted a difference into the baseline, on which memo and why. */
+export interface BaselineAcceptance {
+  reason: string;
+  approvedById: string;
+  memoNumber: string;
+}
+
 export interface BaselineCapture {
   checkId: string;
   item: CloseCheckItem;
@@ -228,6 +238,7 @@ export async function captureCloseBaseline(
   fy: { id: string; name: string; startDate: Date; endDate: Date; isClosed: boolean },
   apply: boolean,
   checkIds?: readonly string[],
+  acceptance?: BaselineAcceptance,
 ): Promise<BaselineCapture[]> {
   const year = closeCheckYear(fy);
   const captured: BaselineCapture[] = [];
@@ -238,7 +249,10 @@ export async function captureCloseBaseline(
   }
   const rows = captured
     .filter((c) => c.added)
-    .map((c) => ({ checkId: c.checkId, itemKey: c.item.key, fiscalYearId: fy.id, amount: new Prisma.Decimal(c.item.amount ?? 0) }));
+    .map((c) => {
+      const amount = new Prisma.Decimal(c.item.amount ?? 0);
+      return { checkId: c.checkId, itemKey: c.item.key, fiscalYearId: fy.id, amount, initialAmount: amount, ...acceptance };
+    });
   if (apply && rows.length > 0) await tx.closeCheckBaseline.createMany({ data: rows, skipDuplicates: true });
   return captured;
 }

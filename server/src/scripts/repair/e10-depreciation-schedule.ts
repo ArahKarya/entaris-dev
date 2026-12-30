@@ -10,7 +10,7 @@
 //   recompute-book-value   stored book value = cost less that
 // Reported only: double-month (posted entries never move), closed-year (unposted month of a closed fiscal
 // year), missing-year (its right month has no fiscal year, so it stays in the open one), total-differs, unknown-schedule, salvage-above-cost, posted-without-journal, disposed-asset.
-// --apply needs --approved-by "<accountant name>"; the name goes on one audit row per changed asset (same
+// --apply needs an approval of these rows (lib/plainApproval.ts); the approver goes on one audit row per changed asset (same
 // transaction, with the old and new values), in the CSV, which --apply always writes (default file name
 // when --out is not given), and on the console. The CSV is written once before the transaction
 // (applied = no) so an unwritable path stops the run before anything commits. An asset that changed
@@ -18,7 +18,7 @@
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e10-depreciation-schedule.js [--out file.csv]
-//   node dist/scripts/repair/e10-depreciation-schedule.js --apply --approved-by "<name>" [--out file.csv]
+//   node dist/scripts/repair/e10-depreciation-schedule.js --apply --approval <id> [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e10-depreciation-schedule.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -33,6 +33,7 @@ import {
   planDepreciationScheduleRepair,
   type ScheduleRepairRow,
 } from '../../services/assets/depreciationScheduleRepair';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 /** Rows printed on the console; the CSV has all of them. */
 const SHOWN = 50;
@@ -41,22 +42,19 @@ const TIMEOUT_MS = 600_000;
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (argv.includes('--apply') && argv.includes('--dry-run')) throw new Error('Use either --apply or --dry-run.');
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
   return opts;
 }
 
@@ -72,8 +70,15 @@ function writeCsv(file: string, rows: readonly ScheduleRepairRow[], applied: Rea
   console.log(`CSV: ${file}`);
 }
 
+/** What an approval stands for: the changes, not the findings. */
+const toWrite = (plan: readonly ScheduleRepairRow[]): PlainPlan<ScheduleRepairRow> => ({
+  script: 'e10-depreciation-schedule', rows: plan.filter(isScheduleRepairChange),
+  show: (r) => ({ key: r.entryId ?? r.assetId, action: r.action, document: `${r.assetNumber}${r.seq === null ? '' : ` #${r.seq}`}`, detail: `${r.from ?? '-'} -> ${r.to ?? '-'}` }),
+});
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const plan = await planDepreciationScheduleRepair(prisma);
   const counts = (actions: readonly ScheduleRepairRow['action'][]) =>
     actions.map((a) => `${a} ${plan.filter((r) => r.action === a).length}`).join(', ');
@@ -86,12 +91,12 @@ async function main() {
   const out = opts.out ?? (opts.apply ? `${DEPRECIATION_SCHEDULE_REPAIR}-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
   if (plan.length > SHOWN) console.log(`  … ${plan.length - SHOWN} more${out ? ' (see the CSV)' : ' (use --out)'}`);
   if (out) writeCsv(out, plan, new Set(), null);
-  if (!opts.apply || !opts.approvedBy || !out) {
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to write the changes.');
+  if (await requestPlainApproval(approval, toWrite(plan))) return;
+  if (!opts.apply || !out) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to write the changes.');
     return;
   }
-  const approvedBy = opts.approvedBy;
-  const result = await prisma.$transaction((tx) => applyDepreciationScheduleRepair(tx, plan, approvedBy), { timeout: TIMEOUT_MS });
+  const result = await withPlainApproval(approval, toWrite(plan), (tx, by) => applyDepreciationScheduleRepair(tx, plan, by), TIMEOUT_MS);
   console.log(`Changed ${result.applied.length} asset(s), approved by ${result.approvedBy}.`);
   if (result.skipped.length > 0) console.log(`Skipped (changed since the plan, run again): ${result.skipped.join(', ')}`);
   writeCsv(out, plan, new Set(result.applied), result.approvedBy);

@@ -5,8 +5,9 @@
 // accepts), still blocks. Run it once at release, after
 // the STT legacy-data fix (PR-6b) and after the accountant has reviewed the dry-run list.
 //
-// Dry run by default: it lists what would be captured and writes nothing. --apply writes the rows,
-// one transaction per fiscal year. A second --apply is refused while the baseline already has rows,
+// Dry run by default: it lists what would be captured and writes nothing. --apply writes the rows in one
+// transaction. It needs an approval of exactly these rows (lib/plainApproval.ts) and --reason, at least 10
+// characters; both are kept on every row. A second --apply is refused while the baseline already has rows,
 // because a later capture would hide mismatches made after the release. A baseline-aware check that
 // another epic registers later is captured on its own: --check <id> (repeatable) limits the run to
 // the named checks, which must have no rows yet, and --allow-existing (only with --check)
@@ -23,22 +24,25 @@
 // prune run back or end it, without --prune.
 //
 // Usage (from server/, DATABASE_URL set):
-//   node dist/scripts/repair/e1-close-baseline.js [--fy <name>] [--check <id> ...] [--apply [--allow-existing]] [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js [--fy <name>] [--check <id> ...] [--out file.csv]
+//     [--reason "<why these are accepted>" (--request-approval --operator-user <username> | --apply --approval <id> [--allow-existing])]
 //   node dist/scripts/repair/e1-close-baseline.js --prune [--decisions <csv>] [--out file.csv]
-//   node dist/scripts/repair/e1-close-baseline.js --prune --apply --approved-plan <manifest> --approved-hash <12 characters>
-//     [--decisions <csv>] --approved-by "<accountant>" --approval-ref "<memo number>" --operator-user <username> [--out file.csv]
-//   node dist/scripts/repair/e1-close-baseline.js --undo <runId> --approved-by ... --approval-ref ... --operator-user ...
+//   node dist/scripts/repair/e1-close-baseline.js --prune --apply --approved-plan <manifest> --approval <id>
+//     [--decisions <csv>] --operator-user <username> [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js --undo <runId> --approval <id> --operator-user <username>
 //   (or `npx tsx src/scripts/repair/e1-close-baseline.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
-import { Prisma } from '@prisma/client';
+import { Prisma, type FiscalYear } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import {
   assertBaselineCaptureAllowed,
+  BASELINE_REASON_MIN,
   baselineCaptureChecks,
   captureCloseBaseline,
   skippedInCapture,
+  type BaselineAcceptance,
   type BaselineCapture,
 } from '../../services/fiscalYearClose';
 // The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl,
@@ -46,7 +50,10 @@ import {
 import '../../services/closeCheckPlugins';
 import { assertNeverPruned, baselinePruneStep, baselinePruneUndo, planBaselinePrune } from '../../services/repair/baselinePrune';
 import type { BaselineScope } from '../../services/repair/baselineAmounts';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 import { repairMain, type RepairScript } from './lib/repairCli';
+
+const TIMEOUT_MS = 600_000;
 
 /** The prune as a repair script; `scope` limits it to some baseline rows, for tests. */
 export function pruneScript(scope: BaselineScope = {}): RepairScript {
@@ -66,10 +73,12 @@ interface Options {
   checks: string[] | undefined;
   fy: string | null;
   out: string | null;
+  /** Why the differences are accepted; stored on every row. */
+  reason: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, allowExisting: false, checks: undefined, fy: null, out: null };
+  const opts: Options = { apply: false, allowExisting: false, checks: undefined, fy: null, out: null, reason: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
@@ -80,6 +89,7 @@ function parseArgs(argv: readonly string[]): Options {
       opts.checks = [...(opts.checks ?? []), id];
     } else if (a === '--fy') opts.fy = argv[++i] ?? null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
+    else if (a === '--reason') opts.reason = argv[++i]?.trim() || null;
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (opts.allowExisting && !opts.apply) throw new Error('--allow-existing only goes with --apply');
@@ -91,8 +101,31 @@ interface Row extends BaselineCapture {
   fiscalYear: string;
 }
 
+/** What an approval stands for: the differences taken into the baseline, per year, and the reason. */
+const toWrite = (rows: readonly Row[], reason: string) => ({
+  script: 'e1-close-baseline', options: { reason },
+  rows: rows.filter((r) => r.added).map((r) => ({
+    fiscalYear: r.fiscalYear, checkId: r.checkId, key: r.item.key, label: r.item.label, amount: new Prisma.Decimal(r.item.amount ?? 0).toFixed(2),
+  })),
+  show: (r) => ({ key: r.key, action: r.checkId, document: `${r.fiscalYear} ${r.label}`, amount: r.amount, detail: reason }),
+}) satisfies PlainPlan<{ fiscalYear: string; checkId: string; key: string; label: string; amount: string }>;
+
+async function captureYears(tx: Prisma.TransactionClient, years: readonly FiscalYear[], checks: string[] | undefined, acceptance?: BaselineAcceptance): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (const y of years) {
+    const captured = await captureCloseBaseline(tx, y, acceptance !== undefined, checks, acceptance);
+    rows.push(...captured.map((c) => ({ ...c, fiscalYear: y.name })));
+  }
+  return rows;
+}
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
+  const reason = opts.reason ?? '';
+  if ((opts.apply || approval.requestApproval) && reason.length < BASELINE_REASON_MIN) {
+    throw new Error(`--reason needs at least ${BASELINE_REASON_MIN} characters: why these differences are accepted`);
+  }
   const years = await prisma.fiscalYear.findMany({
     where: opts.fy ? { name: opts.fy } : {},
     orderBy: { startDate: 'asc' },
@@ -107,11 +140,10 @@ async function main() {
     await assertNeverPruned(prisma, checkIds);
   }
 
-  const rows: Row[] = [];
-  for (const y of years) {
-    const captured = await prisma.$transaction((tx) => captureCloseBaseline(tx, y, opts.apply, opts.checks), { timeout: 120_000 });
-    rows.push(...captured.map((c) => ({ ...c, fiscalYear: y.name })));
-  }
+  const preview = await prisma.$transaction((tx) => captureYears(tx, years, opts.checks), { timeout: TIMEOUT_MS });
+  const rows = !opts.apply ? preview : await withPlainApproval(approval, toWrite(preview, reason), (tx, _by, permit) => (
+    captureYears(tx, years, opts.checks, { reason, approvedById: permit.approvedById, memoNumber: permit.memoNumber })
+  ), TIMEOUT_MS);
 
   if (opts.out) {
     const header = 'fiscal_year,check_id,item_key,kind,label,date,amount,already_in_baseline';
@@ -143,7 +175,8 @@ async function main() {
       for (const r of items) console.log(`    ${r.item.label.padEnd(24)} ${(r.item.date ?? '').padEnd(10)} ${(r.item.amount ?? '').padStart(18)}${r.added ? '' : '  (already in baseline)'}`);
     }
   }
-  if (!opts.apply && added.length > 0) console.log('Nothing written. Re-run with --apply after review.');
+  if (opts.apply || (await requestPlainApproval(approval, toWrite(rows, reason)))) return;
+  if (added.length > 0) console.log('Nothing written. After review, ask for an approval with --reason "<why>" --request-approval --operator-user <username>.');
 }
 
 if (typeof require !== 'undefined' && require.main === module) {
