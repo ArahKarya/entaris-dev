@@ -4,8 +4,8 @@
 // owner decision #1), then one journal: DR accumulated depreciation, DR the proceeds account, CR the
 // asset at cost, the difference to ASSET_DISPOSAL_GAIN_LOSS (one account, loss on the debit side, #2).
 // The amounts come from the asset register (assetPosition), so the register and the ledger drop the
-// asset by the same figures. Proceeds exclude VAT: output VAT under Article 16D is not computed (#7),
-// the caller is only warned. Final income tax on land and buildings is not part of the journal (#24).
+// asset by the same figures. Proceeds exclude VAT: output VAT under Article 16D and the final income tax on
+// land and buildings are not part of the journal, the caller is only warned (disposalWarnings.ts).
 //
 // Months up to the disposal date that cannot be posted (closed or missing fiscal year, before the
 // cut-over date) were never charged, so their amount ends up in the gain or loss: 409
@@ -99,6 +99,8 @@ export interface DisposeFixedAssetInput extends DisposalQuestion {
   buyerPartyId?: string | null;
   /** Required for SCRAP and LOST. */
   notes?: string | null;
+  /** Where the proof of the disposal is: a sales Invoice number, a report of destruction, a link. */
+  disposalProof?: string | null;
   /** The user accepts that months never charged end up in the gain or loss. */
   acknowledgeUnposted?: boolean;
   actorId: string;
@@ -360,6 +362,7 @@ export async function disposeFixedAssetInTx(tx: Tx, input: DisposeFixedAssetInpu
       proceedsAccountId,
       buyerPartyId: input.buyerPartyId || null,
       disposalNotes: input.notes?.trim() || null,
+      disposalProof: input.disposalProof?.trim() || null,
     },
   });
   return { ...plan, posted, journalEntryId: journal.id, entryNumber: journal.entryNumber };
@@ -415,7 +418,7 @@ export async function cancelDisposalInTx(
       disposalDate: restoreTo?.disposalDate ? dateOf(restoreTo.disposalDate) : null,
       disposalAmount: restoreTo?.disposalAmount != null ? new Decimal(restoreTo.disposalAmount).toFixed(2) : null,
       disposalJournalEntryId: null,
-      disposalKind: null, proceedsAccountId: null, buyerPartyId: null, disposalNotes: null,
+      disposalKind: null, proceedsAccountId: null, buyerPartyId: null, disposalNotes: null, disposalProof: null,
     },
   });
   await voidJournalInTx(tx, journal, 'jurnal', trail);

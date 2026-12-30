@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap, requireImportRight, requirePermAndCapWhen } from '../middleware/auth';
@@ -8,8 +9,10 @@ import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { sumMoney } from '../utils/moneySum';
-import { parseListPaging, parseSort } from '../utils/listQuery';
-import { businessToday } from '../utils/businessDate';
+import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { businessToday, reportRange } from '../utils/businessDate';
+import { DEFAULT_LANGUAGE } from '../utils/language';
 import {
   DEFAULT_FIXED_ASSET_SORT,
   FIXED_ASSET_SORT_FIELDS,
@@ -47,8 +50,10 @@ import {
   type SkippedDepreciation,
 } from '../services/assets/fixedAssetPosting';
 import {
-  cancelDisposalInTx, disposeFixedAssetInTx, neverChargedMessage, planDisposal, type DisposalPlan,
+  cancelDisposalInTx, DISPOSAL_KINDS, disposeFixedAssetInTx, neverChargedMessage, planDisposal, type DisposalPlan,
 } from '../services/assets/fixedAssetDisposal';
+import { disposalReport, disposalReportExport, type DisposalReportFilter } from '../services/assets/disposalReport';
+import { loadDisposalTaxWarnings } from '../services/assets/disposalWarnings';
 import { sendExcel } from '../services/exports/excelFile';
 import { fixedAssetExport } from '../services/exports/listExports';
 import type { PostingDay } from '../services/ledger/postingDay';
@@ -103,6 +108,7 @@ const UpdateFixedAssetSchema = z.object({
   category: z.string().min(1).max(100).optional(),
   description: z.string().max(500).nullable().optional(),
   gaAssetId: GaAssetIdField,
+  isLandOrBuilding: z.boolean({ error: 'isLandOrBuilding harus true, false atau null.' }).nullable().optional(),
 });
 
 // GET / — fixed asset register.
@@ -179,6 +185,45 @@ router.get('/categories', async (_req, res) => {
     res.json(cats.map((c) => c.category));
   } catch {
     res.status(500).json({ error: 'Gagal mengambil kategori.' });
+  }
+});
+
+/** Query of the disposal report; without dates the current business year up to today. */
+function disposalReportFilter(query: Record<string, unknown>): { ok: true; filter: DisposalReportFilter } | { ok: false; error: string } {
+  const today = businessToday();
+  const defaults = { start: `${today.slice(0, 4)}-01-01`, end: today };
+  const range = reportRange(query, defaults);
+  if (!range.ok) return range;
+  const kind = DISPOSAL_KINDS.find((k) => k === firstString(query.kind));
+  if (firstString(query.kind) && !kind) return { ok: false, error: 'Parameter kind harus SALE, SCRAP atau LOST.' };
+  return {
+    ok: true,
+    filter: { start: range.startDay ?? defaults.start, end: range.endDay ?? defaults.end, category: firstString(query.category) || undefined, kind },
+  };
+}
+
+// GET /disposals?startDate&endDate&category&kind — gain and loss of the disposals journalled in the period, with
+// the reconciliation to the gain/loss account (services/assets/disposalReport.ts).
+router.get('/disposals', async (req, res) => {
+  const parsed = disposalReportFilter(req.query);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    return res.json(await prisma.$transaction(
+      (tx) => disposalReport(tx, parsed.filter), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    ));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /fixed-assets/disposals', 'Gagal memuat laporan pelepasan aset.');
+  }
+});
+
+// GET /disposals/export — the same report as an Excel file.
+router.get('/disposals/export', async (req, res) => {
+  const parsed = disposalReportFilter(req.query);
+  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+  try {
+    return await sendExcel(res, prisma, disposalReportExport(parsed.filter, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /fixed-assets/disposals/export', 'Gagal mengekspor data.');
   }
 });
 
@@ -424,6 +469,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.isLandOrBuilding !== undefined ? { isLandOrBuilding: body.isLandOrBuilding } : {}),
         ...(link.gaAssetId !== undefined ? { gaAssetId: link.gaAssetId } : {}),
       },
       include: {
@@ -526,10 +572,6 @@ const disposalFigures = (plan: Pick<DisposalPlan, 'cost' | 'accumulated' | 'book
   skippedItems: plan.neverCharged.map((s) => ({ ...depreciationItem(s), code: s.code, message: s.message })),
 });
 
-/** Reminds of the output VAT the disposal does not compute (owner decision #7). */
-const DISPOSAL_VAT_WARNING =
-  'Nilai jual diisi tanpa PPN dan PPN Keluaran tidak dihitung otomatis. Bila penjualan aset ini terutang PPN (Pasal 16D UU PPN), catat dengan jurnal manual terpisah sebesar PPN di Faktur Pajak: Dr akun hasil pelepasan, Cr PPN Keluaran. Jurnal itu butuh hak Jurnal ke akun kontrol (journal.control).';
-
 // GET /:id/dispose/preview?disposalDate&disposalAmount&proceedsAccountId — what a disposal would post,
 // without writing: the journal, the depreciation posted with it (items), the months never charged
 // (skippedItems, needsAcknowledge) and warnings. Refuses what the disposal itself would refuse, except a
@@ -541,13 +583,17 @@ router.get('/:id/dispose/preview', async (req, res) => {
     const { disposalDate, disposalAmount, proceedsAccountId } = parsed.data;
     const assetId = req.params.id as string;
     if (!(await assetExists(assetId))) return res.status(404).json({ error: 'Aset tidak ditemukan.' });
-    const { plan, accounts } = await prisma.$transaction(async (tx) => {
+    const { plan, accounts, taxWarnings } = await prisma.$transaction(async (tx) => {
       const planned = await planDisposal(tx, { assetId, disposalDate, proceeds: disposalAmount, proceedsAccountId, now: new Date() }, { lock: false });
       const rows = await tx.account.findMany({
         where: { id: { in: planned.lines.flatMap((l) => l.accountId ?? []) } },
         select: { id: true, accountNumber: true, name: true },
       });
-      return { plan: planned, accounts: new Map(rows.map((a) => [a.id, a])) };
+      return {
+        plan: planned,
+        accounts: new Map(rows.map((a) => [a.id, a])),
+        taxWarnings: await loadDisposalTaxWarnings(tx, { assetId, day: disposalDate, proceeds: planned.proceeds }),
+      };
     }, { timeout: 15_000 });
     const arrears = neverChargedMessage(plan);
     return res.json({
@@ -563,7 +609,7 @@ router.get('/:id/dispose/preview', async (req, res) => {
       })),
       items: plan.planned.map(plannedItem),
       needsAcknowledge: arrears !== null,
-      warnings: [...(arrears ? [arrears] : []), ...(plan.proceeds.greaterThan(0) ? [DISPOSAL_VAT_WARNING] : [])],
+      warnings: [...(arrears ? [arrears] : []), ...taxWarnings],
     });
   } catch (error) {
     return handleRouteError(res, error, 'GET /fixed-assets/:id/dispose/preview', 'Gagal memuat pratinjau pelepasan aset.');
@@ -580,10 +626,13 @@ router.post('/:id/dispose', async (req: AuthRequest, res) => {
     const assetId = req.params.id as string;
     if (!(await assetExists(assetId))) return res.status(404).json({ error: 'Aset tidak ditemukan.' });
     const { disposalAmount, ...input } = body;
-    const result = await prisma.$transaction(
-      (tx) => disposeFixedAssetInTx(tx, { ...input, assetId, proceeds: disposalAmount, actorId: req.user!.userId, now: new Date() }),
-      { timeout: 60_000 },
-    );
+    const { result, warnings } = await prisma.$transaction(async (tx) => {
+      const disposed = await disposeFixedAssetInTx(tx, { ...input, assetId, proceeds: disposalAmount, actorId: req.user!.userId, now: new Date() });
+      return {
+        result: disposed,
+        warnings: await loadDisposalTaxWarnings(tx, { assetId, day: input.disposalDate, proceeds: disposed.proceeds }),
+      };
+    }, { timeout: 60_000 });
     return res.json({
       success: true,
       id: assetId,
@@ -591,7 +640,7 @@ router.post('/:id/dispose', async (req: AuthRequest, res) => {
       entryNumber: result.entryNumber,
       ...disposalFigures(result),
       items: result.posted.map(postedItem),
-      warnings: result.proceeds.greaterThan(0) ? [DISPOSAL_VAT_WARNING] : [],
+      warnings,
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/:id/dispose', 'Gagal disposisi aset.');
