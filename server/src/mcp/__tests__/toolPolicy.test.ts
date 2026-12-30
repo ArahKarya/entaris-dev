@@ -251,9 +251,9 @@ const MAKER_FILES = names('mcp/queue.ts services/approvalEditRequests.ts service
 const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
   'mcp/callTool.ts': 'the AIRA queue itself',
   'routes/approvals.ts POST /requests': 'appr_request_create asks for the approval, and is class bebas',
-  'routes/deliveryOrders.ts POST /': 'do_create asks only below zero stock; other notes would post at once',
   'routes/purchaseOrders.ts POST /': 'po_create makes a plan without effect on the books, and is class bebas',
   'routes/purchaseOrders.ts POST /:id/submit': 'po_submit: the same',
+  'services/deliveryOrderQueue.ts': 'do_create asks only below zero stock and for goods given away; other notes post at once',
 };
 
 const GATED_ROUTES: Readonly<Record<string, string>> = {

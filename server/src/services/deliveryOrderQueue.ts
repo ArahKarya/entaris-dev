@@ -22,23 +22,19 @@ export async function noteQueueReason(body: SubmitDeliveryOrderInput, role: stri
   return noteNeedsApproval(type) && (await needsApproval(role)) ? 'FREE_GOODS' : null;
 }
 
-function textsOf(reason: NoteQueueReason, type: NoteType) {
-  if (reason === 'NEGATIVE_STOCK') {
-    return {
-      label: 'Surat Jalan (menunggu approval, stok minus)',
-      title: '🔔 Persetujuan: Surat Jalan (stok minus)',
-      cause: 'karena stok minus',
-      message: 'Surat jalan menunggu persetujuan manajer (stok minus).',
-    };
-  }
-  const name = FREE_GOODS_NAMES[type] ?? type;
-  return {
-    label: `Surat Jalan ${name} (menunggu approval)`,
-    title: `🔔 Persetujuan: Surat Jalan ${name}`,
-    cause: `karena barang keluar tanpa ditagih (${name})`,
-    message: `Surat Jalan ${name} menunggu persetujuan manajer.`,
-  };
+const label = (reason: NoteQueueReason, type: NoteType) => (reason === 'NEGATIVE_STOCK'
+  ? 'Surat Jalan (menunggu approval, stok minus)'
+  : `Surat Jalan ${FREE_GOODS_NAMES[type] ?? type} (menunggu approval)`);
+
+function noticeOf(reason: NoteQueueReason, requester: string, details: string) {
+  return reason === 'NEGATIVE_STOCK'
+    ? { title: '🔔 Persetujuan: Surat Jalan (stok minus)', message: `Surat Jalan dari ${requester} butuh persetujuan karena stok minus.${details}` }
+    : { title: '🔔 Persetujuan: Surat Jalan tanpa ditagih', message: `Surat Jalan dari ${requester} butuh persetujuan karena barangnya tidak ditagih.${details}` };
 }
+
+const pendingMessage = (reason: NoteQueueReason): string => (reason === 'NEGATIVE_STOCK'
+  ? 'Surat jalan menunggu persetujuan manajer (stok minus).'
+  : 'Surat Jalan menunggu persetujuan manajer karena barangnya tidak ditagih.');
 
 /** Stores `payload` (the body as sent) as an approval request; the note is made when it is approved. */
 export async function queueDeliveryOrder(
@@ -46,7 +42,6 @@ export async function queueDeliveryOrder(
 ) {
   const { body, reason, user } = input;
   const type = body.noteType ?? 'SALES';
-  const texts = textsOf(reason, type);
   const request = await prisma.$transaction(async (tx) => {
     await assertNoteTypeRules(tx, type, body);
     await assertStockUnits(tx, body.items);
@@ -57,14 +52,12 @@ export async function queueDeliveryOrder(
       amount: reason === 'FREE_GOODS' ? await estimateNoteCost(tx, body.items) : 0,
       requestedBy: user.userId,
       session: user,
-      label: texts.label,
+      label: label(reason, type),
     });
   });
   const requester = await prisma.user.findUnique({ where: { id: user.userId }, select: { fullName: true } });
   const link = approvalsLink(request.id);
-  await notifyApprovers(request, {
-    title: texts.title,
-    message: `Surat Jalan dari ${requester?.fullName ?? 'staf'}${viaAiraNote(user)} butuh persetujuan ${texts.cause}.${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-  });
-  return { pendingApproval: true as const, request, message: texts.message };
+  const details = `${body.negativeStockReason ? `\nAlasan: ${body.negativeStockReason}` : ''}${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`;
+  await notifyApprovers(request, noticeOf(reason, `${requester?.fullName ?? 'staf'}${viaAiraNote(user)}`, details));
+  return { pendingApproval: true as const, request, message: pendingMessage(reason) };
 }

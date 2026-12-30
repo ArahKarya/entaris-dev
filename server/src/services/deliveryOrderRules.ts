@@ -107,15 +107,15 @@ export interface NoteUse {
  * A note may be edited or cancelled only while nothing of it is billed, returned or closed; after that the
  * goods come back through a return. Read under the note's row lock.
  */
-export function assertNoteUnused(note: NoteUse, action: 'mengubah' | 'membatalkan'): void {
+export function assertNoteUnused(note: NoteUse): void {
   if (note.invoiceId || note.costPostedBy === 'INVOICE' || note.items.some((l) => l.qtyInvoiced.gt(0))) {
-    throw new BusinessError(`Surat Jalan sudah masuk Invoice. Batalkan dulu Invoice-nya sebelum ${action} Surat Jalan, atau buat retur.`, DO_IN_USE);
+    throw new BusinessError('Surat Jalan sudah masuk Invoice. Batalkan dulu Invoice-nya, atau buat retur.', DO_IN_USE);
   }
   if (note.items.some((l) => l.qtyReturnedUnbilled.gt(0))) {
-    throw new BusinessError(`Surat Jalan sudah punya retur. Batalkan dulu returnya sebelum ${action} Surat Jalan.`, DO_IN_USE);
+    throw new BusinessError('Surat Jalan sudah punya retur. Batalkan dulu returnya.', DO_IN_USE);
   }
   if (note.items.some((l) => l.qtyClosed.gt(0))) {
-    throw new BusinessError(`Sisa Surat Jalan sudah ditutup. Buka kembali sisanya sebelum ${action} Surat Jalan.`, DO_IN_USE);
+    throw new BusinessError('Sisa Surat Jalan sudah ditutup. Buka kembali sisanya dulu.', DO_IN_USE);
   }
 }
 

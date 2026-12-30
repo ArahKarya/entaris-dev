@@ -46,7 +46,7 @@ export async function cancelDeliveryOrderInTx(
       },
     },
   });
-  assertNoteUnused(deliveryOrder, 'membatalkan');
+  assertNoteUnused(deliveryOrder);
   // By date: the stored fiscal year can be stale after an older edit moved the note.
   await assertPeriodOpen(tx, { date: deliveryOrder.date }, 'surat jalan');
 

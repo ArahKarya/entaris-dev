@@ -127,7 +127,7 @@ export async function editDeliveryOrderInTx(
   if (oldDo.status === 'Cancelled') {
     throw new BusinessError('Surat jalan sudah dibatalkan dan tidak bisa diubah.');
   }
-  assertNoteUnused(oldDo, 'mengubah');
+  assertNoteUnused(oldDo);
   assertNotReleased(oldDo);
   const noteType = oldDo.noteType as NoteType;
   if (body.noteType && body.noteType !== noteType) {
