@@ -45,6 +45,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import {
+  attachReceipt,
   assertRegistersMatchGl, createRegisterWorld, depositGuarantee, journalTemplate, mapRegisterRole, paidAdvance, registerAsset, registerDifferences,
   type RegisterName, type RegisterWorld,
 } from '../helpers/registerFixture';
@@ -180,6 +181,7 @@ async function reimbursement(tx: Tx, w: World, spentOn: string, amount: number) 
     typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT-X1 Karyawan', purpose: 'IT-X1 reimburse',
     lines: [{ description: 'Bensin', amount, expenseDate: spentOn, expenseAccountId: w.accounts.expense.id }],
   });
+  await attachReceipt(tx, id, requester.userId);
   await tx.paymentRequest.update({ where: { id }, data: { status: 'APPROVED' } });
   const finance = { id: payer.userId, role: payer.role, isSuperAdmin: false, isFinance: true };
   return { id, finance, pay: (paymentDate: string) => payPaymentRequestInTx(tx, id, finance, { cashAccountId: w.accounts.cash.id, paymentDate }) };

@@ -345,3 +345,10 @@ export async function depreciateFromNextMonth(tx: Prisma.TransactionClient): Pro
     where: { slug: 'default' }, update: { purchaseMonthDepreciationFrom }, create: { slug: 'default', companyName: '', purchaseMonthDepreciationFrom },
   });
 }
+
+/** The proof a reimbursement needs before it is submitted or approved; no file stands behind it. */
+export async function attachReceipt(tx: Pick<Prisma.TransactionClient, 'paymentRequestAttachment'>, paymentRequestId: string, uploadedBy: string): Promise<void> {
+  await tx.paymentRequestAttachment.create({
+    data: { paymentRequestId, uploadedBy, fileName: 'nota.png', storedName: 'nota.png', mimeType: 'image/png', fileSize: 1, filePath: `it/${paymentRequestId}.png` },
+  });
+}

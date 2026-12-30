@@ -3,9 +3,11 @@
  *
  * Fixture years 2467-2468, `now` always passed in. Rollback tests end with assertReportsAgree in both
  * years and the reimbursement payable equal to the requests that own it (assertRegistersMatchGl):
- * - spent 25 September, paid 5 October: September expense, cash on 5 October, payable 0;
- * - two expense months over the year end, a closed and a locked December, a year that does not exist;
- * - paid before the accrual: refused; role not mapped or a line without a date: expense on payment;
+ * - spent 25 September, paid 5 October: expense on 25 September, cash on 5 October, payable 0;
+ * - one journal per receipt day, also over the year end; a closed and a locked December go to the approval
+ *   day; a year that does not exist is refused;
+ * - paid before the last receipt: refused; no payable role, no receipt date or no proof: no approval;
+ * - approved without an accrual before that rule: expense on payment, also without the role;
  * - director step, accounts complete at the Finance step and fixed afterwards;
  * - payment cancelled and paid again; request cancelled (doc.cancel, open period);
  * - the role moved to another account between approval and payment, and what a void leaves behind then;
@@ -46,7 +48,7 @@ import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
-import { assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, paidAdvance, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
+import { attachReceipt, assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, paidAdvance, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -113,7 +115,7 @@ const actorOf = (user: { userId: string; role: string }, isFinance: boolean): Ac
 type Spent = ReadonlyArray<readonly [day: string | null, amount: number]>;
 
 /** A reimbursement waiting for Finance; amounts in millions, every line on the world's expense leaf. */
-async function pendingReimbursement(tx: Tx, w: RegisterWorld, spent: Spent, over: { account?: string | null } = {}) {
+async function pendingReimbursement(tx: Tx, w: RegisterWorld, spent: Spent, over: { account?: string | null; proof?: boolean } = {}) {
   const type = await tx.paymentRequestType.create({ data: { code: `ITRA-${Math.random().toString(36).slice(2, 10)}`, name: 'IT-RA Reimburse', kind: 'REIMBURSEMENT' } });
   const requester = actorOf(await createCapUser(tx, []), false);
   const finance = actorOf(await createCapUser(tx, [], { perms: { payment_request: 'edit' } }), true);
@@ -126,6 +128,7 @@ async function pendingReimbursement(tx: Tx, w: RegisterWorld, spent: Spent, over
       description: `Nota ${i + 1}`, amount: amount * JT, expenseAccountId: over.account === undefined ? w.accounts.expense.id : over.account, expenseDate: day,
     })),
   });
+  if (over.proof !== false) await attachReceipt(tx, pr.id, requester.id);
   await tx.paymentRequest.update({ where: { id: pr.id }, data: { status: 'PENDING_FINANCE' } });
   return { id: pr.id, requester, finance };
 }
@@ -161,15 +164,15 @@ const detail = async (id: string, who: Actor) =>
   (await callRoute(paymentRequestsRouter, 'get', '/:id', { params: { id }, userId: who.id, role: who.role })).body;
 
 d('reimbursement booked on approval (E8-R9)', () => {
-  it('3 jt spent 25 September, approved 2 October, paid 5 October: September expense, cash on 5 October, payable 0', async () => {
+  it('3 jt spent 25 September, approved 2 October, paid 5 October: expense on 25 September, cash on 5 October, payable 0', async () => {
     await inWorld(async (tx, w) => {
       const r = await pendingReimbursement(tx, w, [[`${Y}-09-25`, 3]]);
       const { events } = await approve(tx, r, `${Y}-10-02`);
       expect(events.map((e) => e.kind)).toEqual(['approved']);
-      expect(await accrualsOf(tx, r.id)).toEqual([{ origin: `${Y}-09-30`, day: `${Y}-09-30`, status: 'Submitted' }]);
+      expect(await accrualsOf(tx, r.id)).toEqual([{ origin: `${Y}-09-25`, day: `${Y}-09-25`, status: 'Submitted' }]);
       const seen = await detail(r.id, r.finance);
       expect(seen).toMatchObject({
-        accrual: { payFrom: `${Y}-09-30`, account: { id: w.registers.reimbursePayable.id } },
+        accrual: { payFrom: `${Y}-09-25`, account: { id: w.registers.reimbursePayable.id } },
         warnings: [],
         actions: { pay: true, verify: false, cancel: false },
         journals: [{ kind: 'ACCRUAL' }],
@@ -180,34 +183,34 @@ d('reimbursement booked on approval (E8-R9)', () => {
         [w.registers.reimbursePayable.id, 3 * JT, 0], [w.accounts.cash.id, 0, 3 * JT],
       ]);
       const [accrual] = await tx.journalEntry.findMany({ where: { paymentRequestJournal: { paymentRequestId: r.id } } });
-      expect(accrual).toMatchObject({ sourceType: 'SYSTEM_DOC', sourceKey: `PAYMENT_REQUEST_ACCRUAL:${r.id}:${Y}-09-30` });
-      await expectBalances(tx, w, `${Y}-09-29`, { expense: 0, payable: 0, cash: 0 });
-      await expectBalances(tx, w, `${Y}-09-30`, { expense: 3, payable: -3, cash: 0 });
+      expect(accrual).toMatchObject({ sourceType: 'SYSTEM_DOC', sourceKey: `PAYMENT_REQUEST_ACCRUAL:${r.id}:${Y}-09-25` });
+      await expectBalances(tx, w, `${Y}-09-24`, { expense: 0, payable: 0, cash: 0 });
+      await expectBalances(tx, w, `${Y}-09-25`, { expense: 3, payable: -3, cash: 0 });
       await expectBalances(tx, w, `${Y}-10-04`, { expense: 3, payable: -3, cash: 0 });
       await expectBalances(tx, w, `${Y}-10-05`, { expense: 3, payable: 0, cash: -3 });
     });
   });
 
-  it('two expense months over the year end: one journal each, the approval month on the approval day', async () => {
+  it('three receipts on two days over the year end: one journal per day, on the day of the receipt', async () => {
     await inWorld(async (tx, w) => {
-      const r = await pendingReimbursement(tx, w, [[`${NEXT}-01-05`, 1], [`${Y}-12-28`, 2]]);
+      const r = await pendingReimbursement(tx, w, [[`${NEXT}-01-05`, 1], [`${Y}-12-28`, 1.5], [`${Y}-12-28`, 0.5]]);
       await approve(tx, r, `${NEXT}-01-10`);
-      expect(await accrualsOf(tx, r.id)).toMatchObject([{ day: `${Y}-12-31` }, { day: `${NEXT}-01-10` }]);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ day: `${Y}-12-28` }, { day: `${NEXT}-01-05` }]);
+      await expectBalances(tx, w, `${Y}-12-27`, { expense: 0, payable: 0, cash: 0 });
       await expectBalances(tx, w, `${Y}-12-31`, { expense: 2, payable: -2, cash: 0 });
       await pay(tx, w, r, `${NEXT}-01-10`);
       await expectBalances(tx, w, `${NEXT}-01-10`, { expense: 3, payable: 0, cash: -3 });
     });
   });
 
-  it('approved 10 October, paid 5 October: refused and nothing changes; 10 October is accepted', async () => {
+  it('a payment dated before the last receipt is refused and nothing changes; on that day it is accepted', async () => {
     await inWorld(async (tx, w) => {
-      const r = await pendingReimbursement(tx, w, [[`${Y}-10-04`, 3]]);
+      const r = await pendingReimbursement(tx, w, [[`${Y}-10-01`, 1], [`${Y}-10-07`, 2]]);
       await approve(tx, r, `${Y}-10-10`);
-      await expect(pay(tx, w, r, `${Y}-10-05`)).rejects.toMatchObject({ code: 'PAYMENT_BEFORE_ACCRUAL', message: expect.stringContaining(`${Y}-10-10`) });
+      await expect(pay(tx, w, r, `${Y}-10-05`)).rejects.toMatchObject({ code: 'PAYMENT_BEFORE_ACCRUAL', message: expect.stringContaining(`${Y}-10-07`) });
       expect(await statusOf(tx, r.id)).toBe('APPROVED');
-      await expectBalances(tx, w, `${Y}-10-10`, { expense: 3, payable: -3, cash: 0 });
-      await pay(tx, w, r, `${Y}-10-10`);
-      await expectBalances(tx, w, `${Y}-10-10`, { expense: 3, payable: 0, cash: -3 });
+      await pay(tx, w, r, `${Y}-10-07`);
+      await expectBalances(tx, w, `${Y}-10-07`, { expense: 3, payable: 0, cash: -3 });
     });
   });
 
@@ -220,26 +223,46 @@ d('reimbursement booked on approval (E8-R9)', () => {
   });
 });
 
-d('without an accrual the expense is booked on payment', () => {
+d('what an approval needs (owner answer 45)', () => {
   it.each([
-    ['the role is not mapped', false, `${Y}-09-25`, /belum dipetakan/],
-    ['a line has no date', true, null, /tanpa tanggal belanja/],
-  ])('%s', async (_label, mapped, day, warning) => {
+    ['the payable role mapped', 'ACCOUNT_MAPPING_MISSING', /belum dipetakan/],
+    ['a receipt date on every line', 'PR_EXPENSE_DATE_REQUIRED', /tanpa tanggal belanja/],
+    ['a proof attached', 'PR_ATTACHMENT_REQUIRED', /belum punya lampiran bukti/],
+  ] as const)('%s: refused without it, Finance is told before, and nothing is booked', async (_need, code, warning) => {
     await inWorld(async (tx, w) => {
-      if (!mapped) await tx.systemAccountMapping.deleteMany({ where: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' } });
-      const r = await pendingReimbursement(tx, w, [[day, 3]]);
-      await approve(tx, r, `${Y}-10-02`);
-      expect(await accrualsOf(tx, r.id)).toEqual([]);
-      // Mapped after the approval: the request stays in the older flow.
-      if (!mapped) {
-        expect((await detail(r.id, r.finance)).warnings).toEqual([expect.stringMatching(warning)]);
-        await mapRegisterRole(tx, 'EMPLOYEE_REIMBURSE_PAYABLE', w.registers.reimbursePayable.id);
-      }
-      expect(await detail(r.id, r.finance)).toMatchObject({
-        accrual: null, warnings: [expect.stringMatching(mapped ? warning : /disetujui tanpa jurnal/)], actions: { verify: true },
-      });
+      const r = await pendingReimbursement(tx, w, [[code === 'PR_EXPENSE_DATE_REQUIRED' ? null : `${Y}-09-25`, 3]], { proof: code !== 'PR_ATTACHMENT_REQUIRED' });
+      if (code === 'ACCOUNT_MAPPING_MISSING') await tx.systemAccountMapping.deleteMany({ where: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' } });
+      expect((await detail(r.id, r.finance)).warnings).toEqual([expect.stringMatching(warning)]);
       expect((await detail(r.id, r.requester)).warnings).toEqual([]);
+      const refused = await callRoute(paymentRequestsRouter, 'post', '/:id/approve', { params: { id: r.id }, body: {}, userId: r.finance.id, role: r.finance.role });
+      expect(refused).toMatchObject({ status: 400, body: { code } });
+      expect(await statusOf(tx, r.id)).toBe('PENDING_FINANCE');
+      expect(await accrualsOf(tx, r.id)).toEqual([]);
+      await mapRegisterRole(tx, 'EMPLOYEE_REIMBURSE_PAYABLE', w.registers.reimbursePayable.id);
+    });
+  });
+
+  it('submitting without a proof is refused although the switch of the type is off', async () => {
+    await inWorld(async (tx, w) => {
+      const r = await pendingReimbursement(tx, w, [[`${Y}-09-25`, 3]], { proof: false });
+      await tx.paymentRequest.update({ where: { id: r.id }, data: { status: 'DRAFT' } });
+      const submit = () => callRoute(paymentRequestsRouter, 'post', '/:id/submit', { params: { id: r.id }, body: {}, userId: r.requester.id, role: r.requester.role });
+      expect(await submit()).toMatchObject({ status: 400, body: { error: 'Reimbursement wajib melampirkan bukti (nota atau kuitansi).' } });
+      await attachReceipt(tx, r.id, r.requester.id);
+      expect((await submit()).status).toBe(200);
+    });
+  });
+
+  it('approved without an accrual before that rule: paid without the payable, the expense on the payment day', async () => {
+    await inWorld(async (tx, w) => {
+      const r = await pendingReimbursement(tx, w, [[null, 3]], { proof: false });
+      await tx.paymentRequest.update({ where: { id: r.id }, data: { status: 'APPROVED', approvedAt: at(`${Y}-10-02`) } });
+      await tx.systemAccountMapping.deleteMany({ where: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' } });
+      expect(await detail(r.id, r.finance)).toMatchObject({
+        accrual: null, warnings: [expect.stringMatching(/disetujui tanpa jurnal/)], actions: { pay: true, verify: true },
+      });
       await pay(tx, w, r, `${Y}-10-05`);
+      await mapRegisterRole(tx, 'EMPLOYEE_REIMBURSE_PAYABLE', w.registers.reimbursePayable.id);
       await expectBalances(tx, w, `${Y}-10-04`, { expense: 0, payable: 0, cash: 0 });
       await expectBalances(tx, w, `${Y}-10-05`, { expense: 3, payable: 0, cash: -3 });
     });
@@ -264,7 +287,7 @@ d('approval steps and accounts', () => {
 
       await approve(tx, r, `${Y}-10-03`, actorOf(boss, false));
       expect(await statusOf(tx, r.id)).toBe('APPROVED');
-      expect(await accrualsOf(tx, r.id)).toMatchObject([{ day: `${Y}-09-30` }]);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ day: `${Y}-09-25` }]);
       await expect(verifyPaymentRequestAccountsInTx(tx, r.id, r.finance, set(w.accounts.cogs.id))).rejects.toMatchObject({ code: 'PR_ACCRUED' });
       await pay(tx, w, r, `${Y}-10-05`);
       await expectBalances(tx, w, `${Y}-10-05`, { expense: 3, payable: 0, cash: -3 });
@@ -331,17 +354,17 @@ d('locked, closed and missing periods', () => {
   it.each([
     ['closed', 'accrual_journals_moved'],
     ['locked', 'accrual_moved_to_next_year'],
-  ])('December %s: booked on 1 January with the origin day, and Finance is told', async (how, kind) => {
+  ])('December %s: booked on the approval day with the day of the receipt, and Finance is told', async (how, kind) => {
     await inWorld(async (tx, w) => {
       const r = await pendingReimbursement(tx, w, [[`${Y}-12-28`, 3]]);
       if (how === 'closed') await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
       else await setLock(tx, w, `${Y}-12-31`);
       const { events } = await approve(tx, r, `${NEXT}-01-05`);
-      expect(events.map((e) => [e.kind, e.note])).toEqual([['approved', null], [kind, `${Y}-12-31 → ${NEXT}-01-01`]]);
-      expect(await accrualsOf(tx, r.id)).toMatchObject([{ origin: `${Y}-12-31`, day: `${NEXT}-01-01` }]);
+      expect(events.map((e) => [e.kind, e.note])).toEqual([['approved', null], [kind, `${Y}-12-28 → ${NEXT}-01-05`]]);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ origin: `${Y}-12-28`, day: `${NEXT}-01-05` }]);
       const [journal] = await tx.journalEntry.findMany({ where: { paymentRequestJournal: { paymentRequestId: r.id } } });
-      expect(journal!.narration).toMatch(new RegExp(`\\(periode asal ${Y}-12-31\\)$`));
-      expect(journal!.sourceKey).toBe(`PAYMENT_REQUEST_ACCRUAL:${r.id}:${Y}-12-31`);
+      expect(journal!.narration).toMatch(new RegExp(`\\(periode asal ${Y}-12-28\\)$`));
+      expect(journal!.sourceKey).toBe(`PAYMENT_REQUEST_ACCRUAL:${r.id}:${Y}-12-28`);
       await pay(tx, w, r, `${NEXT}-01-05`);
       await expectBalances(tx, w, `${Y}-12-31`, { expense: 0, payable: 0, cash: 0 });
       await expectBalances(tx, w, `${NEXT}-01-05`, { expense: 3, payable: 0, cash: -3 });
@@ -527,6 +550,7 @@ d('two reimbursements on the same accounts in parallel', () => {
           number: `PP-ITRA-${tag}-${i}`, requesterId: requester.id, typeId: type.id, payeeName: 'IT-RA', purpose: 'Uji paralel', totalAmount: JT, status: 'PENDING_FINANCE',
           lines: { create: [{ lineNo: 1, description: 'Nota', amount: JT, expenseDate: utc(`${Y}-09-25`) }] },
         }, include: { lines: true } });
+        await attachReceipt(prisma, pr.id, requester.id);
         ids.push(pr.id);
       }
       await Promise.all(await together(`${Y}-09-30`, ids.map((id) => async (tx: Tx) => {
@@ -546,6 +570,7 @@ d('two reimbursements on the same accounts in parallel', () => {
         status: 'PENDING_DIRECTOR', directorRole: admin.role,
         lines: { create: [expense, other].map((a, i) => ({ lineNo: i + 1, description: `Nota ${i + 1}`, amount: JT, expenseDate: utc(`${Y}-09-25`), expenseAccountId: a.id })) },
       }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+      await attachReceipt(prisma, pr.id, requester.id);
       ids.push(pr.id);
       const [approval, change] = await Promise.allSettled(await together<unknown>(`${Y}-09-30`, [
         (tx) => approvePaymentRequestInTx(tx, pr.id, finance, {}, { now: at(`${Y}-10-02`) }),
