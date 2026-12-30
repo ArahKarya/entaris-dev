@@ -12,9 +12,17 @@ import type { BackOfficeAccounts } from './backOffice';
 type RequestType = { id: string; code: string; kind: string; requiresSettlement: boolean; requiresAttachment: boolean; isActive: boolean };
 type RequestState = { id: string; number: string; status: string; directorRole: string | null; supervisorId: string | null; settlementStatus: string | null; settlementSupervisorId: string | null };
 
+/** A receipt of 1 x 1 pixel: a reimbursement is not accepted without a proof. */
+const RECEIPT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+async function submitWithReceipt(ctx: DemoContext, requester: DemoActor, id: string): Promise<void> {
+  await ctx.api.post(requester, `/payment-requests/${id}/attachments/json`, { fileName: 'nota-contoh.png', contentBase64: RECEIPT_PNG, mimeType: 'image/png' });
+  await ctx.api.post(requester, `/payment-requests/${id}/submit`);
+}
+
 async function findType(ctx: DemoContext, kind: string, needsSettlement: boolean): Promise<string> {
   const types = await ctx.api.get<RequestType[]>(ctx.admin, '/payment-request-types');
-  const usable = types.find((t) => t.isActive && t.kind === kind && !t.requiresAttachment && t.requiresSettlement === needsSettlement);
+  const usable = types.find((t) => t.isActive && t.kind === kind && (kind === 'REIMBURSEMENT' || !t.requiresAttachment) && t.requiresSettlement === needsSettlement);
   if (usable) return usable.id;
   const { data } = await ctx.api.post<{ id: string }>(ctx.admin, '/payment-request-types', {
     code: kind === 'CASH_ADVANCE' ? 'DEMO-UM' : 'DEMO-RB',
@@ -91,7 +99,7 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
         { description: 'Materai 10.000 (12 lembar)', amount: 120_000, expenseAccountId: acc().supplies, expenseDate: ymd(windowDate(ctx, 1, 19)) },
       ],
     });
-    await ctx.api.post(staff, `/payment-requests/${data.id}/submit`);
+    await submitWithReceipt(ctx, staff, data.id);
     await approveThrough(ctx, staff, data.id);
     // Booked on approval (reimbursement payable mapped): paid no earlier than the last of its journals.
     const { accrual } = await ctx.api.get<{ accrual: { payFrom: string } | null }>(ctx.admin, `/payment-requests/${data.id}`);
@@ -139,7 +147,7 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
       purpose: 'Penggantian biaya parkir dan tol pengiriman minggu ini',
       lines: [{ description: 'Parkir dan tol (5 rit)', amount: 185_000, expenseAccountId: acc().transport, expenseDate: ymd(windowDate(ctx, 2, 24)) }],
     });
-    await ctx.api.post(staff, `/payment-requests/${data.id}/submit`);
+    await submitWithReceipt(ctx, staff, data.id);
     await approveThrough(ctx, staff, data.id, 'PENDING_FINANCE');
   }));
 }

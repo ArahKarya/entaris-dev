@@ -50,8 +50,8 @@ const ASSETS = [
   { key: 'building', name: 'Gudang Distribusi', category: 'Gedung', cost: 600_000_000, months: 240, salvage: 0 },
 ] as const;
 
-/** Months depreciated before the cut-over date: bought two years earlier, from the month after. */
-const MONTHS_BEFORE_CUTOVER = 23;
+/** Months depreciated before the cut-over date: bought two years earlier, the purchase month included. */
+const MONTHS_BEFORE_CUTOVER = 24;
 
 /** The cut-over date the opening journals of the assets are posted on, or null when its period takes no journal. */
 async function openCutoverDay(): Promise<string | null> {

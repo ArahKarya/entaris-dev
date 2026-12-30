@@ -1,8 +1,11 @@
-// Books a reimbursement when it is approved (E8-R9, plan step 10 PR-10.P2): one journal per expense
-// month (expensePeriods.ts planAccrualPeriods), debit expense, credit EMPLOYEE_REIMBURSE_PAYABLE, each
-// dated by postingDayFor. Paying it then debits the payable, not the expense. A request without these
-// journals (role not mapped, a line without a date, approved before this existed) keeps the older
-// flow: its expense is booked on the payment date.
+// Books a reimbursement when it is approved (E8-R9, owner answer 45): one journal per receipt day
+// (expensePeriods.ts planAccrualPeriods), debit expense, credit EMPLOYEE_REIMBURSE_PAYABLE. A receipt
+// from a closed or locked month is dated on the approval day (postingDayFor, moveTo 'today'). Paying the
+// request then debits the payable, not the expense.
+//
+// The approval is refused without the payable role, a receipt date on every line and a proof attached. Only
+// a request that was approved without these journals before that rule keeps the older flow: its expense is
+// booked on the payment date.
 
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -17,15 +20,18 @@ import { sourceKeys } from '../ledger/journalSource';
 import { movedNarration, postingDayFor } from '../ledger/postingDay';
 import { accountHolding, loadRoleTrail, reclassesFollowed } from '../ledger/roleAccountTrail';
 import { activeAccrualJournals, recordRequestJournalInTx } from '../paymentRequestJournals';
-import { STALE_STATUS_ERROR } from '../paymentRequestRules';
+import { PR_EXPENSE_DATE_REQUIRED, STALE_STATUS_ERROR } from '../paymentRequestRules';
 import { postJournalInTx, resolveReimburseAccountId } from '../paymentRequestService';
 import { settlementLines, toJournalLine } from '../paymentRequestSettlementRules';
+import { missingMappingError } from '../systemAccounts';
 import { planAccrualPeriods, type PeriodExpenseLine } from './expensePeriods';
 
 type Tx = Prisma.TransactionClient;
 
 /** Error code: a payment dated before the payable it clears stands on its account. */
 export const PAYMENT_BEFORE_ACCRUAL = 'PAYMENT_BEFORE_ACCRUAL';
+/** Error code: a reimbursement without a proof attached. */
+export const PR_ATTACHMENT_REQUIRED = 'PR_ATTACHMENT_REQUIRED';
 /** Error code: the expense accounts are fixed once the expense is booked. */
 export const PR_ACCRUED = 'PR_ACCRUED';
 
@@ -40,7 +46,8 @@ interface AccrualRequest {
   type: { kind: string };
 }
 
-const isDated = (lines: readonly PeriodExpenseLine[]): boolean => lines.every((l) => !!l.expenseDay);
+/** A line with the day of its receipt. */
+type ReceiptLine = PeriodExpenseLine & { expenseDay: string };
 
 async function linesOf(tx: Tx, requestId: string, lineAccounts: ReadonlyArray<{ id: string; expenseAccountId: string | null }> = []): Promise<PeriodExpenseLine[]> {
   const chosen = new Map(lineAccounts.map((l) => [l.id, l.expenseAccountId]));
@@ -53,25 +60,30 @@ async function linesOf(tx: Tx, requestId: string, lineAccounts: ReadonlyArray<{ 
   }));
 }
 
-function assertAccruable(lines: readonly PeriodExpenseLine[], payableAccountId: string, today: string): void {
-  lines.forEach((l, i) => {
+/** Every line as a receipt that can be booked. */
+function receiptLines(lines: readonly PeriodExpenseLine[], payableAccountId: string, today: string): ReceiptLine[] {
+  return lines.map((l, i) => {
     if (!l.expenseAccountId) {
       throw new BusinessError(`Akun biaya baris ${i + 1} belum diisi. Keuangan wajib memilih akun sebelum reimbursement disetujui.`);
     }
     if (l.expenseAccountId === payableAccountId) throw new BusinessError('Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.');
-    if (l.expenseDay && l.expenseDay > today) {
+    if (!l.expenseDay) {
+      throw new BusinessError(`Tanggal belanja baris ${i + 1} belum diisi. Kembalikan pengajuan untuk direvisi.`, PR_EXPENSE_DATE_REQUIRED);
+    }
+    if (l.expenseDay > today) {
       throw new BusinessError(`Tanggal belanja baris ${i + 1} (${l.expenseDay}) sesudah hari ini (${today}). Kembalikan pengajuan untuk direvisi.`);
     }
+    return { ...l, expenseDay: l.expenseDay };
   });
 }
 
 /** Days, fiscal years, numbers and account locks of every journal, in that order (plan step 10 §2.2). */
-async function scheduleAccrual(tx: Tx, pr: AccrualRequest, lines: readonly PeriodExpenseLine[], payableAccountId: string, now: Date) {
+async function scheduleAccrual(tx: Tx, pr: AccrualRequest, lines: readonly ReceiptLine[], payableAccountId: string, now: Date) {
   const narration = `Reimbursement ${pr.number}: ${pr.purpose}`.slice(0, 250);
   const accounts = { advanceAccountId: null, cashAccountId: null, reimburseAccountId: payableAccountId };
   const placed: Array<{ posting: Awaited<ReturnType<typeof postingDayFor>>; fiscalYearId: string; lines: ReturnType<typeof toJournalLine>[] }> = [];
-  for (const p of planAccrualPeriods(lines, businessToday(now))) {
-    const posting = await postingDayFor(tx, p.originDay, { now });
+  for (const p of planAccrualPeriods(lines)) {
+    const posting = await postingDayFor(tx, p.originDay, { now, moveTo: 'today' });
     const { id: fiscalYearId } = await getOpenFiscalYear(tx, utcDay(posting.day));
     placed.push({ posting, fiscalYearId, lines: settlementLines(p, accounts, narration).map(toJournalLine) });
   }
@@ -82,6 +94,9 @@ async function scheduleAccrual(tx: Tx, pr: AccrualRequest, lines: readonly Perio
   return placed.map((j, i) => ({ ...j, narration: movedNarration(narration, j.posting), entryNumber: numbers[i]?.[0] }));
 }
 
+const hasProof = async (tx: Tx, requestId: string): Promise<boolean> =>
+  (await tx.paymentRequestAttachment.count({ where: { paymentRequestId: requestId, scope: 'REQUEST' } })) > 0;
+
 export interface PreparedAccrual {
   payableAccountId: string;
   journals: Awaited<ReturnType<typeof scheduleAccrual>>;
@@ -90,7 +105,7 @@ export interface PreparedAccrual {
 /**
  * Checks that a reimbursement can be booked; with `post` (its last approval) also schedules the
  * journals and locks their accounts, so call it before writing any row that references an account.
- * Null = nothing to post now.
+ * Null = nothing to post now: another kind of request, or an approval that is not the last.
  */
 export async function prepareAccrualInTx(
   tx: Tx,
@@ -99,9 +114,11 @@ export async function prepareAccrualInTx(
 ): Promise<PreparedAccrual | null> {
   if (pr.type.kind !== 'REIMBURSEMENT') return null;
   const payableAccountId = await resolveReimburseAccountId(tx);
-  const lines = await linesOf(tx, pr.id, input.lineAccounts);
-  if (!payableAccountId || !isDated(lines)) return null;
-  assertAccruable(lines, payableAccountId, businessToday(input.now));
+  if (!payableAccountId) throw missingMappingError('EMPLOYEE_REIMBURSE_PAYABLE');
+  if (!(await hasProof(tx, pr.id))) {
+    throw new BusinessError('Reimbursement wajib melampirkan bukti (nota atau kuitansi). Kembalikan pengajuan untuk direvisi.', PR_ATTACHMENT_REQUIRED);
+  }
+  const lines = receiptLines(await linesOf(tx, pr.id, input.lineAccounts), payableAccountId, businessToday(input.now));
   return input.post ? { payableAccountId, journals: await scheduleAccrual(tx, pr, lines, payableAccountId, input.now) } : null;
 }
 
@@ -159,22 +176,23 @@ export function assertPayableOn(payable: HeldPayable, paymentDay: string): void 
   }
 }
 
-const UNBOOKED_STATUSES: readonly string[] = ['PENDING_FINANCE', 'PENDING_DIRECTOR', 'APPROVED'];
+const AWAITING_FINANCE: readonly string[] = ['PENDING_FINANCE', 'PENDING_DIRECTOR'];
 
-/** Tells Finance that the expense of a reimbursement will be booked when it is paid, and why; [] when it is or will be accrued. */
+/**
+ * Tells Finance what is missing before a reimbursement can be approved, or that one approved without its
+ * payable is booked when it is paid; [] when it is or will be accrued.
+ */
 export async function unaccruedWarnings(
   tx: Tx,
-  pr: { status: string; type: { kind: string }; lines: ReadonlyArray<{ expenseDate: Date | null }> },
+  pr: { id: string; status: string; type: { kind: string }; lines: ReadonlyArray<{ expenseDate: Date | null }> },
   accrued: boolean,
 ): Promise<string[]> {
-  if (accrued || pr.type.kind !== 'REIMBURSEMENT' || !UNBOOKED_STATUSES.includes(pr.status)) return [];
-  if (pr.lines.some((l) => !l.expenseDate)) {
-    return ['Ada baris tanpa tanggal belanja, jadi beban pengajuan ini dibukukan pada tanggal bayar.'];
-  }
-  if (!(await resolveReimburseAccountId(tx))) {
-    return ['Akun sistem Hutang Reimburse Karyawan belum dipetakan, jadi beban pengajuan ini dibukukan pada tanggal bayar, bukan di bulan belanjanya.'];
-  }
-  return pr.status === 'APPROVED'
-    ? ['Pengajuan ini disetujui tanpa jurnal hutang reimburse, jadi bebannya dibukukan pada tanggal bayar.']
-    : [];
+  if (accrued || pr.type.kind !== 'REIMBURSEMENT') return [];
+  if (pr.status === 'APPROVED') return ['Pengajuan ini disetujui tanpa jurnal hutang reimburse, jadi bebannya dibukukan pada tanggal bayar.'];
+  if (!AWAITING_FINANCE.includes(pr.status)) return [];
+  return [
+    ...(pr.lines.some((l) => !l.expenseDate) ? ['Ada baris tanpa tanggal belanja. Kembalikan pengajuan untuk direvisi; tanpa tanggal itu pengajuan tidak bisa disetujui.'] : []),
+    ...((await hasProof(tx, pr.id)) ? [] : ['Pengajuan ini belum punya lampiran bukti. Kembalikan untuk direvisi; tanpa bukti pengajuan tidak bisa disetujui.']),
+    ...((await resolveReimburseAccountId(tx)) ? [] : ['Akun sistem Hutang Reimburse Karyawan belum dipetakan. Petakan dulu; tanpa akun itu pengajuan tidak bisa disetujui.']),
+  ];
 }
