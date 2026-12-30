@@ -68,6 +68,29 @@ export async function reserveDocumentNumbers(
   });
 }
 
+/**
+ * Takes the lock of one series without taking a number, for a transaction whose journals have fixed
+ * numbers but may still need a number of that series later (services/ledger/postingLocks.ts).
+ */
+export const lockDocumentSeries = (tx: Prisma.TransactionClient, prefix: DocumentPrefix, date: Date): Promise<void> =>
+  lockSeries(tx, prefix, seriesMonth(date));
+
+/**
+ * The number of a journal named after its document (`base`, e.g. JV-COGS-DO-202612-0001): `base` itself, or
+ * `<base>-R2`, `-R3`, ... once a voided journal holds it. The caller holds the lock of the document row.
+ */
+export async function documentJournalNumber(tx: Prisma.TransactionClient, base: string): Promise<string> {
+  const used = await tx.journalEntry.findMany({
+    where: { OR: [{ entryNumber: base }, { entryNumber: { startsWith: `${base}-R` } }] },
+    select: { entryNumber: true },
+  });
+  const taken = new Set(used.map((j) => j.entryNumber));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-R${n}`)) n += 1;
+  return `${base}-R${n}`;
+}
+
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** YYYYMM of the business day (WIB), independent of the host TZ. */

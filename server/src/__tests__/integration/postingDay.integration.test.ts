@@ -102,6 +102,18 @@ d('postingDayFor', () => {
     });
   });
 
+  it("moveTo 'today' dates a moved journal today, leaves an open day alone and still waits for an open period", async () => {
+    await inRollback(async (tx) => {
+      await createFiscalYear(tx, { year: Y });
+      await setLock(tx, `${Y}-04-30`);
+      const opts = { now: at(`${Y}-06-15`), moveTo: 'today' as const };
+      expect(await postingDayFor(tx, `${Y}-03-15`, opts)).toEqual({ day: `${Y}-06-15`, moved: true, originDay: `${Y}-03-15`, reason: 'PERIOD_LOCKED', crossesOpenYear: false });
+      expect(await postingDayFor(tx, `${Y}-05-20`, opts)).toMatchObject({ day: `${Y}-05-20`, moved: false });
+      expect(await codeOf(postingDayFor(tx, `${Y}-03-15`, { ...opts, now: at(`${Y}-04-20`) }))).toBe(PERIOD_LOCKED);
+      expect(await codeOf(postingDayFor(tx, `${Y}-03-15`, { ...opts, now: at(`${NEXT}-01-05`) }))).toBe(FISCAL_YEAR_MISSING);
+    });
+  });
+
   it('moves out of a closed year without a lock: origin 24 Dec -> 1 Jan of the next open year', async () => {
     await inRollback(async (tx) => {
       await closedThenOpenYears(tx, Y);

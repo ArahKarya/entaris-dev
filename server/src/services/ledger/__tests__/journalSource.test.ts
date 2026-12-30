@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
 import { JournalSourceType } from '@prisma/client';
 import {
@@ -181,6 +183,21 @@ describe('sourceKeys', () => {
     expect(sourceKeys.paymentRequestAdvanceMove('pr-1', '2170-04-05')).toBe('PAYMENT_REQUEST_ADVANCE_MOVE:pr-1:2170-04-05');
     expect(sourceKeys.purchaseRevision('pi-1', 'JV-217202-0001')).toBe('PURCHASE_REVISION:pi-1:JV-217202-0001');
     expect(sourceKeys.purchaseRevision('pi-1', 'JV-217202-0001').startsWith(purchaseRevisionPrefix('pi-1'))).toBe(true);
+  });
+
+  it('builds the delivery keys that the unique index of step 12 covers', () => {
+    const keys = [
+      sourceKeys.deliveryCost('do-1'), sourceKeys.deliveryAccrual('a-1'), sourceKeys.deliveryAccrualReversal('a-1'),
+      sourceKeys.deliveryCloseVat('do-1', 2), sourceKeys.deliveryCloseVatBack('do-1', 2),
+    ];
+    expect(keys).toEqual([
+      'DELIVERY_COST:do-1', 'DELIVERY_ACCRUAL:a-1', 'DELIVERY_ACCRUAL_BACK:a-1', 'DELIVERY_CLOSE_VAT:do-1:2', 'DELIVERY_CLOSE_VAT_BACK:do-1:2',
+    ]);
+    const sql = readFileSync(path.resolve(__dirname, '../../../../prisma/migrations/20261231090000_year_window_baseline_control_loose.sql'), 'utf8');
+    const pattern = new RegExp(/source_key"? ~ '(\^\(DELIVERY[^']+)'/.exec(sql)![1]);
+    for (const key of keys) expect(key).toMatch(pattern);
+    expect(sourceKeys.recurring('t', '2170-03-31')).not.toMatch(pattern);
+    expect(() => sourceKeys.deliveryCloseVat('do-1', 0)).toThrow();
   });
 
   it('takes the business (WIB) day of a Date, not the UTC day', () => {

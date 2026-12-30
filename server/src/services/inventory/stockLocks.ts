@@ -37,6 +37,17 @@
  * submit and cancel lock them in id order before any item or account). The Idempotency-Key claim
  * (PR-8.C3) is written outside the document transaction and is not part of this order.
  *
+ * Step 12 (delivery cost, accrual, closing the rest), the same order read for these paths:
+ *   AR row -> `sales_invoices` -> `delivery_orders`, each in id order -> items -> document and journal
+ *   numbers -> all other accounts, once, in id order.
+ * - A path that posts more than one journal (a note with a backdated accrual, an edit with a value
+ *   true-up, an Invoice with an accrual refresh) works out every account first and calls
+ *   lockPostingAccounts (services/ledger/postingLocks.ts) once: number series, then the union of the
+ *   accounts. Cost, accrual and close-VAT journals pass fixed numbers (entryNumber).
+ * - Postings take the fiscal year and period lock rows FOR SHARE, also after a note. Whoever holds one
+ *   of them FOR UPDATE (month lock, year close, reopen) locks no note, Invoice or item in that
+ *   transaction; the month accrual therefore runs in transactions of its own before the lock.
+ *
  * Applied (each PR that moves a path onto this order updates its line; "not yet" marks the gap):
  * - STT submit 1d -> 1e -> 2; STT cancel claim 1b -> 1d (PO lines) -> 2; PI submit 1b -> 1c -> 1d
  *   (PO lines) -> 2; PI cancel claim 1a -> 1b -> 1c -> 2; price revision 1a -> 1b -> 1c -> 2 (its downward credit,

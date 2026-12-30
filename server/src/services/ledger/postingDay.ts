@@ -36,6 +36,11 @@ export interface PostingDayOptions {
    * pass it: their months may lie before the first fiscal year, which will never be created.
    */
   moveFromMissingYear?: boolean;
+  /**
+   * 'today': a journal that has to leave its closed or locked day is dated on `now`'s business day
+   * instead of the first open day (reimbursements: the month in which it is approved).
+   */
+  moveTo?: 'today';
 }
 
 /**
@@ -59,7 +64,9 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
   }
 
   // A lock in an earlier year that is still open must not pull the journal back before its own day.
-  const day = afterLock !== null && afterLock > originDay ? afterLock : await nextOpenYearDay(tx, originDay);
+  const firstOpen = afterLock !== null && afterLock > originDay ? afterLock : await nextOpenYearDay(tx, originDay);
+  // Today itself may lie in a year that is closed or not created yet; then nextOpenYearDay answers a later day or throws.
+  const day = opts.moveTo === 'today' && firstOpen <= today ? await nextOpenYearDay(tx, today) : firstOpen;
   if (day > today) {
     throw new BusinessError(
       `Periode tanggal ${originDay} sudah dikunci atau ditutup, dan hari pertama periode terbuka (${day}) belum tiba. Posting mulai hari itu, atau minta pemegang hak Kunci Periode memundurkan kunci.`,

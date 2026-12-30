@@ -45,6 +45,12 @@ function dayPart(day: Date | string): string {
   return day;
 }
 
+/** A 1-based number as a segment. */
+function ordinalPart(n: number): string {
+  if (!Number.isInteger(n) || n < 1) throw new Error(`sourceKey number "${n}" must be a positive integer`);
+  return String(n);
+}
+
 /** Opening-balance subledger of a party: receivable, payable, supplier or customer deposit. */
 export type OpeningPartyKind = 'AR' | 'AP' | 'VDEP' | 'CDEP';
 
@@ -55,8 +61,9 @@ export const REPAIR_KEY_PREFIX = 'REPAIR:';
 export const ASSET_ACQUISITION_PREFIX = 'ASSET_ACQUISITION:';
 
 /**
- * The sourceKey of each journal kind that has one (plan step 4 §2.5). Only RECURRING keys are unique
- * in the database, among active journals (journal_entries_recurring_source_key_key); FY_CLOSE:<id>
+ * The sourceKey of each journal kind that has one (plan step 4 §2.5). RECURRING keys and the
+ * DELIVERY_* keys are unique in the database, among active journals (journal_entries_recurring_source_key_key,
+ * journal_entries_delivery_source_key_key); FY_CLOSE:<id>
  * repeats after a reopen, and the guards that use another key check it themselves. Writers without a
  * key (manual journal, cash book, unmigrated document writers) leave it NULL.
  */
@@ -129,6 +136,14 @@ export const sourceKeys = {
    */
   paymentRequestAdvanceMove: (requestId: string, reclassDay: Date | string): string =>
     `PAYMENT_REQUEST_ADVANCE_MOVE:${keyPart(requestId)}:${dayPart(reclassDay)}`,
+  /** Cost of the goods of one delivery note (services/deliveryCost.ts); unique among active journals. */
+  deliveryCost: (noteId: string): string => `DELIVERY_COST:${keyPart(noteId)}`,
+  /** Month-end accrual of an unbilled note, and its reversal on the 1st (services/revenueAccrual.ts); unique among active journals. */
+  deliveryAccrual: (accrualId: string): string => `DELIVERY_ACCRUAL:${keyPart(accrualId)}`,
+  deliveryAccrualReversal: (accrualId: string): string => `DELIVERY_ACCRUAL_BACK:${keyPart(accrualId)}`,
+  /** VAT that stays due on a rest closed as NOT_CHARGED, by closing number, and the opposite of a later reopening; unique among active journals. */
+  deliveryCloseVat: (noteId: string, closureNo: number): string => `DELIVERY_CLOSE_VAT:${keyPart(noteId)}:${ordinalPart(closureNo)}`,
+  deliveryCloseVatBack: (noteId: string, closureNo: number): string => `DELIVERY_CLOSE_VAT_BACK:${keyPart(noteId)}:${ordinalPart(closureNo)}`,
   /** Journal of a repair script for one finding (services/repair/repairJournal.ts); at most one is active per key. */
   repair: (script: string, kind: string, id: string): string =>
     `${REPAIR_KEY_PREFIX}${repairPart(script, /^[a-z0-9-]+$/)}:${repairPart(kind, /^[a-z0-9-]+$/)}:${repairPart(id, /^[A-Za-z0-9_-]+$/)}`,

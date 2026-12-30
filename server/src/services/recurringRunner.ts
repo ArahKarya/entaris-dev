@@ -7,7 +7,7 @@ import { runDueTemplates } from './recurringExecute';
  * recorded. Use the first active Admin — same convention as audit-trail
  * automated entries.
  */
-async function resolveSchedulerUserId(): Promise<string | null> {
+export async function schedulerUserId(): Promise<string | null> {
   const admin = await prisma.user.findFirst({
     where: { role: 'Admin', isActive: true },
     select: { id: true },
@@ -27,7 +27,7 @@ export async function runDueRecurringTemplates(now: Date = new Date()): Promise<
   failed: number;
   skipped: number;
 }> {
-  const userId = await resolveSchedulerUserId();
+  const userId = await schedulerUserId();
   if (!userId) {
     logger.warn('Recurring runner: no active Admin user to attribute scheduled entries — skipping');
     return { executed: 0, failed: 0, skipped: 0 };
