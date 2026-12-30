@@ -22,6 +22,7 @@ import draftsRouter from '../../routes/stockOpnameDrafts';
 import { OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_NOT_EDITABLE } from '../../services/inventory/opnameDraft';
 import { OPNAME_DRAFT_RECHECK_REQUIRED, recheckOpnameDraft } from '../../services/inventory/opnameDraftPost';
 import { OPNAME_LATER_COUNT_EXISTS } from '../../services/inventory/opnameSubmit';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -29,6 +30,8 @@ import { airaAccountant, airaAdmin, inRollback, McpHarness, mcpToken, type McpTo
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -50,10 +53,13 @@ interface DraftLine { itemId: string; itemName: string; actualStock: string; exp
 
 /** 1.000 of the item in warehouse A at 6.000, and three items without stock; ends with the ledger and the reports in agreement. */
 const inWorld = (fn: (w: World) => Promise<void>) => () => inRollback(state, async (tx) => {
+  await ensureAdminRole(tx);
   const base = await createSalesFlowWorld(tx, Y);
   const variance = await tx.account.create({ data: { name: 'IT-13B3b Selisih', accountNumber: `IT-13B3B-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
   await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
   await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: variance.id } });
+  await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_LOSS' } });
+  await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_LOSS', accountId: variance.id } });
   systemAccounts.invalidateCache();
   const others = [];
   for (const code of ['X1', 'X2', 'X3']) {
@@ -67,7 +73,7 @@ const inWorld = (fn: (w: World) => Promise<void>) => () => inRollback(state, asy
 });
 const receive = (w: World, qty: number, avg: number, on: string) => receiveStock(w.tx, w, { warehouseId: w.warehouseA.id, qty, avg, day: on });
 
-const line = (itemId: string, actualStock: number, expectedSystemStock = 0, notes?: string) => ({ itemId, actualStock, expectedSystemStock, ...(notes && { notes }) });
+const line = (itemId: string, actualStock: number, expectedSystemStock = 0, notes?: string) => ({ itemId, actualStock, expectedSystemStock, reason: COUNT_REASON, ...(notes && { notes }) });
 const call = (w: Who, method: 'post' | 'patch' | 'get' | 'delete', path: string, opts: Args = {}) => callRoute(draftsRouter, method, path, { userId: w.userId, role: w.role, ...opts });
 const save = async (w: Who, warehouseId: string, items: unknown[]) => {
   const { status, body } = await call(w, 'post', '/', { body: { date: COUNT_DAY, warehouseId, items, notes: 'hitungan Maret' } });
@@ -237,7 +243,7 @@ d('agents over /mcp', () => {
 
   it('level Langsung posts at once; an old version is refused with what changed since', inWorld(async (w) => {
     const [a, b, c] = w.others;
-    const people = [await airaAccountant(w.tx, 'direct'), await airaAccountant(w.tx, 'standard')];
+    const people = [await airaAdmin(w.tx, 'direct'), await airaAccountant(w.tx, 'standard')];
     const { fullName: budi } = await w.tx.user.update({ where: { id: people[1].userId }, data: { fullName: 'Budi Uji' } });
     const [token, other] = [await mcpToken(people[0]), await mcpToken(people[1])];
     const id = await create(w, token, [line(w.item.id, 990, 1_000), line(a.id, 2), line(c.id, 0)]);
@@ -265,7 +271,7 @@ d('agents over /mcp', () => {
   }), TIMEOUT);
 
   it('level Langsung: a changed line stops it, and the agent goes on by itself', inWorld(async (w) => {
-    const person = await airaAccountant(w.tx, 'direct');
+    const person = await airaAdmin(w.tx, 'direct');
     const token = await mcpToken(person);
     const id = await create(w, token, [line(w.item.id, 990, 1_000)]);
     await receive(w, 50, 6_000, day('03-15'));
@@ -281,7 +287,7 @@ d('agents over /mcp', () => {
 
   it('level Standar waits with the value that is posted; a version that changed meanwhile is not carried out and is replaced', inWorld(async (w) => {
     const [a] = w.others;
-    const person = await airaAccountant(w.tx, 'standard');
+    const person = await airaAdmin(w.tx, 'standard');
     const [token, approver] = [await mcpToken(person), await airaAdmin(w.tx, 'read')];
     const approve = (requestId: string) => mcp.api(approver, 'POST', `/approvals/requests/${requestId}/approve`, {});
     const id = await create(w, token, [line(w.item.id, 1_000, 1_000), line(a.id, 0)]);
@@ -410,7 +416,9 @@ d('races (committed rows, separate connections)', () => {
     const year = await createFiscalYear(db as unknown as Tx, { year: Y });
     const warehouse = await db.warehouse.create({ data: { code, name: code } });
     const item = await db.inventoryItem.create({ data: { code, name: code, unit: 'kg' } });
-    const who = { userId: user.id };
+    const role = await db.role.create({ data: { key: `it-${code}`, name: code, isSuperAdmin: true } });
+    invalidatePermissionCache();
+    const who = { userId: user.id, role: role.key };
     try {
       const draft = await save(who, warehouse.id, [line(item.id, 0)]);
       await run({ db, who, draftId: draft.id, itemId: item.id, warehouseId: warehouse.id });
@@ -420,6 +428,8 @@ d('races (committed rows, separate connections)', () => {
       await db.inventoryItem.delete({ where: { id: item.id } });
       await db.warehouse.delete({ where: { id: warehouse.id } });
       await db.fiscalYear.delete({ where: { id: year.id } });
+      await db.role.delete({ where: { id: role.id } });
+      invalidatePermissionCache();
     }
   }
 

@@ -26,3 +26,6 @@ export async function recordRunMass(tx: Tx, userId: string, fiscalYearId: string
     },
   });
 }
+
+/** Reason of a count line above the normal limit; without production history every difference is above it. */
+export const COUNT_REASON = 'Selisih hitungan fisik';

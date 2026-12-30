@@ -27,6 +27,8 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import {
   bookOf, createSalesFlowWorld, deliver, glBalance, invoiceDelivery, receiveStock, type SalesFlowWorld,
 } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 import { postRevaluation } from '../../services/inventory/inventoryLedger';
 import { systemAccounts } from '../../services/systemAccounts';
 import { BusinessError } from '../../utils/errors';
@@ -73,12 +75,15 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
       try {
+        await ensureAdminRole(tx);
         const base = await createSalesFlowWorld(tx, YEAR);
         const variance = await tx.account.create({
           data: { name: 'IT-OR Selisih Persediaan', accountNumber: `IT-OR-VAR-${Date.now().toString(36)}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
         });
         await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
         await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: variance.id } });
+        await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_LOSS' } });
+        await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_LOSS', accountId: variance.id } });
         systemAccounts.invalidateCache();
         const w = { ...base, variance };
         await fn(tx, w);
@@ -136,7 +141,7 @@ async function count(tx: Tx, w: World, line: { actualStock: number }) {
   const shown = Number((await tx.inventoryStock.findFirst({ where: { itemId: w.item.id, warehouseId: w.warehouseA.id } }))?.currentStock ?? 0);
   const res = await callRoute(stockOpnameRouter, 'post', '/', {
     userId: w.userId,
-    body: { date: DAY, warehouseId: w.warehouseA.id, items: [{ itemId: w.item.id, ...line, expectedSystemStock: shown }] },
+    body: { date: DAY, warehouseId: w.warehouseA.id, items: [{ itemId: w.item.id, ...line, expectedSystemStock: shown, reason: COUNT_REASON }] },
   });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return res.body as { id: string; opnameNumber: string };

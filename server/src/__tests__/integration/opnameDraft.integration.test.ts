@@ -30,6 +30,8 @@ import { airaAccountant, airaAdmin, inRollback, McpHarness, mcpToken } from '../
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -47,6 +49,7 @@ interface World extends SalesFlowWorld { others: { id: string; name: string }[] 
 
 /** Two warehouses, 1.000 of the item in A and 200 in B, and three items without stock. */
 const inWorld = (fn: (tx: Tx, w: World) => Promise<void>) => inRollback(state, async (tx) => {
+  await ensureAdminRole(tx);
   const base = await createSalesFlowWorld(tx, Y);
   const variance = await tx.account.create({ data: { name: 'IT-13B3a Selisih', accountNumber: `IT-13B3A-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
   await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
@@ -63,8 +66,8 @@ const inWorld = (fn: (tx: Tx, w: World) => Promise<void>) => inRollback(state, a
   await assertReportsAgree(tx, { day: day('12-31'), fyStart: day('01-01') });
 });
 
-interface Line { itemId: string; actualStock: unknown; expectedSystemStock: unknown; notes?: string | null }
-const line = (itemId: string, actualStock: unknown, expectedSystemStock: unknown = 0, notes?: string): Line => ({ itemId, actualStock, expectedSystemStock, ...(notes && { notes }) });
+interface Line { itemId: string; actualStock: unknown; expectedSystemStock: unknown; notes?: string | null; reason?: string }
+const line = (itemId: string, actualStock: unknown, expectedSystemStock: unknown = 0, notes?: string): Line => ({ itemId, actualStock, expectedSystemStock, reason: COUNT_REASON, ...(notes && { notes }) });
 type Who = { userId: string; role?: string };
 const save = (w: Who, warehouseId: string, items: Line[], on = day('03-31')) => callRoute(draftsRouter, 'post', '/', { ...pick(w), body: { date: on, warehouseId, items } });
 const edit = (w: Who, id: string, body: unknown) => callRoute(draftsRouter, 'patch', '/:id', { ...pick(w), params: { id }, body });

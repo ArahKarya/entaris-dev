@@ -20,6 +20,7 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPurchaseFlowWorld, invoicePayload, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -489,7 +490,7 @@ d('A stock count that went stale while it waited', () => {
   it('says which line, from what to what, to the approver and to the agent', withWorld(standard, async (c) => {
     const { tx, w } = c;
     await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouse.id, qty: 100, avg: 5_000, date: day('01-05'), userId: w.userId });
-    const { approvalId } = (await mcp.call(c.token, 'opn_create', { date: day('02-10'), warehouseId: w.warehouse.id, items: [{ itemId: w.item.id, actualStock: 95, expectedSystemStock: 100 }] })).body;
+    const { approvalId } = (await mcp.call(c.token, 'opn_create', { date: day('02-10'), warehouseId: w.warehouse.id, items: [{ itemId: w.item.id, actualStock: 95, expectedSystemStock: 100, reason: COUNT_REASON }] })).body;
     await receiveGoods(tx, w, { day: day('02-05'), lines: [{ qty: 20, lockedUnitCost: 5_000 }] });
     const res = await decide(c, approvalId);
     expect(res.body.error).toContain(`${w.item.name}: 100 menjadi 120`);

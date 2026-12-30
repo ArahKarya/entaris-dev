@@ -32,6 +32,7 @@ vi.mock('../../services/telegramService', async (original) => ({
 
 import '../../services/closeCheckPlugins';
 import { getTool } from '../../ai/registry';
+import { decideApproval } from '../../services/approvalDecision';
 import { apiMountsOfIndex } from '../helpers/apiMounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { closeAgents } from '../helpers/mcpClient';
@@ -40,6 +41,7 @@ import { createMonthCompany, MonthDesk, toldPostings, type MonthCompany, type To
 import { assertArApClean } from '../helpers/paymentFlowFixture';
 import { assertRegistersMatchGl, registerDifferences, type RegisterName } from '../helpers/registerFixture';
 import { assertReportsAgree } from '../helpers/reportFixture';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -207,7 +209,7 @@ async function direct(m: Month): Promise<void> {
   await desk.on(on(20)); // stock count and a transfer to the shop
   const counted = (await desk.work('Ani', 'opn_system_stock', { warehouseId: w.warehouses.main, date: on(20) })).items.find((i: { itemId: string }) => i.itemId === beras.id);
   expect(Number(counted.systemStock)).toBe(2_100);
-  await desk.work('Ani', 'opn_create', { date: on(20), warehouseId: w.warehouses.main, items: [{ itemId: beras.id, expectedSystemStock: 2_100, actualStock: 2_090 }] });
+  await desk.work('Ani', 'opn_create', { date: on(20), warehouseId: w.warehouses.main, items: [{ itemId: beras.id, expectedSystemStock: 2_100, actualStock: 2_090, reason: COUNT_REASON }] });
   await desk.work('Ani', 'stf_create', { date: on(20), fromWarehouseId: w.warehouses.main, toWarehouseId: w.warehouses.shop, items: [{ itemId: beras.id, quantity: 200 }] });
 }
 
@@ -221,8 +223,12 @@ async function withButtons(m: Month): Promise<void> {
   await desk.work('Citra', 'rec_execute', { id: m.rent });
   await desk.on(on(26));
   const { systemStock } = (await desk.work('Citra', 'opn_system_stock', { warehouseId: w.warehouses.main, date: on(26) })).items.find((i: { itemId: string }) => i.itemId === bekatul.id);
-  const draft = await desk.work('Citra', 'opn_draft_create', { date: on(26), warehouseId: w.warehouses.main, items: [{ itemId: bekatul.id, expectedSystemStock: Number(systemStock), actualStock: 795 }] });
+  const draft = await desk.work('Citra', 'opn_draft_create', { date: on(26), warehouseId: w.warehouses.main, items: [{ itemId: bekatul.id, expectedSystemStock: Number(systemStock), actualStock: 795, reason: COUNT_REASON }] });
   await desk.work('Citra', 'opn_draft_post', { id: draft.id, versi: draft.versi });
+  // Until mcp/toolPolicy.ts lists the tool as one whose route asks for approval, the count waits once more after the button of AIRA.
+  for (const { id } of await m.tx.approvalRequest.findMany({ where: { documentType: 'StockOpname', status: 'Pending', payload: { path: ['draftId'], equals: draft.id } } })) {
+    expect(await decideApproval({ requestId: id, action: 'approve', actorUserId: desk.owner.userId })).toMatchObject({ ok: true });
+  }
 }
 
 /** What the bank says it did this month, written down by hand. */
@@ -331,7 +337,7 @@ d('One month of a small company, only through /mcp', () => {
     await closeMonth(month);
     expect(await desk.requests('Citra')).toEqual([
       'ai_tool:gr_create', 'PurchaseInvoice', 'ai_tool:pay_record', 'ai_tool:so_generate_do', 'ai_tool:si_create', 'ai_tool:pay_record',
-      'ai_tool:rec_execute', 'ai_tool:opn_draft_post', 'ai_tool:recon_complete', 'ai_tool:fa_depreciate_bulk',
+      'ai_tool:rec_execute', 'ai_tool:opn_draft_post', 'StockOpname', 'ai_tool:recon_complete', 'ai_tool:fa_depreciate_bulk',
     ]);
     expect(await desk.requests('Budi')).toHaveLength(4);
 

@@ -39,6 +39,7 @@ import movementsRouter from '../../routes/inventory/movements';
 import stockOpnameRouter from '../../routes/stockOpname';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -76,7 +77,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       state.tx = tx;
       try {
         // Movement edits and cancels and opname cancels require doc.cancel.
-        ({ userId, role } = await createCapUser(tx, ['doc.cancel']));
+        ({ userId, role } = await createCapUser(tx, ['doc.cancel', 'approval.bypass']));
         // This database may map COGS to a group account, which production posting refuses.
         await mapProductionLeafAccounts(tx);
         offsetAccountId = (await tx.account.create({
@@ -307,7 +308,7 @@ d('closed fiscal year: stock opname', () => {
     // A Draft opname blocks a new one; set any leftover aside inside the rollback.
     await tx.stockOpname.updateMany({ where: { status: 'Draft' }, data: { status: 'Cancelled' } });
     const r = await callRoute(stockOpnameRouter, 'post', '/', {
-      body: { date, warehouseId, items: [{ itemId, actualStock, expectedSystemStock: 100 }] },
+      body: { date, warehouseId, items: [{ itemId, actualStock, expectedSystemStock: 100, reason: COUNT_REASON }] },
       userId, role,
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);

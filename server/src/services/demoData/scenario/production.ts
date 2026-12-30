@@ -141,7 +141,8 @@ export function scheduleProduction(ctx: DemoContext): void {
     const items = Object.entries(diff).map(([key, delta]) => {
       const itemId = ctx.items[key].id;
       const sys = stock.find((s) => s.itemId === itemId)?.systemStock ?? 0;
-      return { itemId, expectedSystemStock: sys, actualStock: Math.max(0, sys + delta), notes: delta < 0 ? 'Selisih kurang saat hitung fisik' : 'Selisih lebih saat hitung fisik' };
+      const reason = delta < 0 ? 'Selisih kurang saat hitung fisik' : 'Selisih lebih saat hitung fisik';
+      return { itemId, expectedSystemStock: sys, actualStock: Math.max(0, sys + delta), notes: reason, reason };
     });
     await ctx.api.post(ctx.admin, '/stock-opname', { date, warehouseId: wh, notes: 'Hitung fisik akhir bulan gudang distribusi', items });
   });

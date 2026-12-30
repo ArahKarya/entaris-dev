@@ -26,6 +26,7 @@ import { callRoute, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { seedStock } from '../helpers/inventoryFixture';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const state = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -146,7 +147,7 @@ async function setup(db: Tx) {
   });
   const inventoryAccount = await account('ASSET', 'Persediaan');
   const offsetAccount = await account('EQUITY', 'Lawan');
-  const actor = await createCapUser(db, ['doc.cancel']);
+  const actor = await createCapUser(db, ['doc.cancel', 'approval.bypass']);
   return { fy, whA: whA.id, whB: whB.id, inventoryAccountId: inventoryAccount.id, offsetAccountId: offsetAccount.id, actor };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -443,7 +444,7 @@ d('aggregate stock checks per warehouse', () => {
           items: [
             { itemId: held.id, actualStock: 100, expectedSystemStock: 100 },
             { itemId: elsewhere.id, actualStock: 0, expectedSystemStock: 0 },
-            { itemId: found.id, actualStock: 20, expectedSystemStock: 0 },
+            { itemId: found.id, actualStock: 20, expectedSystemStock: 0, reason: COUNT_REASON },
           ],
         },
         userId: s.actor.userId, role: s.actor.role,
@@ -462,7 +463,7 @@ d('aggregate stock checks per warehouse', () => {
       await seed(tx, s, gabah.id, s.whA, 100, 6000);
       await seed(tx, s, gabah.id, s.whB, 1000, 6000);
       const opname = await callRoute(stockOpnameRouter, 'post', '/', {
-        body: { date: `${Y}-03-11`, warehouseId: s.whA, items: [{ itemId: gabah.id, actualStock: 400, expectedSystemStock: 100 }] },
+        body: { date: `${Y}-03-11`, warehouseId: s.whA, items: [{ itemId: gabah.id, actualStock: 400, expectedSystemStock: 100, reason: COUNT_REASON }] },
         userId: s.actor.userId, role: s.actor.role,
       });
       expect(opname.status, JSON.stringify(opname.body)).toBe(201);

@@ -30,6 +30,7 @@ import { assertRegistersMatchGl, createRegisterWorld, journalTemplate, mapRegist
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, bankStatement, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 import { addItem, createSalesFlowWorld, deliver, invoiceDelivery, receiveStock } from '../helpers/salesFlowFixture';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
 const Y = 2621;
@@ -222,7 +223,9 @@ d('Stock, returns and production', () => {
     await ownAccount(c.tx, 'INVENTORY_VARIANCE');
     const store = await c.tx.warehouse.create({ data: { code: `IT13A1B-${Date.now()}`, name: 'IT-13A1b gudang' } });
     await receiveGoods(c.tx, w, { day: day('02-01'), lines: [{ qty: 900, lockedUnitCost: 5_000.111111 }] });
-    const count = (actualStock: number, expectedSystemStock: number) => ask(c, 'opn_create', { date: day('02-10'), warehouseId: w.warehouse.id, items: [{ itemId: w.item.id, actualStock, expectedSystemStock, notes: CLAIM }] });
+    // Without approval.bypass the approved count would wait once more, as a request of its own.
+    const counter = await asAdmin(c, 'standard');
+    const count = (actualStock: number, expectedSystemStock: number) => ask(counter, 'opn_create', { date: day('02-10'), warehouseId: w.warehouse.id, items: [{ itemId: w.item.id, actualStock, expectedSystemStock, notes: CLAIM, reason: COUNT_REASON }] });
     const less = await count(890, 900);
     expect(less.summary).toMatchObject({ baris: [{ nama: w.item.name, arah: 'keluar', qty: '10', teks: CLAIM }], peringatan: [{ code: 'nilai_perkiraan' }] });
     await posts(c, less);
