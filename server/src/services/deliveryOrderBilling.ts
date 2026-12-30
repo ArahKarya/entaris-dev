@@ -29,6 +29,8 @@ export const DELIVERY_BILLING_CUSTOMER_MISMATCH = 'DELIVERY_BILLING_CUSTOMER_MIS
 export const DELIVERY_BILLING_DATE_BEFORE_NOTE = 'DELIVERY_BILLING_DATE_BEFORE_NOTE';
 /** An inventory line of the note has no active Out movement of the note itself (400). */
 export const DELIVERY_BILLING_NO_MOVEMENT = 'DELIVERY_BILLING_NO_MOVEMENT';
+/** Not thrown since a note is billed per line; kept while the text of the tool si_create names it (step 12, lane L14 removes both). */
+export const DELIVERY_BILLING_INCOMPLETE = 'DELIVERY_BILLING_INCOMPLETE';
 
 export interface BilledDeliveryLine {
   deliveryOrderItemId: string;
