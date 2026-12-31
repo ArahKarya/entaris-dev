@@ -1,59 +1,93 @@
-// The tax report's PPN beside what the PPN accounts hold for the same days (GET /api/tax/report,
-// glCheck). A comparison only: the report figures come from the invoices and stay as they are. The
-// input side is expected to differ until purchase PPN gets its own account (it is booked into cost or
-// stock), the output side by what sales returns and manual journals book there.
+// The PPN accounts in the ledger, per month, beside the events of the tax report (GET /api/tax/report): events plus
+// manual journals = ledger, on 2.2.1 and on 1.5.3. A manual journal is not a tax event (it is the PPN of an asset
+// sold as well as the monthly payment), so it is shown on its own and never added to the report's totals.
 import { Prisma } from '@prisma/client';
-import { accountMovements, type Movement } from '../ledger/ledgerQueries';
+import { sqlBusinessTs } from '../../utils/businessDate';
+import { MENU_CANCELLABLE_SOURCES } from '../ledger/journalSource';
+import { documentNetsSql } from '../ledger/ledgerQueries';
+import { loadFormerRoleMoves } from '../ledger/partyRules';
 
-type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'account' | 'systemAccountMapping'>;
+type Db = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
 
-export interface VatSideCheck {
-  /** The mapped PPN accounts of this side; empty while none is mapped. */
-  accounts: Array<{ accountNumber: string; name: string }>;
-  report: number;
-  gl: number;
-  /** report - gl */
-  difference: number;
+export const VAT_ROLES = { output: 'TAX_OUTPUT', input: 'TAX_INPUT' } as const;
+export type VatSide = keyof typeof VAT_ROLES;
+
+export interface VatAccount {
+  id: string;
+  accountNumber: string;
+  name: string;
 }
 
-export interface VatLedgerCheck {
-  output: VatSideCheck;
-  input: VatSideCheck;
+/** What a PPN side took in a month: credit less debit for output PPN, debit less credit for input PPN. */
+export interface VatLedgerMonth {
+  month: string;
+  /** From journals people made: manual, cash book, recurring, imported. */
+  manual: Decimal;
+  /** Every journal, the manual ones included. */
+  total: Decimal;
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const ZERO = new Prisma.Decimal(0);
+export interface VatManualJournal {
+  id: string;
+  number: string;
+  date: Date;
+  narration: string | null;
+  amount: Decimal;
+}
 
-/** Null when the range is not two calendar days in order (the report itself accepts more). */
-export async function vatLedgerCheck(
-  db: Db, range: { start: string; end: string }, report: { output: number; input: number },
-): Promise<VatLedgerCheck | null> {
-  if (!DAY.test(range.start) || !DAY.test(range.end) || range.start > range.end) return null;
-  const mapped = await db.systemAccountMapping.findMany({
-    where: { role: { in: ['TAX_OUTPUT', 'TAX_INPUT'] } },
-    select: { role: true, accountId: true, account: { select: { accountNumber: true, name: true } } },
-    orderBy: { sortOrder: 'asc' },
-  });
-  // Opening balances and the year-end close are not PPN of the period.
-  const moves = await accountMovements(db, range, {
-    accountIds: mapped.map((m) => m.accountId), excludeSourceTypes: ['OPENING', 'FY_CLOSE'],
-  });
-  const side = (role: 'TAX_OUTPUT' | 'TAX_INPUT', figure: number, amount: (m: Movement) => Decimal): VatSideCheck => {
-    const rows = mapped.filter((m) => m.role === role);
-    const gl = rows.reduce((sum, m) => {
-      const move = moves.get(m.accountId);
-      return move ? sum.add(amount(move)) : sum;
-    }, ZERO);
-    return {
-      accounts: rows.map((m) => m.account),
-      report: figure,
-      gl: gl.toDecimalPlaces(2).toNumber(),
-      difference: new Prisma.Decimal(figure).sub(gl).toDecimalPlaces(2).toNumber(),
-    };
-  };
-  return {
-    output: side('TAX_OUTPUT', report.output, (m) => m.credit.sub(m.debit)),
-    input: side('TAX_INPUT', report.input, (m) => m.debit.sub(m.credit)),
-  };
+interface Bounds { gte: Date; lt: Date }
+
+/** Opening balances and the year-end close are not PPN of the period. */
+const NOT_OF_THE_PERIOD = ['OPENING', 'FY_CLOSE'] as const;
+
+/**
+ * A journal a person made. One without a source is from before sources were stored: a document's number starts with
+ * its letters (JV-SI-...), a manual one with its month (services/ledger/journalSource.ts).
+ */
+const manualSql = Prisma.sql`(je.source_type::text IN (${Prisma.join([...MENU_CANCELLABLE_SOURCES])})
+  OR (je.source_type IS NULL AND je.entry_number !~ '^JV-[A-Z]'))`;
+
+/**
+ * The accounts mapped to the role now, then those it was moved away from: documents from before the move stay on them.
+ * An account that has another role today is left out, since what it holds is not PPN.
+ */
+export async function vatAccounts(db: Db, side: VatSide): Promise<{ mapped: VatAccount[]; all: VatAccount[] }> {
+  const role = VAT_ROLES[side];
+  const [mappings, moves] = [await db.systemAccountMapping.findMany({ select: { role: true, accountId: true }, orderBy: { sortOrder: 'asc' } }), await loadFormerRoleMoves(db)];
+  const now = mappings.filter((m) => m.role === role).map((m) => m.accountId);
+  const taken = new Set(mappings.map((m) => m.accountId));
+  const former = moves.filter((m) => m.role === role && !taken.has(m.accountId)).map((m) => m.accountId);
+  const ids = [...new Set([...now, ...former])];
+  const found = new Map((await db.account.findMany({ where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true } })).map((a) => [a.id, a]));
+  const list = (of: readonly string[]) => of.flatMap((id) => found.get(id) ?? []);
+  return { mapped: list(now), all: list(ids) };
+}
+
+const netsOf = (accounts: readonly VatAccount[], bounds: Bounds) =>
+  documentNetsSql(bounds, { accountIds: accounts.map((a) => a.id), excludeSourceTypes: NOT_OF_THE_PERIOD });
+
+/** nets are debit less credit. */
+const signed = (side: VatSide, net: Decimal): Decimal => (side === 'output' ? net.negated() : net);
+
+/** Per month with a movement, oldest first. Ledger rows without a journal count in `firstMonth`, so the check still sees them. */
+export async function vatLedgerMonths(db: Db, side: VatSide, accounts: readonly VatAccount[], bounds: Bounds, firstMonth: string): Promise<VatLedgerMonth[]> {
+  const rows = await db.$queryRaw<{ month: string; manual: Decimal; total: Decimal }[]>`
+    SELECT COALESCE(to_char(${sqlBusinessTs(Prisma.sql`je.date`)}, 'YYYY-MM'), ${firstMonth}) AS month,
+           COALESCE(SUM(doc.net) FILTER (WHERE ${manualSql}), 0) AS manual, SUM(doc.net) AS total
+      FROM (${netsOf(accounts, bounds)}) doc
+      LEFT JOIN journal_entries je ON doc.reference_type = 'JournalEntry' AND je.id = doc.reference_id
+     GROUP BY 1 ORDER BY 1`;
+  return rows.map((r) => ({ month: r.month, manual: signed(side, r.manual), total: signed(side, r.total) }));
+}
+
+/** The manual journals behind `manual`, oldest first. */
+export async function vatManualJournals(db: Db, side: VatSide, accounts: readonly VatAccount[], bounds: Bounds): Promise<VatManualJournal[]> {
+  const rows = await db.$queryRaw<{ id: string; number: string; date: Date; narration: string | null; net: Decimal }[]>`
+    SELECT je.id, je.entry_number AS number, je.date, je.narration, doc.net
+      FROM (${netsOf(accounts, bounds)}) doc
+      JOIN journal_entries je ON doc.reference_type = 'JournalEntry' AND je.id = doc.reference_id
+     WHERE ${manualSql} AND doc.net <> 0
+     ORDER BY je.date, je.entry_number`;
+  return rows.map(({ net, ...r }) => ({ ...r, amount: signed(side, net) }));
 }

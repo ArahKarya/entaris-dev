@@ -38,4 +38,7 @@ export const VAT_MESSAGES: MessageDictionary = {
   "Item stok tidak valid.": "Invalid stock item.",
   "Pilih minimal satu item stok.": "Select at least one stock item.",
   "Paling banyak {0} item sekali ubah.": "At most {0} items can be changed at once.",
+  "Tanggal awal laporan pajak sesudah tanggal akhirnya.": "The start date of the tax report is after its end date.",
+  "Rincian laporan pajak diambil per bulan. Pilih tanggal awal dan akhir di bulan yang sama.": "The details of the tax report are read per month. Choose a start and end date in the same month.",
+  "Gagal mengambil rincian laporan pajak.": "Failed to load the details of the tax report.",
 };
