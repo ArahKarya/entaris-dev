@@ -208,6 +208,9 @@ d('year-close checklist', () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       await post(tx, b.fy, `${Y}-03-15`, b.cashId, b.revenueId, 50 * JT);
+      const assetAccountId = await account(tx, 'ASSET', 'Aset');
+      // The register check of the app runs here too, so the ledger holds the asset.
+      await post(tx, b.fy, `${Y}-12-01`, assetAccountId, b.cashId, 120 * JT);
       const asset = await tx.fixedAsset.create({
         data: {
           assetNumber: `IT-FYC-${tag()}`,
@@ -217,7 +220,7 @@ d('year-close checklist', () => {
           acquisitionCost: 120 * JT,
           usefulLifeMonths: 12,
           bookValue: 120 * JT,
-          assetAccountId: await account(tx, 'ASSET', 'Aset'),
+          assetAccountId,
           depreciationAccountId: await account(tx, 'EXPENSE', 'Beban penyusutan'),
           accumulatedDepAccountId: await account(tx, 'ASSET', 'Akumulasi penyusutan'),
           fiscalYearId: b.fy.id,

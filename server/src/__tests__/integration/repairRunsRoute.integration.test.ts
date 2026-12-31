@@ -250,8 +250,10 @@ d('GET /audit-logs/repair-runs', () => {
   }));
 });
 
-it('index.ts mounts both routes read-only behind the audit right', () => {
-  const routes = buildRouteInventory().filter((r) => r.path.startsWith('/api/audit-logs/repair-runs'));
+it('index.ts mounts the runs read-only, and the approvals, behind the audit right', () => {
+  const all = buildRouteInventory().filter((r) => r.path.startsWith('/api/audit-logs/repair-runs'));
+  const routes = all.filter((r) => !r.path.startsWith('/api/audit-logs/repair-runs/approvals'));
+  expect(all.length).toBeGreaterThan(routes.length);
   expect(routes.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/audit-logs/repair-runs', 'GET /api/audit-logs/repair-runs/:runId']);
-  for (const r of routes) expect(r).toMatchObject({ auth: 'authenticated', guards: [{ kind: 'requirePerm', args: ['audit'], scope: 'mount' }] });
+  for (const r of all) expect(r).toMatchObject({ auth: 'authenticated', guards: expect.arrayContaining([expect.objectContaining({ kind: 'requirePerm', args: ['audit'], scope: 'mount' })]) });
 });

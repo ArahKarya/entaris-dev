@@ -214,7 +214,8 @@ d('correcting a closed year', () => {
   it('refuses days outside the year or in the wrong order', async () => {
     await inRollback(async (tx) => {
       const b = await closedYear(tx);
-      for (const body of [{ fromDay: `${Y - 1}-12-31` }, { untilDay: `${NEXT}-01-01` }, { fromDay: `${Y}-12-02`, untilDay: `${Y}-12-01` }]) {
+      const wrong: Record<string, string>[] = [{ fromDay: `${Y - 1}-12-31` }, { untilDay: `${NEXT}-01-01` }, { fromDay: `${Y}-12-02`, untilDay: `${Y}-12-01` }];
+      for (const body of wrong) {
         expect((await reopen(b.fy.id, body)).body.code).toBe(FY_REOPEN_WINDOW);
       }
     });

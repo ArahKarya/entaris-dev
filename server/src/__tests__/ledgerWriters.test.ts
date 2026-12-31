@@ -20,7 +20,7 @@ type Counts = Record<string, number>;
 const ALLOWLIST: Record<string, Counts> = {
   'routes/journals.ts': { 'accountingLedgerEntry.updateMany': 1 },
   'routes/settings/dummyData.ts': { 'accountingLedgerEntry.deleteMany': 1, 'journalItem.deleteMany': 1, 'journalEntry.deleteMany': 1 },
-  'scripts/repair/e1-journal-source-backfill.ts': { 'journalEntry.updateMany': 2 },
+  'scripts/repair/e1-journal-source-backfill.ts': { 'journalEntry.updateMany': 1 },
   'services/cogsBackfillReverse.ts': { 'journalEntry.update': 1, 'accountingLedgerEntry.updateMany': 1 },
   'services/cogsBackfillService.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'services/gaFinance.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
@@ -32,6 +32,8 @@ const ALLOWLIST: Record<string, Counts> = {
   'services/ledger/postJournal.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   // One-off repair (plan step 5 PR-5.2): pairs legacy STT cancels with their -CXL. Remove with scripts/repair/e1-stt-cancel-model.ts.
   'services/ledger/sttCancelLegacy.ts': { 'journalEntry.updateMany': 1, 'accountingLedgerEntry.updateMany': 1 },
+  // The reason and corrected year of a journal on a control account (rule 40), written right after postJournal; no amount, day or status.
+  'services/manualJournal.ts': { 'journalEntry.update': 1 },
   'services/openingStockImport.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'services/paymentSubmit.ts': { 'journalEntry.create': 4, 'accountingLedgerEntry.createMany': 4 },
   'services/purchaseInvoiceSubmit.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },

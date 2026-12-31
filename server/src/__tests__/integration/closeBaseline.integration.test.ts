@@ -50,7 +50,7 @@ afterAll(async () => {
   await pool?.end();
 });
 
-interface World extends RegisterWorld { tx: Tx; year: FiscalYear; owner: Actor; supplier: string }
+interface World extends Omit<RegisterWorld, 'year' | 'supplier'> { tx: Tx; year: FiscalYear; owner: Actor; supplier: string }
 class Rollback extends Error {}
 
 async function inWorld(fn: (w: World) => Promise<void>): Promise<void> {
@@ -211,7 +211,7 @@ d('the accepted differences', () => {
       const keys = { 'ledger-balanced': `JournalEntry:${half.id}@${w.year.id}`, 'ale-vs-journal': `${half.id}@${w.year.id}` };
       const covered = async (checkId: keyof typeof keys) => {
         const item = (await runCloseChecklist(w.tx, w.year)).checks.find((c) => c.id === checkId)!.items.find((i) => i.key === keys[checkId]);
-        return [item!.amount, !!item!.baselined];
+        return [item!.amount, !!item!.baselined] as const;
       };
       for (const [checkId, itemKey] of Object.entries(keys)) {
         const [amount] = await covered(checkId as keyof typeof keys);
