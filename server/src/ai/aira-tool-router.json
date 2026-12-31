@@ -2675,7 +2675,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Antrian backfill HPP: penjualan yang terjadi saat stok/HPP belum ada sehingga HPP diposting provisional. Antrean lama ini tidak bertambah dan tidak diselesaikan otomatis lagi; sisanya dibereskan skrip perbaikan data lama atas persetujuan akuntan. Baris milik Invoice batal tidak tampil, kecuali status=Cancelled. Filter: status (bawaan Pending & PartiallySettled), itemId, limit (maks 200).",
+      "desc": "Antrian backfill HPP: penjualan yang terjadi saat stok/HPP belum ada sehingga HPP diposting provisional. Antrean lama ini tidak bertambah dan tidak diselesaikan otomatis lagi; HPP Surat Jalan sekarang dijurnal saat barang keluar; sisanya dibereskan skrip perbaikan data lama atas persetujuan akuntan. Baris milik Invoice batal tidak tampil, kecuali status=Cancelled. Filter: status (bawaan Pending & PartiallySettled), itemId, limit (maks 200).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3496,7 +3496,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "5 Supplier teratas per periode (bawaan bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.",
+      "desc": "5 Supplier teratas per periode (bawaan bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; termasuk PPN, sesudah PPh), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3810,7 +3810,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array tahun buku terurut terbaru.",
+      "outputSummary": "Array tahun buku terurut terbaru, dengan lastReopenDay (hari terakhir tahun itu masih bisa dibuka kembali), reopenedFrom dan reopenedUntilDay (hari yang sedang dibuka), dan reopenDeadline.",
       "handler": "GET /api/fiscal-years",
       "permAction": "view",
       "enabled": true,
@@ -3819,7 +3819,8 @@
       "accessNote": "Terbuka untuk semua pengguna AIRA tanpa izin modul di atas, seperti rutenya untuk semua pengguna login.",
       "related": [
         "fy_close",
-        "fy_close_checklist"
+        "fy_close_checklist",
+        "fy_reopen"
       ]
     },
     {
@@ -6796,7 +6797,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. poTerms = {poNumber, unitPrice, taxPct, paymentTermDays} dari baris PO-nya (harga setelah diskon sebelum PPN, null bila PO tanpa harga; poTerms null bila STT tanpa PO atau satuannya beda): cocokkan dengan Invoice Supplier, terutama PPN. waitingRequest = {id, requestedBy, requestedAt} bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: beri tahu pengguna dan jangan ajukan lagi tanpa penegasannya, karena pengajuan kedua gagal saat disetujui. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
+      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. poTerms = {poNumber, poDate, unitPrice, taxPct, vatTreatment, paymentTermDays} dari baris PO-nya (harga setelah diskon sebelum PPN, null bila PO tanpa harga; poTerms null bila STT tanpa PO atau satuannya beda): cocokkan dengan Invoice Supplier, terutama PPN. waitingRequest = {id, requestedBy, requestedAt} bila baris itu sudah ada di pengajuan Invoice yang menunggu persetujuan: beri tahu pengguna dan jangan ajukan lagi tanpa penegasannya, karena pengajuan kedua gagal saat disetujui. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty. poTerms.vatTreatment hanya saran dari PO: sebutkan ke pengguna, jangan dipakai diam-diam.",
       "handler": "GET /api/goods-receipts/pending",
       "permAction": "view",
       "enabled": true,
@@ -6861,7 +6862,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: [{ goodsReceiptItemId, goodsReceiptId, sttNumber, date, supplier, inventoryItem, warehouse, itemName, quantity, unit, lockedUnitCost, value (qty x biaya STT = DPP pembagian), landedCarried (biaya perolehan aktif yang sudah diterima baris itu) }] }, urut tanggal STT turun.",
+      "outputSummary": "{ data: [{ goodsReceiptItemId, goodsReceiptId, sttNumber, date, supplier, inventoryItem, warehouse, itemName, quantity, unit, lockedUnitCost, priceBeforeVat (harga sebelum PPN), value (qty x priceBeforeVat = DPP pembagian), landedCarried (biaya perolehan aktif yang sudah diterima baris itu) }] }, urut tanggal STT turun.",
       "handler": "GET /api/goods-receipts/landed-targets",
       "permAction": "view",
       "enabled": true,
@@ -8706,7 +8707,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Daftar jurnal umum/buku besar dengan paging. Filter: status (Submitted/Cancelled/…), hideCancelled=true, accountId, startDate/endDate, search (nomor/narasi), sort, page, limit (maks 200).",
+      "desc": "Daftar jurnal umum/buku besar dengan paging. Filter: status (Submitted/Cancelled/…), hideCancelled=true, accountId, startDate/endDate, search (nomor/narasi), sort, page, limit (maks 200). controlOnly=true = hanya jurnal buatan manusia di akun kontrol (untuk pemeriksaan akuntan).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -8722,7 +8723,8 @@
         "search": "string",
         "sort": "string",
         "page": "number",
-        "limit": "number"
+        "limit": "number",
+        "controlOnly": "boolean"
       },
       "params": [
         {
@@ -8743,6 +8745,13 @@
           "type": "boolean",
           "required": false,
           "description": "true = tanpa jurnal Cancelled; tidak berlaku bila status diisi."
+        },
+        {
+          "name": "controlOnly",
+          "in": "query",
+          "type": "boolean",
+          "required": false,
+          "description": "true = hanya jurnal manual atau impor yang menyentuh akun kontrol, beserta alasannya."
         },
         {
           "name": "accountId",
@@ -8797,7 +8806,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: jurnal[] (header + baris item per akun, reversedBy { id, entryNumber } bila jurnal ini dibalik oleh jurnal lain, mis. pasangan JV-…-CXL), total, page, limit }.",
+      "outputSummary": "{ data: jurnal[] (header + baris item per akun, reversedBy { id, entryNumber } bila jurnal ini dibalik oleh jurnal lain, mis. pasangan JV-…-CXL, controlReason, originFiscalYear { id, name }), total, page, limit }.",
       "handler": "GET /api/journals",
       "permAction": "view",
       "enabled": true,
@@ -8806,6 +8815,32 @@
       "related": [
         "je_get",
         "je_create"
+      ]
+    },
+    {
+      "name": "je_control_accounts",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "journal",
+      "desc": "Daftar akun yang meminta alasan (controlReason) pada jurnal manual: akun kontrol, aset tetap, akumulasi penyusutan, dan Laba Ditahan. Panggil sebelum je_create bila barisnya mungkin menyentuh akun itu. kind RETAINED_EARNINGS juga butuh tahun asal (originFiscalYearId).",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {},
+      "params": [],
+      "output": {},
+      "outputSummary": "{ data: [{ accountId, kind }] }; kind = peran akunnya di Akun Sistem.",
+      "handler": "GET /api/journals/control-accounts",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "je_create",
+        "coa_flat"
       ]
     },
     {
@@ -10080,6 +10115,252 @@
       ]
     },
     {
+      "name": "pay_rests",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "payment",
+      "desc": "Sisa kelebihan bayar: pembayaran Receive/Pay yang sebagian uangnya belum punya tujuan (status=open), atau keputusan yang sudah diambil atasnya (status=decided). Dipakai sebelum pay_rest_decide dan untuk mencari id keputusan yang akan dibatalkan.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "status": "string",
+        "side": "string",
+        "search": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "open",
+            "decided"
+          ],
+          "description": "open = belum diputus (bawaan), decided = sudah diputus."
+        },
+        {
+          "name": "side",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "sales",
+            "purchase"
+          ],
+          "description": "sales = dari Customer, purchase = ke Supplier. Kosong = keduanya."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari nomor pembayaran atau nama pihak."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman mulai 1."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (bawaan 25, maks 100)."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ data, total, page, limit, totalAmount }. open: { payment { id, paymentNumber, date, amount, side, party, account, period open|closed|locked|missing }, rest, available (yang bisa diputus; 0 = sebabnya belum jelas, hanya leave), cause, correctBlocked split|decided|null }. decided: { id, decision, amount, payment, target, resultPayment, bankMutationDate, bankReference, reason, decidedBy, decidedAt, fromRepair }.",
+      "handler": "GET /api/payments/rests",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 2,
+      "related": [
+        "pay_rest_decide",
+        "pay_rest_decision_cancel",
+        "pay_get"
+      ]
+    },
+    {
+      "name": "pay_rest_decide",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "payment",
+      "desc": "Memutuskan sisa kelebihan bayar sebuah Receive/Pay: deposit = jadi uang muka, refund = uang dikembalikan, move = dipindah ke Invoice lain pihak yang sama, correct = nominal salah ketik dan diperbaiki, leave = dibiarkan dengan alasan. Tidak ada pilihan bawaan: tanyakan keputusannya ke pengguna, juga tanggal dan referensi mutasi bank, akun, atau alasannya; jangan dikarang. Baca pay_rests dulu.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "decision": "string",
+        "amount": "number",
+        "targetInvoiceId": "string",
+        "accountId": "string",
+        "bankMutationDate": "date",
+        "bankReference": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID pembayaran asal (payment.id di pay_rests)."
+        },
+        {
+          "name": "decision",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "deposit",
+            "refund",
+            "move",
+            "correct",
+            "leave"
+          ],
+          "description": "Keputusan pengguna: deposit, refund, move, correct, atau leave."
+        },
+        {
+          "name": "amount",
+          "in": "body",
+          "type": "number",
+          "required": true,
+          "description": "Jumlah yang diputus, paling banyak available di pay_rests (maks 2 desimal). correct selalu seluruh sisanya."
+        },
+        {
+          "name": "targetInvoiceId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "move: ID Invoice terbuka pihak yang sama. Jenis lain: jangan diisi."
+        },
+        {
+          "name": "accountId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "refund: akun kas/bank tempat uang keluar atau masuk. Jenis lain: jangan diisi."
+        },
+        {
+          "name": "bankMutationDate",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "refund, move, correct: tanggal mutasi bank yang sudah dicocokkan pengguna (YYYY-MM-DD)."
+        },
+        {
+          "name": "bankReference",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "refund, move, correct: referensi mutasi bank (maks 100 karakter)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "correct dan leave: alasan dari pengguna (maks 500 karakter)."
+        }
+      ],
+      "output": {},
+      "outputSummary": "201 { id (ID keputusan), decision, amount, resultPayment { id, paymentNumber } atau null }.",
+      "handler": "POST /api/payments/:id/rest-decisions",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 2,
+      "draftCapable": false,
+      "postingEffect": "deposit: jurnal JV-<nomor PAY> hari ini, Piutang/Hutang Usaha lawan Uang Muka pihak. refund: pembayaran refund bertanggal mutasi bank, Kas/Bank lawan Piutang/Hutang Usaha. move: alokasi ke Invoice tujuan, tanpa jurnal; sisa tagihannya turun. correct: periode terbuka = pembayaran dibatalkan dan dicatat ulang tanpa sisanya; periode tertutup atau terkunci = refund hari ini di akun bank yang sama. leave: tanpa jurnal, hanya alasan. Tidak ada efek stok.",
+      "confirm_template": "Putuskan sisa pembayaran {id}: {decision} Rp {amount}[, akun {accountId}][, tanggal mutasi bank {bankMutationDate}][, alasan: {reason}]",
+      "confirm_template_en": "Decide the rest of payment {id}: {decision}, Rp {amount}[, account {accountId}][, bank date {bankMutationDate}][, reason: {reason}]",
+      "errors": [
+        "400 PAYMENT_REST_NONE / PAYMENT_REST_EXCEEDS: tidak ada sisa, atau amount melebihi yang tersedia; baca ulang pay_rests",
+        "400 PAYMENT_REST_OTHER_PARTY: Invoice tujuan milik pihak lain",
+        "400 PAYMENT_REST_BANK_DATE: tanggal mutasi bank sesudah hari ini",
+        "400 PAYMENT_REST_CANCEL_RIGHT: correct di periode terbuka butuh capability doc.cancel",
+        "400 PAYMENT_REST_CORRECT_WHOLE / PAYMENT_REST_CORRECT_SPLIT / PAYMENT_REST_CORRECT_DECIDED: correct hanya untuk seluruh sisa, bukan pembayaran multi-akun atau yang sebagian sisanya sudah diputus; tanyakan keputusan lain",
+        "400 PAYMENT_REST_UNCLEAR: asal sisanya belum jelas; hanya leave yang bisa, selebihnya diperiksa akuntan",
+        "400: tanggal, referensi, akun, Invoice tujuan, atau alasan yang dibutuhkan keputusan itu kosong"
+      ],
+      "related": [
+        "pay_rests",
+        "pay_rest_decision_cancel",
+        "party_open_invoices"
+      ]
+    },
+    {
+      "name": "pay_rest_decision_cancel",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "payment",
+      "desc": "Membatalkan satu keputusan atas sisa kelebihan bayar, dengan alasan: efeknya dibalik dan sisanya kembali terbuka. id dari pay_rests status=decided. Butuh capability doc.cancel.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID keputusan (pay_rests status=decided), bukan ID pembayaran."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "Alasan pembatalan dari pengguna (maks 500 karakter)."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ id, status: 'Cancelled' }.",
+      "handler": "POST /api/payments/rest-decisions/:id/cancel",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 2,
+      "draftCapable": false,
+      "postingEffect": "Jurnal, pembayaran, atau alokasi yang dibuat keputusan itu dibatalkan dan saldonya dibalik; leave tanpa jurnal. Tidak ada efek stok.",
+      "confirm_template": "Batalkan keputusan sisa pembayaran {id}[, alasan: {reason}]. Efeknya dibalik",
+      "confirm_template_en": "Cancel the payment rest decision {id}[, reason: {reason}]. Its effect is reversed",
+      "errors": [
+        "400 PAYMENT_REST_DECISION_CANCELLED: keputusan sudah dibatalkan",
+        "400 PAYMENT_REST_OF_REPAIR: keputusan dari perbaikan data; hanya operator yang bisa membaliknya",
+        "400 PAYMENT_REST_REENTERED: pembayarannya sudah dicatat ulang (correct); batalkan pembayaran barunya",
+        "400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang mukanya sudah dipakai di Invoice; batalkan pemakaiannya dulu",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: periode dokumennya sudah tertutup atau terkunci",
+        "403: tanpa capability doc.cancel",
+        "400 PAYMENT_REST_MOVE_REFUNDED: nilai yang dipindahkan sudah dikembalikan dengan refund; batalkan refund itu dulu"
+      ],
+      "related": [
+        "pay_rests",
+        "pay_rest_decide"
+      ]
+    },
+    {
       "name": "pay_get",
       "group": "Bank & Kas",
       "toolset": "kas-bank",
@@ -10812,7 +11093,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_order",
-      "desc": "Detail satu Purchase Order: item, Supplier, gudang tujuan, STT terkait yang belum dibatalkan, total (subtotal, diskon, PPN, biaya lain, grand total), status penerimaan, dan riwayat permintaan persetujuan.",
+      "desc": "Detail satu Purchase Order: item (dengan PPN dan perlakuan PPN Masukannya, vatTreatment), Supplier, gudang tujuan, STT terkait yang belum dibatalkan, total (subtotal, diskon, PPN, biaya lain, grand total), status penerimaan, dan riwayat permintaan persetujuan.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10983,7 +11264,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, purchaseReturns[] {id, returnNumber, date, status, apReducedAmount (mengurangi hutang Invoice ini), creditCreatedAmount (menjadi saldo Supplier)}, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
+      "outputSummary": "PI + items(goodsReceiptItem; amount per baris sudah termasuk PPN, PPh dan potongan; vatTreatment dan vatCredited = bagian PPN yang dikreditkan ke 1.5.3, null = Invoice lama, PPN di nilai barang), taxSummary {subtotal (sebelum pajak), ppn, pph}, depositApplications, paymentAllocations, purchaseReturns[] {id, returnNumber, date, status, apReducedAmount (mengurangi hutang Invoice ini), creditCreatedAmount (menjadi saldo Supplier)}, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -13999,7 +14280,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "reports",
-      "desc": "Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari Invoice Penjualan dan PPN masukan dari Invoice Pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan. PPN dihitung dari jumlah sebelum pajak. PPh belum dihitung di laporan ini (pph selalu null, bukan nol): lihat taxSummary.pph per invoice (si_get, pi_get).",
+      "desc": "Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari Invoice Penjualan dan PPN masukan yang dikreditkan dari Invoice Pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan. PPN dihitung dari jumlah sebelum pajak. PPh belum dihitung di laporan ini (pph selalu null, bukan nol): lihat taxSummary.pph per invoice (si_get, pi_get).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -14029,7 +14310,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input } }. pph null = belum dihitung, jangan disebut Rp 0. glCheck = PPN laporan dibanding mutasi akun PPN di Buku Besar pada rentang yang sama ({ accounts[], report, gl, difference = report - gl }; null bila rentang tidak dapat dibandingkan). Selisih input wajar: PPN pembelian saat ini dibukukan ke biaya atau persediaan, bukan ke akun PPN Masukan; selisih output biasanya retur penjualan atau jurnal manual.",
+      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input } }. pph null = belum dihitung, jangan disebut Rp 0. glCheck = PPN laporan dibanding mutasi akun PPN di Buku Besar pada rentang yang sama ({ accounts[], report, gl, difference = report - gl }; null bila rentang tidak dapat dibandingkan). PPN masukan yang dikreditkan dibukukan ke 1.5.3; yang tidak dikreditkan ada di nilai barang atau biaya. Selisih biasanya dari dokumen lama atau jurnal manual.",
       "handler": "GET /api/tax/report",
       "permAction": "view",
       "enabled": true,
@@ -14725,7 +15006,7 @@
         "400 DEPOSIT_FROM_SALES_RETURN: uang muka berasal dari Retur Penjualan; batalkan retur tersebut, uang mukanya ikut dibatalkan",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
-        "400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas"
+        "400 DEPOSIT_FROM_PAYMENT: uang muka ini berasal dari kelebihan bayar sebuah Receive/Pay. Bila dibuat lewat keputusan sisa pembayaran, batalkan keputusannya (pay_rest_decision_cancel, id dari pay_rests status=decided); selain itu batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas"
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka.",
@@ -14733,6 +15014,9 @@
         "Bukan uang muka hasil Retur Penjualan (yang itu dibatalkan lewat retur).",
         "Pengguna memiliki capability doc.cancel.",
         "Bukan uang muka dari kelebihan bayar Receive (yang itu dilepas lewat pembatalan pembayaran asalnya)."
+      ],
+      "related": [
+        "pay_rests"
       ]
     },
     {
@@ -17575,7 +17859,8 @@
         "defaultRate": "number",
         "accountId": "uuid",
         "description": "string",
-        "isActive": "boolean"
+        "isActive": "boolean",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -17633,6 +17918,19 @@
           "type": "boolean",
           "required": false,
           "description": "false = nonaktif; true = aktifkan kembali."
+        },
+        {
+          "name": "vatStatus",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE"
+          ],
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak. Tidak dikirim = tetap; null = belum diisi.",
+          "nullable": true
         }
       ],
       "output": {
@@ -17857,12 +18155,13 @@
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
         "400 DEPOSIT_FROM_PURCHASE_RETURN: uang muka ini adalah kredit Supplier dari Retur Pembelian; batalkan returnya (pret_cancel), kreditnya ikut dilepas",
-        "400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas",
+        "400 DEPOSIT_FROM_PAYMENT: uang muka ini berasal dari kelebihan bayar sebuah Receive/Pay. Bila dibuat lewat keputusan sisa pembayaran, batalkan keputusannya (pay_rest_decision_cancel, id dari pay_rests status=decided); selain itu batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas",
         "400 DEPOSIT_FROM_PURCHASE_REVISION: uang muka ini kredit Supplier dari revisi harga turun sebuah Invoice; batalkan pembayaran atau alokasi uang muka Invoice itu (kredit yang belum dipakai ikut dilepas)"
       ],
       "related": [
         "vdep_apply_cancel",
-        "pay_record"
+        "pay_record",
+        "pay_rests"
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka.",
@@ -19792,7 +20091,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "settings",
-      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draft hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (surat jalan Submitted s.d. akhir tahun yang belum ditagih, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu empat cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan), reimbursement-payable-register (hutang reimburse karyawan, kredit dikurangi debit, vs reimbursement disetujui yang belum dibayar); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan keempat cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
+      "desc": "Daftar cek tutup buku satu tahun buku (pratinjau, tidak mengubah data): butir yang memblokir tutup buku (block) dan yang hanya peringatan (warn), per pemeriksaan. Pemeriksaan bawaan: prev-year-open (tahun buku sebelumnya masih terbuka, block), drafts-ledger (jurnal/invoice/pembayaran Draft bertanggal di tahun ini, block), drafts-other (draft buku kas, draft produksi, transfer stok, stok opname Draft, dan draft hitungan opname DSO yang terbuka, warn), depreciation-unposted (penyusutan aset aktif bulan-bulan tahun ini belum diposting, block), ledger-balanced (baris ledger aktif per dokumen tidak seimbang, block), ale-vs-journal (baris ledger tidak sama dengan baris jurnal per jurnal dan akun, block), non-journal-ale-duplicate (dokumen yang punya baris ledger sendiri di samping jurnalnya sendiri di tahun buku yang sama (JV-<nomor> atau jurnal pembayarannya) sehingga laba tahun itu terhitung dua kali, butir berkunci <tipe>:<id>@<id tahun buku>, block; baris yang hanya mirip baris jurnal lain dengan nominal sama hanya dilaporkan di Pemeriksaan Sistem dan audit ledger), legacy-stt-cancel (STT yang dibatalkan dengan cara lama: jurnal asli Cancelled di samping JV-<STT>-CXL dan belum dipasangkan, kelas A/B/C/REVIEW, butir berkunci GoodsReceipt:<id>, warn; dibereskan dengan skrip e1-stt-cancel-model atas persetujuan akuntan), system-accounts (Laba Tahun Berjalan / Laba Ditahan belum dipetakan, block), do-uninvoiced (Surat Jalan s.d. akhir tahun yang masih punya sisa belum ditagih, warn). Pemeriksaan Surat Jalan, PPN, dan perbaikan data: do-cost-pending (HPP Surat Jalan belum dijurnal, block), delivery-accrual (akrual akhir bulan belum diposting, block), delivery-price-missing (Surat Jalan belum ditagih tanpa harga, block), delivery-accrual-changed (dokumen berubah sesudah akrualnya, warn), delivery-accrual-on-close (akrual yang ikut diposting saat tahun buku ditutup, warn), purchase-vat-vs-ledger (PPN yang dikreditkan beda dari jurnalnya di 1.5.3, warn), counts-awaiting-approval (hitungan stok menunggu persetujuan atau dikembalikan, warn), vat-status-unset (status pajak perusahaan kosong, warn), vat-item-status-missing (barang tanpa status PPN, warn), vat-taxable-zero (barang kena PPN dijual tanpa PPN, warn), repairs-unconfirmed (perbaikan data belum dikonfirmasi, warn). Pemeriksaan tambahan: ar-subledger (Piutang di Buku Besar vs sisa tagihan invoice + saldo awal piutang per Customer, block), customer-deposit-subledger (Uang Muka Customer di Buku Besar vs sisa uang muka per Customer, block), dan ap-subledger (Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier, block); ketiganya memakai saldo hari ini, hanya untuk mitra yang punya baris ledger atau dokumen (invoice, uang muka, pemakaian uang muka) di tahun itu, butir berkunci Party:<id> atau Party:none:<id tahun buku> (baris tanpa party bertanggal di tahun itu). Lalu inventory-vs-gl (saldo akun persediaan di Buku Besar per akhir tahun vs nilai buku persediaan, Surat Jalan yang belum ditagih per akhir tahun diperhitungkan, butir berkunci Account:<id akun>, block; bila akun persediaan dipindah (remap INVENTORY atau ganti akun item) sesudah akhir tahun, yang memblokir hanya butir Total:<id tahun buku>) dan inventory-vs-gl-notes (warn: angka per akun yang tidak tepat karena pemindahan akun itu, atau akun yang nilai persediaannya tidak tersedia sebelum tanggal nilai awal buku nilai, tanpa nominal). Lalu empat cek register per hari terakhir tahun itu, sehingga transaksi tahun berikutnya yang sudah diposting tidak dihitung, block, butir berkunci Account:<id akun>: fixed-asset-register (akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset), guarantee-register (uang jaminan vs jaminan yang belum kembali), employee-advance-register (uang muka karyawan vs uang muka per karyawan), reimbursement-payable-register (hutang reimburse karyawan, kredit dikurangi debit, vs reimbursement disetujui yang belum dibayar); rinciannya lewat hc_run (saldo hari ini), pg_summary dan payreq_advances_ledger dengan asOf akhir tahun. Dua peringatan (warn): recurring-backlog (jatuh tempo template jurnal berulang aktif di tahun itu yang belum punya jurnal) dan expense-cutoff (reimbursement atau pertanggungjawaban uang muka bertanggal belanja di tahun itu yang dibebankan di tahun lain atau belum dibebankan; amount = bagian itu, butir berkunci PaymentRequest:<id>). Selisih ledger lama yang tercatat di baseline dengan nominal yang sama ditandai baselined dan tidak memblokir; untuk ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl, dan keempat cek register selisih bertanda sama yang tidak lebih besar dari baseline juga baselined (Total: terhadap jumlah baseline per akun).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19813,7 +20112,7 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ fiscalYear: { id, name, startDay, endDay, isClosed }, canClose, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, baselined? }] (maks. 50 per cek) }] }.",
+      "outputSummary": "{ fiscalYear: { id, name, startDay, endDay, isClosed }, canClose, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, baselined?, accepted? { amount, initialAmount, reason, memoNumber, settleBefore } (selisih yang sudah diterima akuntan) }] (maks. 50 per cek) }] }.",
       "handler": "GET /api/fiscal-years/:id/close-checklist",
       "permAction": "view",
       "requiresCapability": "doc.cancel",
@@ -19839,7 +20138,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, uang muka karyawan, dan hutang reimburse karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah tiga peringatan bulanan: stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Butir piutang, hutang, atau uang muka Customer dengan historyOnly=true: selisihnya hanya ada per akhir bulan itu, hari ini saldonya sudah cocok (riwayat lama yang tidak bisa disusun ulang, atau salah catat yang sudah dikoreksi di bulan sesudahnya); jangan dikoreksi, dan bila hanya itu temuannya, pemeriksaannya warn. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak menambah selisih di bulan ini; status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) dan historyOnly dibaca menurut keadaan sekarang.",
+      "desc": "Cek akhir bulan: apa yang masih terbuka di satu bulan, sebelum bulan itu dikunci. Hanya membaca; tidak mengunci atau menutup apa pun. Memakai pemeriksaan daftar cek tutup buku (arti tiap id ada di fy_close_checklist) dengan rentang satu bulan: draft, penyusutan, transaksi berulang yang belum diposting, belanja karyawan yang dibebankan di bulan lain, jurnal vs buku besar, serta piutang, hutang, uang muka Customer, persediaan, aset tetap, uang jaminan, uang muka karyawan, dan hutang reimburse karyawan vs Buku Besar per hari terakhir bulan itu. Ditambah peringatan bulanan: past-year-open (tahun lalu masih terbuka), consignment-fee-unbilled (jasa olah titipan yang belum ditagih), delivery-accrual-no-admin (akrual harian aktif tetapi tidak ada Admin aktif untuk mencatatnya), dan stt-unbilled (STT s.d. akhir bulan yang belum ditagih penuh; amount = hutang belum tertagihnya), cash-unreconciled (akun kas/bank yang rekonsiliasi selesainya belum mencakup akhir bulan; date = tanggal terakhir yang tercakup, kosong bila belum pernah; amount = saldo buku), dan negative-stock (stok di bawah nol per gudang per akhir bulan; jumlahnya di quantity). severity block = juga akan menolak tutup buku tahunnya bila dibiarkan, warn = peringatan. Butir piutang, hutang, atau uang muka Customer dengan historyOnly=true: selisihnya hanya ada per akhir bulan itu, hari ini saldonya sudah cocok (riwayat lama yang tidak bisa disusun ulang, atau salah catat yang sudah dikoreksi di bulan sesudahnya); jangan dikoreksi, dan bila hanya itu temuannya, pemeriksaannya warn. Dua belas bulan yang clean berarti fy_close_checklist tidak punya butir pemblokir baru. Transaksi bulan sesudahnya tidak menambah selisih di bulan ini; status dokumen (sudah ditagih, sudah diposting, sudah direkonsiliasi) dan historyOnly dibaca menurut keadaan sekarang.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19868,7 +20167,7 @@
       "output": {
         "checks": "array"
       },
-      "outputSummary": "{ month, startDay, endDay, ended (false = bulan belum selesai, jatuh tempo yang belum tiba ikut tampil), fiscalYear: { id, name, startDay, endDay, isClosed }, clean, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, quantity?, baselined?, historyOnly? }] (maks. 10 per cek; count = jumlah sebenarnya) }] }. Yang gagal ditaruh paling atas, block sebelum warn.",
+      "outputSummary": "{ month, startDay, endDay, ended (false = bulan belum selesai, jatuh tempo yang belum tiba ikut tampil), fiscalYear: { id, name, startDay, endDay, isClosed }, clean, blocking, warnings, checks: [{ id, severity: block|warn, status: ok|fail, count, baselinedCount, items: [{ key, kind, label, date?, amount?, quantity?, baselined?, historyOnly?, accepted? }] (maks. 10 per cek; count = jumlah sebenarnya) }] }. Yang gagal ditaruh paling atas, block sebelum warn.",
       "handler": "GET /api/fiscal-years/month-check",
       "permAction": "view",
       "requiresCapability": "doc.cancel",
@@ -19954,14 +20253,16 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "settings",
-      "desc": "Membuka kembali tahun buku yang sudah ditutup, dengan alasan wajib: jurnal penutup CLOSE-<nama> yang aktif dibatalkan (status Cancelled, tetap tersimpan beserta alasannya; tidak dihapus) dan status ditutup dicabut sehingga periode bisa diposting lagi. Ditolak bila tahun buku sesudahnya masih ditutup atau kunci periode mencakup tanggal akhir tahun ini.",
+      "desc": "Membuka kembali tahun buku yang sudah ditutup. Hanya Super Admin, paling lambat 30 April tahun berikutnya (lastReopenDay di fy_list), dengan alasan wajib; bisa dibatasi ke sebagian hari (fromDay, untilDay): jurnal penutup CLOSE-<nama> yang aktif dibatalkan (status Cancelled, tetap tersimpan beserta alasannya; tidak dihapus) dan status ditutup dicabut sehingga periode bisa diposting lagi. Ditolak bila tahun buku sesudahnya masih ditutup. Kunci periode tidak ikut bergeser: bulan yang masih terkunci dimundurkan lewat period_lock_set.",
       "risk": "critical",
       "roles": [
         "Admin"
       ],
       "input": {
         "id": "string",
-        "reason": "string"
+        "reason": "string",
+        "fromDay": "date",
+        "untilDay": "date"
       },
       "params": [
         {
@@ -19976,7 +20277,21 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Alasan membuka kembali (5-500 karakter); disimpan di jurnal penutup yang dibatalkan dan riwayat tahun buku."
+          "description": "Alasan membuka kembali (10-500 karakter), dari pengguna; disimpan di jurnal penutup yang dibatalkan dan riwayat tahun buku."
+        },
+        {
+          "name": "fromDay",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Hari pertama yang dibuka (YYYY-MM-DD), di dalam tahun itu. Kosong = seluruh tahun. Hanya untuk tahun yang sudah berakhir."
+        },
+        {
+          "name": "untilDay",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Hari terakhir yang dibuka (YYYY-MM-DD), di dalam tahun itu. Kosong = seluruh tahun."
         }
       ],
       "output": {
@@ -19994,21 +20309,25 @@
       "confirm_template": "Buka kembali tahun buku {id}. Jurnal penutupnya dibatalkan",
       "confirm_template_en": "Reopen fiscal year {id}. Its closing journal is cancelled",
       "prerequisites": [
-        "Capability doc.cancel.",
+        "Pengguna Super Admin.",
         "Tahun buku berstatus ditutup.",
         "Tidak ada tahun buku sesudahnya yang masih ditutup.",
-        "Kunci periode sebelum tanggal akhir tahun buku ini."
+        "Hari ini belum melewati lastReopenDay tahun itu."
       ],
       "errors": [
         "400 FY_LATER_CLOSED: tahun buku sesudahnya masih ditutup; buka kembali tahun itu dulu",
-        "400 PERIOD_LOCKED: kunci periode mencakup tanggal akhir tahun buku; mundurkan kunci periode dulu",
-        "400: alasan kosong, kurang dari 5 karakter, atau lebih dari 500 karakter",
+        "403 FY_REOPEN_SUPER_ADMIN: hanya Super Admin yang bisa membuka kembali tahun buku; jangan diulang",
+        "400: alasan kosong, kurang dari 10 karakter, atau lebih dari 500 karakter",
         "400: tahun buku belum ditutup",
         "400: tahun buku tidak ditemukan",
-        "403: tanpa capability doc.cancel atau tanpa izin ubah modul settings"
+        "403: tanpa capability doc.cancel atau tanpa izin ubah modul settings",
+        "400 FY_REOPEN_DEADLINE: batas buka kembali sudah lewat; koreksi lewat jurnal di tahun berjalan dengan tahun asalnya (je_create originFiscalYearId)",
+        "400 FY_REOPEN_WINDOW: fromDay atau untilDay di luar tahun itu, terbalik, atau diisi untuk tahun yang belum berakhir"
       ],
       "related": [
-        "fy_close"
+        "fy_close",
+        "fy_list",
+        "period_lock_set"
       ]
     },
     {
@@ -20040,11 +20359,48 @@
       ]
     },
     {
+      "name": "period_lock_accruals",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "journal",
+      "desc": "Pratinjau akrual pendapatan Surat Jalan yang akan diposting bila periode dikunci sampai lockDate, per bulan, tanpa menulis apa pun. Panggil sebelum period_lock_set dan sampaikan jumlah Surat Jalan, nilai, PPN, dan yang menghalangi.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "lockDate": "date"
+      },
+      "params": [
+        {
+          "name": "lockDate",
+          "in": "query",
+          "type": "date",
+          "required": true,
+          "description": "Tanggal kunci yang direncanakan (YYYY-MM-DD)."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ enabled (false = akrual tidak aktif, tidak ada jurnal), months: [{ month, notes (jumlah Surat Jalan), net, vat, refusals: [{ code, deliveryOrderId, doNumber, message }] }] }. refusals yang tidak kosong akan menolak penguncian.",
+      "handler": "GET /api/period-lock/accruals",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "period_lock_set",
+        "do_unbilled",
+        "do_set_prices"
+      ]
+    },
+    {
       "name": "period_lock_set",
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Mengatur, memajukan, memundurkan, atau membuka (clear=true, tanpa lockDate) kunci periode bulanan. Setelah dikunci, semua posting, ubah, dan pembatalan bertanggal pada atau sebelum lockDate ditolak PERIOD_LOCKED (kecuali penawaran, SO, PO, proforma, pertanyaan Customer, surat jalan sementara). Memundurkan atau membuka kunci wajib alasan dan tercatat di riwayat. Butuh capability period.lock (bawaan hanya Admin).",
+      "desc": "Mengatur, memajukan, memundurkan, atau membuka (clear=true, tanpa lockDate) kunci periode bulanan. Setelah dikunci, semua posting, ubah, dan pembatalan bertanggal pada atau sebelum lockDate ditolak PERIOD_LOCKED (kecuali penawaran, SO, PO, proforma, pertanyaan Customer, surat jalan sementara). Memundurkan atau membuka kunci wajib alasan dan tercatat di riwayat. Bila akrual pendapatan Surat Jalan aktif, memajukan kunci lebih dulu memposting akrual akhir bulan untuk Surat Jalan yang belum ditagih: panggil period_lock_accruals dulu dan sampaikan jumlah serta totalnya. Butuh capability period.lock (bawaan hanya Admin).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -20088,9 +20444,9 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak membuat jurnal. Mengubah tanggal kunci periode global (period_lock) dan menulis satu baris riwayat (period_lock_logs: tanggal lama, tanggal baru, alasan, pengguna). Menunggu posting yang sedang berjalan selesai.",
-      "confirm_template": "Ubah kunci periode[ sampai {lockDate}][ (buka kunci: {clear})]. Dokumen sampai tanggal kunci tidak bisa diposting, diubah, atau dibatalkan",
-      "confirm_template_en": "Change the period lock[ up to {lockDate}][ (unlock: {clear})]. Documents up to the lock date cannot be posted, edited or cancelled",
+      "postingEffect": "Bila akrual pendapatan Surat Jalan aktif (Pengaturan > Perusahaan) dan kunci dimajukan: satu jurnal akrual per bulan yang dikunci, DR Piutang Belum Ditagih / CR Pendapatan (dan CR PPN Keluaran atas penyerahannya), dan satu jurnal pembaliknya di hari pertama bulan berikutnya. Selain itu tidak ada jurnal. Mengubah tanggal kunci periode global (period_lock) dan menulis satu baris riwayat (period_lock_logs: tanggal lama, tanggal baru, alasan, pengguna). Menunggu posting yang sedang berjalan selesai.",
+      "confirm_template": "Ubah kunci periode[ sampai {lockDate}][ (buka kunci: {clear})]. Akrual akhir bulan ikut diposting bila aktif. Dokumen sampai tanggal kunci tidak bisa diposting, diubah, atau dibatalkan",
+      "confirm_template_en": "Change the period lock[ up to {lockDate}][ (unlock: {clear})]. The month-end accrual is posted too when it is on. Documents up to the lock date cannot be posted, edited or cancelled",
       "prerequisites": [
         "Capability period.lock.",
         "Alasan diisi bila tanggal dimundurkan atau kunci dibuka."
@@ -20099,11 +20455,17 @@
         "400 PERIOD_LOCK_NOT_PAST: tanggal kunci hari ini atau sesudahnya; hanya hari yang sudah lewat yang bisa dikunci",
         "400 PERIOD_LOCK_REASON_REQUIRED: memundurkan atau membuka kunci tanpa alasan minimal 5 karakter",
         "400: lockDate dan clear sama-sama kosong atau diisi bersamaan, format tanggal bukan YYYY-MM-DD atau tanggal tidak ada, alasan lebih dari 500 karakter",
-        "403: tanpa capability period.lock atau tanpa izin ubah modul journal"
+        "403: tanpa capability period.lock atau tanpa izin ubah modul journal",
+        "400 DO_PRICE_MISSING / DO_VAT_MISSING: Surat Jalan belum ditagih tanpa harga atau tarif PPN (details menyebut dokumennya, refusalCount jumlahnya); isi lewat do_set_prices dengan harga dari pengguna, tagih, atau tutup sisanya",
+        "400 DO_COST_PENDING / ACCRUAL_STALE: HPP Surat Jalan belum lengkap, atau akrual bulan itu tidak lagi cocok dengan dokumennya; sampaikan details ke pengguna, jangan diulang",
+        "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan pembaliknya; buat tahun bukunya dulu"
       ],
       "related": [
         "period_lock_get",
-        "fy_close"
+        "fy_close",
+        "period_lock_accruals",
+        "do_unbilled",
+        "fy_month_check"
       ]
     },
     {
@@ -24258,7 +24620,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "goods_receipt",
-      "desc": "Mencatat Penerimaan Barang (STT) dari Supplier: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, bawaan 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.",
+      "desc": "Mencatat Penerimaan Barang (STT) dari Supplier: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, bawaan 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, ditambah PPN yang tidak dikreditkan; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI. Barang titipan Customer (isCustomerOwned=true): partyId adalah Customer, item yang ditulis barang biasa, dan stoknya dibukukan ke barang titipan milik Customer itu (\"<barang> (Titipan: <Customer>)\", dibuat otomatis); tanpa harga dan tanpa PO.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24290,7 +24652,7 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "ID Supplier (wajib, harus Supplier/Both aktif)."
+          "description": "ID Supplier (Supplier/Both aktif); untuk isCustomerOwned=true ID Customer pemilik barangnya."
         },
         {
           "name": "purchaseOrderId",
@@ -24304,7 +24666,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "true = barang titipan Customer (jasa repros): buku besar nol, tidak bisa ditagih PI."
+          "description": "true = barang titipan Customer (jasa olah): partyId diisi Customer, tanpa harga dan PO, buku besar nol, tidak bisa ditagih."
         },
         {
           "name": "nomorMobil",
@@ -24374,7 +24736,7 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), sebelum PPN; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual."
+              "description": "Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), ditambah PPN yang tidak dikreditkan; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual."
             },
             {
               "name": "description",
@@ -24403,7 +24765,7 @@
         "id": "string",
         "number": "string"
       },
-      "outputSummary": "STT yang dibuat (id, sttNumber, status Submitted). HTTP 201.",
+      "outputSummary": "STT yang dibuat (id, sttNumber, status Submitted). Untuk titipan, barisnya menyebut barang titipan Customer yang dipakai. HTTP 201.",
       "handler": "POST /api/goods-receipts",
       "permAction": "edit",
       "enabled": true,
@@ -24411,12 +24773,12 @@
       "phase": 3,
       "service": "goodsReceiptSubmit",
       "draftCapable": false,
-      "postingEffect": "Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan buku besar nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.",
+      "postingEffect": "Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon ditambah PPN yang tidak dikreditkan bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan buku besar nol, tidak bisa ditagih, dan stoknya terpisah di barang titipan milik Customer itu, tidak bercampur dengan stok perusahaan.",
       "confirm_template": "Catat STT dari {partyId}[ tanggal {date}], {items} baris. Stok masuk dan hutang belum tagih dicatat",
       "confirm_template_en": "Record a goods receipt from {partyId}[ on {date}], {items} lines. The stock comes in and the unbilled payable is booked",
       "prerequisites": [
         "Periode fiskal terbuka",
-        "Supplier & item & gudang aktif",
+        "Supplier (atau Customer untuk barang titipan), item, dan gudang aktif",
         "Jika terkait PO: PO Submitted dan belum ditutup",
         "Jika terkait PO: tiap baris terhubung ke baris PO, qty tidak melebihi sisa PO, barang dan satuan sama dengan baris PO"
       ],
@@ -24430,10 +24792,11 @@
         "400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO",
         "400: overReceiptReason kurang dari 10 karakter",
         "403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh peran tanpa approval.bypass",
-        "400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan",
+        "400 ITEM_CONSIGNED: item yang ditulis sudah barang titipan; tulis barang biasanya, server memilih barang titipan Customer itu",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 GR_CUSTOMER_OWNED_OWN_STOCK: STT barang perusahaan ke item yang masih berisi barang titipan dari STT lama; pakai item lain"
       ],
       "related": [
         "gr_pending",
@@ -25754,7 +26117,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) serta akun aset tetap dan akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna.",
+      "desc": "Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) serta akun aset tetap dan akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna. Baris di akun kontrol butuh controlReason; baris di Laba Ditahan (3.2) juga originFiscalYearId. Daftar akunnya: je_control_accounts. Alasan dan tahun asal dari pengguna, jangan dikarang.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -25763,7 +26126,9 @@
       "input": {
         "date": "date",
         "narration": "string",
-        "items": "array<object>"
+        "items": "array<object>",
+        "controlReason": "string",
+        "originFiscalYearId": "uuid"
       },
       "params": [
         {
@@ -25818,6 +26183,20 @@
             }
           ],
           "description": "Minimal 2 baris: accountId*, debit, credit (tepat satu > 0, maksimal 2 desimal), partyId (wajib di akun Piutang Usaha = Customer atau Both dan Hutang Usaha = Supplier atau Both; dilarang di akun lain), description."
+        },
+        {
+          "name": "controlReason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan koreksi, 10-500 karakter; wajib bila ada baris di akun kontrol (je_control_accounts). Dari pengguna, jangan dikarang."
+        },
+        {
+          "name": "originFiscalYearId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "ID tahun buku asal koreksi; wajib hanya bila ada baris di Laba Ditahan (3.2): tahun tertutup yang batas buka kembalinya sudah lewat (fy_list lastReopenDay)."
         }
       ],
       "output": {
@@ -25854,11 +26233,16 @@
         "400 PARTY_NOT_FOUND: pihak tidak ditemukan",
         "400 PARTY_ROLE_AMBIGUOUS: akun dipetakan ke dua peran pihak; perbaiki pemetaan Akun Sistem",
         "400 PERIOD_CLOSED / FISCAL_YEAR_MISSING: tahun buku untuk tanggal itu ditutup atau tidak ada",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 JOURNAL_CONTROL_REASON_REQUIRED: baris akun kontrol tanpa controlReason minimal 10 karakter; tanyakan alasannya ke pengguna",
+        "400 JOURNAL_ORIGIN_YEAR_REQUIRED / JOURNAL_ORIGIN_YEAR_UNUSED: tahun asal kosong padahal ada baris Laba Ditahan, atau diisi padahal tidak ada",
+        "400 JOURNAL_ORIGIN_YEAR_REOPENABLE: tahun asalnya masih bisa dibuka kembali; koreksi lewat fy_reopen, bukan Laba Ditahan"
       ],
       "related": [
         "coa_flat",
-        "je_cancel"
+        "je_cancel",
+        "je_control_accounts",
+        "fy_list"
       ]
     },
     {
@@ -26356,7 +26740,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.",
+      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di tanggal tiap nota (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -26432,7 +26816,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per bulan belanja, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal akhir bulan belanja (bulan berjalan: tanggal persetujuan); periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.",
+      "postingEffect": "Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per tanggal nota, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal hari nota itu; periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.",
       "confirm_template": "Setujui Pengajuan Pembayaran {id}",
       "confirm_template_en": "Approve payment request {id}",
       "accessNote": "Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan persetujuan PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.",
@@ -26448,13 +26832,17 @@
         "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draft, atau dibatalkan; kembalikan atau tolak pengajuannya",
         "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); kembalikan untuk direvisi (payreq_return)",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; Pengajuan Pembayaran tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
-        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun Pengajuan Pembayaran; itu harus dilakukan orang. Jangan dipanggil dari jadwal"
+        "403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun Pengajuan Pembayaran; itu harus dilakukan orang. Jangan dipanggil dari jadwal",
+        "400 PR_ATTACHMENT_REQUIRED: reimbursement tanpa bukti; kembalikan untuk direvisi (payreq_return), pengaju melampirkan notanya"
       ],
       "related": [
         "payreq_reject",
         "payreq_return",
         "payreq_set_accounts",
         "payreq_pay"
+      ],
+      "prerequisites": [
+        "Reimbursement: bukti (nota atau kuitansi) sudah dilampirkan."
       ]
     },
     {
@@ -27225,7 +27613,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.",
+      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan (REIMBURSEMENT selalu butuh bukti sebelum disetujui), dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -27496,7 +27884,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari Customer), Pay (bayar ke Supplier), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.",
+      "desc": "Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari Customer), Pay (bayar ke Supplier), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits. Sisa pembayaran lama yang belum punya tujuan diselesaikan lewat pay_rests dan pay_rest_decide.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27730,7 +28118,8 @@
         "vdep_apply",
         "pay_cancel",
         "pay_ledger",
-        "party_open_invoices"
+        "party_open_invoices",
+        "pay_rests"
       ]
     },
     {
@@ -27797,12 +28186,14 @@
         "400 PAYMENT_HAS_REPAIR_CREDIT: kelebihan bayar pembayaran ini sudah dijadikan uang muka oleh skrip perbaikan data lama, atau sudah ikut dalam uang muka dari pembayaran lain pihak yang sama; tidak ada tool untuk membatalkannya, minta operator meng-undo run perbaikannya dulu dengan persetujuan akuntan",
         "400: alasan pembatalan maksimal 500 karakter",
         "400 PI_REVISION_CREDIT_ACTIVE: Pay ini melunasi Invoice yang revisi harga turunnya membuat kredit Supplier, pembatalannya akan membuka Invoice melebihi grand total, dan kredit yang belum dipakai tidak cukup menutup kelebihan itu karena sisanya sudah dipakai di Invoice lain atau di-refund; batalkan penggunaan/refund kredit itu dulu",
-        "409 PI_REVISION_CREDIT_RACE: Invoice yang dilunasi Pay ini baru saja direvisi dan menghasilkan kredit Supplier saat pembatalan berjalan; ulangi pembatalan"
+        "409 PI_REVISION_CREDIT_RACE: Invoice yang dilunasi Pay ini baru saja direvisi dan menghasilkan kredit Supplier saat pembatalan berjalan; ulangi pembatalan",
+        "400 PAYMENT_HAS_REST_DECISION: sisa pembayaran ini, atau pembayaran lain yang memakai sisanya, sudah punya keputusan; batalkan keputusannya dulu lewat pay_rest_decision_cancel"
       ],
       "related": [
         "pay_get",
         "vdep_cancel",
-        "pi_cancel"
+        "pi_cancel",
+        "pay_rests"
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka."
@@ -28261,7 +28652,20 @@
               "name": "taxPct",
               "in": "body",
               "type": "number",
-              "required": false
+              "required": false,
+              "description": "PPN % per baris. Kosong = menurut status PPN barang; 0 = tanpa PPN."
+            },
+            {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "PPN masukan baris ini: CREDITABLE = dikreditkan (ke PPN Masukan 1.5.3), NON_CREDITABLE = tidak dikreditkan (masuk harga barang), SHARED = dipakai bersama (sebagian menurut persentase di Pengaturan > Perusahaan). Wajib bila perusahaan PKP di tanggal dokumen dan baris ber-PPN. Selalu tanyakan ke pengguna, jangan dipilih sendiri; di luar itu kosongkan. PO Draft boleh menunggu; saat diajukan wajib terisi."
             },
             {
               "name": "description",
@@ -28295,7 +28699,12 @@
       "errors": [
         "400: Supplier tidak ditemukan/tidak aktif/bukan supplier",
         "400: format tanggal tidak valid",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 VAT_TREATMENT_REQUIRED: baris ber-PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna per baris, lalu kirim lagi",
+        "400 VAT_SHARE_NOT_SET / VAT_DEFAULT_NOT_SET: persentase PPN bersama atau tarif PPN umum belum diisi; orang mengisinya di Pengaturan > Perusahaan. Jangan diulang",
+        "400 VAT_CREDIT_NOT_PKP: PPN tidak bisa dikreditkan karena perusahaan tidak PKP di tanggal dokumen; kosongkan vatTreatment, PPN masuk harga barang",
+        "400 VAT_CREDIT_NEGATIVE: baris potongan (negatif) ber-PPN tidak bisa dikreditkan; turunkan harga atau pakai diskon di baris barangnya",
+        "400 ITEM_CONSIGNED: barang titipan Customer tidak bisa dipesan"
       ],
       "related": [
         "po_submit",
@@ -28463,7 +28872,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Membuat Invoice Pembelian dengan harga aktual. Untuk peran tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk peran bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), tanpa taxPct dan pphPct (PPN yang tidak dikreditkan masuk ke rate); sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI.",
+      "desc": "Membuat Invoice Pembelian dengan harga aktual. Untuk peran tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk peran bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), boleh ber-PPN tetapi tanpa pphPct; sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI. PPN: di perusahaan PKP tiap baris ber-PPN butuh vatTreatment dari pengguna. Ongkos angkut ber-PPN ditulis sebagai baris, bukan biayaLain (biayaLain tanpa PPN). Baris STT dari PO: sarankan poTerms.vatTreatment dari gr_pending dan sebutkan itu saran dari PO.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28570,7 +28979,19 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "PPN % per baris"
+              "description": "PPN % per baris. Kosong = tarif baris PO asalnya, selain itu menurut status PPN barang; 0 = tanpa PPN."
+            },
+            {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "PPN masukan baris ini: CREDITABLE = dikreditkan (ke PPN Masukan 1.5.3), NON_CREDITABLE = tidak dikreditkan (masuk harga barang), SHARED = dipakai bersama (sebagian menurut persentase di Pengaturan > Perusahaan). Wajib bila perusahaan PKP di tanggal dokumen dan baris ber-PPN. Selalu tanyakan ke pengguna, jangan dipilih sendiri; di luar itu kosongkan."
             },
             {
               "name": "pphPct",
@@ -28756,7 +29177,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang non-bypass: tidak ada efek jurnal/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban, biaya dibayar dimuka, atau aset tetap; negatif = CR, kecuali jumlah baris per akun aset tetap), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Hutang Belum Tagih Supplier STT tujuan tidak tersentuh, hutang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item persediaan tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai",
+      "postingEffect": "Cabang non-bypass: tidak ada efek jurnal/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. PPN Masukan yang dikreditkan: DR PPN Masukan (peran TAX_INPUT, bawaan 1.5.3); sisanya tetap di nilai barang. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban, biaya dibayar dimuka, atau aset tetap; negatif = CR, kecuali jumlah baris per akun aset tetap), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Hutang Belum Tagih Supplier STT tujuan tidak tersentuh, hutang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item persediaan tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai",
       "confirm_template": "Buat Invoice Pembelian dari {partyId}[ tanggal {date}], {items} baris",
       "confirm_template_en": "Create a purchase invoice from {partyId}[ on {date}], {items} lines",
       "prerequisites": [
@@ -28785,13 +29206,18 @@
         "400 PI_LANDED_COST_NO_BASIS: ada biaya perolehan tetapi baris STT tidak punya DPP sebagai dasar pembagian",
         "400 ACCOUNT_MAPPING_MISSING / ACCOUNT_GROUP / ACCOUNT_INACTIVE: ada selisih harga untuk barang yang sudah keluar, tetapi akun sistem Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan, berupa akun grup, atau nonaktif",
         "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban/biaya dibayar dimuka/aset tetap yang aktif dan rinci, atau biayaLainAccountId bukan akun beban/biaya dibayar dimuka (untuk biayaLain aset tetap ditolak); pajak, akun kontrol, kelompok Persediaan, dan akun aset yang belum dipetakan di Akun Sistem ditolak. Pilih dari coa_flat rule=purchase_line, atau rule=purchase_asset_line untuk baris aset",
-        "400 PI_ASSET_LINE_TAX: baris di akun aset tetap memakai taxPct atau pphPct. PPN yang tidak dikreditkan dimasukkan ke rate; bila PPN dikreditkan atau PPh dipotong, akuntan mencatat pembeliannya dengan jurnal (je_create), lalu fa_create LINK_JOURNAL",
+        "400 PI_ASSET_LINE_TAX: baris di akun aset tetap memakai pphPct; bila PPh dipotong, akuntan mencatat pembeliannya dengan jurnal (je_create), lalu fa_create LINK_JOURNAL",
         "400 PI_ASSET_LINE_NEGATIVE: jumlah baris di satu akun aset tetap negatif; potongan harga aset dicatat di Invoice pembelian asetnya atau di akun beban",
         "400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)",
         "202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 PARTY_TYPE_MISMATCH: mitra bertipe Customer tidak punya sisi Hutang; Invoice pembelian hanya untuk Supplier atau Both",
-        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi"
+        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
+        "400 VAT_TREATMENT_REQUIRED: baris ber-PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna per baris, lalu kirim lagi",
+        "400 VAT_SHARE_NOT_SET / VAT_DEFAULT_NOT_SET: persentase PPN bersama atau tarif PPN umum belum diisi; orang mengisinya di Pengaturan > Perusahaan. Jangan diulang",
+        "400 VAT_CREDIT_NOT_PKP: PPN tidak bisa dikreditkan karena perusahaan tidak PKP di tanggal dokumen; kosongkan vatTreatment, PPN masuk harga barang",
+        "400 VAT_CREDIT_NEGATIVE: baris potongan (negatif) ber-PPN tidak bisa dikreditkan; turunkan harga atau pakai diskon di baris barangnya",
+        "400 ITEM_CONSIGNED: barang titipan Customer tidak bisa dibeli atau ditagih"
       ],
       "related": [
         "gr_pending",
@@ -28902,7 +29328,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk peran non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.",
+      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, perlakuan PPN Masukan, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk peran non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama. Kosong pada vatTreatment = perlakuan tersimpan; mengubahnya hanya atas pilihan pengguna.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28953,6 +29379,18 @@
               "required": false
             },
             {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "PPN masukan baris ini: CREDITABLE = dikreditkan (ke PPN Masukan 1.5.3), NON_CREDITABLE = tidak dikreditkan (masuk harga barang), SHARED = dipakai bersama (sebagian menurut persentase di Pengaturan > Perusahaan). Wajib bila perusahaan PKP di tanggal dokumen dan baris ber-PPN. Selalu tanyakan ke pengguna, jangan dipilih sendiri; di luar itu kosongkan. Tidak dikirim = tetap."
+            },
+            {
               "name": "pphPct",
               "in": "body",
               "type": "number",
@@ -28992,14 +29430,14 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, toCredit (porsi revisi turun yang menjadi kredit Supplier, 0.00 bila tidak ada), creditPaymentNumber (nomor PAY kredit itu atau null), grandTotal, outstanding, lines }. Non-bypass: permintaan persetujuan (HTTP 202, amount = total Invoice baru menurut pratinjau; payload menyimpan previewTotalDelta, previewToCredit dan previewLines per baris).",
+      "outputSummary": "Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, toInputVat (perubahan PPN Masukan 1.5.3), toCredit (porsi revisi turun yang menjadi kredit Supplier, 0.00 bila tidak ada), creditPaymentNumber (nomor PAY kredit itu atau null), grandTotal, outstanding, lines }. Non-bypass: permintaan persetujuan (HTTP 202, amount = total Invoice baru menurut pratinjau; payload menyimpan previewTotalDelta, previewToCredit dan previewLines per baris).",
       "handler": "POST /api/purchase/invoices/:id/revise-price",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang: Hutang Usaha didebit sebesar sisa hutang (sisa hutang menjadi 0, Paid) dan sisanya DR Uang Muka Pembelian (akun VENDOR_DEPOSIT terpetakan, ber-Supplier) di jurnal yang sama, menjadi kredit Supplier: Payment VendorDeposit bernomor PAY sendiri tanpa jurnal (saldo uang muka Supplier naik) milik revisi itu, plus baris alokasi negatif kredit itu di Invoice (jumlah alokasi aktif = grand total - sisa hutang). Kredit bisa dipakai di Invoice lain (vdep_apply) atau di-refund; tidak bisa dibatalkan dari menu uang muka. Batal Pay/aplikasi uang muka atas Invoice ini melepas dari kredit yang belum dipakai hanya bagian yang membuat sisa hutang melebihi grand total (jurnal JV-<noPI>-REV-<n>-REL: DR Hutang Usaha / CR Uang Muka Pembelian). Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI); saat diajukan revisi dihitung dalam transaksi yang dibatalkan (pratinjau) dan selisih serta porsi kredit Supplier-nya disimpan, saat disetujui hasil (selisih atau kredit) yang beda lebih dari Rp 0,01 ditolak.",
+      "postingEffect": "Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang: Hutang Usaha didebit sebesar sisa hutang (sisa hutang menjadi 0, Paid) dan sisanya DR Uang Muka Pembelian (akun VENDOR_DEPOSIT terpetakan, ber-Supplier) di jurnal yang sama, menjadi kredit Supplier: Payment VendorDeposit bernomor PAY sendiri tanpa jurnal (saldo uang muka Supplier naik) milik revisi itu, plus baris alokasi negatif kredit itu di Invoice (jumlah alokasi aktif = grand total - sisa hutang). Kredit bisa dipakai di Invoice lain (vdep_apply) atau di-refund; tidak bisa dibatalkan dari menu uang muka. Batal Pay/aplikasi uang muka atas Invoice ini melepas dari kredit yang belum dipakai hanya bagian yang membuat sisa hutang melebihi grand total (jurnal JV-<noPI>-REV-<n>-REL: DR Hutang Usaha / CR Uang Muka Pembelian). Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI); saat diajukan revisi dihitung dalam transaksi yang dibatalkan (pratinjau) dan selisih serta porsi kredit Supplier-nya disimpan, saat disetujui hasil (selisih atau kredit) yang beda lebih dari Rp 0,01 ditolak. Perubahan PPN yang dikreditkan masuk ke PPN Masukan (peran TAX_INPUT, bawaan 1.5.3), bukan ke Persediaan atau Selisih Harga Pembelian.",
       "confirm_template": "Revisi harga Invoice Pembelian {id}[, {lines} baris]",
       "confirm_template_en": "Revise the prices of purchase invoice {id}[, {lines} lines]",
       "prerequisites": [
@@ -29025,7 +29463,11 @@
         "400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha",
         "400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif; harganya tidak bisa direvisi sebelum returnya dibatalkan (pret_cancel)",
         "400 PI_LINE_HAS_FIXED_ASSET: harga baris aset yang direvisi sudah terdaftar sebagai aset tetap (pesan menyebut nomor FA); batalkan pendaftarannya (fa_cancel_registration), lalu batalkan Invoice (pi_cancel) dan buat ulang",
-        "400 PI_ASSET_LINE_NOT_REVISABLE: baris di akun aset tetap tidak bisa direvisi harganya walau asetnya belum didaftarkan; batalkan Invoice lalu buat ulang. Bila periodenya sudah ditutup: kenaikan di Invoice baru pada akun aset (aset tambahan), penurunan di Invoice baru pada akun beban"
+        "400 PI_ASSET_LINE_NOT_REVISABLE: baris di akun aset tetap tidak bisa direvisi harganya walau asetnya belum didaftarkan; batalkan Invoice lalu buat ulang. Bila periodenya sudah ditutup: kenaikan di Invoice baru pada akun aset (aset tambahan), penurunan di Invoice baru pada akun beban",
+        "400 PI_REVISE_VAT_OLD_LINE: baris Invoice dari sebelum status pajak diisi tidak bisa diubah menjadi dikreditkan; batalkan Invoice lalu buat ulang",
+        "400 VAT_TREATMENT_REQUIRED: baris ber-PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna per baris, lalu kirim lagi",
+        "400 VAT_SHARE_NOT_SET / VAT_DEFAULT_NOT_SET: persentase PPN bersama atau tarif PPN umum belum diisi; orang mengisinya di Pengaturan > Perusahaan. Jangan diulang",
+        "400 VAT_CREDIT_NOT_PKP: PPN tidak bisa dikreditkan karena perusahaan tidak PKP di tanggal dokumen; kosongkan vatTreatment, PPN masuk harga barang"
       ],
       "related": [
         "pi_get",
@@ -29088,6 +29530,18 @@
               "required": false
             },
             {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "PPN masukan baris ini: CREDITABLE = dikreditkan (ke PPN Masukan 1.5.3), NON_CREDITABLE = tidak dikreditkan (masuk harga barang), SHARED = dipakai bersama (sebagian menurut persentase di Pengaturan > Perusahaan). Wajib bila perusahaan PKP di tanggal dokumen dan baris ber-PPN. Selalu tanyakan ke pengguna, jangan dipilih sendiri; di luar itu kosongkan. Tidak dikirim = tetap."
+            },
+            {
               "name": "pphPct",
               "in": "body",
               "type": "number",
@@ -29113,7 +29567,7 @@
       "output": {
         "totalDelta": "string"
       },
-      "outputSummary": "{ seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal), totalDelta, toStock, toVariance, toLineAccounts, toCredit (kredit Supplier yang akan dibuat, 0.00 bila tidak ada), creditPaymentNumber (nomor PAY yang akan dipakai, atau null), grandTotal, outstanding, lines[] { itemId, itemName, old, new (rate, discount, taxPct, pphPct, potonganItem, amount), delta } }.",
+      "outputSummary": "{ seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal), totalDelta, toStock, toVariance, toLineAccounts, toInputVat (perubahan PPN Masukan 1.5.3; totalDelta = toInputVat + bagian lain), toCredit (kredit Supplier yang akan dibuat, 0.00 bila tidak ada), creditPaymentNumber (nomor PAY yang akan dipakai, atau null), grandTotal, outstanding, lines[] { itemId, itemName, old, new (rate, discount, taxPct, pphPct, potonganItem, amount), delta } }.",
       "handler": "POST /api/purchase/invoices/:id/revise-price/preview",
       "permAction": "edit",
       "safeNonGet": true,
@@ -29362,7 +29816,7 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "PPN % per baris"
+              "description": "PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
             },
             {
               "name": "pphPct",
@@ -29457,7 +29911,8 @@
         "400: validasi body (minimal satu item).",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
         "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
-        "400 INQUIRY_NOT_CONVERTIBLE: pertanyaan Customer sudah dikonversi, Hilang atau Ditutup; muat ulang pertanyaan Customer itu."
+        "400 INQUIRY_NOT_CONVERTIBLE: pertanyaan Customer sudah dikonversi, Hilang atau Ditutup; muat ulang pertanyaan Customer itu.",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ],
       "related": [
         "quot_send",
@@ -30037,6 +30492,13 @@
               "required": false
             },
             {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN % baris; kosong = tarif penawaran asalnya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
+            },
+            {
               "name": "pphPct",
               "in": "body",
               "type": "number",
@@ -30085,7 +30547,7 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). PPN penawaran ada per baris (items[].taxPct): bila semua sama, pakai tarif itu; bila berbeda, tanyakan ke pengguna."
+          "description": "PPN % untuk baris yang tidak punya tarif sendiri. Kosong = tarif penawaran atau barangnya per baris; 0 = tanpa PPN."
         }
       ],
       "output": {
@@ -30110,7 +30572,9 @@
         "400: tidak ada tahun fiskal aktif.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
         "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
-        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh."
+        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.",
+        "400 SO_ZERO_PRICE: harga barang stok Rp 0; barang gratis dikirim lewat Surat Jalan jenis sampel, sumbangan, atau pengganti (do_create noteType)",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ],
       "related": [
         "so_submit",
@@ -31107,7 +31571,8 @@
         "unit": "string",
         "defaultRate": "number",
         "accountId": "uuid",
-        "description": "string"
+        "description": "string",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -31151,6 +31616,18 @@
           "type": "string",
           "required": false,
           "description": "Keterangan."
+        },
+        {
+          "name": "vatStatus",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE"
+          ],
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak."
         }
       ],
       "output": {
@@ -37414,7 +37891,20 @@
               "name": "taxPct",
               "in": "body",
               "type": "number",
-              "required": false
+              "required": false,
+              "description": "PPN % per baris. Kosong = menurut status PPN barang; 0 = tanpa PPN."
+            },
+            {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "PPN masukan baris ini: CREDITABLE = dikreditkan (ke PPN Masukan 1.5.3), NON_CREDITABLE = tidak dikreditkan (masuk harga barang), SHARED = dipakai bersama (sebagian menurut persentase di Pengaturan > Perusahaan). Wajib bila perusahaan PKP di tanggal dokumen dan baris ber-PPN. Selalu tanyakan ke pengguna, jangan dipilih sendiri; di luar itu kosongkan. PO Draft boleh menunggu; saat diajukan wajib terisi."
             },
             {
               "name": "description",
@@ -37446,7 +37936,11 @@
         "400: PO sedang menunggu persetujuan",
         "400: PO sudah dipakai STT/Invoice",
         "400: kenaikan total melampaui batas persetujuan",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 VAT_TREATMENT_REQUIRED: baris ber-PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna per baris, lalu kirim lagi",
+        "400 VAT_SHARE_NOT_SET / VAT_DEFAULT_NOT_SET: persentase PPN bersama atau tarif PPN umum belum diisi; orang mengisinya di Pengaturan > Perusahaan. Jangan diulang",
+        "400 VAT_CREDIT_NOT_PKP: PPN tidak bisa dikreditkan karena perusahaan tidak PKP di tanggal dokumen; kosongkan vatTreatment, PPN masuk harga barang",
+        "400 VAT_CREDIT_NEGATIVE: baris potongan (negatif) ber-PPN tidak bisa dikreditkan; turunkan harga atau pakai diskon di baris barangnya"
       ],
       "related": [
         "po_get",
@@ -38117,7 +38611,7 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "PPN % per baris"
+              "description": "PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
             },
             {
               "name": "pphPct",
@@ -38204,7 +38698,8 @@
         "400: hanya Draft yang dapat diubah.",
         "404: tidak ditemukan.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ],
       "related": [
         "quot_get"
@@ -38337,7 +38832,7 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "PPN % per baris"
+              "description": "PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
             },
             {
               "name": "pphPct",
@@ -38367,7 +38862,7 @@
               "description": "Tidak dipakai di proforma (tanpa stok)."
             }
           ],
-          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris; pphPct dari tiap baris SO."
+          "description": "Baris proforma: itemType product|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN per baris SO terbawa bila taxPct dikosongkan; pphPct dari tiap baris SO."
         },
         {
           "name": "notes",
@@ -38460,7 +38955,8 @@
         "400: validasi body (minimal satu item).",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
         "400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ],
       "related": [
         "proforma_send",
@@ -38600,7 +39096,7 @@
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "PPN % per baris"
+              "description": "PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
             },
             {
               "name": "pphPct",
@@ -38702,7 +39198,8 @@
         "400: proforma invoice tidak ditemukan.",
         "400: Customer proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
-        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya."
+        "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ],
       "related": [
         "proforma_get"
@@ -39323,6 +39820,13 @@
               "required": false
             },
             {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN % baris; kosong = tarif penawaran asalnya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan."
+            },
+            {
               "name": "pphPct",
               "in": "body",
               "type": "number",
@@ -39369,7 +39873,7 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "PPN dalam persen."
+          "description": "PPN % untuk baris yang tidak punya tarif sendiri. Kosong = tarif penawaran atau barangnya per baris; 0 = tanpa PPN."
         }
       ],
       "output": {
@@ -39389,7 +39893,9 @@
         "400: SO yang sudah Submitted tidak bisa diubah — batalkan dulu bila perlu.",
         "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif",
         "400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.",
-        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh."
+        "400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.",
+        "400 SO_ZERO_PRICE: harga barang stok Rp 0; barang gratis dikirim lewat Surat Jalan jenis sampel, sumbangan, atau pengganti (do_create noteType)",
+        "400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan"
       ]
     },
     {
@@ -39466,7 +39972,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "settings",
-      "desc": "Simpan profil perusahaan (upsert penuh): companyName, alamat, kontak, NPWP, fiscalYearStartMonth (1-12), logo, dan invoiceSettings (rekening bank & catatan kaki Invoice). PERHATIAN: bukan patch — field yang tidak dikirim di-reset (alamat/telepon/email/NPWP jadi kosong, fiscalYearStartMonth jadi 1). Kirim ulang semua nilai yang ada kecuali mata uang: jangan kirim currency (server selalu menyimpan IDR, pembukuan hanya rupiah); nilai selain 'IDR' ditolak 400.",
+      "desc": "Simpan profil perusahaan (upsert penuh): companyName, alamat, kontak, NPWP, fiscalYearStartMonth (1-12), logo, dan invoiceSettings (rekening bank & catatan kaki Invoice). PERHATIAN: bukan patch — field yang tidak dikirim di-reset (alamat/telepon/email/NPWP jadi kosong, fiscalYearStartMonth jadi 1). Kirim ulang semua nilai yang ada kecuali mata uang: jangan kirim currency (server selalu menyimpan IDR, pembukuan hanya rupiah); nilai selain 'IDR' ditolak 400. Kecuali tujuh field pajak dan tanggal mulai (taxStatus sampai purchaseMonthDepreciationFrom): yang tidak dikirim tidak berubah. Jangan menebak status pajak, tarif, atau tanggal; tanyakan ke pengguna.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -39484,7 +39990,14 @@
         "fiscalYearStartMonth": "number",
         "smallBalanceLimit": "number",
         "invoiceSettings": "object",
-        "defaultLanguage": "enum"
+        "defaultLanguage": "enum",
+        "taxStatus": "string",
+        "pkpSince": "date",
+        "pkpUntil": "date",
+        "defaultVatPct": "number",
+        "sharedVatCreditPct": "number",
+        "deliveryAccrualFrom": "date",
+        "purchaseMonthDepreciationFrom": "date"
       },
       "params": [
         {
@@ -39639,6 +40152,65 @@
             "en"
           ],
           "description": "Bahasa bawaan perusahaan. Tidak dikirim = tidak berubah."
+        },
+        {
+          "name": "taxStatus",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "PKP",
+            "NON_PKP"
+          ],
+          "description": "Status pajak perusahaan: PKP atau NON_PKP."
+        },
+        {
+          "name": "pkpSince",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal mulai PKP (YYYY-MM-DD); wajib untuk PKP.",
+          "nullable": true
+        },
+        {
+          "name": "pkpUntil",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Hari terakhir PKP (YYYY-MM-DD); null = masih PKP.",
+          "nullable": true
+        },
+        {
+          "name": "defaultVatPct",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Tarif PPN umum (%), dipakai barang kena PPN bila baris tidak menyebut tarif.",
+          "nullable": true
+        },
+        {
+          "name": "sharedVatCreditPct",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Persentase PPN Masukan yang dikreditkan untuk pembelian yang dipakai bersama (0-100).",
+          "nullable": true
+        },
+        {
+          "name": "deliveryAccrualFrom",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal mulai akrual pendapatan Surat Jalan (tanggal 1). Hanya Super Admin.",
+          "nullable": true
+        },
+        {
+          "name": "purchaseMonthDepreciationFrom",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Aset yang dibeli sejak tanggal ini disusutkan mulai bulan pembeliannya. Hanya Super Admin.",
+          "nullable": true
         }
       ],
       "output": {
@@ -39651,11 +40223,15 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada jurnal. Mengubah konfigurasi global: awal tahun fiskal, NPWP, rekening bank pada Invoice, logo — berdampak ke dokumen/laporan berikutnya.",
+      "postingEffect": "Tidak ada jurnal. Mengubah konfigurasi global: awal tahun fiskal, NPWP, rekening bank pada Invoice, logo — berdampak ke dokumen/laporan berikutnya. Status pajak, tanggal PKP, dan dua tanggal mulai menentukan PPN, akrual akhir bulan, dan penyusutan dokumen berikutnya.",
       "confirm_template": "Ubah profil perusahaan",
       "confirm_template_en": "Edit the company profile",
       "errors": [
-        "400: validasi (email, bulan 1-12, mata uang selain IDR) atau logo > ~4MB"
+        "400: validasi (email, bulan 1-12, mata uang selain IDR) atau logo > ~4MB",
+        "403 COMPANY_START_DATES_SUPER_ADMIN: deliveryAccrualFrom dan purchaseMonthDepreciationFrom hanya boleh diubah Super Admin",
+        "400 COMPANY_TAX_STATUS_REQUIRED / COMPANY_PKP_SINCE_REQUIRED / COMPANY_PKP_DATES: status atau tanggal PKP belum lengkap atau terbalik",
+        "400 COMPANY_VAT_DOCUMENTS_EXIST / COMPANY_TAX_PERIOD_CLOSED / COMPANY_ACCRUALS_EXIST: sudah ada dokumen ber-PPN, periode tertutup, atau akrual yang bertentangan dengan perubahan itu; sampaikan pesannya, jangan diulang",
+        "409 PERIOD_BUSY: periode sedang diproses; coba lagi sebentar lagi"
       ],
       "related": [
         "set_company_get"
