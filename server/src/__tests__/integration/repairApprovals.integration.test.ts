@@ -195,7 +195,7 @@ d('approval of a data repair', () => {
       expect(await applySideRecalc(w.tx, sides, 'Uji (M-1)')).toEqual([id]);
 
       const opening = openingRows(await planPartyOpeningAudit(w.tx, [id]));
-      const list = { ...opening, rows: [{ partyId: id, name: 'IT-RA Customer', cls: 'opening-from-single-journal', from: '0.00/0.00', to: '900.00/0.00' }] };
+      const list = { ...opening, rows: [{ partyId: id, name: 'IT-RA Customer', cls: 'opening-from-single-journal' as const, from: '0.00/0.00', to: '900.00/0.00' }] };
       const before = await stored();
       await expect(applyPartyOpening(w.tx, list, 'Uji (M-1)')).rejects.toMatchObject({ code: 'REPAIR_APPROVAL_MISMATCH' });
       expect(await stored()).toEqual(before);

@@ -487,7 +487,7 @@ d('races (committed rows, separate connections)', () => {
     else expect([draft.status, counts, posting.body.code]).toEqual(['Draft', [], OPNAME_DRAFT_CHANGED]);
   }), TIMEOUT);
 
-  const queue = (db: PrismaClient, { userId }: Who, draftId: string, versi: number) => db.$transaction((tx) => queueOpnameDraftInTx(tx, draftId, versi, { userId }));
+  const queue = (db: PrismaClient, { userId }: Who, draftId: string, versi: number) => db.$transaction((tx) => queueOpnameDraftInTx(tx, draftId, versi, { userId, role: 'Accountant' }));
   /** Sessions of this database that wait for a row or transaction lock. */
   const waiting = async (db: PrismaClient, n: number) => vi.waitFor(async () => {
     const [found] = await db.$queryRaw<[{ n: number }]>`SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
