@@ -67,6 +67,19 @@ export function ImportCheckResult({ check, isTyped }: { check: ImportCheck; /** 
           </ul>
         </div>
       )}
+      {!check.ready && check.openDisposals.length > 0 && (
+        <div className="space-y-1 rounded-md bg-warning-subtle px-3 py-2.5 text-warning-text">
+          <p>{t('import.openDisposals.title')}</p>
+          <ul className="max-h-40 list-inside list-disc overflow-auto">
+            {check.openDisposals.map((a) => (
+              <li key={a.assetId}>
+                {t('import.openDisposals.row', { number: a.assetNumber, name: a.name, day: a.disposedOn ? formatDate(a.disposedOn) : '-', cost: formatRupiah(a.cost), accumulated: formatRupiah(a.accumulated) })}
+              </li>
+            ))}
+          </ul>
+          <p>{t('import.openDisposals.hint')}</p>
+        </div>
+      )}
       {check.warnings.length > 0 && (
         <ul className="space-y-1 rounded-md bg-warning-subtle px-3 py-2.5 text-warning-text">
           {check.warnings.map((w) => <li key={w.row}>{w.message}</li>)}

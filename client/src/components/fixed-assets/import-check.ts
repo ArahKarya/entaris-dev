@@ -15,6 +15,16 @@ export interface ImportTotalRow {
   difference: number | null;
 }
 
+/** An asset disposed of without a journal, taken for part of the ledger until that is decided. */
+export interface OpenDisposal {
+  assetId: string;
+  assetNumber: string;
+  name: string;
+  disposedOn: string | null;
+  cost: number;
+  accumulated: number;
+}
+
 /** Answer of POST /fixed-assets/import/check. */
 export interface ImportCheck {
   ready: boolean;
@@ -22,6 +32,7 @@ export interface ImportCheck {
   openingDay: string | null;
   accounts: ImportTotalRow[];
   notInFile: ImportTotalRow[];
+  openDisposals: OpenDisposal[];
   derivedMonths: Array<{ row: number; name: string; remainingMonths: number }>;
   warnings: Array<{ row: number; message: string }>;
 }

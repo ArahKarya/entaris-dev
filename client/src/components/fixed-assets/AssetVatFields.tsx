@@ -6,7 +6,7 @@ import { Field } from '@/components/shared';
 import { formatNumber, formatRupiah } from '@/lib/format';
 import { OptionPicker } from '../purchase-cash/OptionPicker';
 import { asksTreatment, type PurchaseVat, type VatTreatment } from '../purchase/purchase-vat';
-import { assetVatRupiah, assetVatSplit, type AssetVatValue } from './asset-vat';
+import { assetVatRupiah, assetVatSplit, lacksVatStatus, type AssetVatValue } from './asset-vat';
 
 interface AssetVatFieldsProps {
   price: number;
@@ -72,6 +72,7 @@ export function AssetVatFields({ price, value, onChange, vat, error }: AssetVatF
           )}
         </Field>
       )}
+      {lacksVatStatus(ppn, vat) && <p role="alert" className="text-sm text-danger-text sm:col-span-2">{t('vat.errors.statusUnset')}</p>}
       {ppn > 0 && split && (
         <p className="text-sm text-foreground sm:col-span-2" aria-live="polite">
           {t('vat.result', { cost: formatRupiah(split.cost), credited: formatRupiah(split.credited) })}

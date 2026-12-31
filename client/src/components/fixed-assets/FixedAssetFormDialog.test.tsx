@@ -128,6 +128,25 @@ describe('FixedAssetFormDialog', () => {
     for (const field of ['acquisitionCost', 'vatPct', 'vatTreatment']) expect(sent()).not.toHaveProperty(field);
   });
 
+  it('without a VAT status PPN is refused with the reason, and never called not PKP; without PPN the asset is saved', async () => {
+    user.company = { taxStatus: null };
+    const onOpenChange = open();
+    await fillMachine();
+    await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
+    await pick(/^Akun lawan/, /1\.1\.1/);
+    type(/^PPN \(Rp\)/, '13200000');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Status PKP perusahaan belum diisi di Pengaturan > Perusahaan/);
+    expect(screen.queryByText(/tidak berstatus PKP/)).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(post).not.toHaveBeenCalled();
+
+    type(/^PPN \(Rp\)/, '');
+    fireEvent.click(save());
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(sent()).toMatchObject({ acquisitionCost: 120_000_000 });
+  });
+
   it('links a purchase journal and answers the question about closed months; other figures ask again', async () => {
     post.mockRejectedValueOnce(question('CLOSED_MONTHS_UNDECIDED', '9 bulan ada di tahun buku tertutup.'));
     user.caps = ['journal.control'];

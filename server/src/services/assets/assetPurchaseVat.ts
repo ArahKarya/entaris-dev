@@ -40,6 +40,9 @@ export interface AssetPurchaseVat {
   cost: Decimal;
 }
 
+/** Error code (400): PPN while the company has not filled in its VAT status, so nobody knows whether it is credited. */
+export const ASSET_VAT_STATUS_UNSET = 'ASSET_VAT_STATUS_UNSET';
+
 /** The Invoice may round the PPN to whole rupiah. */
 const VAT_TOLERANCE = new Decimal(1);
 const ZERO = new Decimal(0);
@@ -62,6 +65,11 @@ export function assetVatAmount({ purchasePrice = 0, vatPct, vatAmount }: AssetPu
 }
 
 function treatmentOf({ vatTreatment }: AssetPurchaseInput, regime: ReturnType<typeof regimeOf>): VatTreatment {
+  if (regime === 'UNSET') {
+    throw new BusinessError(
+      'Status PKP perusahaan belum diisi di Pengaturan > Perusahaan, jadi PPN pembelian aset belum bisa dicatat. Isi statusnya dulu.', ASSET_VAT_STATUS_UNSET,
+    );
+  }
   if (regime !== 'PKP') {
     if (creditsVat(vatTreatment)) {
       throw new BusinessError(

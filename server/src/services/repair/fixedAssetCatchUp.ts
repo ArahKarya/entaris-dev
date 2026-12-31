@@ -17,13 +17,15 @@ import { disposalLines, type DisposalKind } from '../assets/fixedAssetDisposal';
 import { closedMonthsCharge, lastLinkDay, respreadSchedule, type ConfirmLegacyInput, type ScheduleEntry } from '../assets/fixedAssetLegacy';
 import { OPENING_EXCEEDS_LEDGER, assertInLedger, assertLinkedCostUnclaimed, openingOfClosedMonths, type LedgerClaim } from '../assets/fixedAssetOpening';
 import type { DepreciationArrearsInput } from '../assets/fixedAssetPosting';
+import { JOURNALLED_BY_HAND, NOT_IN_LEDGER } from '../assets/settledDisposals';
 import { DOCUMENT_RULE, assertPostableAccounts } from '../ledger/accountGuard';
 import { peekCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
 import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
 import { mappedAccount } from '../systemAccounts';
-import { JOURNALLED, NotReady, type AssetAnswers } from './fixedAssetAnswers';
+import { JOURNALLED, NEVER_IN_LEDGER, NotReady, type AssetAnswers } from './fixedAssetAnswers';
 import { catchUpDay, postingDayNoLock, type CatchUpDay } from './fixedAssetCatchUpDay';
-import { proceedsOf, settlementAccountId, type Proceeds } from './fixedAssetProceeds';
+import { assertSameYear, proceedsOf, settlementAccountId, type Proceeds } from './fixedAssetProceeds';
+import { assertTakenOffBy } from './fixedAssetTakenOff';
 import type { Tx } from './repairPlan';
 
 const JOURNAL = { select: { entryNumber: true, date: true, status: true, fiscalYear: { select: { name: true, isClosed: true } } } } as const;
@@ -126,6 +128,27 @@ async function missingCost(tx: Tx, asset: OldDisposal, asOf?: string): Promise<D
   return Decimal.max(dec(asset.acquisitionCost).minus(Decimal.max(held, 0)), 0);
 }
 
+const ACCEPT = 'accept records that, and the asset no longer counts as part of the ledger';
+
+/** The accountant says there is nothing to journal: a manual journal did it, or the opening balance never held the asset. */
+async function settledAs(tx: Tx, asset: OldDisposal, a: AssetAnswers): Promise<NotReady> {
+  if (a.kind === JOURNALLED) {
+    const said = 'the accountant says a manual journal took this asset off the ledger';
+    if (!a.journal) return new NotReady(JOURNALLED_BY_HAND, `${said}; name it in the column journal to record that with accept`);
+    if (asset.acquisitionSource === 'LEGACY' && asset.accumulatedDepAccountId && a.opening_accumulated === '') {
+      return new NotReady(JOURNALLED_BY_HAND, `${said}, ${a.journal}; answer opening_accumulated as well to record that with accept`);
+    }
+    await assertTakenOffBy(tx, [{ asset, answers: a }]);
+    return new NotReady(JOURNALLED_BY_HAND, `${said}, ${a.journal}: ${ACCEPT}`, 'offered');
+  }
+  const cutover = (await peekCutoverDate(tx)).day;
+  if (asset.acquisitionSource !== 'LEGACY') return new NotReady('answers-invalid', `the asset is confirmed as ${asset.acquisitionSource}, so the ledger held it`);
+  if (!asset.disposalDate || businessDay(asset.disposalDate) >= cutover) {
+    return new NotReady('answers-invalid', `${NEVER_IN_LEDGER} is only for an asset disposed of before the cut-over date ${cutover}`);
+  }
+  return new NotReady(NOT_IN_LEDGER, `the accountant says the opening balance of ${cutover} never held this asset: ${ACCEPT}`, 'offered');
+}
+
 /**
  * The ledger holds the cost today. Only an asset disposed of before the cut-over date may be missing for good
  * (`not-in-ledger`, nothing to journal); any other one stays open, or its shortfall would pass for the rest of
@@ -135,7 +158,7 @@ async function assertCostHeld(tx: Tx, asset: OldDisposal, disposedOn: string, cu
   const missing = await missingCost(tx, asset);
   if (missing.isZero()) return;
   const lacks = `${asset.assetNumber}: the asset account lacks ${missing.toFixed(2)} of its cost ${dec(asset.acquisitionCost).toFixed(2)}`;
-  if (disposedOn < cutover) throw new NotReady('not-in-ledger', `${lacks}; disposed of before the cut-over date ${cutover}, so there is nothing to journal`);
+  if (disposedOn < cutover) throw new NotReady(NOT_IN_LEDGER, `${lacks}; disposed of before the cut-over date ${cutover}, so there is nothing to journal: ${ACCEPT}`, 'offered');
   throw new NotReady('cost-not-in-ledger', `${lacks}; correct what took it off, or answer kind JOURNALLED when a manual journal did`);
 }
 
@@ -342,7 +365,7 @@ async function daysBefore(tx: Tx, asset: OldDisposal, at: Position, along: reado
 }
 
 async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): Promise<CatchUp> {
-  if (a.kind === JOURNALLED) throw new NotReady('journalled-by-hand', 'the accountant says a manual journal took this asset off the ledger');
+  if (a.kind === JOURNALLED || a.kind === NEVER_IN_LEDGER) throw await settledAs(tx, asset, a);
   const today = businessToday(now);
   const disposedOn = disposalDay(asset, today);
   await assertAnswered(tx, asset, a, disposedOn);
@@ -356,6 +379,7 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   const posting = await catchUpDay(tx, disposedOn, await daysBefore(tx, asset, at, along, today), now);
   const toRetained = posting.contra === 'RETAINED_EARNINGS';
   const gainLossAccountId = toRetained ? retainedId : undefined;
+  if (sold.booked) assertSameYear(sold.booked, posting.fiscalYear);
   const proceedsBookedTo = sold.booked ? settlementAccountId(sold.booked, retainedId) : undefined;
   const cost = dec(asset.acquisitionCost);
   const accumulated = at.opening.plus(postedOf(asset)).plus(sum(posted));

@@ -24,13 +24,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient, type FixedAsset } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { inSavepoint, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { fixedAssetRegisterScript } from '../../scripts/repair/e11-fixed-asset-register';
 import { findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../../services/assets/fixedAssetRegisterCheck';
+import { JOURNAL_LINKED_FIXED_ASSET } from '../../services/assets/assetJournalLink';
+import { journalMenuCancelBlockReason } from '../../services/journalCancelGuard';
+import { translateMessage } from '../../i18n/translateMessage';
+import type { BusinessError } from '../../utils/errors';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { ANSWER_COLUMNS, type AssetAnswers } from '../../services/repair/fixedAssetAnswers';
@@ -88,9 +92,9 @@ interface World extends RegisterWorld {
   before: RegisterSnapshot;
 }
 
-/** A rolled-back world of `year` (cut-over on its 1 January), at 10:00 WIB of 15 June of `year` or of the open year after it. */
-async function inWorld(year: number, fn: (tx: Tx, w: World) => Promise<void>, { nextYear = false } = {}): Promise<void> {
-  const today = `${nextYear ? year + 1 : year}-06-15`;
+/** A rolled-back world of `year` (cut-over on its 1 January), at 10:00 WIB of 15 June, or the day `on`, of `year` or of the open year after it. */
+async function inWorld(year: number, fn: (tx: Tx, w: World) => Promise<void>, { nextYear = false, on = '06-15' } = {}): Promise<void> {
+  const today = `${nextYear ? year + 1 : year}-${on}`;
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
@@ -302,6 +306,109 @@ d('old disposals get their journal', () => {
     }, { nextYear: true });
   }, T);
 
+  it('sold in December, the money booked as income in January, both years open: each year keeps its own result through a receivable', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await inOpening(tx, w);
+      const { id } = await oldMachine(tx, w, `${Y}-12-20`, 50 * JT);
+      const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: new Date(`${Y + 1}-01-01`) } });
+      const january = { ...w, fy: { ...w.fy, id: next.id } };
+      const { journal } = await book(tx, january, `${Y + 1}-01-05`, [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: w.other.income.id, credit: 50 * JT }]);
+      const { income, receivable } = w.other;
+      const row = rowOf(await plan(tx, w, answersFile({ [id]: { ...SOLD(w), proceeds: `booked:${journal.entryNumber}` } })), `ASSET-${id}`)!;
+      expect([row.cls, row.cause, row.choices]).toEqual(['review', 'proceeds-other-year', undefined]);
+      for (const part of [journal.entryNumber, next.name, 'account:', `DR ${income.accountNumber}`]) expect(row.detail.reason).toContain(part);
+
+      // The way the row names: a receivable at the sale, cleared against the income in the year of the receipt.
+      await apply(tx, w, await plan(tx, w, answersFile({ [id]: SOLD(w) }), { [`ASSET-${id}`]: 'catch-up' }));
+      await book(tx, january, `${Y + 1}-01-05`, [{ accountId: income.id, debit: 50 * JT }, { accountId: receivable.id, credit: 50 * JT }]);
+      const at = async (day: string) => {
+        const ids = [w.registers.disposal.id, income.id, receivable.id];
+        const balances = await accountBalancesAsOf(tx, day, { accountIds: ids });
+        return ids.map((a) => Number(balances.get(a)?.balance ?? 0) / JT);
+      };
+      expect(await at(`${Y}-12-31`)).toEqual([-10, 0, 50]);
+      expect((await at(w.today)).slice(1)).toEqual([0, 0]);
+      expect(await disposalDay(tx, id)).toBe(`${Y}-12-20`);
+    }, { nextYear: true, on: '02-15' });
+  }, T);
+
+  it('the same sale once the year of the sale can no longer be corrected: both land in the year of the receipt, so its income is given back there', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await inOpening(tx, w);
+      const { id } = await oldMachine(tx, w, `${Y}-12-20`, 50 * JT);
+      const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: new Date(`${Y + 1}-01-01`) } });
+      const { journal } = await book(tx, { ...w, fy: { ...w.fy, id: next.id } }, `${Y + 1}-01-05`, [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: w.other.income.id, credit: 50 * JT }]);
+      await apply(tx, w, await plan(tx, w, answersFile({ [id]: { ...SOLD(w), proceeds: `booked:${journal.entryNumber}` } }), { [`ASSET-${id}`]: 'catch-up' }));
+      expect(await balanceOf(tx, w, w.other.income.id)).toBe(0);
+      expect(await gl(tx, w)).toEqual([0, 0, 0, 0, 10]);
+    }, { nextYear: true });
+  }, T);
+
+  it('two machines sold in one journal with a line each on the same account: it pays for both and not for a third', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await book(tx, w, `${Y}-01-01`, [
+        { accountId: w.registers.fixedAsset.id, debit: 300 * JT }, { accountId: w.registers.accumulated.id, credit: 180 * JT }, { accountId: w.accounts.capital.id, credit: 120 * JT },
+      ]);
+      const [a, b, c] = [await oldMachine(tx, w, `${Y}-02-20`, 50 * JT), await oldMachine(tx, w, `${Y}-02-20`, 50 * JT), await oldMachine(tx, w, `${Y}-02-20`, 50 * JT)];
+      const credit = (...amounts: number[]) => book(tx, w, `${Y}-02-21`, [
+        { accountId: w.accounts.cash.id, debit: amounts.reduce((s, n) => s + n, 0) * JT }, ...amounts.map((n) => ({ accountId: w.other.income.id, credit: n * JT })),
+      ]).then((r) => `booked:${r.journal.entryNumber}`);
+      const shown = async (proceeds: string, assets: FixedAsset[]) => {
+        const { plan: { rows } } = await plan(tx, w, answersFile(Object.fromEntries(assets.map((x) => [x.id, { ...SOLD(w), proceeds }]))));
+        return assets.map((x) => rows.find((r) => r.key === `ASSET-${x.id}`)!.cls);
+      };
+      const both = await credit(50, 50);
+      expect(await shown(both, [a])).toEqual(['repair']);
+      expect(await shown(`${both}@${w.other.income.accountNumber}`, [a, b])).toEqual(['repair', 'repair']);
+      expect(await shown(both, [a, b, c])).toEqual(['review', 'review', 'review']);
+      // One price booked in two parts on one account.
+      expect(await shown(await credit(20, 30), [c])).toEqual(['repair']);
+
+      const file = answersFile({ [a.id]: { ...SOLD(w), proceeds: both }, [b.id]: { ...SOLD(w), proceeds: both } });
+      await apply(tx, w, await plan(tx, w, file, { [`ASSET-${a.id}`]: 'catch-up', [`ASSET-${b.id}`]: 'catch-up' }));
+      expect(await shown(both, [c])).toEqual(['review']);
+      expect((await gl(tx, w)).slice(0, 3)).toEqual([100, -60, -20]);
+    });
+  }, T);
+
+  it('the journal that received the money is held by the apply, and cannot be cancelled while the catch-up is in force', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await inOpening(tx, w);
+      const { id, assetNumber } = await oldMachine(tx, w, `${Y}-02-20`, 50 * JT);
+      const receipt = () => book(tx, w, `${Y}-02-21`, [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: w.other.income.id, credit: 50 * JT }]);
+      const cancel = async (journalId: string) => voidJournalInTx(
+        tx, await tx.journalEntry.findUniqueOrThrow({ where: { id: journalId }, include: { items: true } }), 'jurnal', cancelTrail(w.userId, 'uji'),
+      );
+      const planned = (entryNumber: string) =>
+        plan(tx, w, answersFile({ [id]: { ...SOLD(w), proceeds: `booked:${entryNumber}` } }), { [`ASSET-${id}`]: 'catch-up' });
+
+      // Cancelled between the dry run and the apply: the row is left alone.
+      const { journal: first } = await receipt();
+      const stale = await planned(first.entryNumber);
+      expect(await cancel(first.id)).toBe(true);
+      expect((await apply(tx, w, stale)).outcomes).toEqual([]);
+
+      const { journal } = await receipt();
+      const approved = await planned(journal.entryNumber);
+      // xmax is set by the row lock of this transaction.
+      const lockedBy = async () => (await tx.$queryRaw<{ xmax: string }[]>`SELECT xmax::text FROM journal_entries WHERE id = ${journal.id}`)[0].xmax;
+      const before = await lockedBy();
+      await inSavepoint(tx, async () => {
+        await w.script.step.lock(tx, [{ row: rowOf(approved, `ASSET-${id}`)!, decision: 'catch-up', counter: '' }]);
+        expect(await lockedBy()).not.toBe(before);
+      });
+      const { runId } = await apply(tx, w, approved);
+      const refusal = await inSavepoint(tx, () => cancel(journal.id)).then(() => null, (e: BusinessError) => e);
+      expect(refusal).toMatchObject({ code: JOURNAL_LINKED_FIXED_ASSET, message: expect.stringContaining(assetNumber) });
+      expect(translateMessage(refusal!.message, 'en')).toMatch(/records the sale money of fixed asset/);
+      await expect(journalMenuCancelBlockReason(tx, journal.id)).rejects.toMatchObject({ code: JOURNAL_LINKED_FIXED_ASSET });
+      expect(await balanceOf(tx, w, w.accounts.cash.id)).toBe(50);
+
+      await runRepairInTx(w.script, { mode: 'undo', now: w.now, runId }, tx);
+      expect(await cancel(journal.id)).toBe(true);
+    });
+  }, T);
+
   it('J7: scrapped, the book value is the loss, dated on the day it left; no proof is asked', async () => {
     await inWorld(Y, async (tx, w) => {
       await inOpening(tx, w);
@@ -360,7 +467,7 @@ d('old disposals get their journal', () => {
       const noMoney = (await journal(w.accounts.expense.id, [{ accountId: income, credit: 50 * JT }])).journal;
       expect(await refusal(`booked:${noMoney.entryNumber}`)).toEqual([['review', 'answers-invalid', expect.stringContaining('it debits 0.00 on cash')]]);
       const halves = (await journal(cash, [{ accountId: income, credit: 25 * JT }, { accountId: w.accounts.revenue.id, credit: 25 * JT }])).journal;
-      expect(await refusal(`booked:${halves.entryNumber}`)).toEqual([['review', 'answers-invalid', expect.stringContaining('no line credits the price')]]);
+      expect(await refusal(`booked:${halves.entryNumber}`)).toEqual([['review', 'answers-invalid', expect.stringContaining('no account is credited with the price')]]);
       const twoLines = (await journal(cash, [{ accountId: income, credit: 50 * JT }, { accountId: w.accounts.revenue.id, credit: 50 * JT }])).journal;
       expect(await refusal(`booked:${twoLines.entryNumber}`)).toEqual([['review', 'answers-needed', expect.stringContaining('@<account>')]]);
       expect((await refusal(`booked:${twoLines.entryNumber}@${w.other.income.accountNumber}`))[0][0]).toBe('repair');
@@ -573,6 +680,8 @@ d('old disposals get their journal', () => {
       const gone = await oldMachine(tx, w, `${Y - 1}-06-10`, 0);
       const both = answersFile({ [gone.id]: { kind: 'SCRAP', opening_accumulated: '60000000' } });
       for (const file of [null, both]) expect(causes(await plan(tx, w, file))).toEqual([['review', 'not-in-ledger']]);
+      // Nothing to post, only the decision that says so.
+      expect(rowOf(await plan(tx, w, null), `ASSET-${gone.id}`)!.choices).toEqual(['skip', 'accept']);
 
       // One balance, two machines that each fit it.
       await inOpening(tx, w);

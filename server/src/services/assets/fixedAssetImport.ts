@@ -157,6 +157,7 @@ export interface ImportCheck {
   openingDay: string | null;
   accounts: ImportTotals['accounts'];
   notInFile: ImportTotals['notInFile'];
+  openDisposals: ImportTotals['openDisposals'];
   /** Rows whose months left were worked out from the accumulated depreciation. */
   derivedMonths: Array<{ row: number; name: string; remainingMonths: number }>;
   warnings: ImportWarning[];
@@ -181,6 +182,7 @@ export async function checkFixedAssetImport(tx: Tx, file: AssetImportFile, { now
     openingDay,
     accounts: totals?.accounts ?? [],
     notInFile: totals?.notInFile ?? [],
+    openDisposals: totals?.openDisposals ?? [],
     derivedMonths: inputs.flatMap((input, i) => (input.acquisition.source === 'OPENING' && input.acquisition.remainingMonths && typeof file.assets[i].remainingMonths !== 'number'
       ? [{ row: i + 1, name: input.name, remainingMonths: input.acquisition.remainingMonths }]
       : [])),

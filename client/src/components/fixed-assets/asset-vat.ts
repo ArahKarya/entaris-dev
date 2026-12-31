@@ -26,10 +26,13 @@ export interface AssetVatSplit {
   cost: number;
 }
 
-/** The cost and the credited PPN; null while the PPN still lacks its treatment. */
+/** PPN cannot be entered yet: the company has not said whether it is PKP, so nobody knows whether it is credited. */
+export const lacksVatStatus = (ppn: number, vat: Pick<PurchaseVat, 'regime'>): boolean => ppn !== 0 && vat.regime === 'UNSET';
+
+/** The cost and the credited PPN; null while the PPN still lacks its treatment or the company its VAT status. */
 export function assetVatSplit(price: number, v: AssetVatValue, vat: Regime): AssetVatSplit | null {
   const ppn = assetVatRupiah(price, v);
-  if (asksTreatment(vat.regime, ppn) && !v.vatTreatment) return null;
+  if (lacksVatStatus(ppn, vat) || (asksTreatment(vat.regime, ppn) && !v.vatTreatment)) return null;
   const credited = creditedVat({ ppn, vatTreatment: v.vatTreatment }, vat);
   return { ppn, credited, cost: round2(price + ppn - credited) };
 }

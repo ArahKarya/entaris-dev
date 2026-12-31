@@ -20,7 +20,7 @@ import fixedAssetsRouter from '../../routes/fixedAssets';
 import purchaseRouter from '../../routes/purchase';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
-import { ASSET_VAT_MISMATCH, ASSET_VAT_NOT_APPLICABLE } from '../../services/assets/assetPurchaseVat';
+import { ASSET_VAT_MISMATCH, ASSET_VAT_NOT_APPLICABLE, ASSET_VAT_STATUS_UNSET } from '../../services/assets/assetPurchaseVat';
 import { VAT_CREDIT_NOT_PKP } from '../../services/purchasing/purchaseLineVat';
 import { VAT_SHARE_NOT_SET, VAT_TREATMENT_REQUIRED } from '../../services/vat/inputVat';
 import { PI_ASSET_LINE_TAX } from '../../services/purchaseInvoiceLineAccounts';
@@ -183,6 +183,12 @@ d('the VAT of a fixed asset (step 12, number 34)', () => {
       expect(await submit(w, { vatTreatment: 'CREDITABLE', pphPct: 2 })).toMatchObject(refused(PI_ASSET_LINE_TAX));
       await setCompanyVat(tx, Y, { taxStatus: null });
       expect(await submit(w, {})).toMatchObject(refused(PI_ASSET_LINE_TAX));
+      for (const over of [{}, { vatTreatment: 'CREDITABLE' }]) {
+        const r = await register(w, { ...MACHINE, ...over });
+        expect(r).toMatchObject(refused(ASSET_VAT_STATUS_UNSET));
+        expect(translateMessage(r.body.error, 'en')).toMatch(/is not set in Settings > Company/);
+      }
+      created(await register(w, { purchasePrice: 5 * JT }));
     });
   });
 });

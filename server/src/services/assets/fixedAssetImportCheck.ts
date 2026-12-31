@@ -1,13 +1,17 @@
 // The totals of an asset import against the balance sheet (step 12, number 35). A file of opening balances is
 // stored only when every account it touches agrees to the rupiah:
 //   already in the ledger   what the ledger holds on the opening day, less the assets registered already and
-//                           the ones disposed of without a journal, equals the file;
+//                           the ones disposed of without a journal, equals the file. An asset of the latter that
+//                           the ledger never held, or lost by a manual journal, is taken for held until that is
+//                           decided (settledDisposals.ts), so the check names them;
 //   not yet in the ledger   the control totals the user typed from the accountant's balance sheet equal it.
 // There is no way around a difference: the list or the balance sheet is corrected first. Reads only.
 //
 // The ledger on the opening day = the balance before that day + the opening journals of that day (an opening
 // document, or a journal with a line on an equity account, as an imported opening balance sheet has). Other
-// journals of the day, such as the depreciation of that month or a purchase, are left out on both sides.
+// journals of the day, such as the depreciation of that month, a purchase or a disposal, are left out on both
+// sides. Arrears of closed months and a disposal of a closed year have an equity line as well, but they belong to
+// an asset of the register.
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { addDays, startOfBusinessDay } from '../../utils/businessDate';
@@ -15,11 +19,12 @@ import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
 import { accountMovements } from '../ledger/ledgerQueries';
 import { isLegacyOpening } from '../ledger/openingBalance';
-import { ASSET_CANCELLED } from './assetJournalLink';
+import { ASSET_CANCELLED, assetNumbersText } from './assetJournalLink';
 import { RECOGNITION_SELECT, recognisedOn } from './assetRegisterAsOf';
 import type { RegisterFixedAssetInput } from './fixedAssetAcquisition';
 import { assetFigures, depreciationAccountsOf } from './fixedAssetCreate';
 import { rupiah } from './fixedAssetOpening';
+import { FIXED_ASSET_SCRIPT, JOURNALLED_BY_HAND, NOT_IN_LEDGER, settledDisposals } from './settledDisposals';
 
 type Tx = Prisma.TransactionClient;
 type Kind = 'COST' | 'ACCUM';
@@ -54,6 +59,16 @@ export interface ImportTotalRow {
   difference: number | null;
 }
 
+/** An asset disposed of without a journal that is taken for part of the ledger; nobody decided about it yet. */
+export interface OpenDisposal {
+  assetId: string;
+  assetNumber: string;
+  name: string;
+  disposedOn: string | null;
+  cost: number;
+  accumulated: number;
+}
+
 export interface ImportTotals {
   /** Every account of the file agrees. */
   matches: boolean;
@@ -61,6 +76,8 @@ export interface ImportTotals {
   accounts: ImportTotalRow[];
   /** Other asset accounts with a balance no asset is registered for. */
   notInFile: ImportTotalRow[];
+  /** On the accounts of the file, when it is compared with the ledger. */
+  openDisposals: OpenDisposal[];
 }
 
 interface Position { ledger: Decimal; registered: Decimal; disposed: Decimal }
@@ -96,6 +113,7 @@ async function openingJournalsOf(tx: Tx, day: string, accountIds: readonly strin
       status: 'Submitted',
       date: { gte: startOfBusinessDay(day), lt: startOfBusinessDay(addDays(day, 1)) },
       items: { some: { accountId: { in: [...accountIds] } } },
+      depreciationEntries: { none: {} }, fixedAssetDisposed: { is: null },
     },
     include: { items: { include: { account: { select: { rootType: true } } } } },
   });
@@ -106,9 +124,12 @@ async function openingJournalsOf(tx: Tx, day: string, accountIds: readonly strin
 
 const ASSET_SELECT = {
   ...RECOGNITION_SELECT,
-  id: true, status: true, acquisitionCost: true, openingAccumulated: true, assetAccountId: true, accumulatedDepAccountId: true,
+  id: true, assetNumber: true, name: true, status: true, disposalDate: true, acquisitionCost: true, openingAccumulated: true, assetAccountId: true, accumulatedDepAccountId: true,
   acquisitionJournalEntryId: true, disposalJournalEntry: { select: { date: true, status: true } },
 } as const satisfies Prisma.FixedAssetSelect;
+
+type AssetFacts = Prisma.FixedAssetGetPayload<{ select: typeof ASSET_SELECT }>;
+const disposalOf = ({ disposalJournalEntry: journal }: AssetFacts) => (journal?.status === 'Cancelled' ? null : journal);
 
 /** Each asset the ledger figure includes, with its cost and accumulated depreciation before `day`. */
 async function registeredAssets(tx: Tx, day: string, openingIds: ReadonlySet<string>) {
@@ -120,27 +141,35 @@ async function registeredAssets(tx: Tx, day: string, openingIds: ReadonlySet<str
       _sum: { amount: true },
     }),
   ]);
+  const settled = await settledDisposals(tx, assets.filter((a) => a.status === 'Disposed' && !disposalOf(a)).map((a) => a.id));
   const charged = new Map(posted.map((p) => [p.fixedAssetId, p._sum.amount?.toString() ?? '0']));
   return assets.flatMap((a) => {
     // The opening day is never before the cut-over date, so a LEGACY asset counts from its acquisition.
     const since = recognisedOn(a, null);
     const hasJournal = a.acquisitionSource !== 'OPENING' && a.acquisitionSource !== 'LEGACY';
     if (since > day || (since === day && hasJournal && !openingIds.has(a.acquisitionJournalEntryId ?? ''))) return [];
-    const disposal = a.disposalJournalEntry?.status === 'Cancelled' ? null : a.disposalJournalEntry;
+    const disposal = disposalOf(a);
     if (a.status === 'Disposed' && disposal && disposal.date < startOfBusinessDay(day)) return [];
-    const opening = a.openingAsOf && businessDay(a.openingAsOf) <= day ? text(a.openingAccumulated) : '0';
+    const decided = settled.get(a.id);
+    const byHand = decided?.cause === JOURNALLED_BY_HAND ? decided : null;
+    if (byHand && (byHand.day < day || openingIds.has(byHand.journalId))) return [];
+    const opening = byHand && a.acquisitionSource === 'LEGACY' ? byHand.openingAccumulated : a.openingAsOf && businessDay(a.openingAsOf) <= day ? text(a.openingAccumulated) : '0';
+    const { assetNumber, name, assetAccountId, accumulatedDepAccountId } = a;
     return [{
+      assetId: a.id, assetNumber, name, assetAccountId, accumulatedDepAccountId,
+      disposedOn: a.disposalDate && businessDay(a.disposalDate),
       isDisposedWithoutJournal: a.status === 'Disposed' && !disposal,
-      assetAccountId: a.assetAccountId,
-      accumulatedDepAccountId: a.accumulatedDepAccountId,
-      cost: new Decimal(text(a.acquisitionCost)),
+      isDecided: decided !== undefined,
+      cost: decided?.cause === NOT_IN_LEDGER ? ZERO : new Decimal(text(a.acquisitionCost)),
       accumulated: new Decimal(charged.get(a.id) ?? 0).plus(opening),
     }];
   });
 }
 
-/** The ledger and the register of the given accounts on the opening day. */
-async function positionsOn(tx: Tx, day: string, kinds: ReadonlyMap<string, Kind>): Promise<Map<string, Position>> {
+type RegisteredAsset = Awaited<ReturnType<typeof registeredAssets>>[number];
+
+/** The ledger and the register of the given accounts on the opening day, and the assets of that register. */
+async function positionsOn(tx: Tx, day: string, kinds: ReadonlyMap<string, Kind>): Promise<{ positions: Map<string, Position>; assets: RegisteredAsset[] }> {
   const accountIds = [...kinds.keys()];
   const before = await accountMovements(tx, { end: addDays(day, -1) }, { accountIds });
   const opening = await openingJournalsOf(tx, day, accountIds);
@@ -149,7 +178,7 @@ async function positionsOn(tx: Tx, day: string, kinds: ReadonlyMap<string, Kind>
     .filter((a) => a.isDisposedWithoutJournal === isDisposed)
     .flatMap((a) => [[a.assetAccountId, a.cost] as const, ...(a.accumulatedDepAccountId ? [[a.accumulatedDepAccountId, a.accumulated] as const] : [])]));
   const [registered, disposed] = [claimed(false), claimed(true)];
-  return new Map(accountIds.map((id) => {
+  const positions = new Map(accountIds.map((id): [string, Position] => {
     const movement = before.get(id);
     const debit = new Decimal(movement?.debit.toString() ?? 0).minus(movement?.credit.toString() ?? 0).plus(opening.net.get(id) ?? 0);
     return [id, {
@@ -158,7 +187,14 @@ async function positionsOn(tx: Tx, day: string, kinds: ReadonlyMap<string, Kind>
       disposed: disposed.get(id) ?? ZERO,
     }];
   }));
+  return { positions, assets };
 }
+
+/** The assets a difference may come from: disposed of without a journal, undecided, on an account of the file. */
+const openDisposalsOf = (assets: readonly RegisteredAsset[], isCompared: (accountId: string) => boolean): OpenDisposal[] => assets
+  .filter((a) => a.isDisposedWithoutJournal && !a.isDecided && [a.assetAccountId, a.accumulatedDepAccountId].some((id) => id !== null && isCompared(id)))
+  .map(({ assetId, assetNumber, name, disposedOn, cost, accumulated }) => ({ assetId, assetNumber, name, disposedOn, cost: num(cost), accumulated: num(accumulated) }))
+  .sort((a, b) => a.assetNumber.localeCompare(b.assetNumber, 'en', { numeric: true }));
 
 /** Every account mapped to an asset role now. */
 async function mappedAssetAccounts(tx: Tx): Promise<Map<string, Kind>> {
@@ -190,7 +226,7 @@ export async function compareImportTotals(
   const kinds = new Map([...(await mappedAssetAccounts(tx)), ...file.kinds]);
   assertControlTotals(controlTotals, kinds);
   const control = new Map(controlTotals.map((t) => [t.accountId, new Decimal(t.amount).toDecimalPlaces(2)]));
-  const positions = await positionsOn(tx, openingDay, kinds);
+  const { positions, assets } = await positionsOn(tx, openingDay, kinds);
   const accounts = await tx.account.findMany({ where: { id: { in: [...kinds.keys()] } }, select: { id: true, accountNumber: true, name: true } });
 
   const rows = accounts
@@ -208,19 +244,20 @@ export async function compareImportTotals(
       };
     })
     .sort((a, b) => a.row.accountNumber.localeCompare(b.row.accountNumber, 'en', { numeric: true }));
-  const isCompared = ({ row }: { row: ImportTotalRow }): boolean => file.sums.has(row.accountId) || control.has(row.accountId);
-  const compared = rows.filter(isCompared).map(({ row }) => row);
+  const isCompared = (accountId: string): boolean => file.sums.has(accountId) || control.has(accountId);
+  const compared = rows.filter(({ row }) => isCompared(row.accountId)).map(({ row }) => row);
   return {
     matches: compared.every((r) => r.difference === 0),
     accounts: compared,
-    notInFile: rows.filter((r) => !isCompared(r) && !r.left.isZero()).map(({ row }) => row),
+    notInFile: rows.filter(({ row, left }) => !isCompared(row.accountId) && !left.isZero()).map(({ row }) => row),
+    openDisposals: alreadyInGl ? openDisposalsOf(assets, isCompared) : [],
   };
 }
 
 const titles = (rows: readonly ImportTotalRow[]): string => rows.map((r) => `${r.accountNumber} ${r.name}`).join(', ');
 
 /** Refuses a file whose totals do not agree, naming every account. */
-export function assertImportTotals({ matches, accounts }: ImportTotals): void {
+export function assertImportTotals({ matches, accounts, openDisposals }: ImportTotals): void {
   if (matches) return;
   const missing = accounts.filter((r) => r.difference === null);
   if (missing.length > 0) {
@@ -232,8 +269,11 @@ export function assertImportTotals({ matches, accounts }: ImportTotals): void {
     const inFile = new Decimal(r.inFile);
     return `${r.accountNumber} ${r.name} (${[inFile.plus(r.difference!), inFile, new Decimal(r.difference!)].map((d) => `Rp ${rupiah(d)}`).join(' / ')})`;
   });
+  const accountsText = listed.join('; ');
   throw new BusinessError(
-    `Total berkas tidak sama dengan neraca, jadi tidak ada aset yang disimpan. Akun (seharusnya / di berkas / selisih): ${listed.join('; ')}. Perbaiki daftar aset atau neracanya dulu.`,
+    openDisposals.length === 0
+      ? `Total berkas tidak sama dengan neraca, jadi tidak ada aset yang disimpan. Akun (seharusnya / di berkas / selisih): ${accountsText}. Perbaiki daftar aset atau neracanya dulu.`
+      : `Total berkas tidak sama dengan neraca, jadi tidak ada aset yang disimpan. Akun (seharusnya / di berkas / selisih): ${accountsText}. Perbaiki daftar aset atau neracanya dulu. Aset yang sudah dilepas tanpa jurnal ikut dianggap masih di buku besar: ${assetNumbersText(openDisposals)}. Minta operator menyelesaikannya dulu lewat perbaikan register aset (${FIXED_ASSET_SCRIPT}): jurnal susulan, atau keputusan bahwa buku besar tidak memuatnya.`,
     IMPORT_TOTAL_MISMATCH,
   );
 }

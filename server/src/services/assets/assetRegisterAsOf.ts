@@ -21,6 +21,7 @@ import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { accountMovements, rangeBounds, type Day } from '../ledger/ledgerQueries';
 import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
+import { JOURNALLED_BY_HAND, NOT_IN_LEDGER, settledDisposals } from './settledDisposals';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaClient;
@@ -250,8 +251,8 @@ export async function assetPosition(db: Db, assetId: string, day: Day): Promise<
 /**
  * What the ledger holds on an asset account (COST) or a contra account (ACCUM, positive) that no
  * registered asset accounts for: the account's whole active ledger, future-dated rows included, less the
- * assets on it. Assets disposed of without a journal still count (their value is still there); assets
- * whose disposal was posted do not. Negative when the register claims more than the ledger holds.
+ * assets on it. Assets disposed of without a journal still count (their value is still there), unless the
+ * accountant decided otherwise (settledDisposals.ts); assets whose disposal was posted do not. Negative when the register claims more than the ledger holds.
  *
  * Two modes, because a LEGACY asset has not proved that its cost is in the ledger:
  *   - registering a new asset (default): LEGACY assets claim their value, which may well be there;
@@ -276,16 +277,23 @@ export async function unclaimedBalance(
   const isCost = opts.kind === 'COST';
   const loaded = await loadAssets(tx, isCost ? { assetAccountId: accountId } : { accumulatedDepAccountId: accountId });
   const legacyStart = asOf !== undefined && loaded.some((a) => a.acquisitionSource === LEGACY) ? await legacyStartDay(tx) : null;
+  const settled = await settledDisposals(tx, loaded.filter((a) => a.status === STATUS_DISPOSED && !disposalJournalOf(a)).map((a) => a.id));
   const assets = loaded.filter((a) => {
     const disposal = disposalJournalOf(a);
-    if (asOf === undefined) return disposal === null;
-    return recognisedOn(a, legacyStart) <= asOf && (disposal === null || businessDayOf(disposal.date) > asOf);
+    const byHand = settled.get(a.id);
+    const goneOn = disposal ? businessDayOf(disposal.date) : byHand?.cause === JOURNALLED_BY_HAND ? byHand.day : null;
+    if (asOf === undefined) return goneOn === null;
+    return recognisedOn(a, legacyStart) <= asOf && (goneOn === null || goneOn > asOf);
   });
-  const proven = assets.filter((a) => !(opts.ignoreUnconfirmedLegacy && a.acquisitionSource === LEGACY));
+  const proven = assets.filter((a) => settled.get(a.id)?.cause !== NOT_IN_LEDGER && !(opts.ignoreUnconfirmedLegacy && a.acquisitionSource === LEGACY));
   if (isCost) return proven.reduce((left, a) => left.sub(a.acquisitionCost), debitNet);
 
   const posted = await loadPostedDepreciation(tx, rangeBounds(range).lt ?? null, { accumAccountId: accountId });
-  const openingOf = (a: AssetFacts): Decimal => (asOf === undefined ? a.openingAccumulated : openingAccumulatedOn(a, asOf));
+  const openingOf = (a: AssetFacts): Decimal => {
+    const byHand = settled.get(a.id);
+    if (a.acquisitionSource === LEGACY && byHand?.cause === JOURNALLED_BY_HAND) return new Prisma.Decimal(byHand.openingAccumulated);
+    return asOf === undefined ? a.openingAccumulated : openingAccumulatedOn(a, asOf);
+  };
   const afterOpening = proven.reduce((left, a) => left.sub(openingOf(a)), debitNet.neg());
   return assets.reduce((left, a) => left.sub(posted.get(a.id)?.asOf ?? ZERO), afterOpening);
 }

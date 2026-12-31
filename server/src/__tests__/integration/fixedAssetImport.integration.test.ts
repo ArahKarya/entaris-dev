@@ -5,9 +5,13 @@
  * - One bad row: nothing is stored, and the error names it.
  * - alreadyInGl: the sum of the file per account equals the unregistered balance; not in the ledger yet: it equals
  *   the control totals. The preview answers the same and stores nothing (step 12, number 35).
+ * - An asset disposed of without a journal counts as held by the ledger until that is settled; arrears of the opening day do not.
  * - One linked journal for several assets; closed months are decided per row, only a super-admin imports (UI/UX 30).
  * - 200 rows within the time limit of a request.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -29,11 +33,16 @@ import { OPENING_ACCUMULATED_TOO_HIGH } from '../../services/assets/fixedAssetCr
 import {
   CLOSED_MONTHS_UNDECIDED, OPENING_AFTER_CUTOVER, OPENING_EXCEEDS_LEDGER, OPENING_MAY_DUPLICATE,
 } from '../../services/assets/fixedAssetOpening';
+import { fixedAssetRegisterScript } from '../../scripts/repair/e11-fixed-asset-register';
+import { disposeFixedAssetInTx } from '../../services/assets/fixedAssetDisposal';
+import { ANSWER_COLUMNS, type AssetAnswers } from '../../services/repair/fixedAssetAnswers';
 import { translateMessage } from '../../i18n/translateMessage';
+import { createFiscalYear } from '../helpers/periodFixture';
+import { runRepairInTx } from '../helpers/repairRun';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth,
+  assertRegistersMatchGl, createAsset, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -410,6 +419,157 @@ d('the totals and the preview (step 12, number 35)', () => {
       // The register is off the ledger by the asset without a disposal journal, so the closing check does not apply.
       throw new RollbackSentinel();
     });
+  });
+});
+
+d('assets disposed of before disposals had a journal (step 12, numbers 35 and 36)', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'import-e11-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const NOW = new Date(`${Y}-11-15T03:00:00Z`);
+
+  /** A v4.2.5 asset of 100 jt, disposed of on `day` without a journal. */
+  const oldDisposal = async (tx: Tx, w: World, day: string) => {
+    const { fixedAsset, accumulated, depreciationExpense } = w.registers;
+    const asset = await createAsset(tx, w, { asset: fixedAsset, accum: accumulated, expense: depreciationExpense }, { acquired: `${Y - 3}-01-15`, cost: 100 * JT });
+    return tx.fixedAsset.update({ where: { id: asset.id }, data: { status: 'Disposed', disposalDate: new Date(day), disposalAmount: 0 } });
+  };
+  const scriptOf = (w: World) => fixedAssetRegisterScript({ accountIds: [w.registers.fixedAsset.id, w.registers.accumulated.id] });
+  const planned = (tx: Tx, w: World, answers: Record<string, Partial<AssetAnswers>>, decisions?: Record<string, string>) => {
+    const file = path.join(dir, 'answers.csv');
+    const rows = Object.entries(answers).map(([id, a]) => [`ASSET-${id}`, ...ANSWER_COLUMNS.map((c) => a[c] ?? '')].join(','));
+    writeFileSync(file, [['key', ...ANSWER_COLUMNS].join(','), ...rows].join('\n'));
+    return runRepairInTx(scriptOf(w), { mode: 'dry-run', now: NOW, options: { answers: file }, decisions }, tx);
+  };
+  const rowOf = async (tx: Tx, w: World, id: string, answers: Partial<AssetAnswers> = {}) =>
+    (await planned(tx, w, { [id]: answers })).plan.rows.find((r) => r.key === `ASSET-${id}`)!;
+  const accept = async (tx: Tx, w: World, answers: Record<string, Partial<AssetAnswers>>) => {
+    const decisions = Object.fromEntries(Object.keys(answers).map((id) => [`ASSET-${id}`, 'accept']));
+    return runRepairInTx(scriptOf(w), { mode: 'apply', now: NOW, approved: await planned(tx, w, answers, decisions) }, tx);
+  };
+  const differences = async (w: World, assets: Row[]) => (await checkFile(w, IN_GL, assets)).body.accounts.map((a: { difference: number }) => a.difference / JT);
+
+  it('sold before the cut-over and never in the opening balance: named by the check, and out of it once that is decided', async () => {
+    await inWorld(async (tx, w) => {
+      await imported(tx, w, 60 * JT, 24 * JT);
+      const old = await oldDisposal(tx, w, `${Y - 1}-06-10`);
+      const { body } = await checkFile(w, IN_GL, [machine(w, 'A')]);
+      expect(body.ready).toBe(false);
+      expect(body.accounts.find((a: { kind: string }) => a.kind === 'COST')).toMatchObject({ ledger: 60 * JT, disposedWithoutJournal: 100 * JT, difference: -100 * JT });
+      expect(body.openDisposals).toEqual([{ assetId: old.id, assetNumber: old.assetNumber, name: old.name, disposedOn: `${Y - 1}-06-10`, cost: 100 * JT, accumulated: 0 }]);
+      const stopped = await importFile(w, IN_GL, [machine(w, 'A')]);
+      expect(stopped).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
+      expect(stopped.body.error).toContain(`masih di buku besar: ${old.assetNumber}. Minta operator`);
+      expect(translateMessage(stopped.body.error, 'en')).toMatch(/taken to be in the ledger still/);
+
+      expect(await rowOf(tx, w, old.id)).toMatchObject({ cls: 'review', cause: 'not-in-ledger', choices: ['skip', 'accept'] });
+      const held = await journals(tx, w);
+      const { runId, outcomes } = await accept(tx, w, { [old.id]: {} });
+      expect(outcomes).toEqual([{ key: `ASSET-${old.id}`, status: 'applied' }]);
+      expect(await rowOf(tx, w, old.id)).toMatchObject({ cls: 'handled-elsewhere', cause: 'not-in-ledger' });
+      expect((await checkFile(w, IN_GL, [machine(w, 'A')])).body).toMatchObject({ ready: true, openDisposals: [] });
+      // Taken back, the asset counts again; decided once more, the file can be stored.
+      await runRepairInTx(scriptOf(w), { mode: 'undo', now: NOW, runId }, tx);
+      expect((await checkFile(w, IN_GL, [machine(w, 'A')])).body.ready).toBe(false);
+      await accept(tx, w, { [old.id]: {} });
+      expectImported(await importFile(w, IN_GL, [machine(w, 'A')]), 1);
+      expect(await journals(tx, w)).toBe(held);
+    });
+  });
+
+  it('next to a balance large enough to hold it, the accountant says it was never there; not for one sold after the cut-over', async () => {
+    await inWorld(async (tx, w) => {
+      await imported(tx, w, 120 * JT, 48 * JT);
+      const old = await oldDisposal(tx, w, `${Y - 1}-06-10`);
+      const late = await oldDisposal(tx, w, `${Y}-02-10`);
+      expect(await rowOf(tx, w, old.id)).toMatchObject({ cls: 'review', cause: 'answers-needed' });
+      const never = { kind: 'NOT_IN_LEDGER' } as const;
+      expect(await rowOf(tx, w, late.id, never)).toMatchObject({ cls: 'review', cause: 'answers-invalid' });
+      expect((await rowOf(tx, w, late.id, never)).choices).toBeUndefined();
+      await tx.fixedAsset.delete({ where: { id: late.id } });
+      expect((await rowOf(tx, w, old.id, never)).choices).toEqual(['skip', 'accept']);
+      await accept(tx, w, { [old.id]: never });
+      expectImported(await importFile(w, IN_GL, [machine(w, 'A'), machine(w, 'B')]), 2);
+    });
+  });
+
+  it('taken off by a manual journal after the opening day: it counts until that journal and not after it', async () => {
+    await inWorld(async (tx, w) => {
+      await imported(tx, w, 160 * JT, 84 * JT);
+      const old = await oldDisposal(tx, w, `${Y}-03-01`);
+      const byHand = async (cost: number, accumulated: number) => (await postReportJournal(tx, w, { at: `${Y}-03-01`, sourceType: 'MANUAL', lines: [
+        { accountId: w.registers.accumulated.id, debit: accumulated }, { accountId: w.accounts.expense.id, debit: cost - accumulated }, { accountId: w.registers.fixedAsset.id, credit: cost },
+      ] })).journal;
+      const journal = await byHand(100 * JT, 60 * JT);
+      const file = [machine(w, 'A')];
+      // Nobody knows the 60 jt of the old asset yet.
+      expect((await differences(w, file)).sort()).toEqual([0, 60]);
+
+      const answers = { kind: 'JOURNALLED', journal: journal.entryNumber, opening_accumulated: '60000000' } as const;
+      const undecided = [{ kind: 'JOURNALLED' }, { ...answers, opening_accumulated: '' }] as const;
+      for (const given of undecided) {
+        const row = await rowOf(tx, w, old.id, given);
+        expect([row.cls, row.cause, row.choices]).toEqual(['handled-elsewhere', 'journalled-by-hand', undefined]);
+      }
+      const invalid = [{ ...answers, journal: 'JV-TIDAK-ADA' }, { ...answers, opening_accumulated: '60000001' }, { ...answers, journal: (await purchase(tx, w, `${Y}-04-01`, JT)).entryNumber }];
+      for (const given of invalid) expect(await rowOf(tx, w, old.id, given)).toMatchObject({ cls: 'review', cause: 'answers-invalid' });
+      // One journal does not take two assets of this cost off.
+      const twin = await oldDisposal(tx, w, `${Y}-03-01`);
+      const both = (await planned(tx, w, { [old.id]: answers, [twin.id]: answers })).plan.rows.filter((r) => r.key.startsWith('ASSET-'));
+      expect(both.map((r) => r.cause)).toEqual(['answers-invalid', 'answers-invalid']);
+
+      await accept(tx, w, { [old.id]: answers });
+      expect(await rowOf(tx, w, twin.id, answers)).toMatchObject({ cls: 'review', cause: 'answers-invalid' });
+      await tx.fixedAsset.delete({ where: { id: twin.id } });
+      expect(await differences(w, file)).toEqual([0, 0]);
+      expectImported(await importFile(w, IN_GL, file), 1);
+
+      // The journal is gone: so is what the decision rests on.
+      await tx.journalEntry.update({ where: { id: journal.id }, data: { status: 'Cancelled' } });
+      expect((await rowOf(tx, w, old.id)).cls).toBe('review');
+      // The register knows no accumulated depreciation of the old asset before March, so the closing check does not apply.
+      throw new RollbackSentinel();
+    });
+  });
+});
+
+d('a cut-over year that is closed', () => {
+  it('arrears of an asset and a disposal of the closed year, both against retained earnings on the opening day, belong to the register', async () => {
+    await inWorld(async (tx, w) => {
+      const { id: fyId } = await createFiscalYear(tx, { year: Y - 1 });
+      const last = { ...w, fy: { ...w.fy, id: fyId } };
+      const retained = (await leaf(tx, 'LABA-DITAHAN', 'EQUITY', 'EQUITY', 'FINANCING')).id;
+      await mapRegisterRole(tx, 'RETAINED_EARNINGS', retained);
+      await imported(tx, last, 150 * JT, 80 * JT, `${Y - 1}-01-01`);
+      const journal = await purchase(tx, last, `${Y - 1}-05-10`, 60 * JT);
+      await tx.fiscalYear.update({ where: { id: fyId }, data: { isClosed: true, closedAt: new Date() } });
+      const file = [machine(w, 'Lama', { acquisitionDate: `${Y - 3}-01-10`, acquisitionCost: 100 * JT, openingAccumulated: 60 * JT, remainingMonths: 24 })];
+
+      // 1 jt a month from June: 7 closed months, caught up on 1 January.
+      const linked = await callRoute(fixedAssetsRouter, 'post', '/', { ...w.actor, body: {
+        ...bought(w, 'Mei', `${Y - 1}-05-10`), acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journal.id, closedMonths: 'ARREARS',
+      } });
+      expect(linked.status, JSON.stringify(linked.body)).toBe(201);
+      expect(await glOf(tx, retained)).toBe(-7 * JT);
+
+      const { fixedAsset, accumulated, depreciationExpense } = w.registers;
+      const sold = await createAsset(tx, w, { asset: fixedAsset, accum: accumulated, expense: depreciationExpense }, {
+        acquired: `${Y - 3}-01-15`, cost: 50 * JT, source: 'OPENING', opening: { accumulated: 20 * JT, asOf: CUTOVER },
+      });
+      await tx.fixedAsset.update({ where: { id: sold.id }, data: { status: 'Disposed', disposalDate: new Date(`${Y - 1}-11-10`), disposalAmount: 0 } });
+      await disposeFixedAssetInTx(tx, {
+        assetId: sold.id, disposalDate: `${Y - 1}-11-10`, kind: 'SCRAP', proceeds: 0, notes: 'uji', actorId: w.userId, now: new Date(),
+        catchUp: { journalDate: CUTOVER, gainLossAccountId: retained },
+      });
+
+      const { body } = await checkFile(w, IN_GL, file);
+      expect(body.openingDay).toBe(CUTOVER);
+      expect(body.accounts.map((a: { ledger: number; registered: number; difference: number }) => [a.ledger / JT, a.registered / JT, a.difference])).toEqual(
+        expect.arrayContaining([[210, 110, 0], [80, 20, 0]]),
+      );
+      const tooHigh = [machine(w, 'Lama', { ...file[0], openingAccumulated: 67 * JT })];
+      expect(await importFile(w, IN_GL, tooHigh)).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
+      expectImported(await importFile(w, IN_GL, file), 1);
+    }, `${Y - 1}-01-01`);
   });
 });
 

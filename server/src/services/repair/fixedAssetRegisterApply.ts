@@ -14,7 +14,7 @@ import { cancelDisposalInTx, disposeFixedAssetInTx } from '../assets/fixedAssetD
 import { confirmLegacyAssetInTx } from '../assets/fixedAssetLegacy';
 import { postDepreciationArrearsInTx } from '../assets/fixedAssetPosting';
 import { findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
-import { ASSET_KEY, NotReady, answersOf } from './fixedAssetAnswers';
+import { ASSET_KEY, NotReady, answersOf, bookedAnswer } from './fixedAssetAnswers';
 import { OLD_DISPOSAL_INCLUDE, planCatchUp, type OldDisposal } from './fixedAssetCatchUp';
 import { proofOf } from './fixedAssetProceeds';
 import {
@@ -174,8 +174,17 @@ function refuseCounter({ row, counter }: ApprovedRow): void {
   if (counter !== '' && !row.key.startsWith(GL_KEY)) throw new Error(`${row.key}: only the ${GL_KEY} rows take a counter account`);
 }
 
-/** A depreciation journal the accountant leaves as it is: the decision is all that is written (settledOrphans reads it). */
-const isAccepted = ({ row, decision }: ApprovedRow): boolean => row.key.startsWith(DEP_KEY) && decision === 'accept';
+/**
+ * A depreciation journal the accountant leaves as it is, or an old disposal without anything to journal: the
+ * decision is all that is written (settledOrphans and settledDisposals read it).
+ */
+const isAccepted = ({ row, decision }: ApprovedRow): boolean => !row.key.startsWith(GL_KEY) && decision === 'accept';
+
+/** Journals that received the money of the sales, by number: held until the end of the batch, so they cannot be cancelled meanwhile. */
+const receiptsOf = (items: readonly ApprovedRow[]): string[] => items.flatMap((item) => {
+  const receipt = item.row.key.startsWith(ASSET_KEY) ? bookedAnswer(answersOf(item.row).proceeds) : null;
+  return receipt ? [receipt.journal] : [];
+});
 
 /** The journal of a `GL-` row under its decision. */
 async function restJournal(tx: Tx, item: ApprovedRow, accountId: string, now: Date) {
@@ -218,7 +227,8 @@ export const fixedAssetRegisterStep: RepairStep = {
   // Asset rows, then journals; the services take fiscal years, numbers and accounts after them.
   lock: async (tx, items) => {
     await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ANY(${idsOf(items, ASSET_KEY)}::text[]) ORDER BY id FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ANY(${idsOf(items, DEP_KEY)}::text[]) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`
+      SELECT id FROM journal_entries WHERE id = ANY(${idsOf(items, DEP_KEY)}::text[]) OR entry_number = ANY(${receiptsOf(items)}::text[]) ORDER BY id FOR UPDATE`;
   },
   current,
   journalIds: (item) => idOf(item, DEP_KEY),

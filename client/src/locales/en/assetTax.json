@@ -95,7 +95,8 @@
       "treatment": "VAT treatment"
     },
     "errors": {
-      "treatment": "Choose the VAT treatment of this asset."
+      "treatment": "Choose the VAT treatment of this asset.",
+      "statusUnset": "The company's VAT status (PKP) is not set in Settings > Company, so the VAT of an asset cannot be recorded yet. Set the status first."
     }
   },
   "import": {
@@ -114,6 +115,11 @@
       "control": "Control total (Rp)",
       "inFile": "In the file (Rp)",
       "difference": "Difference (Rp)"
+    },
+    "openDisposals": {
+      "title": "These assets were disposed of without a journal and are taken to be in the ledger still:",
+      "row": "{{number}} {{name}}, disposed of {{day}}: cost {{cost}}, accumulated {{accumulated}}",
+      "hint": "Ask the operator to settle them first through the repair of the asset register (e11-fixed-asset-register): the journal they never got, or the decision that the ledger does not hold them. Then check this file again."
     },
     "notInFile": "Other asset accounts with a balance that has no registered assets and is not in this file:",
     "derivedMonths_one": "Months left of {{count, number}} asset worked out from its accumulated depreciation",

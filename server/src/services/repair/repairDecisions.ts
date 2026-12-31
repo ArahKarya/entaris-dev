@@ -6,9 +6,10 @@
 // amount and detail. A step that has more to tell calls recordRepairDecision itself: the last one counts.
 
 import { Prisma } from '@prisma/client';
-import { REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, findUnfinishedRuns, type ApprovedRow } from './repairApproval';
+import type { ApprovedRow } from './repairApproval';
 import { writeRepairAudit, type AuditContext } from './repairAuditRow';
 import type { Tx } from './repairPlan';
+import { REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, findUnfinishedRuns } from './repairRuns';
 
 export const REPAIR_DECISION = 'REPAIR_DECISION';
 export const REPAIR_DECISION_ENTITY = 'RepairDecision';

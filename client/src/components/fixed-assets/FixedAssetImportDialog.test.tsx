@@ -29,7 +29,7 @@ const importButton = () => screen.findByRole('button', { name: 'Impor 1 aset' })
 const checkButton = () => screen.getByRole('button', { name: 'Periksa' });
 /** Answer of the check for the one asset of the files above. */
 const result = ({ difference = 0, ...over }: { difference?: number; [key: string]: unknown }) => ({
-  ready: true, count: 1, openingDay: '2097-06-01', notInFile: [], derivedMonths: [], warnings: [],
+  ready: true, count: 1, openingDay: '2097-06-01', notInFile: [], openDisposals: [], derivedMonths: [], warnings: [],
   accounts: [{
     accountId: 'a-16', accountNumber: '1.6.3', name: 'Kendaraan', kind: 'COST', ledger: 0, registered: 0, disposedWithoutJournal: 0,
     controlTotal: 1000 + difference, inFile: 1000, difference,
@@ -97,13 +97,16 @@ describe('FixedAssetImportDialog', () => {
     expect(await importButton()).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/1\.6\.3/), { target: { value: '1001' } });
     post.mockResolvedValueOnce({
-      data: result({ ready: false, difference: 1, warnings: [{ row: 1, message: 'Aset ke-1 (Hilux) mirip FA-1.' }], derivedMonths: [{ row: 1, name: 'Hilux', remainingMonths: 6 }] }),
+      data: result({
+        ready: false, difference: 1, openDisposals: [{ assetId: 'fa-9', assetNumber: 'FA-9', name: 'Forklift lama', disposedOn: '2096-06-10', cost: 500, accumulated: 0 }],
+        warnings: [{ row: 1, message: 'Aset ke-1 (Hilux) mirip FA-1.' }], derivedMonths: [{ row: 1, name: 'Hilux', remainingMonths: 6 }] }),
     });
     fireEvent.click(checkButton());
     expect(await screen.findByText(/belum sama dengan neraca/)).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /1\.6\.3 Kendaraan .* 1$/ })).toBeInTheDocument();
     expect(screen.getByText('Aset ke-1 (Hilux) mirip FA-1.')).toBeInTheDocument();
     expect(screen.getByText('Hilux: 6 bulan')).toBeInTheDocument();
+    expect(screen.getByText(/^FA-9 Forklift lama, dilepas .*2096: harga perolehan Rp.500, akumulasi Rp.0$/)).toBeInTheDocument();
     expect(await importButton()).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/1\.6\.3/), { target: { value: '1000' } });

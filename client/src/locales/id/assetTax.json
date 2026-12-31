@@ -95,7 +95,8 @@
       "treatment": "Perlakuan PPN"
     },
     "errors": {
-      "treatment": "Pilih perlakuan PPN aset ini."
+      "treatment": "Pilih perlakuan PPN aset ini.",
+      "statusUnset": "Status PKP perusahaan belum diisi di Pengaturan > Perusahaan, jadi PPN aset belum bisa dicatat. Isi statusnya dulu."
     }
   },
   "import": {
@@ -114,6 +115,11 @@
       "control": "Total kontrol (Rp)",
       "inFile": "Di berkas (Rp)",
       "difference": "Selisih (Rp)"
+    },
+    "openDisposals": {
+      "title": "Aset ini sudah dilepas tanpa jurnal dan ikut dianggap masih ada di buku besar:",
+      "row": "{{number}} {{name}}, dilepas {{day}}: harga perolehan {{cost}}, akumulasi {{accumulated}}",
+      "hint": "Minta operator menyelesaikannya dulu lewat perbaikan register aset (e11-fixed-asset-register): jurnal susulan, atau keputusan bahwa buku besar tidak memuatnya. Lalu periksa berkas ini lagi."
     },
     "notInFile": "Akun aset lain yang saldonya belum punya daftar aset dan tidak ada di berkas ini:",
     "derivedMonths_one": "Sisa umur {{count, number}} aset dihitung dari akumulasi penyusutannya",
