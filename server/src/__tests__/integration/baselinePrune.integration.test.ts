@@ -128,7 +128,7 @@ const stored = async (tx: Tx, itemKeys: readonly string[]) =>
   Object.fromEntries((await tx.closeCheckBaseline.findMany({ where: { itemKey: { in: [...itemKeys] } } })).map((r) => [r.itemKey, Number(r.amount)]));
 
 const rowsOf = async (tx: Tx, itemKeys: readonly string[]) =>
-  (await tx.closeCheckBaseline.findMany({ where: { itemKey: { in: [...itemKeys] } }, orderBy: { itemKey: 'asc' } })).map((r) => JSON.stringify(r));
+  (await tx.closeCheckBaseline.findMany({ where: { itemKey: { in: [...itemKeys] } }, orderBy: [{ itemKey: 'asc' }, { checkId: 'asc' }] })).map((r) => JSON.stringify(r));
 
 async function prune(tx: Tx, itemKeys: readonly string[], { batchSize, decisions }: { batchSize?: number; decisions?: Decisions } = {}) {
   const script = pruneScript({ itemKeys });
