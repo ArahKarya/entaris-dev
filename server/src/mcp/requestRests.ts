@@ -26,11 +26,11 @@ const deliveryRest = (request: (input: CallInput) => RestRequest) => async (inpu
   };
 };
 
-const INVOICES = { SalesInvoice: 'salesInvoice', PurchaseInvoice: 'purchaseInvoice' } as const;
+const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
 
 /** The Invoice the rest moves to, only when it is one of the same party. */
 async function targetInvoice(paymentType: string, partyId: string, id: string): Promise<{ invoiceNumber: string; outstanding: { toString(): string } }> {
-  const query = { where: { id, partyId, status: 'Submitted' }, select: { invoiceNumber: true, outstanding: true } } as const;
+  const query = { where: { id, partyId, status: { in: [...OPEN_STATUSES] } }, select: { invoiceNumber: true, outstanding: true } } as const;
   const found = await (paymentType === 'Receive' ? prisma.salesInvoice.findFirst(query) : prisma.purchaseInvoice.findFirst(query));
   if (!found) throw refused();
   return found;

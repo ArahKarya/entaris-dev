@@ -56,8 +56,9 @@ export const TOOL_HINTS: Readonly<Record<string, string>> = {
   si_list: 'laporan belum bayar lunas',
   si_get: 'lunas riwayat',
   si_close_remainder: 'kurang bayar anggap selisih customer',
-  do_close_remainder: 'surat jalan kurang diterima tidak ditagih',
+  do_close_remainder: 'surat jalan customer kurang terima tidak ditagih',
   do_reopen_remainder: 'surat jalan tagih lagi',
+  do_set_prices: 'isi',
   do_unbilled: 'semua customer belum ditagih nilai',
   so_list: 'belum dikirim selesai open',
   quot_stats: 'persen order',
@@ -109,7 +110,7 @@ export const TOOL_HINTS: Readonly<Record<string, string>> = {
   rpt_supplier_performance: 'telat waktu',
   // stock and production
   inv_items_vat_status: 'kena ppn bebas pajak',
-  opn_shrinkage: 'susut barang hilang',
+  opn_shrinkage: 'barang susut hilang',
   opn_by_warehouse: 'belum opname',
   inv_dash_metrics: 'ringkasan stok',
   inv_item_delete: 'salah',
@@ -170,6 +171,7 @@ export const TOOL_HINTS: Readonly<Record<string, string>> = {
   gd_summary: 'tempo',
   // books and reports
   tax_report: 'bayar hutang',
+  fy_close: 'tahun buku ditutup',
   fy_close_checklist: 'periksa siap syarat',
   tax_create_config: 'jenis tarif',
   fa_list: 'nilai',

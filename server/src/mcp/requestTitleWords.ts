@@ -38,6 +38,7 @@ export const CHOICES: Readonly<Record<string, Words>> = {
   CONSIGNMENT_RETURN: w('pengembalian barang titipan', 'return of consigned goods'),
   SHORT: w('kurang diterima', 'less received'), NOT_CHARGED: w('diterima, tidak ditagih', 'received, not charged'),
   TAXABLE: w('kena PPN', 'subject to VAT'), EXEMPT: w('dibebaskan dari PPN', 'VAT exempt'), NOT_TAXABLE: w('tidak kena PPN', 'not subject to VAT'),
+  CREDITABLE: w('PPN dikreditkan', 'VAT credited'), NON_CREDITABLE: w('PPN tidak dikreditkan', 'VAT not credited'), SHARED: w('PPN dipakai bersama', 'shared VAT'),
   deposit: w('jadi uang muka', 'kept as a deposit'), refund: w('uang dikembalikan', 'money refunded'), move: w('dipindah ke Invoice lain', 'moved to another invoice'),
   correct: w('nominal pembayaran diperbaiki', 'payment amount corrected'), leave: w('dibiarkan', 'left as it is'),
   PREVENTIVE: w('pencegahan', 'preventive'), CORRECTIVE: w('perbaikan', 'corrective'),
