@@ -114,3 +114,10 @@ describe('prices', () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith('/delivery-orders/do-1/prices', { items: [{ deliveryOrderItemId: 'l-1', price: 95000, discountPct: null, taxPct: 0 }] }));
   });
 });
+
+it('Retur opens the return form with this Surat Jalan already chosen', async () => {
+  await show();
+  press('Retur');
+  expect(await screen.findByRole('dialog', { name: /Retur Penjualan/ })).toBeInTheDocument();
+  await waitFor(() => expect(get).toHaveBeenCalledWith('/sales-returns/eligible-delivery/do-1'));
+});
