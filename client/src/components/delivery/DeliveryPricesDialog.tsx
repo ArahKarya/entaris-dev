@@ -6,7 +6,9 @@ import { FooterButton, FormDialogBody, FormDialogFooter, FormDialogHeader, FormE
 import { formDialogClass, formShellClass } from '@/components/sales-a/overlay-classes';
 import { formatNumber } from '@/lib/format';
 import { NotePriceFields } from './NotePriceFields';
-import { priceFromLine, priceValues, type NotePrice } from './notePrices';
+import { priceFromLine, priceValues, typedTaxPct, type NotePrice } from './notePrices';
+import { showsVat } from '@/components/sales-a/sales-vat';
+import { useSalesVat } from '@/components/sales-a/useSalesVat';
 import { useDeliveryRest } from './useDeliveryRest';
 
 export interface PriceableItem {
@@ -23,15 +25,19 @@ export interface PriceableItem {
 interface DeliveryPricesDialogProps {
   noteId: string;
   doNumber: string;
+  /** Day of the note (YYYY-MM-DD…): the company's VAT status on it decides the VAT column. */
+  noteDate: string;
   items: readonly PriceableItem[];
   onClose: () => void;
 }
 
-export function DeliveryPricesDialog({ noteId, doNumber, items, onClose }: DeliveryPricesDialogProps) {
+export function DeliveryPricesDialog({ noteId, doNumber, noteDate, items, onClose }: DeliveryPricesDialogProps) {
   const { t } = useTranslation('delivery');
   const { savePrices, priceError } = useDeliveryRest(noteId);
   const [typed, setTyped] = useState<Readonly<Record<string, NotePrice>>>(() => Object.fromEntries(items.map((i) => [i.id, priceFromLine(i)])));
   const own = items.filter((i) => !i.salesOrderItemId);
+  const vat = useSalesVat(noteDate.slice(0, 10), false);
+  const showVat = showsVat(vat, own.map((i) => typedTaxPct(typed[i.id])));
 
   const save = () => savePrices.mutate(own.map((i) => ({ deliveryOrderItemId: i.id, ...priceValues(typed[i.id]) })), { onSuccess: onClose });
 
@@ -58,13 +64,14 @@ export function DeliveryPricesDialog({ noteId, doNumber, items, onClose }: Deliv
                       row={index + 1}
                       value={typed[item.id]}
                       disabled={savePrices.isPending}
+                      showVat={showVat}
                       onChange={(next) => setTyped((all) => ({ ...all, [item.id]: next }))}
                     />
                   )}
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">{t('prices.taxHint')}</p>
+            {showVat && <p className="text-xs text-muted-foreground">{t('prices.taxHint')}</p>}
             <FormError>{priceError}</FormError>
           </FormDialogBody>
           <FormDialogFooter>

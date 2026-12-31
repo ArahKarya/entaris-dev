@@ -400,7 +400,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
         onConfirm={() => cancelMutation.mutateAsync()}
       />
 
-      {dialog === 'prices' && doc && <DeliveryPricesDialog noteId={doc.id} doNumber={doc.doNumber} items={items} onClose={() => setDialog(null)} />}
+      {dialog === 'prices' && doc && <DeliveryPricesDialog noteId={doc.id} doNumber={doc.doNumber} noteDate={doc.date} items={items} onClose={() => setDialog(null)} />}
       {dialog === 'close' && doc && rest && <CloseRestDialog noteId={doc.id} doNumber={doc.doNumber} rest={rest} items={items} onClose={() => setDialog(null)} />}
 
       {dialog === 'return' && doc && <SalesReturnModal open prefillDeliveryOrderId={doc.id} onClose={() => setDialog(null)} />}

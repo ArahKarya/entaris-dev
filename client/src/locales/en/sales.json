@@ -234,6 +234,7 @@
     "paymentTerms": "Payment terms",
     "customerRefNo": "PO / quotation reference no. (optional)",
     "customerRefNoHint": "Printed on the invoice as the buyer reference. VAT and income tax are set per item line.",
+    "customerRefNoHintNoVat": "Printed on the invoice as the buyer reference. Income tax is set per item line.",
     "customerRefNoPlaceholder": "e.g. PO-2026-001 or QO-202604-0012",
     "fromDONotice": "Items are pulled from the selected Delivery Orders. Stock and COGS are already recorded there, so the Invoice only records the bill. Lower a quantity to bill part of it; the rest stays open.",
     "noteAfterInvoice": "The Invoice date is before the date of delivery order {{numbers}}. Set the Invoice date on or after the delivery order date.",
@@ -416,7 +417,7 @@
       "recipient": "Recipient",
       "recipientPlaceholder": "Recipient name",
       "notes": "Notes",
-      "notesPlaceholder": "Delivery notes (optional)"
+      "notesPlaceholder": "Notes on this delivery (optional)"
     },
     "items": {
       "title_one": "Items from invoice ({{count}} item)",
@@ -478,8 +479,8 @@
       "notesPlaceholder": "e.g. left at the security post..."
     },
     "linkNotes": {
-      "legend": "Link temporary delivery notes",
-      "help": "These goods were already shipped with a temporary delivery note. Select them to link to this official delivery order (qty may differ)."
+      "legend": "Link temporary delivery orders",
+      "help": "These goods were already shipped with a temporary delivery order. Select them to link to this official delivery order (qty may differ)."
     },
     "items": {
       "title": "Items",
@@ -566,13 +567,13 @@
   "deliveryOrdersPage": {
     "title": "Delivery Orders",
     "descriptionOfficial": "Physical shipping documents to customers. Stock goes out here; the invoice follows.",
-    "descriptionSjs": "Temporary delivery notes for goods shipped before production is entered.",
+    "descriptionSjs": "Temporary delivery orders for goods shipped before production is entered.",
     "createOfficial": "New delivery order",
     "createSjsShort": "New temp. note",
-    "createSjs": "New temporary delivery note",
+    "createSjs": "New temporary delivery order",
     "tabsLabel": "Delivery order type",
     "tabOfficial": "Official delivery orders",
-    "tabSjs": "Temporary delivery notes",
+    "tabSjs": "Temporary delivery orders",
     "open": "open"
   },
   "temporaryDeliveryNoteDrawer": {
@@ -582,20 +583,20 @@
       "cancelled": "Cancelled"
     },
     "toast": {
-      "cancelled": "Temporary delivery note cancelled.",
-      "linked": "Temporary delivery note linked to the official delivery order."
+      "cancelled": "Temporary delivery order cancelled.",
+      "linked": "Temporary delivery order linked to the official delivery order."
     },
     "errors": {
       "cancel": "Could not cancel.",
       "link": "Could not link."
     },
     "pdf": {
-      "title": "DELIVERY NOTE"
+      "title": "DELIVERY ORDER"
     },
-    "docType": "Temporary delivery note",
+    "docType": "Temporary delivery order",
     "description": "Temporary document: no stock, no journal",
-    "loading": "Loading temporary delivery note…",
-    "notFound": "Temporary delivery note not found.",
+    "loading": "Loading temporary delivery order…",
+    "notFound": "Temporary delivery order not found.",
     "customer": "Customer",
     "fields": {
       "date": "Date",
@@ -605,10 +606,10 @@
       "salesOrder": "Sales Order"
     },
     "linkedTo": "Linked to official delivery order <b>{{number}}</b>",
-    "notLinked": "Not linked yet. Once production is entered, create an official delivery order and select this temporary note under <b>Link temporary delivery notes</b>.",
+    "notLinked": "Not linked yet. Once production is entered, create an official delivery order and select this temporary delivery order under <b>Link temporary delivery orders</b>.",
     "items": {
       "title": "Items",
-      "tableLabel": "Temporary delivery note items",
+      "tableLabel": "Temporary delivery order items",
       "name": "Name",
       "qty": "Qty",
       "unit": "Unit"
@@ -621,7 +622,7 @@
     "printPdf": "Print PDF",
     "linkDialog": {
       "title": "Link {{number}} to an official delivery order",
-      "description": "Select an existing official delivery order for <b>{{customer}}</b>. This only changes the temporary note status; it does not touch stock or journals.",
+      "description": "Select an existing official delivery order for <b>{{customer}}</b>. This only changes the status of the temporary delivery order; it does not touch stock or journals.",
       "field": "Official delivery order",
       "placeholder": "select an official delivery order",
       "empty": "No active official delivery orders for this customer yet.",
@@ -630,17 +631,17 @@
       "submit": "Link"
     },
     "confirmCancel": {
-      "title": "Cancel temporary delivery note?",
+      "title": "Cancel temporary delivery order?",
       "description": "The document will be marked Cancelled. No stock or journals are affected.",
       "confirm": "Cancel note"
     }
   },
   "temporaryDeliveryNoteModal": {
     "toast": {
-      "saved": "Temporary delivery note {{number}} saved."
+      "saved": "Temporary delivery order {{number}} saved."
     },
     "errors": {
-      "save": "Could not save the temporary delivery note."
+      "save": "Could not save the temporary delivery order."
     },
     "validation": {
       "customer": "Select a customer.",
@@ -648,7 +649,7 @@
       "qty": "Qty must be greater than 0."
     },
     "titleEdit": "Edit {{number}}",
-    "titleCreate": "New temporary delivery note",
+    "titleCreate": "New temporary delivery order",
     "description": "Temporary document: <b>does not reduce stock, has no journal, and cannot be invoiced</b>. Link it to an official delivery order once production is entered.",
     "fields": {
       "date": "Date",
@@ -678,10 +679,10 @@
   },
   "temporaryDeliveryNotesPage": {
     "reminder": {
-      "open_one": "<b>{{open}}</b> temporary delivery note is still Open (not linked to an official delivery order).",
-      "open_other": "<b>{{open}}</b> temporary delivery notes are still Open (not linked to an official delivery order).",
-      "openLate_one": "<b>{{open}}</b> temporary delivery note is still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days.",
-      "openLate_other": "<b>{{open}}</b> temporary delivery notes are still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days."
+      "open_one": "<b>{{open}}</b> temporary delivery order is still Open (not linked to an official delivery order).",
+      "open_other": "<b>{{open}}</b> temporary delivery orders are still Open (not linked to an official delivery order).",
+      "openLate_one": "<b>{{open}}</b> temporary delivery order is still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days.",
+      "openLate_other": "<b>{{open}}</b> temporary delivery orders are still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days."
     },
     "columns": {
       "number": "Number",
@@ -701,14 +702,14 @@
       "view": "View details"
     },
     "intro": "Goods shipped before production is entered. <b>No stock reduction, no journal, cannot be invoiced.</b> Link to an official delivery order once production is done.",
-    "searchLabel": "Search temporary delivery notes",
+    "searchLabel": "Search temporary delivery orders",
     "searchPlaceholder": "Search number, customer, vehicle no.",
-    "tableLabel": "Temporary delivery notes",
-    "itemLabel": "temporary delivery notes",
+    "tableLabel": "Temporary delivery orders",
+    "itemLabel": "temporary delivery orders",
     "empty": {
-      "title": "No temporary delivery notes yet",
+      "title": "No temporary delivery orders yet",
       "description": "Use one when goods must ship before production is entered.",
-      "action": "Create temporary delivery note"
+      "action": "Create temporary delivery order"
     }
   },
   "optionSelect": {

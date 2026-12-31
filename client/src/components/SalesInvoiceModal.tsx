@@ -499,7 +499,7 @@ const SalesInvoiceModal: React.FC<{
                 </Field>
                 <Field
                   label={t('salesInvoiceModal.customerRefNo')}
-                  hint={t('salesInvoiceModal.customerRefNoHint')}
+                  hint={t(showVat ? 'salesInvoiceModal.customerRefNoHint' : 'salesInvoiceModal.customerRefNoHintNoVat')}
                   className="sm:col-span-2"
                 >
                   <Input
