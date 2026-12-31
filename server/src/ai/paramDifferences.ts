@@ -66,6 +66,8 @@ export const S12_PENDING_PARAMS: Reasons = {
   'fy_reopen.untilDay': 'L3',
   'inv_item_create.vatStatus': 'L7',
   'inv_item_update.vatStatus': 'L7',
+  'inv_items_list.ownerId': 'L9',
+  'inv_items_summary.ownerId': 'L9',
   'je_create.controlReason': 'L3',
   'je_create.originFiscalYearId': 'L3',
   'je_list.controlOnly': 'L3',
