@@ -11,8 +11,7 @@
 # (pm2 save keeps that across a reboot); fix the cause and run this script again. After a failed
 # migration run first:
 #   cd server && npx prisma migrate resolve --rolled-back <migration folder>
-# Right before a release that carries a data migration, rerun the drift check and the
-# e3-value-baseline dry-run on production and freeze stock postings until this script has finished.
+# Upgrade from v4.2.5: follow the runbook in MIGRATION.md first (checks, count, backup, stock drift).
 # ============================================================
 
 set -e
@@ -71,11 +70,10 @@ cd ../server
 echo ""
 echo "🗃️  5/7 Stopping the app and running database migrations..."
 stop_app
-npx prisma migrate deploy
-# Loose SQL migrations (prisma/migrations/*.sql) are not run by `migrate deploy`. The new
-# code reads the columns they add, so stop the deploy here instead of starting it without them.
-if ! node -r dotenv/config prisma/apply-loose-sql.mjs; then
-  echo "❌ Migrasi SQL lepas gagal. Deploy dihentikan (aplikasi tetap berhenti); perbaiki lalu jalankan ulang: cd server && npm run db:loose"
+# Migrations, loose SQL and the upgrade checks, the same path as the containers. The new code reads the
+# columns they add, so a failure ends the deploy here with the app still stopped.
+if ! node -r dotenv/config prisma/upgrade-database.mjs; then
+  echo "❌ Upgrade database gagal. Deploy dihentikan (aplikasi tetap berhenti). Baca pesan di atas dan MIGRATION.md, lalu jalankan ulang skrip ini."
   exit 1
 fi
 
@@ -99,37 +97,6 @@ elif [ "$USER_COUNT" = "error" ]; then
   echo "⚠️  Tidak dapat memeriksa tabel users — seed dilewati. Jalankan manual bila DB baru."
 else
   echo "   Database sudah berisi data ($USER_COUNT user), skip seed."
-fi
-
-# Value-ledger check: no stock row written without its value after the migration finished. The app
-# has been stopped since step 5, so this must print 0; anything else means the old build posted stock.
-set +e
-node -r dotenv/config - <<'NODE'
-const { Pool } = require('pg');
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-pool.query(`
-  SELECT COUNT(*)::int AS c
-    FROM stock_movements m
-   WHERE m.is_cancelled = false
-     AND m.movement_type IN ('In', 'AdjustmentIn', 'Out', 'AdjustmentOut')
-     AND m.value_delta = 0 AND m.total_value <> 0
-     AND m.created_at > COALESCE((SELECT finished_at FROM _prisma_migrations
-                                   WHERE migration_name = '20261112200000_inventory_value_ledger'), 'infinity')`)
-  .then((r) => {
-    console.log(r.rows[0].c === 0
-      ? '   Cek buku nilai: 0 baris stok tanpa nilai setelah migrasi.'
-      : `❌ Cek buku nilai: ${r.rows[0].c} baris stok tanpa nilai setelah migrasi. Aplikasi TIDAK dinyalakan; hubungi akuntan/pengembang.`);
-    const rows = r.rows[0].c;
-    return pool.end().then(() => process.exit(rows === 0 ? 0 : 2));
-  })
-  .catch((e) => { console.error(e.message); return pool.end().then(() => process.exit(1)); });
-NODE
-LEDGER_CHECK=$?
-set -e
-if [ "$LEDGER_CHECK" -eq 2 ]; then
-  exit 1
-elif [ "$LEDGER_CHECK" -ne 0 ]; then
-  echo "⚠️  Cek buku nilai persediaan tidak dapat dijalankan; jalankan manual sebelum memakai aplikasi."
 fi
 
 # 7. Start the new build

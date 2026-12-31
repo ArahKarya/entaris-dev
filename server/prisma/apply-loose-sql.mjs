@@ -7,8 +7,8 @@
  * - Any other error is printed in full and counted; the remaining files still run.
  *
  * Usage (from server/): node prisma/apply-loose-sql.mjs   — needs DATABASE_URL.
- * Exit code: 0 when every file is applied or recorded, 2 when some failed (the entrypoints log a
- * warning and keep starting, so one broken file does not take the app down).
+ * Exit code: 0 when every file is applied or recorded, 2 when some failed (upgrade-database.mjs
+ * then stops, and the app is not started).
  */
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
