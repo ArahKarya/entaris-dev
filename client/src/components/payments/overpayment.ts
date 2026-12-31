@@ -25,6 +25,8 @@ export interface OpenRest {
   /** What a decision may use: 0 when the books do not show that the money is still there. */
   available: string;
   cause: string;
+  /** Why the entry cannot be corrected: split over several accounts, or a part of the rest was left or moved already. */
+  correctBlocked: 'split' | 'decided' | null;
 }
 
 export interface DecidedRest {
@@ -45,7 +47,7 @@ export interface DecidedRest {
 /** Why less than the rest can be used, in the words of the tab (paymentRest.json `cause`). */
 const CAUSE_KEY = {
   'journal-missing': 'journal', 'journal-differs': 'journal', 'repaired-before': 'repaired', 'refund-unsourced': 'refund',
-  'opening-unused': 'opening', 'opening-untraced': 'opening', 'partyless-balance': 'partyless', 'partyless-offset': 'partyless',
+  'opening-unused': 'opening', 'opening-untraced': 'opening', 'partyless-balance': 'partyless', 'partyless-offset': 'offset',
   'corrected-before': 'used', 'no-party-credit': 'used', 'subledger-agrees': 'used', 'budget-spent': 'used',
 } as const;
 export type RestCauseKey = (typeof CAUSE_KEY)[keyof typeof CAUSE_KEY];

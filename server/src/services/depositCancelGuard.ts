@@ -68,15 +68,28 @@ export const DEPOSIT_CANCEL_PAYMENT = 'DEPOSIT_FROM_PAYMENT';
  * Reject cancelling a deposit that is the credit of an overpaid Receive or Pay (plan step 8 §2.4,
  * services/depositCredit.ts). It has no journal of its own (the payment's journal posts the deposit
  * line), so a deposit cancel would reverse balances no journal of its own posted, and the payment
- * cancel would later release the same credit again.
+ * cancel would later release the same credit again. A deposit a later decision made of the rest
+ * (services/paymentRest.ts) goes back through that decision, or the undo of the repair run that made it.
  */
 export async function assertDepositNotFromPayment(tx: Prisma.TransactionClient, depositId: string) {
   const deposit = await tx.payment.findUnique({
     where: { id: depositId },
-    select: { sourcePayment: { select: { paymentNumber: true, paymentType: true } } },
+    select: {
+      sourcePayment: { select: { paymentNumber: true, paymentType: true } },
+      resultOfRestDecisions: { where: { decision: 'deposit', cancelledAt: null }, select: { repairRunId: true }, take: 1 },
+    },
   });
   const source = deposit?.sourcePayment;
   if (source && (source.paymentType === 'Receive' || source.paymentType === 'Pay')) {
+    const decision = deposit.resultOfRestDecisions[0];
+    if (decision) {
+      throw new BusinessError(
+        decision.repairRunId
+          ? `Uang muka ini dibuat perbaikan data lama dari kelebihan bayar ${source.paymentNumber}. Minta operator meng-undo run perbaikannya, dengan persetujuan pemilik.`
+          : `Uang muka ini dibuat dari keputusan atas kelebihan bayar ${source.paymentNumber}. Batalkan keputusan itu di Pembayaran, tab Kelebihan Bayar.`,
+        DEPOSIT_CANCEL_PAYMENT,
+      );
+    }
     throw new BusinessError(
       `Uang muka ini adalah kelebihan bayar dari pembayaran ${source.paymentNumber}. Batalkan pembayaran tersebut; uang mukanya ikut dilepas.`,
       DEPOSIT_CANCEL_PAYMENT,

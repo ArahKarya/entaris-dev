@@ -3,8 +3,8 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import type { prisma } from '../lib/prisma';
 import { firstString, parseListPaging, type ListPaging } from '../utils/listQuery';
-import type { RestDecision } from './paymentRestDecisions';
-import { standingOf } from './paymentRest';
+import { leftOrMovedPaymentIds, type RestDecision } from './paymentRestDecisions';
+import { splitPaymentIds, standingOf } from './paymentRest';
 import { planOverpaymentToDeposit } from './repair/overpaymentToDeposit';
 import { periodStatusNoLock } from './repair/repairPlan';
 import { OUTSTANDING_TOLERANCE } from './salesInvoiceStatus';
@@ -50,6 +50,13 @@ async function paymentView(db: Db, payment: PaymentFacts) {
   };
 }
 
+/** Why `correct` is refused for the payment, as services/paymentRest.ts checks it; null when it is not. */
+export type CorrectBlock = 'split' | 'decided';
+function blockOf({ id, period }: { id: string; period: RestPeriod }, split: ReadonlySet<string>, partlyDecided: ReadonlySet<string>): CorrectBlock | null {
+  if (split.has(id)) return 'split';
+  return period === 'open' && partlyDecided.has(id) ? 'decided' : null;
+}
+
 /** Oldest first, as the plan of old overpayments shares the credit of a party. */
 async function openRests(db: Db, { page, limit, skip, side, search }: RestQuery) {
   const wanted = search?.toLowerCase();
@@ -61,9 +68,11 @@ async function openRests(db: Db, { page, limit, skip, side, search }: RestQuery)
     .sort((a, b) => a.date.localeCompare(b.date) || a.paymentId.localeCompare(b.paymentId));
   const slice = rests.slice(skip, skip + limit);
   const payments = new Map((await db.payment.findMany({ where: { id: { in: slice.map((r) => r.paymentId) } }, select: paymentSelect })).map((p) => [p.id, p]));
-  const data = await Promise.all(slice.map(async (r) => ({
-    payment: await paymentView(db, payments.get(r.paymentId)!), rest: r.rest.toFixed(2), available: r.available.toFixed(2), cause: r.cause,
-  })));
+  const [split, partlyDecided] = [await splitPaymentIds(db as Tx, [...payments.keys()]), await leftOrMovedPaymentIds(db as Tx, [...payments.keys()])];
+  const data = await Promise.all(slice.map(async (r) => {
+    const payment = await paymentView(db, payments.get(r.paymentId)!);
+    return { payment, rest: r.rest.toFixed(2), available: r.available.toFixed(2), cause: r.cause, correctBlocked: blockOf(payment, split, partlyDecided) };
+  }));
   return { data, total: rests.length, page, limit, totalAmount: rests.reduce((s, r) => s.plus(r.rest), new Decimal(0)).toFixed(2) };
 }
 

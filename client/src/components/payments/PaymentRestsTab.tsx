@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, formatRupiah } from '@/lib/format';
 import { can, cap } from '@/lib/permissions';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useListState } from '@/hooks/useListState';
 import { SelectFilter } from '@/components/inventory/filters';
 import { ConfirmDialog, DataTable, DocumentLink, FilterBar, RowActions, listTableProps, type Paginated } from '@/components/shared';
@@ -15,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import PaymentDetailDrawer from '@/components/PaymentDetailDrawer';
 import type { DecidedRest, OpenRest, RestPayment } from './overpayment';
+import { refreshPayments } from './refreshPayments';
 import { RestDecisionDialog } from './RestDecisionDialog';
 
 const ENDPOINT = '/payments/rests';
@@ -58,12 +60,12 @@ export function PaymentRestsTab() {
   const decidedQuery = useRests<DecidedRest>('decided', params, decided);
   const query = decided ? decidedQuery : openQuery;
 
+  const { key: idempotencyKey } = useIdempotencyKey(cancelling?.id);
   const cancelMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post(`/payments/rest-decisions/${id}/cancel`, { reason }),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post(`/payments/rest-decisions/${id}/cancel`, { reason }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('toast.cancelled'));
-      void queryClient.invalidateQueries({ queryKey: ['payments'] });
-      void queryClient.invalidateQueries({ queryKey: ['coa'] });
+      refreshPayments(queryClient);
       setCancelling(null);
     },
     onError: (err: ApiError) => toast.error(err.response?.data?.error || t('toast.cancelFailed')),

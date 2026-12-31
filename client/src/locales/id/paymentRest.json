@@ -68,14 +68,18 @@
     "refundPurchase": "Uang masuk dari Supplier, bertanggal mutasi bank.",
     "correctOpen": "Periodenya masih terbuka: pembayaran lama dibatalkan dan dicatat lagi tanpa kelebihannya.",
     "correctClosed": "Periodenya sudah ditutup atau dikunci: selisihnya dikoreksi hari ini di akun {{account}}. Pembayaran lama tidak berubah.",
+    "correctSplitOpen": "Pembayaran ini dibagi ke beberapa akun. Batalkan pembayarannya, lalu catat lagi dengan pembagian yang benar.",
+    "correctSplitClosed": "Pembayaran ini dibagi ke beberapa akun. Pakai \"Kembalikan uangnya\" dan pilih akun yang salah ketik.",
+    "correctDecided": "Sebagian kelebihannya sudah dibiarkan atau dipindahkan. Batalkan dulu keputusan itu di \"Sudah diputuskan\".",
     "leave": "Tidak ada yang dipindahkan. Pilih ini kalau uangnya milik pihak lain dan salah satu tahunnya sudah ditutup. Alasannya tercatat."
   },
   "cause": {
     "journal": "Jurnal pembayaran ini tidak ada atau tidak cocok, jadi kelebihannya belum bisa dipakai. Perbaiki jurnalnya dulu.",
     "repaired": "Sebagian kelebihan ini sudah dijadikan uang muka oleh perbaikan data lama.",
     "refund": "Ada refund yang tidak menyebut pembayarannya. Mungkin kelebihan ini sudah dikembalikan.",
-    "opening": "Pihak ini punya saldo awal yang mungkin dilunasi pembayaran ini. Periksa dulu.",
-    "partyless": "Ada saldo piutang atau hutang tanpa nama pihak. Mungkin itu yang dilunasi pembayaran ini. Periksa dulu.",
+    "opening": "Ada saldo awal pihak ini yang mungkin dilunasi pembayaran ini. Sebelum saldo itu dibereskan, kelebihannya hanya bisa dibiarkan.",
+    "partyless": "Ada saldo piutang atau hutang tanpa nama pihak, mungkin itu yang dilunasi pembayaran ini. Sebelum saldo itu dibereskan, kelebihannya hanya bisa dibiarkan.",
+    "offset": "Pernah ada saldo piutang atau hutang tanpa nama pihak. Pastikan bukan itu yang dilunasi pembayaran ini.",
     "used": "Menurut buku besar, uang ini sudah terpakai sebagian atau seluruhnya."
   },
   "dialog": {

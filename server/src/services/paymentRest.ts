@@ -29,7 +29,7 @@ import {
   allocationSideOfPayment, lockRestTargetsInTx, moveRestToInvoiceInTx, netPaymentAllocationsInTx, takeBackMovedRestInTx, type AllocationSide,
 } from './paymentAllocation';
 import { cancelPaymentInTx } from './paymentCancel';
-import { closeRestDecisionsInTx, recordRestDecisionInTx, type RestDecision } from './paymentRestDecisions';
+import { closeRestDecisionsInTx, leftOrMovedPaymentIds, recordRestDecisionInTx, type RestDecision } from './paymentRestDecisions';
 import type { RestDecisionInput } from './paymentRestSchema';
 import { submitPaymentInTx } from './paymentSubmit';
 import { assertRefundWithinRevisionCreditInTx } from './purchaseRevisionCredit';
@@ -53,8 +53,12 @@ export const PAYMENT_REST_BANK_DATE = 'PAYMENT_REST_BANK_DATE';
 export const PAYMENT_REST_CANCEL_RIGHT = 'PAYMENT_REST_CANCEL_RIGHT';
 /** A payment is recorded again only without its whole rest. */
 export const PAYMENT_REST_CORRECT_WHOLE = 'PAYMENT_REST_CORRECT_WHOLE';
-/** A payment split over several accounts is recorded again by hand. */
+/** The payment is split over several accounts, so nobody can say which one was typed wrong. */
 export const PAYMENT_REST_CORRECT_SPLIT = 'PAYMENT_REST_CORRECT_SPLIT';
+/** A part of the rest is left or moved by a decision, which a new entry of the payment cannot take over. */
+export const PAYMENT_REST_CORRECT_DECIDED = 'PAYMENT_REST_CORRECT_DECIDED';
+/** An opening balance or a balance without a party may be what the payment settled. */
+export const PAYMENT_REST_UNCLEAR = 'PAYMENT_REST_UNCLEAR';
 export const PAYMENT_REST_DECISION_CANCELLED = 'PAYMENT_REST_DECISION_CANCELLED';
 /** A repair run made the decision: only its undo takes it back. */
 export const PAYMENT_REST_OF_REPAIR = 'PAYMENT_REST_OF_REPAIR';
@@ -69,10 +73,17 @@ export interface RestStanding {
   cause: OverpaymentCause;
 }
 
+/** The payment may have settled a balance nobody gave it to, so its rest may not be there at all. */
+const UNCLEAR: ReadonlySet<OverpaymentCause> = new Set(['opening-unused', 'opening-untraced', 'partyless-balance']);
+
+/** An open Invoice of the party comes first in the plan and hides a balance without a party. */
+const causeOf = ({ detail, cause }: RepairPlanRow): OverpaymentCause =>
+  (cause === 'no-party-credit' && OUTSTANDING_TOLERANCE.lt(String(detail.balance_without_party ?? 0)) ? 'partyless-balance' : cause as OverpaymentCause);
+
 /** `movable` is missing on a payment that is itself in doubt: nothing of it may be used. */
-export function standingOf({ detail, cause }: RepairPlanRow): RestStanding {
-  const rest = Decimal.max(String(detail.rest), 0);
-  return { rest, available: new Decimal(String(detail.movable ?? 0)), cause: cause as OverpaymentCause };
+export function standingOf(row: RepairPlanRow): RestStanding {
+  const cause = causeOf(row);
+  return { rest: Decimal.max(String(row.detail.rest), 0), available: new Decimal(UNCLEAR.has(cause) ? 0 : String(row.detail.movable ?? 0)), cause };
 }
 
 export interface DecisionMaker {
@@ -131,6 +142,12 @@ function assertWithin({ payment, amount, standing, input }: Case): void {
   // Leaving money where it is needs no proof that it is there.
   const limit = input.decision === 'leave' ? standing.rest : standing.available;
   if (amount.lte(limit)) return;
+  if (UNCLEAR.has(standing.cause)) {
+    throw new BusinessError(
+      `Kelebihan bayar ${payment.paymentNumber} belum bisa dipakai: ada saldo awal atau saldo tanpa pihak yang mungkin dilunasi pembayaran ini. Bereskan saldo itu dulu, atau pilih Biarkan dan tulis alasannya.`,
+      PAYMENT_REST_UNCLEAR,
+    );
+  }
   throw new BusinessError(
     `Jumlah Rp ${amount.toFixed(2)} melebihi kelebihan bayar ${payment.paymentNumber} yang bisa dipakai (Rp ${limit.toFixed(2)}).`, PAYMENT_REST_EXCEEDS,
   );
@@ -205,13 +222,16 @@ async function recordAgain(tx: Tx, { payment, side, amount, standing, input, who
   if (!who.mayCancel) {
     throw new BusinessError('Mengoreksi pembayaran di periode yang masih terbuka membatalkan pembayaran lama, jadi perlu hak membatalkan dokumen.', PAYMENT_REST_CANCEL_RIGHT);
   }
+  if ((await leftOrMovedPaymentIds(tx, [payment.id])).size > 0) {
+    throw new BusinessError(
+      `Sebagian kelebihan bayar ${payment.paymentNumber} sudah dibiarkan atau dipindahkan. Batalkan dulu keputusan itu di Pembayaran, tab Kelebihan Bayar, lalu koreksi seluruh kelebihannya.`,
+      PAYMENT_REST_CORRECT_DECIDED,
+    );
+  }
   if (!amount.eq(standing.rest)) {
     throw new BusinessError(
       `Koreksi input di periode yang masih terbuka mencatat ulang pembayaran tanpa seluruh kelebihannya (Rp ${standing.rest.toFixed(2)}). Isi jumlah itu.`, PAYMENT_REST_CORRECT_WHOLE,
     );
-  }
-  if ((await tx.paymentSplit.count({ where: { paymentId: payment.id } })) > 1) {
-    throw new BusinessError(`Pembayaran ${payment.paymentNumber} dibagi ke beberapa akun. Batalkan lalu catat lagi dengan pembagian yang benar.`, PAYMENT_REST_CORRECT_SPLIT);
   }
   const invoiceType = INVOICE_TYPE[side];
   const settled = (await netPaymentAllocationsInTx(tx, payment.id)).filter((a) => a.invoiceType === invoiceType && a.amount.gt(0));
@@ -237,9 +257,23 @@ async function openOrSettledIds(tx: Tx, side: AllocationSide, partyId: string, s
   return [...new Set([...settledIds, ...open.map((i) => i.id)])];
 }
 
+/** The payments whose money went over more than one cash or bank account. */
+export async function splitPaymentIds(tx: Tx, paymentIds: readonly string[]): Promise<Set<string>> {
+  const rows = await tx.paymentSplit.groupBy({ by: ['paymentId'], where: { paymentId: { in: [...paymentIds] } }, _count: { _all: true } });
+  return new Set(rows.filter((r) => r._count._all > 1).map((r) => r.paymentId));
+}
+
 async function correct(tx: Tx, c: Case): Promise<Decided> {
   const { payment, input, now } = c;
   const { cls } = await periodStatusNoLock(tx, [payment]);
+  if ((await splitPaymentIds(tx, [payment.id])).size > 0) {
+    throw new BusinessError(
+      cls === null
+        ? `Pembayaran ${payment.paymentNumber} dibagi ke beberapa akun. Batalkan lalu catat lagi dengan pembagian yang benar.`
+        : `Pembayaran ${payment.paymentNumber} dibagi ke beberapa akun, jadi akun yang salah ketik harus dipilih sendiri. Pakai "Kembalikan uangnya" dan pilih akunnya.`,
+      PAYMENT_REST_CORRECT_SPLIT,
+    );
+  }
   if (cls === null) return recordAgain(tx, c);
   return giveBack(tx, c, { date: businessToday(now), accountId: payment.accountId, notes: `Koreksi input ${payment.paymentNumber}: ${input.reason}` });
 }

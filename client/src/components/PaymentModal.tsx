@@ -27,6 +27,7 @@ import { canRefundDepositCash } from './deposit-settle/access';
 import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { unusualDates } from '@/lib/unusual-dates';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { refreshPayments } from '@/components/payments/refreshPayments';
 import { useRowKeys } from '@/hooks/useRowKeys';
 import {
   fifoAllocations, invalidAllocationIds, summarizeAllocation, ALLOCATION_TOLERANCE,
@@ -247,16 +248,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       return api.post('/payments', data, { idempotencyKey });
     },
     onSuccess: (res: any) => {
-      queryClient.invalidateQueries({ queryKey: ['payments'] });
-      queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['sales-invoice-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['purchase-invoice-detail'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
-      queryClient.invalidateQueries({ queryKey: ['parties'] });
-      queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });
-      queryClient.invalidateQueries({ queryKey: ['customer-deposits'] });
-      queryClient.invalidateQueries({ queryKey: ['open-invoices'] });
+      refreshPayments(queryClient);
       // Refresh 'Dari Pembayaran' section on any invoice detail drawer currently open.
       queryClient.invalidateQueries({ queryKey: ['invoice-related-attachments'] });
       // A deposit refund answers { cashRefunded, applications, refundPaymentId, ... }: the refund

@@ -68,14 +68,18 @@
     "refundPurchase": "Money comes in from the Supplier, dated the bank mutation.",
     "correctOpen": "The period is still open: the old payment is cancelled and recorded again without the overpayment.",
     "correctClosed": "The period is closed or locked: the difference is corrected today on account {{account}}. The old payment does not change.",
+    "correctSplitOpen": "This payment is split over several accounts. Cancel the payment, then record it again with the right split.",
+    "correctSplitClosed": "This payment is split over several accounts. Use \"Give the money back\" and choose the account that was typed wrong.",
+    "correctDecided": "Part of the overpayment was already left or moved. First cancel that decision under \"Decided\".",
     "leave": "Nothing is moved. Choose this when the money belongs to another party and one of the years is closed. The reason is recorded."
   },
   "cause": {
     "journal": "The journal of this payment is missing or does not match, so the overpayment cannot be used yet. Repair the journal first.",
     "repaired": "Part of this overpayment was already made a deposit by a repair of old data.",
     "refund": "A refund does not name its payment. This overpayment may already have been given back.",
-    "opening": "This party has an opening balance that this payment may have settled. Check it first.",
-    "partyless": "The receivables or payables hold a balance without a party. This payment may have settled it. Check it first.",
+    "opening": "This party has an opening balance that this payment may have settled. Until that balance is settled, the overpayment can only be left.",
+    "partyless": "The receivables or payables hold a balance without a party, which this payment may have settled. Until that balance is settled, the overpayment can only be left.",
+    "offset": "There once was a receivable or payable balance without a party. Make sure this payment did not settle it.",
     "used": "According to the ledger this money is already used, in part or in full."
   },
   "dialog": {

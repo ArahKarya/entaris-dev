@@ -5,7 +5,7 @@
  * (services/repair/overpaymentToDeposit.ts) keep the rows in step with theirs.
  */
 import Decimal from 'decimal.js';
-import type { Prisma } from '@prisma/client';
+import type { PaymentType, Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 
 type Tx = Prisma.TransactionClient;
@@ -55,6 +55,39 @@ export async function assertNoRestDepositInTx(tx: Tx, payment: { id: string; pay
     `Kelebihan bayar ${payment.paymentNumber} sudah dijadikan uang muka ${found.resultPayment?.paymentNumber ?? ''}. Batalkan dulu keputusannya di Pembayaran, tab Kelebihan Bayar.`,
     PAYMENT_HAS_REST_DECISION,
   );
+}
+
+/** Decisions that took money of the party off the receivable or payable, or put it on another Invoice. */
+const TAKES_CREDIT: RestDecision[] = ['deposit', 'refund', 'move', 'correct'];
+
+/**
+ * The refusal for cancelling `payment` when a decision in force about another payment of the party on the same side
+ * may hold its rest; null without one. The caller checks first whether the party still has that rest.
+ */
+export async function restTakenByOthersInTx(tx: Tx, payment: { id: string; paymentNumber: string; partyId: string; paymentType: PaymentType }): Promise<BusinessError | null> {
+  const found = await tx.paymentRestDecision.findFirst({
+    where: {
+      decision: { in: TAKES_CREDIT }, cancelledAt: null, paymentId: { not: payment.id },
+      payment: { partyId: payment.partyId, paymentType: payment.paymentType, status: 'Submitted' },
+    },
+    orderBy: [{ decidedAt: 'desc' }, { id: 'asc' }], select: { repairRunId: true, payment: { select: { paymentNumber: true } } },
+  });
+  if (!found) return null;
+  const { paymentNumber: other } = found.payment;
+  return new BusinessError(
+    found.repairRunId
+      ? `Sisa ${payment.paymentNumber} sudah ikut terpakai oleh perbaikan data lama atas kelebihan bayar ${other}. Minta operator meng-undo run perbaikannya dulu, dengan persetujuan pemilik, lalu batalkan pembayaran ini.`
+      : `Sisa ${payment.paymentNumber} sudah ikut terpakai oleh keputusan atas kelebihan bayar ${other}. Batalkan dulu keputusan itu di Pembayaran, tab Kelebihan Bayar, lalu batalkan pembayaran ini.`,
+    PAYMENT_HAS_REST_DECISION,
+  );
+}
+
+/** The payments with a part of their rest left where it is, or moved to an Invoice, by a decision in force. */
+export async function leftOrMovedPaymentIds(tx: Tx, paymentIds: readonly string[]): Promise<Set<string>> {
+  const rows = await tx.paymentRestDecision.findMany({
+    where: { paymentId: { in: [...paymentIds] }, decision: { in: ['leave', 'move'] }, cancelledAt: null }, select: { paymentId: true },
+  });
+  return new Set(rows.map((r) => r.paymentId));
 }
 
 /** Closes the decisions of a cancelled payment and the one that made it. */

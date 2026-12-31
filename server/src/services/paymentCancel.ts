@@ -22,7 +22,7 @@ import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, partySideCreditInTx, reversePaymentAllocationInTx, sourceRestInTx,
   type AllocationSide,
 } from './paymentAllocation';
-import { assertNoRestDepositInTx, closeRestDecisionsInTx } from './paymentRestDecisions';
+import { assertNoRestDepositInTx, closeRestDecisionsInTx, restTakenByOthersInTx } from './paymentRestDecisions';
 import { assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment } from './paymentRefund';
 import {
   lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
@@ -129,7 +129,7 @@ async function cancelSettlingPaymentInTx(tx: Tx, payment: Payment, trail: Cancel
   const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
   await assertNoRepairCreditInTx(tx, payment);
   await assertNoRestDepositInTx(tx, payment);
-  await assertRestNotInRepairCreditInTx(tx, payment, side);
+  await assertRestNotTakenByOthersInTx(tx, payment, side);
   for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
   const net = await netPaymentAllocationsInTx(tx, payment.id);
   // A Pay on a purchase invoice whose price revision made a Supplier credit (PR-8.P9): the cancel
@@ -173,16 +173,26 @@ async function assertNoRepairCreditInTx(tx: Tx, payment: Payment): Promise<void>
 }
 
 /**
- * The same refusal for a payment of a party whose repair deposit was made from another one. The repair gives
- * what the party has too much to its oldest payments first, so a deposit may hold the rest of this payment.
- * The cancel would give that rest back as well and leave the deposit without money behind it. While the
- * party still has the rest on the receivable or payable, the deposit does not hold it and the cancel is fine.
+ * The same refusal for a payment of a party where the rest of another one was used, by a repair or by a decision
+ * on the screen (deposit, refund, move). What the party has too much goes to its oldest payments first, so that
+ * may be the rest of this payment. The cancel would give that rest back as well and leave the deposit, refund or
+ * moved amount without money behind it. While the party still has the rest on the receivable or payable, nobody
+ * else holds it and the cancel is fine.
  * As in the budget of the repair, what journals by hand added there is used up: the subledger follows them, so
  * the credit alone still counts it.
  */
-async function assertRestNotInRepairCreditInTx(tx: Tx, payment: Payment, side: AllocationSide): Promise<void> {
+async function assertRestNotTakenByOthersInTx(tx: Tx, payment: Payment, side: AllocationSide): Promise<void> {
   const { rest } = await sourceRestInTx(tx, payment.id);
   if (rest.lte(OUTSTANDING_TOLERANCE)) return;
+  const taken = (await restInRepairCreditInTx(tx, payment)) ?? (await restTakenByOthersInTx(tx, payment));
+  if (!taken) return;
+  const raised = await handMadePartyRaises(tx, side === 'RECEIVABLE' ? 'AR' : 'AP', [payment.partyId], { adjustmentsOnly: true });
+  const left = (await partySideCreditInTx(tx, side, payment.partyId)).minus(raised.get(payment.partyId)?.toString() ?? 0);
+  if (rest.minus(left).gt(OUTSTANDING_TOLERANCE)) throw taken;
+}
+
+/** The refusal that names the repair deposit of another payment of the party; null without one. */
+async function restInRepairCreditInTx(tx: Tx, payment: Payment): Promise<BusinessError | null> {
   const prefix = overpaymentRepairKey(payment.id).slice(0, -payment.id.length);
   const journals = await tx.journalEntry.findMany({
     where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: prefix }, status: 'Submitted', items: { some: { partyId: payment.partyId } } },
@@ -191,12 +201,9 @@ async function assertRestNotInRepairCreditInTx(tx: Tx, payment: Payment, side: A
   const other = await tx.payment.findFirst({
     where: { id: { in: journals.map((j) => j.sourceKey!.slice(prefix.length)) }, paymentType: payment.paymentType }, orderBy: { paymentNumber: 'asc' },
   });
-  if (!other) return;
-  const raised = await handMadePartyRaises(tx, side === 'RECEIVABLE' ? 'AR' : 'AP', [payment.partyId], { adjustmentsOnly: true });
-  const left = (await partySideCreditInTx(tx, side, payment.partyId)).minus(raised.get(payment.partyId)?.toString() ?? 0);
-  if (rest.minus(left).lte(OUTSTANDING_TOLERANCE)) return;
+  if (!other) return null;
   const { entryNumber } = journals.find((j) => j.sourceKey === overpaymentRepairKey(other.id))!;
-  throw new BusinessError(
+  return new BusinessError(
     `Sisa ${payment.paymentNumber} sudah ikut dalam Uang Muka yang dibuat perbaikan data lama dari ${other.paymentNumber} (jurnal ${entryNumber}). Minta operator meng-undo run perbaikannya dulu, dengan persetujuan akuntan, lalu batalkan pembayaran ini.`,
     PAYMENT_HAS_REPAIR_CREDIT,
   );

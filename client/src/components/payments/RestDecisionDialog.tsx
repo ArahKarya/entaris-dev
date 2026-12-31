@@ -10,6 +10,7 @@ import type { OpenInvoiceRow } from '@/lib/paymentAllocation';
 import { cap } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { DateInput, Field } from '@/components/shared';
 import { OptionPicker } from '@/components/purchase-cash/OptionPicker';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,7 @@ import {
   REST_DECISIONS, isRecordedAgain, needsBank, needsReason, restCauseKey, restDecisionBody, restFormErrors, restLimit,
   type OpenRest, type RestDecision, type RestForm, type RestFormError,
 } from './overpayment';
+import { refreshPayments } from './refreshPayments';
 
 const REASON_MAX = 500;
 const REFERENCE_MAX = 100;
@@ -56,12 +58,15 @@ function DecisionForm({ row, onClose }: { row: OpenRest; onClose: () => void }) 
   const whole = isRecordedAgain(form.decision, payment.period);
   const mayRecordAgain = cap('doc.cancel');
 
+  // The dialog mounts per opening: a retry after a lost answer replays the decision instead of making a second one.
+  const { key: idempotencyKey } = useIdempotencyKey();
   const save = useMutation({
-    mutationFn: async () => (await api.post<{ resultPayment: { paymentNumber: string } | null }>(`/payments/${payment.id}/rest-decisions`, restDecisionBody(form))).data,
+    mutationFn: async () => (await api.post<{ resultPayment: { paymentNumber: string } | null }>(
+      `/payments/${payment.id}/rest-decisions`, restDecisionBody(form), { idempotencyKey },
+    )).data,
     onSuccess: ({ resultPayment }) => {
       toast.success(resultPayment ? t('toast.savedDocument', { number: resultPayment.paymentNumber }) : t('toast.saved'));
-      void queryClient.invalidateQueries({ queryKey: ['payments'] });
-      void queryClient.invalidateQueries({ queryKey: ['coa'] });
+      refreshPayments(queryClient);
       onClose();
     },
     onError: (err: ApiError) => toast.error(err.response?.data?.error || t('toast.failed')),
@@ -82,11 +87,13 @@ function DecisionForm({ row, onClose }: { row: OpenRest; onClose: () => void }) 
   const hintOf = (decision: RestDecision): string => {
     if (decision === 'refund') return t(payment.side === 'sales' ? 'hints.refundSales' : 'hints.refundPurchase');
     if (decision !== 'correct') return t(`hints.${decision}`);
+    if (row.correctBlocked === 'decided') return t('hints.correctDecided');
+    if (row.correctBlocked === 'split') return t(payment.period === 'open' ? 'hints.correctSplitOpen' : 'hints.correctSplitClosed');
     if (payment.period !== 'open') return t('hints.correctClosed', { account: payment.account.name });
     return mayRecordAgain ? t('hints.correctOpen') : `${t('hints.correctOpen')} ${t('dialog.needsCancel')}`;
   };
   const isBlocked = (decision: RestDecision) =>
-    decision !== 'leave' && (!usable || (isRecordedAgain(decision, payment.period) && (!mayRecordAgain || row.available !== row.rest)));
+    decision !== 'leave' && (!usable || (decision === 'correct' && row.correctBlocked !== null) || (isRecordedAgain(decision, payment.period) && (!mayRecordAgain || row.available !== row.rest)));
   const cause = restCauseKey(row.cause);
 
   return (
