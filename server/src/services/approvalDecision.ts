@@ -22,7 +22,7 @@ import { handOnToDocument } from './requestAttachments';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
-import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
+import { isEditDocumentType, previewedInputVat, splitStoredPayload } from './approvalEditRequests';
 import { comesBackAfterRevision } from './approvalResubmit';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
@@ -313,7 +313,7 @@ async function executeApprovedDocument(
     // A request stored before PR-8.P9 has no previewToCredit: its preview could not make a credit.
     const inv = await revisePurchaseInvoiceInTx(tx, {
       invoiceId: targetId, lines: parsed.data.lines, reason: parsed.data.reason, expectedTotalDelta: parsed.data.previewTotalDelta,
-      expectedToCredit: parsed.data.previewToCredit ?? 0,
+      expectedToCredit: parsed.data.previewToCredit ?? 0, expectedToInputVat: previewedInputVat(body),
     }, creator);
     if (!inv) throw new Error('Gagal merevisi harga invoice.');
     return { id: inv.id, number: inv.invoiceNumber };

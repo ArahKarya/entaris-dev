@@ -28,8 +28,8 @@ const RUN = {
 const REVISION = {
   documentType: 'PurchaseInvoiceRevisePrice', documentId: 'i', documentNumber: 'PI-1',
   payload: {
-    lines: [{ itemId: 'l', newRate: 11 }], reason: 'x', previewTotalDelta: 6000, previewToCredit: 10,
-    previewLines: [{ itemId: 'l', itemName: 'GKP', old: { rate: 10 }, new: { rate: 11, discount: 1, taxPct: 11, pphPct: 2, potonganItem: 5 } }],
+    lines: [{ itemId: 'l', newRate: 11 }], reason: 'x', previewTotalDelta: 6000, previewToCredit: 10, previewToInputVat: 6,
+    previewLines: [{ itemId: 'l', itemName: 'GKP', old: { rate: 10, vatTreatment: 'CREDITABLE' }, new: { rate: 11, discount: 1, taxPct: 11, pphPct: 2, potonganItem: 5, vatTreatment: 'SHARED', vatCredited: 6 } }],
     [BEFORE_KEY]: { kind: 'PurchaseInvoiceRevisePrice', invoiceNumber: 'PI-1', grandTotal: 60000, lines: [{ itemId: 'l', itemName: 'GKP', quantity: 6000.5, unit: 'kg', rate: 10 }] },
   },
 };
@@ -79,6 +79,12 @@ describe('a comparison in the language of the reader', () => {
     expect(after('id')).toEqual({ ...RUN.payload[BEFORE_KEY].details.after, window: '21 Des 2026 07.00 – …', machines: 'M-1 Huller (21 Des 2026 07.00 – 21 Des 2026 15.30); M-2 Polisher' });
     expect(after(null)).toEqual(RUN.payload[BEFORE_KEY].details.after);
     expect(rows(RUN, 'en').find((r) => r.key === 'notes')?.changed).toBe(false);
+  });
+
+  it('names the input VAT treatment in the language of the reader', () => {
+    const row = (lang: Language) => rows(REVISION, lang).find((r) => r.kind === 'text' && r.changed);
+    expect(row('id')).toMatchObject({ label: 'GKP · PPN masukan', before: 'Dikreditkan', after: 'Dipakai bersama' });
+    expect(row('en')).toMatchObject({ label: 'GKP · input VAT', before: 'Creditable', after: 'Shared' });
   });
 
   it('an empty side stays empty', () => {

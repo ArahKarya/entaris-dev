@@ -7,13 +7,13 @@ import type { z } from 'zod';
 import type { prisma } from '../lib/prisma';
 import { CreateProductionRunSchema, CreatePurchaseInvoiceSchema, CreatePurchaseReturnSchema } from '../utils/schemas';
 import { negativeStockBypassDenied } from '../utils/negativeStockGate';
-import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
 import { previewPurchaseReturnInTx } from './purchaseReturnSubmit';
-import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, PI_RECEIPT_LEGACY_BACKFILL, assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, PI_RECEIPT_LEGACY_BACKFILL } from './purchaseInvoiceMatch';
 import { PI_PARTIAL_REFAKSI, PI_RECEIPT_LINE_BILLED } from './purchaseBilling';
-import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
+import { PI_LINE_ACCOUNT_REFUSALS } from './purchaseInvoiceLineAccounts';
+import { preparePurchaseInvoiceRequest } from './purchasing/purchaseInvoiceRequest';
 import { BusinessError } from '../utils/errors';
-import { assertDateOrder, DATE_ORDER_INVALID } from '../utils/dateOrder';
+import { DATE_ORDER_INVALID } from '../utils/dateOrder';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import type { ApprovalRuleOverride } from './approvalAuthority';
@@ -40,16 +40,15 @@ const PI_MATCH_REFUSALS = [
   ...PI_LINE_ACCOUNT_REFUSALS,
 ];
 
-// The hard match rules (E5-R11) and the line accounts (E5-R10) on a resubmitted purchase invoice,
-// as when it was queued: the refusal for the route to answer with (400), null when the lines pass.
-async function purchaseInvoiceMatchError(db: Db, payload: PurchaseInvoiceResubmitPayload): Promise<BusinessError | null> {
+// A resubmitted purchase invoice goes through the same step as when it was queued: the hard match rules (E5-R11),
+// the line accounts (E5-R10), the rates of lines that sent none, and the grand total as its amount.
+async function purchaseInvoiceResubmit(db: Db, rawPayload: { items: object[] }, body: PurchaseInvoiceResubmitPayload): Promise<ResubmitAmountResult> {
   try {
-    assertDateOrder('invoiceDue', payload.date, payload.dueDate);
-    await assertLinkedLinesMatch(db, payload);
-    await planPurchaseInvoiceLines(db, payload);
-    return null;
+    return { ok: true, ...(await preparePurchaseInvoiceRequest(db, rawPayload, body)) };
   } catch (e) {
-    if (e instanceof BusinessError && e.code && (e.code === DATE_ORDER_INVALID || PI_MATCH_REFUSALS.includes(e.code))) return e;
+    if (e instanceof BusinessError && e.code && (e.code === DATE_ORDER_INVALID || PI_MATCH_REFUSALS.includes(e.code))) {
+      return { ok: false, error: e.message, code: e.code };
+    }
     throw e;
   }
 }
@@ -57,14 +56,11 @@ async function purchaseInvoiceMatchError(db: Db, payload: PurchaseInvoiceResubmi
 export type PurchaseInvoiceResubmitPayload = z.infer<typeof CreatePurchaseInvoiceSchema>;
 export type ProductionRunResubmitPayload = z.infer<typeof CreateProductionRunSchema>;
 
-/** `rule`: decides the required role instead of the rules of the document type (approvalAuthority.ts). */
-export type ResubmitAmountResult = { ok: true; amount: number; rule?: ApprovalRuleOverride } | { ok: false; error: string; code?: string };
-
-// Approval amount of a resubmitted purchase invoice: the invoice grand total, the same figure
-// POST /purchase/invoices queues and the approval posts.
-export function purchaseInvoiceResubmitAmount(payload: PurchaseInvoiceResubmitPayload): number {
-  return computePurchaseInvoiceTotals(payload).grandTotal.toNumber();
-}
+/**
+ * `rule`: decides the required role instead of the rules of the document type (approvalAuthority.ts).
+ * `payload`: what to store when the server filled something in; else the payload as sent.
+ */
+export type ResubmitAmountResult = { ok: true; amount: number; rule?: ApprovalRuleOverride; payload?: object } | { ok: false; error: string; code?: string };
 
 // Approval amount of a resubmitted production run: Σ input kg (E6-R5), the figure the draft post
 // and the edit request queue. Lines whose item is not in a mass unit (or unknown) are left out.
@@ -108,9 +104,7 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
   if (documentType === 'PurchaseInvoice') {
     const parsed = CreatePurchaseInvoiceSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data invoice tidak valid: ' + parsed.error.issues[0]?.message };
-    const matchError = await purchaseInvoiceMatchError(db, parsed.data);
-    if (matchError) return { ok: false, error: matchError.message, code: matchError.code };
-    return { ok: true, amount: purchaseInvoiceResubmitAmount(parsed.data) };
+    return purchaseInvoiceResubmit(db, rawPayload as { items: object[] }, parsed.data);
   }
   if (documentType === 'PurchaseReturn') {
     const parsed = CreatePurchaseReturnSchema.safeParse(rawPayload);
@@ -173,7 +167,7 @@ export async function productionRunResubmitCostError(
   }
 }
 
-// Stores the corrected payload (as sent, not the parsed copy) and sends the request back to Pending.
+// Stores the corrected payload (as sent, not the parsed copy, with the rates resubmitAmount filled in) and sends the request back to Pending.
 // Conditional on NeedsRevision: a request that moved on since the route read it (resubmitted twice
 // at once, or decided) gets STALE_STATUS instead of being overwritten. The row is read back after
 // the update because the route answers with it and the audit trail takes its id from that answer.

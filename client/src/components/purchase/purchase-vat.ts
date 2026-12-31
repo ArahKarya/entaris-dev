@@ -103,3 +103,22 @@ export function itemVatPct(vatStatus: string | null | undefined, vat: PurchaseVa
   if (!vatStatus || vat.regime === 'UNSET') return undefined;
   return vatStatus === 'TAXABLE' ? (vat.defaultPct ?? undefined) : 0;
 }
+
+/** The VAT fields of a Purchase Order line (GET /purchase-orders/:id). */
+export interface OrderVatLine {
+  taxPct?: string | number | null;
+  vatTreatment?: VatTreatment | null;
+  vatSharePct?: string | number | null;
+}
+
+/**
+ * Price of a receipt line from its PO line: the net price plus the PPN that is not credited. Mirrors
+ * server/src/services/purchasing/poPricing.ts poReceiptUnitCost; an order without a treatment adds nothing.
+ */
+export function orderReceiptPrice(net: number, line: OrderVatLine, regime: VatRegime): number {
+  if (regime === 'UNSET' || !line.vatTreatment) return net;
+  const credited = regime === 'NON_PKP' || line.vatTreatment === 'NON_CREDITABLE' ? 0
+    : line.vatTreatment === 'SHARED' ? Number(line.vatSharePct ?? 0) : 100;
+  const price = net * (1 + (Number(line.taxPct ?? 0) / 100) * (1 - credited / 100));
+  return Math.round(price * 1e6) / 1e6;
+}

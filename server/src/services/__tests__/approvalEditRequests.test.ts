@@ -353,7 +353,7 @@ describe('decideApproval for edit types', () => {
     const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
     expect(r.ok).toBe(true);
     // Queued before PR-8.P9 (no previewToCredit): its preview could not make a credit, so 0 is expected.
-    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason, expectedTotalDelta: 50000, expectedToCredit: 0 });
+    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason, expectedTotalDelta: 50000, expectedToCredit: 0, expectedToInputVat: null });
     expect(reviseInv.mock.calls[0][2]).toBe('requester');
   });
   it('PI revise: passes the stored Supplier credit part of the preview as the expected credit (PR-8.P9)', async () => {

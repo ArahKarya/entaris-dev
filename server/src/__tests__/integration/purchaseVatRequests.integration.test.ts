@@ -23,6 +23,7 @@ import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import approvalsRouter from '../../routes/approvals';
 import { applyPurchaseOrderApprovalDecisionInTx, submitPurchaseOrderDraftInTx, submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
+import { buildApprovalComparison } from '../../services/approvalEditRequests';
 import { decideApproval } from '../../services/approvalDecision';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
@@ -89,6 +90,48 @@ d('an Invoice waiting for approval', () => {
       await tx.purchaseOrderItem.updateMany({ where: { inventoryItemId: w.item.id }, data: { taxPct: 0 } });
       await decideApproval({ requestId: queued.body.request.id, action: 'approve', actorUserId: decider.userId });
       expect(Number((await tx.purchaseInvoice.findFirstOrThrow({ where: { partyId: w.supplierA.id } })).grandTotal)).toBe(1_110_000);
+    });
+  });
+});
+
+d('a request that is sent again or decided later', () => {
+  it('resubmitted without a rate, takes the rate of the order as when it was queued', async () => {
+    await inWorld(PKP, async (tx, w) => {
+      const [staff, decider] = [await staffUser(tx), await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } })];
+      const { line } = await receive(tx, w, DAY, { order: await orderWithVat(tx, w, DAY, 'CREDITABLE') });
+      const { items: [first], ...head } = billPayload(w, DAY, line.id, { vatTreatment: 'CREDITABLE' });
+      const { taxPct: _omitted, ...withoutRate } = first!;
+      const payload = { ...head, items: [withoutRate] };
+      const { id } = (await queue(staff, payload)).body.request;
+      await decideApproval({ requestId: id, action: 'revise', actorUserId: decider.userId, note: 'Periksa lagi' });
+      const again = await callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', { params: { id }, body: { payload }, ...staff });
+      expect([again.status, Number(again.body.amount), again.body.payload.items[0].taxPct]).toEqual([200, 1_110_000, 11]);
+      expect(await decideApproval({ requestId: id, action: 'approve', actorUserId: decider.userId })).toMatchObject({ ok: true });
+      const invoice = await tx.purchaseInvoice.findFirstOrThrow({ where: { partyId: w.supplierA.id } });
+      expect(await journalOf(tx, w, `JV-${invoice.invoiceNumber}`)).toEqual({ ACCRUED_PAYABLE: '1000000.00', TAX_INPUT: '110000.00', AP: '-1110000.00' });
+    });
+  });
+
+  it('a revision of the treatment alone shows what moves on 1.5.3, and is refused when the shared percentage changed', async () => {
+    await inWorld(PKP, async (tx, w) => {
+      const [staff, decider] = [await staffUser(tx), await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } })];
+      const { line } = await receive(tx, w, DAY);
+      const invoice = await bill(tx, w, DAY, line.id, { vatTreatment: 'CREDITABLE' });
+      const body = { lines: [{ itemId: invoice.items[0]!.id, newRate: 10_000, vatTreatment: 'SHARED' }], reason: 'Dipakai bersama barang lain' };
+      const queued = await callRoute(purchaseRouter, 'post', '/:id/revise-price', { params: { id: invoice.id }, body, ...staff });
+      expect(queued.status).toBe(202);
+      const { request } = queued.body;
+      expect(request.payload).toMatchObject({ previewTotalDelta: 0, previewToInputVat: -44_000 });
+      const [summary, lines] = buildApprovalComparison(request)!.sections;
+      expect(summary!.rows).toContainEqual(expect.objectContaining({ label: 'Ke PPN Masukan (1.5.3)', after: -44_000, changed: true }));
+      expect(lines!.rows).toContainEqual(expect.objectContaining({ before: 'Dikreditkan', after: 'Dipakai bersama', changed: true }));
+
+      const approve = () => decideApproval({ requestId: request.id, action: 'approve', actorUserId: decider.userId });
+      await setCompanyVat(tx, YEAR, { ...PKP, sharedPct: 50 });
+      expect(await approve()).toMatchObject({ ok: false, code: 'REVISION_PREVIEW_CHANGED' });
+      await setCompanyVat(tx, YEAR, PKP);
+      expect(await approve()).toMatchObject({ ok: true });
+      expect(await journalOf(tx, w, `JV-${invoice.invoiceNumber}-REV-1`)).toEqual({ TAX_INPUT: '-44000.00', stock: '44000.00' });
     });
   });
 });

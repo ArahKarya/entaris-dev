@@ -9,6 +9,9 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 const caps = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', () => ({ cap: (name: string) => caps.has(name) }));
 
+const company = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
+vi.mock('@/contexts/CompanySettingsContext', () => ({ useCompanySettings: () => company.value }));
+
 import GoodsReceiptModal, { type GoodsReceiptSourcePO } from './GoodsReceiptModal';
 
 const NEW_ITEM = { id: 'item-new', code: 'BRS-HJT IR', name: 'Beras IR ', unit: 'Kg', averageCost: '0.00' };
@@ -21,6 +24,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   caps.clear();
+  company.value = null;
   get.mockReset();
   post.mockReset();
   post.mockResolvedValue({ data: {} });
@@ -81,7 +85,7 @@ describe('GoodsReceiptModal — Harga perkiraan untuk item baru', () => {
     expect(price).toHaveValue('11.400');
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(sentLine().lockedUnitCost).toBe(11400);
+    expect(sentLine().lockedUnitCost).toBe(0); // the server prices it from the PO
   });
 
   it('item lama (sudah punya harga rata-rata): kolom tidak muncul, server memakai averageCost', async () => {
@@ -95,7 +99,7 @@ describe('GoodsReceiptModal — Harga perkiraan untuk item baru', () => {
 });
 
 describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
-  it('item lama dari PO berdiskon: kolom Harga PO terisi 5.700 (opsional) dan dikirim sebagai lockedUnitCost', async () => {
+  it('item lama dari PO berdiskon: kolom Harga PO terisi 5.700 (opsional); server yang menghitung harganya', async () => {
     renderModal(poFor(OLD_ITEM, 6000, { discount: 5 }));
     const price = await screen.findByLabelText(/Harga PO \/ satuan \(setelah diskon\)/);
     expect(price).toHaveValue('5.700');
@@ -103,7 +107,7 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
     expect(screen.getByText(/Harga PO per Kg setelah diskon, sebelum PPN/)).toBeInTheDocument();
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(sentLine()).toMatchObject({ inventoryItemId: 'item-old', lockedUnitCost: 5700, purchaseOrderItemId: 'poi-1' });
+    expect(sentLine()).toMatchObject({ inventoryItemId: 'item-old', lockedUnitCost: 0, purchaseOrderItemId: 'poi-1' });
   });
 
   it('PO dalam satuan lain: menyebut jalan keluarnya, tanpa tombol satuan stok', async () => {
@@ -119,6 +123,38 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
     renderModal(poFor(OLD_ITEM, 6000));
     await screen.findByText('Sisa PO: 1000 Kg');
     expect(screen.queryByText(/PO ini memakai/)).not.toBeInTheDocument();
+  });
+});
+
+describe('GoodsReceiptModal: VAT of the order that is not credited', () => {
+  const NON_PKP = { taxStatus: 'NON_PKP', pkpSince: null, pkpUntil: null };
+  const PKP = { taxStatus: 'PKP', pkpSince: '2020-01-01', pkpUntil: null };
+  const orderWithVat = (vat: object): GoodsReceiptSourcePO => {
+    const po = poFor(OLD_ITEM, 10_000);
+    return { ...po, items: po.items.map((it) => ({ ...it, taxPct: '11', ...vat })) };
+  };
+
+  it.each([
+    ['Non PKP', NON_PKP, { vatTreatment: 'NON_CREDITABLE' }, '11.100'],
+    ['PKP, shared 60%', PKP, { vatTreatment: 'SHARED', vatSharePct: '60' }, '10.440'],
+    ['PKP, creditable', PKP, { vatTreatment: 'CREDITABLE' }, '10.000'],
+  ])('%s: shows the price the server will use and leaves it to the server', async (_name, settings, vat, shown) => {
+    company.value = settings;
+    renderModal(orderWithVat(vat));
+    expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue(shown);
+    expect(screen.getByText(shown === '10.000' ? /setelah diskon, sebelum PPN\. Harga sementara/ : /ditambah PPN yang tidak dikreditkan\. Harga sementara/)).toBeInTheDocument();
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentLine().lockedUnitCost).toBe(0);
+  });
+
+  it('sends a price the user typed', async () => {
+    company.value = NON_PKP;
+    renderModal(orderWithVat({ vatTreatment: 'NON_CREDITABLE' }));
+    fireEvent.change(await screen.findByLabelText(/Harga PO \/ satuan/), { target: { value: '10500' } });
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentLine().lockedUnitCost).toBe(10_500);
   });
 });
 

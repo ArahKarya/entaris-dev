@@ -96,6 +96,8 @@ interface InvBody {
   previewTotalDelta?: unknown;
   /** The Supplier credit part of the stored preview (PR-8.P9). */
   previewToCredit?: unknown;
+  /** The part of the stored preview on PPN Masukan; absent on a request from before step 12. */
+  previewToInputVat?: unknown;
   /** Per revised line, old and new terms from the queue's preview (RevisionSummaryLine). */
   previewLines?: unknown;
 }
@@ -249,7 +251,7 @@ export function computeInvoiceRevise(before: InvoiceBefore, rawBody: Body) {
   return { lines, totalDelta, newTotal: round(before.grandTotal + totalDelta, 2) };
 }
 
-type PreviewTerms = Record<'rate' | 'discount' | 'taxPct' | 'pphPct' | 'potonganItem' | 'amount', unknown>;
+type PreviewTerms = Record<'rate' | 'discount' | 'taxPct' | 'pphPct' | 'potonganItem' | 'amount' | 'vatTreatment' | 'vatCredited', unknown>;
 interface PreviewLine { itemId?: unknown; itemName?: unknown; old?: Partial<PreviewTerms>; new?: Partial<PreviewTerms> }
 
 /** The terms a revision can change besides the rate (owner decision #14), shown only when they move. */
@@ -258,14 +260,29 @@ const PREVIEW_TERM_ROWS: ReadonlyArray<{ key: keyof PreviewTerms; label: string;
   { key: 'taxPct', label: 'PPN', kind: 'percent' },
   { key: 'pphPct', label: 'PPh', kind: 'percent' },
   { key: 'potonganItem', label: 'potongan', kind: 'currency' },
+  { key: 'vatCredited', label: 'PPN dikreditkan', kind: 'currency' },
 ];
+
+const TREATMENT_WORDS: Record<Language, Readonly<Record<string, string>>> = {
+  id: { CREDITABLE: 'Dikreditkan', NON_CREDITABLE: 'Tidak dikreditkan', SHARED: 'Dipakai bersama' },
+  en: { CREDITABLE: 'Creditable', NON_CREDITABLE: 'Not creditable', SHARED: 'Shared' },
+};
+
+/** The input VAT treatment of a line, only when the revision changes it. */
+function treatmentRows(name: string, line: PreviewLine, lang: Language): ComparisonRow[] {
+  const [before, after] = [line.old?.vatTreatment ?? null, line.new?.vatTreatment ?? null];
+  if (before === after) return [];
+  const words = (value: unknown) => (value === null ? null : TREATMENT_WORDS[lang][String(value)] ?? String(value));
+  return [{ label: `${name} · PPN masukan`, before: words(before), after: words(after), kind: 'text', changed: true }];
+}
 
 /**
  * Per-line rows from the stored preview: rate and amount of every revised line (the amount the
  * revision computes, taxes and potongan included) and each other term that changes, so the approver
  * sees a PPN or potongan change even when the rate stays.
  */
-function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLine[], locale: string) {
+function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLine[], lang: Language) {
+  const locale = LOCALES[lang];
   const byId = new Map(before.lines.map((l) => [l.itemId, l]));
   const pair = (a: unknown, b: unknown) => ({ before: num(a), after: num(b), changed: num(a) !== num(b) });
   const rateRows: ComparisonRow[] = [];
@@ -278,6 +295,7 @@ function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLi
       const row = pair(l.old?.[term.key], l.new?.[term.key]);
       if (row.changed) rateRows.push({ label: `${name} · ${term.label}`, kind: term.kind, ...row });
     }
+    rateRows.push(...treatmentRows(name, l, lang));
     const qty = stored ? ` (${stored.quantity.toLocaleString(locale)} ${stored.unit})` : '';
     valueRows.push({ label: `${name} · nilai${qty}`.trim(), kind: 'currency', ...pair(l.old?.amount, l.new?.amount) });
   }
@@ -297,12 +315,28 @@ function creditRows(body: InvBody): ComparisonRow[] {
   }];
 }
 
+/** What moves on PPN Masukan (1.5.3). The total can stay 0 while the whole VAT moves into the cost, or out of it. */
+function inputVatRows(body: InvBody): ComparisonRow[] {
+  const toInputVat = round(num(body.previewToInputVat), 2);
+  if (toInputVat === 0) return [];
+  return [{
+    label: 'Ke PPN Masukan (1.5.3)', before: 0, after: toInputVat, kind: 'currency', changed: true,
+    note: 'Sisa selisih masuk harga barang (persediaan, 5.11 atau akun baris); persetujuan ditolak bila bagian PPN ini berubah.',
+  }];
+}
+
+/** The PPN Masukan part the approver saw, which the revision must reach; null on a request from before it was stored. */
+export function previewedInputVat(body: Body): number | null {
+  const stored = (body as InvBody).previewToInputVat;
+  return stored == null ? null : num(stored);
+}
+
 export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body, lang: Language | null = null): ApprovalComparison {
   const locale = LOCALES[lang ?? 'id'];
   const { lines, totalDelta, newTotal } = computeInvoiceRevise(before, body);
   const previewLines = (body as InvBody).previewLines;
   const { rateRows, valueRows } = Array.isArray(previewLines)
-    ? previewLineRows(before, previewLines as PreviewLine[], locale)
+    ? previewLineRows(before, previewLines as PreviewLine[], lang ?? 'id')
     : {
       // A request queued before the preview: rate x qty only (approval refuses it, REVISION_PREVIEW_MISSING).
       rateRows: lines.map((l): ComparisonRow => ({
@@ -327,6 +361,7 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body, 
         rows: [
           { label: 'Total invoice', before: before.grandTotal, after: newTotal, kind: 'currency', changed: totalDelta !== 0, note: (body as InvBody).previewTotalDelta == null ? 'Estimasi dari selisih harga × qty; pajak/potongan dihitung sistem.' : 'Pratinjau sistem saat diajukan (pajak dan potongan ikut dihitung); persetujuan ditolak bila hasilnya berubah.' },
           { label: 'Selisih harga', before: 0, after: totalDelta, kind: 'currency', changed: totalDelta !== 0 },
+          ...inputVatRows(body as InvBody),
           ...creditRows(body as InvBody),
           { label: 'Alasan revisi', before: null, after: String((body as InvBody).reason ?? ''), kind: 'text', changed: false },
         ],
@@ -534,8 +569,8 @@ async function assertEditManualHpp(
 /**
  * Checks a revision request and previews it (previewPurchaseInvoiceRevision: the revision run and
  * rolled back), so a request bound to fail never enters the queue, and stores the preview total as
- * previewTotalDelta and its Supplier credit part as previewToCredit: the approval posts only when it
- * computes the same total and credit (owner decision #14, PR-8.P9).
+ * previewTotalDelta, its Supplier credit part as previewToCredit and its PPN Masukan part as
+ * previewToInputVat: the approval posts only when it computes the same three (owner decision #14, PR-8.P9).
  */
 async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, invoiceId: string, rawBody: Body, userId: string) {
   const body = rawBody as InvBody;
@@ -569,6 +604,6 @@ async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, i
   return {
     number: inv.invoiceNumber, before, amount: Number(preview.grandTotal),
     summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}${credit}`,
-    stored: { previewTotalDelta, previewToCredit, previewLines: preview.lines },
+    stored: { previewTotalDelta, previewToCredit, previewToInputVat: Number(preview.toInputVat), previewLines: preview.lines },
   };
 }
