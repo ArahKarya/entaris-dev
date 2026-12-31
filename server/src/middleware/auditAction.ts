@@ -18,8 +18,8 @@ export const AUDITED_STEP_ACTIONS: readonly string[] = [...Object.values(BY_STEP
 const DECISIONS: ReadonlySet<string> = new Set(['approve', 'reject', 'resubmit']);
 const ID = /^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|c[a-z0-9]{20,32})$/i;
 
-/** Marking one's own notifications as read changes no data of the company. */
-const NOT_AUDITED = /^\/api\/notifications\/([^/]+\/read|read-all)$/;
+/** Marking one's own notifications as read changes no data of the company, and the check of an asset file stores nothing. */
+const NOT_AUDITED = /^\/api\/(notifications\/([^/]+\/read|read-all)|fixed-assets\/import\/check)$/;
 
 export interface AuditedStep {
   action: string;
