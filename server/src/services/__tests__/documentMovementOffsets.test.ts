@@ -57,9 +57,11 @@ const movementData = (fn: ReturnType<typeof makeAutoTx>['fn']) =>
 beforeEach(() => vi.clearAllMocks());
 
 describe('goods receipt movements', () => {
-  const grTx = (averageCost: string) =>
+  const grTx = (averageCost: string, partyType = 'Supplier') =>
     makeAutoTx({
-      'party.findUnique': () => ({ id: 'sup', name: 'Supplier', isActive: true, partyType: 'Supplier' }),
+      'party.findUnique': () => ({ id: 'sup', name: 'Supplier', isActive: true, partyType }),
+      // The Customer's variant of the item, itself here.
+      'inventoryItem.findUnique': () => ({ id: 'i1', name: 'GKP', consignmentOwnerId: 'sup' }),
       // lockInventoryRows reads the item and its warehouse row back after locking them.
       'inventoryItem.findMany': (q) => ('consignmentOwnerId' in q.where ? []
         : [{ id: 'i1', name: 'GKP', unit: 'Kg', isActive: true, accountId: null, averageCost, currentStock: '0', stockValue: '0' }]),
@@ -84,7 +86,7 @@ describe('goods receipt movements', () => {
   });
 
   it('leaves it empty for customer-owned goods (no journal)', async () => {
-    const { tx, fn } = grTx('0');
+    const { tx, fn } = grTx('0', 'Customer');
     await submitGoodsReceiptInTx(tx, body({ isCustomerOwned: true }), 'u1');
     expect(movementData(fn)[0]).toMatchObject({ totalValue: '0', offsetAccountId: null });
     expect(fn('journalEntry.create')).not.toHaveBeenCalled();

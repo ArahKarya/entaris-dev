@@ -36,6 +36,7 @@ beforeEach(() => {
       const items = stockAnswers.length > 1 ? stockAnswers.shift()! : stockAnswers[0];
       return { data: { warehouseId: 'wh-1', date: config?.params?.date, items } };
     }
+    if (url === '/parties') return { data: { data: [], total: 0 } };
     return { data: {} };
   });
 });
@@ -247,5 +248,51 @@ describe('StockOpnameCountForm: a count that cannot be read (2)', () => {
     submit();
     await new Promise((r) => setTimeout(r, 20));
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe('StockOpnameCountForm: consigned goods of a Customer (step 12, rule 22)', () => {
+  const PADDY = { itemId: 'item-x', code: 'GKP-T1', name: 'Gabah (Titipan: Customer X)', unit: 'Kg', systemStock: 4000 };
+  const chooseOwner = async () => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Barang yang dihitung' }));
+    fireEvent.click(await screen.findByText('Customer X'));
+  };
+
+  beforeEach(() => {
+    get.mockImplementation(async (url: string, config?: { params?: { ownerPartyId?: string } }) => {
+      if (url.startsWith('/warehouses')) return { data: { data: [{ id: 'wh-1', code: 'GU', name: 'Gudang Utama', isDefault: true }] } };
+      if (url === '/parties') return { data: { data: [{ id: 'cust-x', name: 'Customer X', partyType: 'Customer' }], total: 1 } };
+      if (url === '/stock-opname/system-stock') return { data: { items: config?.params?.ownerPartyId === 'cust-x' ? [PADDY] : [GKP] } };
+      if (url === '/stock-opname/shrinkage') {
+        return { data: { months: 12, reasonMin: 10, items: [{ itemId: PADDY.itemId, ratePct: 6, basis: 'ITEM', runCount: 3, takenQty: 0, limitQty: 240 }] } };
+      }
+      if (url === '/stock-opname/drafts') {
+        return { data: { data: [{ id: 'd-own', draftNumber: 'DSO-1', ownerParty: null }, { id: 'd-b', draftNumber: 'DSO-2', ownerParty: { id: 'cust-b', name: 'B' } }] } };
+      }
+      return { data: {} };
+    });
+  });
+
+  it('counts the goods of the chosen Customer alone; a small difference needs a reason too', async () => {
+    renderForm();
+    await countInput(GKP.name);
+    expect(await screen.findByText(/DSO-1/)).toBeInTheDocument();
+    await chooseOwner();
+    const input = await countInput(PADDY.name);
+    expect(screen.queryByText(GKP.name)).not.toBeInTheDocument();
+    // The open drafts are of our own goods and of another Customer.
+    expect(screen.queryByText(/DSO-/)).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '3950' } });
+    expect(await screen.findByText(/Setiap selisih barang titipan wajib diberi alasan/)).toBeInTheDocument();
+    submit();
+    expect(toastError).toHaveBeenCalledWith(`Isi alasan setiap selisih barang titipan: ${PADDY.name}.`);
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(`Alasan selisih ${PADDY.name}`), { target: { value: 'tercecer saat bongkar' } });
+    await submitAndConfirm();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({
+      ownerPartyId: 'cust-x', items: [{ itemId: PADDY.itemId, actualStock: 3950, expectedSystemStock: 4000, reason: 'tercecer saat bongkar' }],
+    });
   });
 });

@@ -8,6 +8,7 @@ import { systemAccounts } from '../systemAccounts';
 import { reverseCogsSettlementsByTrigger } from '../cogsBackfillReverse';
 import { persistOeeInTx } from '../oee';
 import { archiveDocumentRevisionInTx, DOCUMENT_REVISION_TYPES } from '../documentRevisions';
+import { consignedItemIds } from '../consignmentVariant';
 import { buildProductionRunLineItems } from '../productionRunLines';
 import { DOCUMENT_RULE } from '../ledger/accountGuard';
 import { cancelJournalsInTx, findDocumentJournals } from '../ledger/cancelJournals';
@@ -223,7 +224,7 @@ async function assertOutputBatchesUnused(
  * later edit or cancel of the run does not void them, and the true-up rows (Revaluation, same
  * document) are not reversed again. An output another document picked as its batch refuses first
  * (PRODUCTION_OUTPUT_USED). Reversing the outputs must not drive stock negative at the movement's
- * warehouse (lines of one item summed) unless bypassed, which is logged. Call it under
+ * warehouse (lines of one item summed) unless bypassed, which is logged; a Customer's goods have no bypass. Call it under
  * lockProductionStockInTx.
  */
 export async function reverseRunMovements(tx: Tx, run: RunRef, opts: ReverseRunOptions): Promise<void> {
@@ -232,17 +233,20 @@ export async function reverseRunMovements(tx: Tx, run: RunRef, opts: ReverseRunO
   });
   const outputs = movements.filter((m) => isInbound(m.movementType));
   await assertOutputBatchesUnused(tx, run, outputs.map((m) => m.id), opts.mode);
-  await assertStockAvailable(
+  const consigned = opts.allowNegativeStock ? await consignedItemIds(tx, outputs.map((m) => m.itemId)) : new Set<string>();
+  const covered = (rows: typeof outputs, allowNegative: boolean | undefined) => assertStockAvailable(
     tx,
-    outputs.map((m) => ({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity.toString() })),
+    rows.map((m) => ({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity.toString() })),
     {
       context: `productionRun.${opts.mode}`,
       userId: opts.userId,
-      allowNegative: opts.allowNegativeStock,
+      allowNegative,
       reason: opts.negativeStockReason,
       error: (s) => outputUsedError(opts.mode, s),
     },
   );
+  await covered(outputs.filter((m) => consigned.has(m.itemId)), false);
+  await covered(outputs.filter((m) => !consigned.has(m.itemId)), opts.allowNegativeStock);
   const reversed = await reverseDocumentMovements(tx, { referenceType: PRODUCTION_REFERENCE, referenceId: run.id }, {
     userId: opts.userId, trueUp: 'replay', sweepAtZero: true, forEdit: opts.mode === 'edit',
   });

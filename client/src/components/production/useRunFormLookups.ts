@@ -2,9 +2,13 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '../../lib/api';
+import { fetchItemsOf } from '@/lib/inventoryItemLists';
 import type { CostStandard, MachineOption } from './run-form-utils';
 
-export function useRunFormLookups(isOpen: boolean, warehouseId: string) {
+export interface RunItem { id: string; code: string; name: string; unit: string; isActive?: boolean }
+const NO_ITEMS: RunItem[] = [];
+
+export function useRunFormLookups(isOpen: boolean, warehouseId: string, ownerId: string) {
   // Cost standards for the selected warehouse plus global ones (warehouseId null);
   // hidden until a warehouse is picked to avoid wrong picks.
   const { data: standardsData } = useQuery({
@@ -46,5 +50,13 @@ export function useRunFormLookups(isOpen: boolean, warehouseId: string) {
     [machines],
   );
 
-  return { standards, allProcesses, machines, machineById };
+  // The goods of the Customer the run is for.
+  const { data: consignedData } = useQuery({
+    queryKey: ['inventory-items', 'of-owner', ownerId],
+    queryFn: () => fetchItemsOf<RunItem>(ownerId),
+    enabled: isOpen && !!ownerId,
+  });
+  const consignedItems = consignedData ?? NO_ITEMS;
+
+  return { standards, allProcesses, machines, machineById, consignedItems };
 }

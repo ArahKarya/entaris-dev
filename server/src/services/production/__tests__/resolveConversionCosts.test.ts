@@ -45,6 +45,8 @@ function dbWith(standards: Standard[]) {
       },
     },
     warehouse: { findFirst: async () => ({ id: 'wh-default' }) },
+    // No item of the run is a Customer's.
+    inventoryItem: { findMany: async () => [] },
   } as unknown as Prisma.TransactionClient;
   return { db, lookups };
 }

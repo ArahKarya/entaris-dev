@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { formatNumber } from '@/lib/format';
 import { parseCount, qty, type SystemStockRow } from './opnameCount';
-import { aboveLimit, type OpnameLimits } from './opnameLimit';
+import { aboveLimit, needsReason, type OpnameLimits } from './opnameLimit';
 
 const REASON_MAX = 500;
 
@@ -18,6 +18,7 @@ interface Props {
 
 export function OpnameLimitNote({ row, count, limits, reason, onReason, readOnly = false }: Props) {
   const { t } = useTranslation('stockCount');
+  const { t: tk } = useTranslation('consignment');
   const actual = parseCount(count);
   const difference = actual === null ? 0 : actual - row.systemStock;
   if (!limits || difference === 0) return readOnly && reason ? <p className="text-xs text-muted-foreground">{t('limit.reasonGiven', { reason })}</p> : null;
@@ -36,7 +37,8 @@ export function OpnameLimitNote({ row, count, limits, reason, onReason, readOnly
         {limit && ' '}
         {limit ? t(`limit.${kind}${above > 0 ? 'Above' : 'Within'}`, amounts) : t(`limit.${kind}NoHistory`)}
       </p>
-      {above > 0 && (readOnly ? reason && <p className="text-foreground">{t('limit.reasonGiven', { reason })}</p> : (
+      {limits.everyDifference && <p className="text-muted-foreground">{tk('count.value')}</p>}
+      {needsReason(difference, limits, row.itemId) && (readOnly ? reason && <p className="text-foreground">{t('limit.reasonGiven', { reason })}</p> : (
         <>
           <Input
             value={reason}
@@ -45,7 +47,7 @@ export function OpnameLimitNote({ row, count, limits, reason, onReason, readOnly
             aria-label={t('limit.reasonAria', { name: row.name })}
             placeholder={t('limit.reasonPlaceholder')}
           />
-          {reason.trim().length < limits.reasonMin && <p className="text-warning-text">{t('limit.reasonNeeded', { min: limits.reasonMin })}</p>}
+          {reason.trim().length < limits.reasonMin && <p className="text-warning-text">{limits.everyDifference ? tk('count.reasonNeeded', { min: limits.reasonMin }) : t('limit.reasonNeeded', { min: limits.reasonMin })}</p>}
         </>
       ))}
     </div>

@@ -16,6 +16,7 @@ import {
   assertReceiptLineMatchesPo, assertReceiptLineOnPo, overReceiptError, receiptOverages, writeReceiptPoAudit, type ReceiptPoLine,
 } from './purchasing/receiptPoCheck';
 import { assertNotConsigned } from './inventory/consignmentGuard';
+import { assertConsignmentOwner, consignmentVariantsInTx } from './consignmentVariant';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { updateAccountBalance } from '../utils/accountBalance';
 import { systemAccounts } from './systemAccounts';
@@ -25,31 +26,10 @@ import { logger } from '../lib/logger';
 type Tx = Prisma.TransactionClient;
 
 /**
- * Error code (400): a customer-owned STT line into an item that holds goods of the company, or a
- * company STT line into an item that holds customer-owned goods (owner decision #5).
+ * Error code (400): a company STT line into an item that holds customer-owned goods (owner decision #5),
+ * which only STTs from before the consignment variants (rule 21) left there.
  */
 export const GR_CUSTOMER_OWNED_OWN_STOCK = 'GR_CUSTOMER_OWNED_OWN_STOCK';
-
-/**
- * Whether the item holds goods of the company: book value, or stock below 0 (own goods went out
- * ahead of a receipt). Customer-owned goods carry no value, so an item that holds only them, or
- * nothing, does not count.
- */
-function holdsOwnStock(item: LockedItem): boolean {
-  return !item.stockValue.isZero() || item.currentStock.lt(0);
-}
-
-/**
- * Until a separate consignment item exists (E3-PR16), customer-owned goods at value 0 would pull the
- * average of the company's own goods down (owner decision #5), so they are refused into such an item.
- */
-function customerOwnedIntoOwnStock(itemName: string): BusinessError {
-  return new BusinessError(
-    `Barang titipan Customer tidak dapat diterima ke item '${itemName}' karena item ini punya stok milik perusahaan. ` +
-      'Gunakan item terpisah untuk barang titipan.',
-    GR_CUSTOMER_OWNED_OWN_STOCK,
-  );
-}
 
 /**
  * Whether the item holds customer-owned goods: stock above 0 without value, and an active
@@ -78,7 +58,7 @@ export interface SubmitGoodsReceiptInput {
   date: string;
   partyId: string;
   purchaseOrderId?: string | null;
-  /** Barang titipan pelanggan (jasa repros/maklon): qty saja, GL nol. */
+  /** Barang titipan: `partyId` is the Customer who owns it. Quantity only, into the Customer's variant of each item. */
   isCustomerOwned?: boolean;
   nomorMobil?: string | null;
   driverName?: string | null;
@@ -143,11 +123,30 @@ export function provisionalCost(
   return { unitCost, value: unitCost.times(line.quantity).toDecimalPlaces(2) };
 }
 
+async function receiptSupplier(tx: Tx, partyId: string): Promise<{ id: string; name: string }> {
+  const party = await tx.party.findUnique({ where: { id: partyId } });
+  if (!party) throw new BusinessError('Supplier tidak ditemukan.');
+  if (!party.isActive) throw new BusinessError(`Supplier '${party.name}' tidak aktif.`);
+  if (party.partyType !== 'Supplier' && party.partyType !== 'Both') {
+    throw new BusinessError(`Party '${party.name}' bukan supplier.`);
+  }
+  return party;
+}
+
+/** The lines of a consigned STT on the Customer's variant of each item, named after it. */
+async function consignedLines(tx: Tx, ownerId: string, lines: readonly ReceiptLine[]): Promise<ReceiptLine[]> {
+  const variants = await consignmentVariantsInTx(tx, { itemIds: lines.map((l) => l.inventoryItemId), ownerId });
+  return lines.map((l) => {
+    const variant = variants.get(l.inventoryItemId)!;
+    return { ...l, inventoryItemId: variant.id, itemName: variant.name };
+  });
+}
+
 /**
  * Submit an STT/BPB: each line posts an In through the value ledger (postInbound) at its line value,
  * linked PO lines get qtyReceived. One JE per STT: DR Persediaan (per inventoryAccountFor) / CR Hutang
  * Belum Tagih (accrual), of the same line values, so book = GL. A customer-owned line comes in at
- * value 0 and is refused into an item that holds own goods (owner decision #5).
+ * value 0 on the Customer's variant of its item (rule 21), so it never touches the average of own goods.
  * Against a PO (E5-R9, receiptPoCheck.ts): the PO header and lines are locked first; every line must
  * resolve to a PO line (an item outside the PO goes on a separate STT without PO), be for its PO line's
  * item (or a PO line without one) and in its unit, and no PO line may go past its
@@ -165,14 +164,8 @@ export async function submitGoodsReceiptInTx(
 
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
 
-  const party = await tx.party.findUnique({ where: { id: body.partyId } });
-  if (!party) throw new BusinessError('Supplier tidak ditemukan.');
-  if (!party.isActive) throw new BusinessError(`Supplier '${party.name}' tidak aktif.`);
-  if (party.partyType !== 'Supplier' && party.partyType !== 'Both') {
-    throw new BusinessError(`Party '${party.name}' bukan supplier.`);
-  }
-
   const isCustomerOwned = body.isCustomerOwned === true;
+  const party = isCustomerOwned ? await assertConsignmentOwner(tx, body.partyId) : await receiptSupplier(tx, body.partyId);
   if (isCustomerOwned && body.purchaseOrderId) {
     throw new BusinessError('STT barang titipan tidak boleh terkait Purchase Order.');
   }
@@ -199,7 +192,7 @@ export async function submitGoodsReceiptInTx(
   // PO set but a line has no PO-line link → auto-match by inventory item (unique candidate only).
   // Without this the header links to the PO yet qtyReceived never moves (silent); a line still
   // without one is refused below (assertReceiptLineOnPo).
-  const lines = body.purchaseOrderId
+  const sentLines = body.purchaseOrderId
     ? await linkedToPoLines(tx, body.purchaseOrderId, body.items)
     : body.items;
 
@@ -207,7 +200,7 @@ export async function submitGoodsReceiptInTx(
   // receipt would bump qtyReceived on a different PO.
   // The linked PO lines are locked (id order) and loaded once: ownership, item / unit / quantity
   // against the PO (E5-R9) and the provisional cost below.
-  const linkedPoItemIds = [...new Set(lines.map((l) => l.purchaseOrderItemId).filter((v): v is string => !!v))];
+  const linkedPoItemIds = [...new Set(sentLines.map((l) => l.purchaseOrderItemId).filter((v): v is string => !!v))];
   const poLines = new Map<string, PoReceiptLine & ReceiptPoLine>();
   if (linkedPoItemIds.length > 0) {
     if (!body.purchaseOrderId) {
@@ -226,24 +219,25 @@ export async function submitGoodsReceiptInTx(
     }
     for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
-  if (!isCustomerOwned) await assertNotConsigned(tx, lines.map((l) => l.inventoryItemId), 'STT barang milik sendiri');
+  if (!isCustomerOwned) await assertNotConsigned(tx, sentLines.map((l) => l.inventoryItemId), 'STT barang milik sendiri');
   const { regime } = await loadPurchaseVatContext(tx, parsedDate);
-  const stock = await stockItems(tx, lines);
-  for (const line of lines) {
+  const stock = await stockItems(tx, sentLines);
+  for (const line of sentLines) {
     if (poNumber) assertReceiptLineOnPo(line, poNumber);
     const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
     if (poLine) {
       assertReceiptLineMatchesPo(line, poLine, { poNumber: poNumber ?? '', stockUnit: stock.get(line.inventoryItemId)?.unit });
     }
   }
-  await assertStockUnits(tx, lines);
-  const overages = receiptOverages(lines, poLines);
+  await assertStockUnits(tx, sentLines);
+  const overages = receiptOverages(sentLines, poLines);
   const overReceiptReason = opts.overReceipt?.reason.trim() || null;
   if (overages.length > 0 && !overReceiptReason) throw overReceiptError(overages[0], poNumber ?? '');
 
   const accruedAcct = await systemAccounts.getAccount('ACCRUED_PAYABLE');
 
   const sttNumber = await generateDocumentNumber(tx, 'STT', parsedDate, fiscalYear.id);
+  const lines = isCustomerOwned ? await consignedLines(tx, party.id, sentLines) : sentLines;
 
   const goodsReceipt = await tx.goodsReceipt.create({
     data: {
@@ -289,7 +283,6 @@ export async function submitGoodsReceiptInTx(
     const invItem = (await lockInventoryRows(tx, { itemIds: [line.inventoryItemId] })).items.get(line.inventoryItemId);
     if (!invItem) throw new BusinessError(`Item '${line.itemName}' tidak ditemukan.`);
     if (!invItem.isActive) throw new BusinessError(`Item '${invItem.name}' tidak aktif.`);
-    if (isCustomerOwned && holdsOwnStock(invItem)) throw customerOwnedIntoOwnStock(invItem.name);
     if (!isCustomerOwned && (await holdsCustomerGoods(tx, invItem))) throw ownIntoCustomerStock(invItem.name);
 
     const wh = await tx.warehouse.findUnique({ where: { id: line.warehouseId } });

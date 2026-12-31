@@ -40,7 +40,7 @@ router.get('/shrinkage', async (req, res) => {
   }
 });
 
-// GET /by-warehouse : { data: [{ warehouseId, code, name, itemsNeverCounted, lastCount, openDraft }] } of the active warehouses.
+// GET /by-warehouse : { data: [{ warehouseId, code, name, itemsNeverCounted, consignedNeverCounted, lastCount, openDraft }] } of the active warehouses.
 router.get('/by-warehouse', async (_req, res) => {
   try {
     return res.json({ data: await countStateByWarehouse(prisma) });

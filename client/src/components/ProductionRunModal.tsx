@@ -14,6 +14,9 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { ConfirmDialog, DateInput, Field, LineCheckAlert, withValidDates, type ComboboxOption } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
+import { ConsignmentOwnerField } from './consignment/ConsignmentOwnerField';
+import { oeePayload, outputPayload } from './production/run-form-payload';
+import { BLANK_INPUT, BLANK_OUTPUT, runFormFromPayload, runFormFromRun } from './production/run-form-state';
 import { RunInputsSection, RunOutputsSection } from './production/RunLinesSections';
 import { useRunFormLookups } from './production/useRunFormLookups';
 import { useRunLineChecks } from './production/useRunLineChecks';
@@ -28,8 +31,6 @@ import {
 import {
   DEFAULT_DOWNTIME_CATEGORY,
   computeOeePreview,
-  dateAtTime,
-  toLocalInput,
   type CostLine,
   type DowntimeLine,
   type LineItem,
@@ -49,6 +50,7 @@ const KG_TOLERANCE = 0.0005;
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  /** Our own items; those of the chosen Customer are read here. */
   items: any[];
   editRun?: any | null;
   // Resubmit mode: hydrate from the create-body payload and submit to the resubmit endpoint.
@@ -60,23 +62,26 @@ interface Props {
 }
 
 const DRAFTS_ENDPOINT = '/inventory/production-runs/drafts';
-const today = () => todayLocal();
 
-/** Server refusals of a manual valuation (E6-R7), shown in the form's error list. */
-const HPP_REFUSALS = new Set([
+/** Server refusals of a manual valuation (E6-R7) or of whose goods a run takes (rule 21), shown in the form's error list. */
+const FORM_REFUSALS = new Set([
   'PRODUCTION_HPP_ABOVE_COST', 'PRODUCTION_PRICE_ABOVE_COST', 'PRODUCTION_NRV_ABOVE_COST',
   'PRODUCTION_HPP_REASON_REQUIRED', 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN',
+  'CONSIGNMENT_INPUT_REQUIRED', 'CONSIGNMENT_PRICE_NOT_ALLOWED', 'CONSIGNMENT_OWNER_INVALID', 'ITEM_CONSIGNED',
 ]);
 
-export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPayload, resubmitRequestId, draft }: Props) {
+export function ProductionRunModal({ isOpen, onClose, items: ownItems, editRun, prefillPayload, resubmitRequestId, draft }: Props) {
   const { t } = useTranslation('production');
+  const { t: tk } = useTranslation('consignment');
   const queryClient = useQueryClient();
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(todayLocal());
   const [warehouseId, setWarehouseId] = useState('');
+  /** The Customer whose goods are processed; '' = a run of our own. */
+  const [ownerId, setOwnerId] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
-  const [inputs, setInputs] = useState<LineItem[]>([{ itemId: '', quantity: '', sourceMovementId: '' }]);
-  const [outputs, setOutputs] = useState<OutputLineItem[]>([{ itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
+  const [inputs, setInputs] = useState<LineItem[]>([BLANK_INPUT]);
+  const [outputs, setOutputs] = useState<OutputLineItem[]>([BLANK_OUTPUT]);
   const [costs, setCosts] = useState<CostLine[]>([]);
   const [hppOverride, setHppOverride] = useState<string>('');
   const [hppOverrideReason, setHppOverrideReason] = useState('');
@@ -121,191 +126,62 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   // Reset form when opened (prefill if editing)
   useEffect(() => {
     if (isOpen) {
-      if (prefillPayload) {
-        const p = prefillPayload;
-        setDate(p.date ? new Date(p.date).toISOString().split('T')[0] : today());
-        setWarehouseId(p.warehouseId ?? '');
-        setReferenceNumber(p.referenceNumber ?? '');
-        setNotes(p.notes ?? '');
-        setInputs(Array.isArray(p.inputs) && p.inputs.length > 0
-          ? p.inputs.map((i: any) => ({
-              itemId: i.itemId ?? '', quantity: String(Number(i.quantity ?? 0)),
-              sourceMovementId: i.sourceMovementId ?? '',
-            }))
-          : [{ itemId: '', quantity: '', sourceMovementId: '' }]);
-        setOutputs(Array.isArray(p.outputs) && p.outputs.length > 0
-          ? p.outputs.map((o: any) => ({
-              itemId: o.itemId ?? '', quantity: String(Number(o.quantity ?? 0)),
-              unitPrice: o.unitPrice != null && Number(o.unitPrice) > 0 ? String(Number(o.unitPrice)) : '',
-              isByProduct: !!o.isByProduct,
-            }))
-          : [{ itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
-        setCosts(Array.isArray(p.costs)
-          ? p.costs.map((c: any) => ({
-              standardId: c.standardId ?? '', description: c.description ?? '',
-              costSide: c.costSide, basis: c.basis,
-              rate: c.rate != null ? String(Number(c.rate)) : '', costAccountId: c.costAccountId ?? '',
-            }))
-          : []);
-        setHppOverride(p.hppOverride != null ? String(Number(p.hppOverride)) : '');
-        setHppOverrideReason(p.hppOverrideReason ?? '');
-        setProcessIds(Array.isArray(p.processIds) ? p.processIds : []);
-        setShift(p.shift ?? '');
-        setShiftLead(p.shiftLead ?? '');
-        setManpowerCount(p.manpowerCount != null ? String(p.manpowerCount) : '');
-        setPlannedStart(p.plannedStart ? toLocalInput(p.plannedStart) : '');
-        setPlannedEnd(p.plannedEnd ? toLocalInput(p.plannedEnd) : '');
-        setBreakStart(p.breakStart ? toLocalInput(p.breakStart) : '');
-        setBreakEnd(p.breakEnd ? toLocalInput(p.breakEnd) : '');
-        setRunMachines(Array.isArray(p.runMachines)
-          ? p.runMachines.map((m: any) => ({ machineId: m.machineId ?? '', startAt: toLocalInput(m.startAt), endAt: toLocalInput(m.endAt) }))
-          : []);
-        setDowntimes(Array.isArray(p.downtimes)
-          ? p.downtimes.map((d: any) => ({ machineId: d.machineId ?? '', category: d.category ?? 'Lain', durationMin: d.durationMin != null ? String(Number(d.durationMin)) : '', reason: d.reason ?? '' }))
-          : []);
-        setOeeOpen(!!(p.shift || p.plannedStart || (Array.isArray(p.runMachines) && p.runMachines.length > 0) || (Array.isArray(p.downtimes) && p.downtimes.length > 0)));
-        setAllowNegativeStock(!!p.allowNegativeStock);
-        setNegativeStockReason(typeof p.negativeStockReason === 'string' ? p.negativeStockReason : '');
-        setErrors([]);
-        return;
-      }
-      if (editRun) {
-        const runItems = editRun.items ?? [];
-        const inputItems = runItems.filter((i: any) => i.lineType === 'Input');
-        const outputItems = runItems.filter((i: any) => i.lineType === 'Output' || i.lineType === 'ByProduct');
-        setDate(editRun.date ? new Date(editRun.date).toISOString().split('T')[0] : today());
-        // Reload warehouse from the run's first item movement (all input/output
-        // moves share the same warehouseId per run).
-        const firstItem = (editRun.items ?? [])[0];
-        setWarehouseId(firstItem?.warehouseId ?? firstItem?.warehouse?.id ?? '');
-        setReferenceNumber(editRun.referenceNumber ?? '');
-        setNotes(editRun.notes ?? '');
-        setInputs(inputItems.length > 0
-          ? inputItems.map((i: any) => ({
-              itemId: i.itemId ?? i.item?.id ?? '',
-              quantity: String(Number(i.quantity)),
-              sourceMovementId: i.sourceMovementId ?? '',
-            }))
-          : [{ itemId: '', quantity: '', sourceMovementId: '' }]
-        );
-        setOutputs(outputItems.length > 0
-          ? outputItems.map((o: any) => ({
-              itemId: o.itemId ?? o.item?.id ?? '',
-              quantity: String(Number(o.quantity)),
-              // By-product NRV is always typed; a main output price only when the user typed it,
-              // so a back-filled HPP is refilled by the edit instead of frozen.
-              unitPrice: (o.isByProduct || o.lineType === 'ByProduct' || o.priceIsManual) && o.unitPrice != null && Number(o.unitPrice) > 0
-                ? String(Number(o.unitPrice)) : '',
-              isByProduct: o.isByProduct || o.lineType === 'ByProduct',
-            }))
-          : [{ itemId: '', quantity: '', unitPrice: '', isByProduct: false }]
-        );
-      } else {
-        setDate(today());
-        setWarehouseId('');
-        setReferenceNumber('');
-        setNotes('');
-        setInputs([{ itemId: '', quantity: '', sourceMovementId: '' }]);
-        setOutputs([{ itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
-      }
-      if (editRun && Array.isArray(editRun.runCosts)) {
-        setCosts(editRun.runCosts.map((c: any) => ({
-          standardId: c.standardId ?? '',
-          description: c.description ?? '',
-          costSide: c.costSide,
-          basis: c.basis,
-          rate: c.rate != null ? String(Number(c.rate)) : '',
-          costAccountId: c.costAccountId ?? '',
-        })));
-      } else {
-        setCosts([]);
-      }
-      // hppManualOverride is also set by typed main prices; only a stored override prefills the field.
-      setHppOverride(
-        editRun && editRun.hppOverridden && editRun.computedHpp != null
-          ? String(Number(editRun.computedHpp))
-          : '',
-      );
-      setHppOverrideReason(editRun?.hppOverrideReason ?? '');
-      if (editRun && Array.isArray(editRun.runProcesses)) {
-        setProcessIds(
-          editRun.runProcesses
-            .map((rp: any) => rp.processId ?? rp.process?.id)
-            .filter(Boolean),
-        );
-      } else {
-        setProcessIds([]);
-      }
-      // OEE capture: prefill on edit, reset on create.
-      const runYmd = editRun?.date
-        ? new Date(editRun.date).toISOString().split('T')[0]!
-        : today();
-      if (editRun) {
-        setShift(editRun.shift ?? '');
-        setShiftLead(editRun.shiftLead ?? '');
-        setManpowerCount(editRun.manpowerCount != null ? String(editRun.manpowerCount) : '');
-        // Shift window: prefill from stored planned*, else default 08:00–17:00.
-        setPlannedStart(editRun.plannedStart ? toLocalInput(editRun.plannedStart) : dateAtTime(runYmd, 8, 0));
-        setPlannedEnd(editRun.plannedEnd ? toLocalInput(editRun.plannedEnd) : dateAtTime(runYmd, 17, 0));
-        setBreakStart(editRun.breakStart ? toLocalInput(editRun.breakStart) : dateAtTime(runYmd, 12, 0));
-        setBreakEnd(editRun.breakEnd ? toLocalInput(editRun.breakEnd) : dateAtTime(runYmd, 13, 0));
-        setRunMachines(
-          Array.isArray(editRun.runMachines) && editRun.runMachines.length > 0
-            ? editRun.runMachines.map((m: any) => ({
-                machineId: m.machineId ?? m.machine?.id ?? '',
-                startAt: toLocalInput(m.startAt),
-                endAt: toLocalInput(m.endAt),
-              }))
-            : [],
-        );
-        setDowntimes(
-          Array.isArray(editRun.downtimes)
-            ? editRun.downtimes.map((d: any) => ({
-                machineId: d.machineId ?? d.machine?.id ?? '',
-                category: d.category ?? 'Lain',
-                durationMin: d.durationMin != null ? String(Number(d.durationMin)) : '',
-                reason: d.reason ?? '',
-              }))
-            : [],
-        );
-        const hasOee = !!(
-          (Array.isArray(editRun.runMachines) && editRun.runMachines.length > 0)
-          || editRun.machineId || editRun.plannedStart || editRun.startAt
-          || editRun.oeePct != null || editRun.availabilityPct != null
-          || (Array.isArray(editRun.downtimes) && editRun.downtimes.length > 0)
-        );
-        setOeeOpen(hasOee);
-      } else {
-        setShift('');
-        setShiftLead('');
-        setManpowerCount('');
-        setPlannedStart(dateAtTime(runYmd, 8, 0));
-        setPlannedEnd(dateAtTime(runYmd, 17, 0));
-        setBreakStart(dateAtTime(runYmd, 12, 0));
-        setBreakEnd(dateAtTime(runYmd, 13, 0));
-        setRunMachines([]);
-        setDowntimes([]);
-        setOeeOpen(false);
-      }
-      setAllowNegativeStock(false);
+      const form = prefillPayload ? runFormFromPayload(prefillPayload) : runFormFromRun(editRun);
+      setDate(form.date);
+      setWarehouseId(form.warehouseId);
+      setOwnerId(form.consignmentOwnerId);
+      setReferenceNumber(form.referenceNumber);
+      setNotes(form.notes);
+      setInputs(form.inputs);
+      setOutputs(form.outputs);
+      setCosts(form.costs);
+      setHppOverride(form.hppOverride);
+      setHppOverrideReason(form.hppOverrideReason);
+      setProcessIds(form.processIds);
+      setShift(form.shift);
+      setShiftLead(form.shiftLead);
+      setManpowerCount(form.manpowerCount);
+      setPlannedStart(form.plannedStart);
+      setPlannedEnd(form.plannedEnd);
+      setBreakStart(form.breakStart);
+      setBreakEnd(form.breakEnd);
+      setRunMachines(form.runMachines);
+      setDowntimes(form.downtimes);
+      setOeeOpen(form.oeeOpen);
+      setAllowNegativeStock(form.allowNegativeStock);
+      setNegativeStockReason(form.negativeStockReason);
       setErrors([]);
       setIsSubmitting(false);
     }
   }, [isOpen, editRun, prefillPayload]);
 
-  const { standards, allProcesses, machines, machineById } = useRunFormLookups(isOpen, warehouseId);
+  const { standards, allProcesses, machines, machineById, consignedItems } = useRunFormLookups(isOpen, warehouseId, ownerId);
+  const items = useMemo(() => [...ownItems, ...consignedItems], [ownItems, consignedItems]);
 
   const toggleProcess = (id: string) => {
     setProcessIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
-  const itemOptions = useMemo((): ComboboxOption[] =>
-    items.filter((i: any) => i.isActive !== false).map((i: any) => ({
-      value: i.id,
-      label: `${i.code} · ${i.name}`,
-    })),
-    [items],
-  );
+  const toOptions = (list: any[]): ComboboxOption[] => list.filter((i) => i.isActive !== false).map((i) => ({ value: i.id, label: `${i.code} · ${i.name}` }));
+  const inputOptions = useMemo(() => toOptions(items), [items]);
+  // An output names our own item, the server books it on the Customer's; a saved run already names the Customer's.
+  const outputOptions = useMemo(() => {
+    const named = new Set(outputs.map((o) => o.itemId));
+    return toOptions([...ownItems, ...consignedItems.filter((i) => named.has(i.id))]);
+  }, [ownItems, consignedItems, outputs]);
+
+  /** Another owner: goods the run may not take leave the lines, and nobody prices the output of a Customer's goods. */
+  const changeOwner = (next: string) => {
+    if (next === ownerId) return;
+    setOwnerId(next);
+    const usable = new Set(ownItems.map((i) => i.id));
+    setInputs((prev) => prev.map((r) => (usable.has(r.itemId) ? r : { ...r, itemId: '', sourceMovementId: '' })));
+    setOutputs((prev) => prev.map((r) => ({ ...r, itemId: usable.has(r.itemId) ? r.itemId : '', unitPrice: next ? '' : r.unitPrice })));
+    if (next) {
+      setHppOverride('');
+      setHppOverrideReason('');
+    }
+  };
 
   // OEE preview is cosmetic; the server re-computes on submit.
   const oeePreview = useMemo(
@@ -370,12 +246,12 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     }
   };
 
-  const addInput = () => setInputs(prev => [...prev, { itemId: '', quantity: '', sourceMovementId: '' }]);
+  const addInput = () => setInputs(prev => [...prev, BLANK_INPUT]);
   const removeInput = (idx: number) => {
     inputKeys.splice(idx, 1);
     setInputs(prev => prev.filter((_, i) => i !== idx));
   };
-  const addOutput = () => setOutputs(prev => [...prev, { itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
+  const addOutput = () => setOutputs(prev => [...prev, BLANK_OUTPUT]);
   const removeOutput = (idx: number) => {
     outputKeys.splice(idx, 1);
     setOutputs(prev => prev.filter((_, i) => i !== idx));
@@ -493,8 +369,9 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     .filter(({ c }) => c.costSide === 'OutputSide');
   // A standard scoped to an item applies when the run has it on that side (input, or main output),
   // the rule the server enforces.
-  const inputItemIds = new Set(inputs.map((r) => r.itemId).filter(Boolean));
-  const mainOutputItemIds = new Set(mainOutputs.map((r) => r.itemId).filter(Boolean));
+  // A Customer's goods follow the standards of their base item.
+  const itemIdsOf = (rows: { itemId: string }[]) => new Set(rows.flatMap((r) => [r.itemId, getItemById(r.itemId)?.baseItemId]).filter(Boolean));
+  const [inputItemIds, mainOutputItemIds] = [itemIdsOf(inputs), itemIdsOf(mainOutputs)];
   const standardsFor = (side: 'InputSide' | 'OutputSide') => standards.filter((s) => s.costSide === side
     && (!s.itemId || (side === 'InputSide' ? inputItemIds : mainOutputItemIds).has(s.itemId)));
 
@@ -503,7 +380,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   // A saved draft with warnings, waiting for the answer whether to post it anyway.
   const [postQuestion, setPostQuestion] = useState<{ draftId: string; number: string; warnings: string[] } | null>(null);
   const questionSettled = useSettled(postQuestion !== null);
-  const lineChecks = useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc });
+  const lineChecks = useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc, consigned: ownerId !== '' });
 
   const refreshLists = () => {
     for (const key of ['production-runs', 'production-run-detail', 'inventory-items', 'stock-movements', 'approval-requests', 'approval-pending']) {
@@ -564,6 +441,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       const payload = {
         date,
         warehouseId,
+        consignmentOwnerId: ownerId || null,
         notes: notes || null,
         referenceNumber: referenceNumber || null,
         inputs: validInputs.map(i => ({
@@ -571,12 +449,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
           quantity: parseFloat(i.quantity),
           sourceMovementId: i.sourceMovementId || null,
         })),
-        outputs: validOutputs.map(o => ({
-          itemId: o.itemId,
-          quantity: parseFloat(o.quantity),
-          unitPrice: o.unitPrice ? parseFloat(o.unitPrice) : null,
-          isByProduct: o.isByProduct,
-        })),
+        outputs: validOutputs.map((o) => outputPayload(o, ownerId !== '')),
         allowNegativeStock: bypassStock,
         negativeStockReason: bypassStock ? negativeStockReason.trim() : null,
       };
@@ -596,28 +469,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         hppOverride: hasOverride ? overrideNum : null,
         hppOverrideReason: manualValuation ? hppOverrideReason.trim() : null,
         processIds: processIds,
-        // OEE capture (all optional)
-        plannedStart: plannedStart ? new Date(plannedStart).toISOString() : null,
-        plannedEnd: plannedEnd ? new Date(plannedEnd).toISOString() : null,
-        breakStart: breakStart ? new Date(breakStart).toISOString() : null,
-        breakEnd: breakEnd ? new Date(breakEnd).toISOString() : null,
-        shift: shift || null,
-        shiftLead: shiftLead.trim() || null,
-        manpowerCount: manpowerCount.trim() ? parseInt(manpowerCount, 10) : null,
-        // OEE quality is derived server-side from the input/output lines.
-        runMachines: lineChecks.machineCheck.filled
-          .map(m => ({
-            machineId: m.machineId,
-            startAt: m.startAt ? new Date(m.startAt).toISOString() : null,
-            endAt: m.endAt ? new Date(m.endAt).toISOString() : null,
-          })),
-        downtimes: lineChecks.downtimeCheck.filled
-          .map(d => ({
-            machineId: d.machineId || null,
-            category: d.category,
-            durationMin: parseFloat(d.durationMin),
-            reason: d.reason.trim() || null,
-          })),
+        ...oeePayload({
+          plannedStart, plannedEnd, breakStart, breakEnd, shift, shiftLead, manpowerCount,
+          runMachines: lineChecks.machineCheck.filled, downtimes: lineChecks.downtimeCheck.filled,
+        }),
       };
 
       let pendingApproval = false;
@@ -668,7 +523,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     } catch (err: any) {
       // A refused manual HPP, typed price or NRV (E6-R7) shows next to the form, where it is fixed.
       const code: string | undefined = err.response?.data?.code;
-      if (code && HPP_REFUSALS.has(code) && err.response?.data?.error) {
+      if (code && FORM_REFUSALS.has(code) && err.response?.data?.error) {
         setErrors([err.response.data.error]);
         return;
       }
@@ -739,13 +594,21 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               </Field>
             </div>
 
+            <ConsignmentOwnerField
+              label={tk('run.owner')}
+              hint={ownerId ? tk('run.ownerHint') : undefined}
+              value={ownerId}
+              known={editRun?.consignmentOwner}
+              onChange={changeOwner}
+            />
+
             <Field label={t('productionRunModal.notes')}>
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder={t('productionRunModal.notesPlaceholder')} className="resize-none" />
             </Field>
 
             <RunInputsSection
               inputs={inputs}
-              itemOptions={itemOptions}
+              itemOptions={inputOptions}
               warehouseId={warehouseId}
               getItemById={getItemById}
               onUpdate={updateInput}
@@ -759,7 +622,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
             <RunOutputsSection
               outputs={outputs}
-              itemOptions={itemOptions}
+              itemOptions={outputOptions}
+              consigned={ownerId !== ''}
               getItemById={getItemById}
               inputKg={inputKg}
               autoHpp={autoHpp}
@@ -851,7 +715,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
                 autoHpp={autoHpp}
                 hppOverride={hppOverride}
                 onHppOverride={setHppOverride}
-                canOverride={canOverrideHpp}
+                canOverride={canOverrideHpp && !ownerId}
                 manualValuation={manualValuation}
                 reason={hppOverrideReason}
                 onReason={setHppOverrideReason}

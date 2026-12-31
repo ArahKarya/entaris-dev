@@ -570,6 +570,10 @@
           "title": "Surat Jalan belum ditagih",
           "hint": "Surat Jalan penjualan sampai akhir periode ini masih punya sisa yang belum dibuatkan Invoice atau ditutup."
         },
+        "consignment-fee-unbilled": {
+          "title": "Pengembalian titipan tanpa Invoice jasa",
+          "hint": "Barang titipan yang sudah diolah dikembalikan ke Customer, tetapi belum ada Invoice jasa yang menyebut Surat Jalannya. Buat Invoice jasa maklon, atau abaikan kalau jasanya memang tidak ditagih."
+        },
         "counts-awaiting-approval": {
           "title": "Stok opname menunggu persetujuan",
           "hint": "Hitungan bertanggal di periode ini belum disetujui, jadi selisihnya belum diposting. Setujui atau tolak sebelum tutup buku."

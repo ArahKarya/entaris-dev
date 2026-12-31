@@ -6,6 +6,7 @@ import { resolveWarehouseId } from '../utils/warehouseStock';
 import type { ProductionPostingActor, SubmitProductionRunInput } from './productionRunSubmit';
 import { dropBackfilledOutputPrices, keepsHppReason, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
 import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { assertNoConsignedPrices, withConsignedOutputs } from './production/consignmentRun';
 import { passHppApproval } from './production/hppPosting';
 import {
   clearProductionRunDetails,
@@ -24,6 +25,7 @@ type Tx = Prisma.TransactionClient;
 function runHeaderData(body: SubmitProductionRunInput) {
   return {
     notes: body.notes || null,
+    consignmentOwnerId: body.consignmentOwnerId || null,
     referenceType: body.referenceType || null,
     referenceId: body.referenceId || null,
     referenceNumber: body.referenceNumber || null,
@@ -73,6 +75,11 @@ export async function editProductionRunInTx(
   if (!oldRun) throw new BusinessError('Data proses produksi tidak ditemukan.');
   if (oldRun.isCancelled) throw new BusinessError('Proses produksi yang sudah dibatalkan tidak bisa diubah.');
 
+  // Not sent: the run stays the Customer's it was.
+  const owned = await withConsignedOutputs(tx, {
+    ...submitted, consignmentOwnerId: submitted.consignmentOwnerId === undefined ? oldRun.consignmentOwnerId : submitted.consignmentOwnerId,
+  });
+
   // Back-filled prices the form sent back are dropped, so the new HPP refills them (E6-R8). Read
   // before the details are cleared; the run row is locked above.
   const oldLines = await tx.productionRunItem.findMany({
@@ -92,13 +99,15 @@ export async function editProductionRunInTx(
     select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true },
   });
   const sentBody: SubmitProductionRunInput = {
-    ...submitted,
+    ...owned,
     outputs: dropBackfilledOutputPrices(
-      submitted.outputs,
+      owned.outputs,
       oldLines.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) })),
       oldRun.computedHpp == null ? null : Number(oldRun.computedHpp),
     ),
   };
+
+  assertNoConsignedPrices(sentBody);
 
   // Old journals and auto-settle are voided and new ones posted on body.date: both periods must be
   // open. Checked before anything is reversed, and again here when an approved edit is executed.

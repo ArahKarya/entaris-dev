@@ -1074,9 +1074,10 @@ export const CreateProductionRunSchema = z.object({
     });
   }
   // Main output unitPrice is optional: when omitted the server fills in the loaded
-  // HPP ((material + costs - byproduct NRV) / main qty). By-products must send NRV.
+  // HPP ((material + costs - byproduct NRV) / main qty). By-products must send NRV,
+  // except those of a Customer's goods, which are worth Rp 0 (production/consignmentRun.ts).
   data.outputs.forEach((o, idx) => {
-    if (o.isByProduct && (o.unitPrice == null || o.unitPrice < 0)) {
+    if (o.isByProduct && !data.consignmentOwnerId && (o.unitPrice == null || o.unitPrice < 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'NRV produk sampingan wajib diisi (minimal 0).',

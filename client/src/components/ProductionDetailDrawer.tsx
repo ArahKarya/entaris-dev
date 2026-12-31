@@ -45,6 +45,7 @@ const SHIFT_VALUES = new Set(['1', '2', '3']);
 
 export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCancel, canEdit, onEdit }: Props) {
   const { t } = useTranslation(['production', 'common']);
+  const { t: tk } = useTranslation('consignment');
   const { data: run, isLoading, error, refetch } = useQuery({
     queryKey: ['production-run-detail', runId],
     queryFn: () => api.get(`/inventory/production-runs/${runId}`).then(r => r.data),
@@ -141,6 +142,8 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                   </p>
                 </div>
               </div>
+
+              {run.consignmentOwner && <p className="text-sm font-medium text-foreground">{tk('count.of', { name: run.consignmentOwner.name })}</p>}
 
               {/* Reference & Notes */}
               {(run.referenceNumber || run.notes) && (

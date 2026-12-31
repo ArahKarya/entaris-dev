@@ -27,3 +27,13 @@ export async function assertNotConsigned(
     ITEM_CONSIGNED,
   );
 }
+
+/** Refuses stock of a Customer entered by hand: it would get a value of ours, or leave without its reason. */
+export async function assertNoConsignedStockEntry(tx: Pick<Prisma.TransactionClient, 'inventoryItem'>, itemId: string, label: string): Promise<void> {
+  const item = await tx.inventoryItem.findFirst({ where: { id: itemId, consignmentOwnerId: { not: null } }, select: { name: true } });
+  if (!item) return;
+  throw new BusinessError(
+    `${label} tidak dapat dicatat untuk barang titipan Customer '${item.name}'. Gunakan STT Titipan, Surat Jalan Pengembalian Titipan, atau stok opname Customer itu.`,
+    ITEM_CONSIGNED,
+  );
+}

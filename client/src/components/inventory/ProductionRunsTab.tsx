@@ -72,6 +72,7 @@ function Lines({ lines, cancelled }: { lines: ProductionRunLine[]; cancelled: bo
 }
 
 export function ProductionRunsTab({ canEdit, canCancel, onCreate, onOpen, onEdit, onCancel }: ProductionRunsTabProps) {
+  const { t: tk } = useTranslation('consignment');
   const { t } = useTranslation('production');
   const list = useListState({ filters: PRODUCTION_FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
   const [density, setDensity] = useTableDensity();
@@ -108,6 +109,7 @@ export function ProductionRunsTab({ canEdit, canCancel, onCreate, onOpen, onEdit
                 {r.runNumber}
               </DocumentLink>
               <span className="num text-xs text-muted-foreground md:hidden">{formatDate(r.date)}</span>
+              {r.consignmentOwner && <span className="max-w-56 truncate text-xs text-muted-foreground">{tk('count.of', { name: r.consignmentOwner.name })}</span>}
               {/* Mobile: main output stacked here because the output column is hidden. */}
               {outputs[0] && (
                 <span className="line-clamp-2 max-w-40 text-xs break-words text-foreground sm:hidden">
@@ -194,7 +196,7 @@ export function ProductionRunsTab({ canEdit, canCancel, onCreate, onOpen, onEdit
         },
       },
     ],
-    [canEdit, canCancel, onOpen, onEdit, onCancel, t],
+    [canEdit, canCancel, onOpen, onEdit, onCancel, t, tk],
   );
 
   return (

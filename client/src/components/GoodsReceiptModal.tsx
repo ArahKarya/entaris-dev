@@ -15,7 +15,7 @@ import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
-import { itemsForLine } from '@/lib/inventoryItemLists';
+import { fetchItemsOf, itemsForLine } from '@/lib/inventoryItemLists';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { orderReceiptPrice, type OrderVatLine } from './purchase/purchase-vat';
 import { usePurchaseVat } from './purchase/usePurchaseVat';
@@ -49,6 +49,8 @@ const toPoItemRef = (i: GoodsReceiptSourcePO['items'][number]): PoItemRef => ({
   unit: i.unit,
   remaining: round3(Number(i.receiptQtyLimit ?? i.quantity) - Number(i.qtyReceived ?? 0)),
 });
+
+interface ReceiptItem { id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean }
 
 interface GRItem {
   id: string;
@@ -154,6 +156,7 @@ function getCurrentUserName(): string {
 
 const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = null }) => {
   const { t } = useTranslation('purchasing');
+  const { t: tk } = useTranslation('consignment');
   const queryClient = useQueryClient();
   const questions = useSaveQuestions();
   const today = todayLocal();
@@ -227,14 +230,12 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     }
   };
 
-  const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null });
+  const partyPicker = usePartyPicker({ type: isCustomerOwned ? 'Customer' : 'Supplier', selectedId: partyId || null });
 
   const { data: inventoryItems } = useQuery({
     queryKey: ['inventory-items-gr'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items?limit=500');
-      return res.data.data ?? res.data;
-    },
+    // Our own items, also for an STT Titipan: the server books those on the item of the Customer.
+    queryFn: () => fetchItemsOf<ReceiptItem>('own'),
   });
 
   const { data: warehouses } = useQuery({
@@ -270,7 +271,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   ];
 
   const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; avgCost: number; name: string } }> =
-    ((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean }>).map((i) => ({
+    (inventoryItems ?? []).map((i) => ({
       value: i.id,
       label: `${i.code} · ${i.name}`,
       isActive: i.isActive !== false,
@@ -365,7 +366,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
 
   const handleSubmit = () => {
     setError('');
-    if (!partyId) return setError(t('receiptForm.errorSupplier'));
+    if (!partyId) return setError(isCustomerOwned ? tk('receipt.errorOwner') : t('receiptForm.errorSupplier'));
     if (!date) return setError(t('receiptForm.errorDate'));
     if (lineCheck.refuses()) return;
     const validItems = lineCheck.filled;
@@ -421,8 +422,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         <Field label={t('receiptForm.date')} required>
           <DateInput value={date} onChange={setDate} />
         </Field>
-        <Field label={t('receiptForm.supplier')} required className="sm:col-span-2">
-          <OptionPicker {...partyPicker.pickerProps} value={partyId} onChange={setPartyId} placeholder={t('receiptForm.supplierPlaceholder')} />
+        <Field label={isCustomerOwned ? tk('receipt.owner') : t('receiptForm.supplier')} required className="sm:col-span-2">
+          <OptionPicker {...partyPicker.pickerProps} value={partyId} onChange={setPartyId} placeholder={isCustomerOwned ? tk('receipt.ownerPlaceholder') : t('receiptForm.supplierPlaceholder')} />
         </Field>
       </div>
 
@@ -435,6 +436,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
             const checked = v === true;
             setIsCustomerOwned(checked);
             if (checked) setPurchaseOrderId('');
+            // The goods are of a Customer, or bought from a Supplier; a party can be both.
+            if (partyPicker.selectedParty?.partyType !== 'Both') setPartyId('');
           }}
         />
         <span>

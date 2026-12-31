@@ -1,1 +1,28 @@
-{}
+{
+  "owner": {
+    "none": "Own goods",
+    "search": "Search Customers"
+  },
+  "count": {
+    "owner": "Goods counted",
+    "ownerHint": "Choose a Customer to count that Customer's consigned goods; they are counted apart from your own.",
+    "of": "Consigned by {{name}}",
+    "noStock": "This Customer has no consigned goods on record.",
+    "value": "Consigned goods are not yours: raw goods are worth Rp 0 and post no journal, processed goods only carry your own materials and the processing cost.",
+    "reasonNeeded": "Every difference of consigned goods needs a reason (at least {{min}} characters).",
+    "neverCounted_one": "{{count}} consigned item in stock has never been counted.",
+    "neverCounted_other": "{{count}} consigned items in stock have never been counted.",
+    "reasonMissing": "Give a reason for every difference of consigned goods: {{names}}."
+  },
+  "receipt": {
+    "owner": "Customer (owner of the goods)",
+    "ownerPlaceholder": "Select Customer",
+    "errorOwner": "Select the Customer who owns the consigned goods."
+  },
+  "run": {
+    "owner": "Toll processing for Customer",
+    "ownerHint": "Materials: this Customer's consigned goods and your own materials. Everything made, by-products included, belongs to the Customer and is only worth your own materials and the conversion cost.",
+    "mainOutput": "The Customer's, valued from your own materials and the conversion cost.",
+    "byProduct": "The Customer's, worth Rp 0."
+  }
+}

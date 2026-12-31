@@ -146,7 +146,8 @@ export async function cancelGoodsReceiptInTx(
     {
       context: 'goodsReceipt.cancel',
       userId,
-      allowNegative: opts.allowNegativeStock,
+      // Goods of a Customer never go below 0 (rule 21).
+      allowNegative: opts.allowNegativeStock && !stt.isCustomerOwned,
       reason: opts.negativeStockReason,
       error: (s) => new BusinessError(
         `Tidak dapat membatalkan STT ${stt.sttNumber}: stok '${s.itemName}' di ${s.warehouseName ?? 'semua gudang'} tidak mencukupi untuk pembalikan (tersedia ${s.available.toNumber()}, perlu ${s.needed.toNumber()}). ` +

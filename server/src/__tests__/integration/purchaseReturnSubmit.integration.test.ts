@@ -390,13 +390,11 @@ d('purchase return submit', () => {
       const overStt = await refusal(tx, () => fromReceipt(tx, w, { day: day('03-10'), receiptId: stt.id, lines: [{ id: stt.lineId, qty: 401 }] }));
       expect(overStt.code).toBe(PURCHASE_RETURN_OVER_UNBILLED);
 
-      // Customer-owned goods live on an item of their own (goodsReceiptSubmit refuses them on stock the company owns).
-      const ownedItem = await tx.inventoryItem.create({
-        data: { code: `PR-T-${Date.now()}`, name: 'Gabah titipan', unit: 'Kg', isActive: true, accountId: w.accounts.inventory.id },
-      });
+      // Customer-owned goods come into the Customer's variant of the item.
+      const owner = await tx.party.create({ data: { name: 'IT Pemilik titipan', partyType: 'Both', isActive: true } });
       const titipan = await submitGoodsReceiptInTx(tx, {
-        date: day('03-03'), partyId: w.supplierA.id, isCustomerOwned: true,
-        items: [{ inventoryItemId: ownedItem.id, warehouseId: w.warehouse.id, itemName: ownedItem.name, quantity: 50, unit: 'Kg', lockedUnitCost: 0 }],
+        date: day('03-03'), partyId: owner.id, isCustomerOwned: true,
+        items: [{ inventoryItemId: w.item.id, warehouseId: w.warehouse.id, itemName: w.item.name, quantity: 50, unit: 'Kg', lockedUnitCost: 0 }],
       }, w.userId);
       const titipanLine = await tx.goodsReceiptItem.findFirstOrThrow({ where: { goodsReceiptId: titipan.id } });
       const owned = await refusal(tx, () => fromReceipt(tx, w, { day: day('03-10'), receiptId: titipan.id, lines: [{ id: titipanLine.id, qty: 10 }] }));

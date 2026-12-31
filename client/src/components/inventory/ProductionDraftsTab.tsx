@@ -46,6 +46,7 @@ interface ProductionDraftsTabProps {
 
 export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPost, onDelete, onOpenRun }: ProductionDraftsTabProps) {
   const { t } = useTranslation('production');
+  const { t: tk } = useTranslation('consignment');
   const list = useListState({ filters: PRODUCTION_FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
   const [density, setDensity] = useTableDensity();
 
@@ -92,6 +93,7 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
                 </span>
               )}
               <div className="sm:hidden">{statusCell(d)}</div>
+              {d.summary?.consignmentOwner && <span className="max-w-56 truncate text-xs text-muted-foreground">{tk('count.of', { name: d.summary.consignmentOwner })}</span>}
               {d.lastError && (
                 <span className="flex max-w-56 items-start gap-1 text-xs break-words text-danger-text">
                   <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
@@ -178,7 +180,7 @@ export function ProductionDraftsTab({ canEdit, canManage, onCreate, onEdit, onPo
         },
       },
     ];
-  }, [canEdit, canManage, openRow, onEdit, onPost, onDelete, onOpenRun, t]);
+  }, [canEdit, canManage, openRow, onEdit, onPost, onDelete, onOpenRun, t, tk]);
 
   return (
     <div className="space-y-3">

@@ -40,6 +40,7 @@ vi.mock('../../utils/businessDate', async (importOriginal) => {
 import { prisma as appPrisma } from '../../lib/prisma';
 import { GR_CUSTOMER_OWNED_OWN_STOCK, submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { cancelGoodsReceiptInTx } from '../../services/goodsReceiptCancel';
+import { postInbound } from '../../services/inventory/inventoryLedger';
 import { postOpeningStockInTx } from '../../services/openingStockImport';
 import {
   cancelManualMovementInTx, createManualMovementInTx, editManualMovementInTx,
@@ -183,22 +184,18 @@ d('goods receipt (STT) on the value ledger', () => {
     });
   });
 
-  it('customer-owned goods are refused into an item that holds own goods (decision #5)', async () => {
+  it('customer-owned goods come into an item of their own and leave the average of own goods alone (decision #5, rule 21)', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 12_000, day: DAY });
-      const titipan = (itemId: string, itemName: string) => inRouteTx((t) => submitGoodsReceiptInTx(t, {
-        date: DAY, partyId: w.supplier.id, isCustomerOwned: true,
-        items: [{ inventoryItemId: itemId, warehouseId: w.warehouseA.id, itemName, quantity: 500, unit: 'kg' }],
+      const titipan = () => inRouteTx((t) => submitGoodsReceiptInTx(t, {
+        date: DAY, partyId: w.customer.id, isCustomerOwned: true,
+        items: [{ inventoryItemId: w.item.id, warehouseId: w.warehouseA.id, itemName: w.item.name, quantity: 500, unit: 'kg' }],
       }, w.userId));
-      expect(await codeOf(titipan(w.item.id, w.item.name))).toBe(GR_CUSTOMER_OWNED_OWN_STOCK);
+      // The Customer's variant takes them at value 0, twice, and gives them back on cancel.
+      const first = await titipan();
+      await titipan();
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '1000.000', value: '12000000.00', average: '12000.000000' });
-
-      // A separate item that holds no own goods takes them at value 0, twice, and gives them back on cancel.
-      const consigned = await tx.inventoryItem.create({
-        data: { code: `IT-IB-TTP-${Date.now()}`, name: 'Gabah titipan', unit: 'kg', isActive: true, accountId: w.accounts.inventory.id },
-      });
-      const first = await titipan(consigned.id, consigned.name);
-      await titipan(consigned.id, consigned.name);
+      const consigned = await tx.inventoryItem.findFirstOrThrow({ where: { baseItemId: w.item.id } });
       expect(await bookOf(tx, consigned.id)).toEqual({ stock: '1000.000', value: '0.00', average: '0.000000' });
       expect(await tx.journalEntry.count({ where: { entryNumber: `JV-${first.sttNumber}` } })).toBe(0);
       await inRouteTx((t) => cancelGoodsReceiptInTx(t, first.id, w.userId));
@@ -208,25 +205,35 @@ d('goods receipt (STT) on the value ledger', () => {
     });
   });
 
-  it('own goods are refused into an item that holds customer-owned goods (decision #5, reverse)', async () => {
+  it('own goods are refused into an item that still holds customer-owned goods of an old STT (decision #5, reverse)', async () => {
     await inWorld(async (tx, w) => {
       const consigned = await tx.inventoryItem.create({
         data: { code: `IT-IB-TTP2-${Date.now()}`, name: 'Gabah titipan 2', unit: 'kg', isActive: true, accountId: w.accounts.inventory.id },
       });
-      const line = (isCustomerOwned: boolean) => inRouteTx((t) => submitGoodsReceiptInTx(t, {
-        date: DAY, partyId: w.supplier.id, isCustomerOwned,
-        items: [{
-          inventoryItemId: consigned.id, warehouseId: w.warehouseA.id, itemName: consigned.name, quantity: 1_000, unit: 'kg',
-          lockedUnitCost: isCustomerOwned ? undefined : 10_000,
-        }],
+      // Before the variants an STT Titipan put the goods on the item itself.
+      const customer = await inRouteTx(async (t) => {
+        const stt = await t.goodsReceipt.create({
+          data: { sttNumber: `STT-OLD-${Date.now()}`, date: new Date(DAY), partyId: w.supplier.id, isCustomerOwned: true, status: 'Submitted', fiscalYearId: w.fyId, createdBy: w.userId },
+        });
+        const { movement } = await postInbound(t, {
+          movementType: 'In', itemId: consigned.id, warehouseId: w.warehouseA.id, quantity: 1_000, value: 0, date: new Date(DAY), fiscalYearId: w.fyId,
+          createdById: w.userId, referenceType: 'GoodsReceipt', referenceId: stt.id, referenceNumber: stt.sttNumber,
+        });
+        await t.goodsReceiptItem.create({
+          data: { goodsReceiptId: stt.id, inventoryItemId: consigned.id, warehouseId: w.warehouseA.id, itemName: consigned.name, quantity: 1_000, unit: 'kg', lockedUnitCost: 0, stockMovementId: movement.id },
+        });
+        return stt;
+      });
+      const ownGoods = () => inRouteTx((t) => submitGoodsReceiptInTx(t, {
+        date: DAY, partyId: w.supplier.id,
+        items: [{ inventoryItemId: consigned.id, warehouseId: w.warehouseA.id, itemName: consigned.name, quantity: 1_000, unit: 'kg', lockedUnitCost: 10_000 }],
       }, w.userId));
-      const customer = await line(true);
-      expect(await codeOf(line(false))).toBe(GR_CUSTOMER_OWNED_OWN_STOCK);
+      expect(await codeOf(ownGoods())).toBe(GR_CUSTOMER_OWNED_OWN_STOCK);
       expect(await bookOf(tx, consigned.id)).toEqual({ stock: '1000.000', value: '0.00', average: '0.000000' });
 
       // Once the customer goods are gone (the STT cancelled here), own goods come in again.
       await inRouteTx((t) => cancelGoodsReceiptInTx(t, customer.id, w.userId));
-      await line(false);
+      await ownGoods();
       expect(await bookOf(tx, consigned.id)).toEqual({ stock: '1000.000', value: '10000000.00', average: '10000.000000' });
       return [consigned.id];
     });

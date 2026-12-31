@@ -29,6 +29,7 @@ import {
   EMPTY_OPNAME_VARIANCE,
 } from '../services/stockOpnameList';
 import { OpnameStockChangedError, submitOpnameInTx } from '../services/inventory/opnameSubmit';
+import { itemsOfOwner, OWNER_PARTY } from '../services/inventory/opnameOwner';
 import { opnameRevaluations, opnameSummary } from '../services/inventory/opnameSummary';
 import { opnameQueued, queueOpnameInTx } from '../services/inventory/opnameApproval';
 import { OpnameReasonRequiredError } from '../services/inventory/opnameLimit';
@@ -112,6 +113,7 @@ router.get('/', async (req, res) => {
         include: {
           createdBy: { select: { fullName: true } },
           warehouse: { select: { id: true, code: true, name: true } },
+          ownerParty: OWNER_PARTY,
           _count: { select: { items: true } },
         },
         orderBy,
@@ -155,10 +157,11 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/stock-opname/system-stock?warehouseId&date — the form's "stok sistem per tanggal"
+// GET /api/stock-opname/system-stock?warehouseId&date&ownerPartyId — the form's "stok sistem per tanggal"
 // (E3-R11): each active item's stock in the warehouse as of the end of `date` (default today, WIB),
-// plus inactive items still holding stock then. The form sends it back as expectedSystemStock.
-// → { warehouseId, date, items: [{ itemId, code, name, unit, systemStock }] } by item code.
+// plus inactive items still holding stock then: our own, or with ownerPartyId the goods of that
+// Customer held on consignment. The form sends it back as expectedSystemStock.
+// → { warehouseId, date, ownerPartyId, items: [{ itemId, code, name, unit, systemStock }] } by item code.
 // Defined before '/:id' so the path is not taken as an id.
 router.get('/system-stock', async (req, res) => {
   try {
@@ -166,11 +169,14 @@ router.get('/system-stock', async (req, res) => {
     if (!warehouseId || !UUID_RE.test(warehouseId)) return res.status(400).json({ error: 'Gudang opname wajib dipilih.' });
     const day = parseDateParam(req.query.date);
     if (day === null) return res.status(400).json({ error: 'Parameter date tidak valid.' });
+    const ownerPartyId = firstString(req.query.ownerPartyId) ?? null;
+    if (ownerPartyId && !UUID_RE.test(ownerPartyId)) return res.status(400).json({ error: 'Customer pemilik titipan tidak valid.' });
     const warehouse = await prisma.warehouse.findUnique({ where: { id: warehouseId }, select: { id: true } });
     if (!warehouse) return res.status(400).json({ error: 'Gudang opname tidak ditemukan.' });
     const date = day ?? businessToday();
 
     const items = await prisma.inventoryItem.findMany({
+      where: itemsOfOwner(ownerPartyId),
       select: { id: true, code: true, name: true, unit: true, isActive: true },
       orderBy: { code: 'asc' },
     });
@@ -179,7 +185,7 @@ router.get('/system-stock', async (req, res) => {
       .map((i) => ({ itemId: i.id, code: i.code, name: i.name, unit: i.unit, isActive: i.isActive, systemStock: stock.get(i.id)!.toNumber() }))
       .filter((r) => r.isActive || r.systemStock !== 0)
       .map(({ isActive: _isActive, ...r }) => r);
-    return res.json({ warehouseId, date, items: rows });
+    return res.json({ warehouseId, date, ownerPartyId, items: rows });
   } catch (error) {
     return handleRouteError(res, error, 'GET /stock-opname/system-stock', 'Gagal mengambil stok sistem per tanggal.');
   }
@@ -195,6 +201,7 @@ router.get('/:id', async (req, res) => {
       include: {
         createdBy: { select: { fullName: true } },
         warehouse: { select: { id: true, code: true, name: true } },
+        ownerParty: OWNER_PARTY,
         items: {
           include: {
             item: { select: { id: true, name: true, code: true, unit: true, currentStock: true, averageCost: true } },
@@ -212,11 +219,11 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/stock-opname — Create and submit in one step (E3-R11)
-// Body: { date, warehouseId, notes?, items: [{ itemId, actualStock, expectedSystemStock, notes?, reason? }] }:
+// Body: { date, warehouseId, ownerPartyId?, notes?, items: [{ itemId, actualStock, expectedSystemStock, notes?, reason? }] }:
 // only the lines the user changed. systemStock is the warehouse stock as of the count date
 // (stockAsOf); a line whose stock differs from expectedSystemStock refuses the count (409
 // OPNAME_STOCK_CHANGED + items). Differences post on the count date.
-// A line whose difference is above the normal limit needs `reason` (400 OPNAME_REASON_REQUIRED + items).
+// A line whose difference is above the normal limit needs `reason`, with ownerPartyId (consigned goods) every difference (400 OPNAME_REASON_REQUIRED + items).
 // Without approval.bypass the count is queued: 202 { pendingApproval, request, message }.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateStockOpnameSchema, req.body, res);

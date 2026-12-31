@@ -75,6 +75,7 @@ interface Failure { response?: { data?: { error?: string; code?: string } } }
 function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, waits = false, canViewCounts, onBack, onChanged, onPosted }: Props & { initial: OpnameDraft }) {
   const { t } = useTranslation('inventory');
   const { t: tc } = useTranslation('stockCount');
+  const { t: tk } = useTranslation('consignment');
   const [state, setState] = useState<DraftState>(() => openDraft(initial));
   const [busy, setBusy] = useState<Busy>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -85,14 +86,15 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, waits = false, 
   const validDate = ISO_DATE.test(date);
   useUnsavedChanges(editable && (draftPatch(state) !== null || Object.keys(unreadable).length > 0), { inQuery: true });
 
+  const ownerPartyId = draft.ownerParty?.id ?? '';
   const stockQuery = useQuery({
-    queryKey: ['stock-opname-system-stock', draft.warehouse.id, date],
-    queryFn: async () => (await api.get<{ items: SystemStockRow[] }>('/stock-opname/system-stock', { params: { warehouseId: draft.warehouse.id, date } })).data,
+    queryKey: ['stock-opname-system-stock', draft.warehouse.id, date, ownerPartyId],
+    queryFn: async () => (await api.get<{ items: SystemStockRow[] }>('/stock-opname/system-stock', { params: { warehouseId: draft.warehouse.id, date, ...(ownerPartyId && { ownerPartyId }) } })).data,
     enabled: editable && validDate,
     refetchOnMount: 'always',
   });
   const stock = stockQuery.data;
-  const { limits, refetch: refetchLimits } = useOpnameLimits(draft.warehouse.id, date, editable && validDate);
+  const { limits, refetch: refetchLimits } = useOpnameLimits(draft.warehouse.id, date, editable && validDate, ownerPartyId !== '');
   // This version already waits: posting it again is refused until something changes.
   const alreadyWaits = draft.pengajuan?.status === 'Pending' && draft.pengajuan.versi === draft.versi && draftPatch(state) === null;
 
@@ -184,7 +186,8 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, waits = false, 
     }
     const missing = missingReasons(rows, counts, limits, (itemId) => reasonOf(state, itemId));
     if (missing.length > 0) {
-      toast.error(tc('post.reasonMissing', { names: missing.map((r) => r.name).join(', ') }));
+      const names = missing.map((r) => r.name).join(', ');
+      toast.error(ownerPartyId ? tk('count.reasonMissing', { names }) : tc('post.reasonMissing', { names }));
       return;
     }
     setConfirming(true);
@@ -303,13 +306,16 @@ function DraftSheet({ id, initial, breadcrumb, canEdit, canPost, waits = false, 
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-2 lg:grid-cols-4">
         <Field label={t('stockOpnameCountForm.fields.date')} required>
           <DateInput value={date} disabled={!editable} onChange={(day) => setState((prev) => ({ ...prev, date: day }))} />
         </Field>
-        {/* A draft belongs to one warehouse. */}
+        {/* A draft belongs to one warehouse and one owner. */}
         <Field label={t('stockOpnameCountForm.fields.warehouse')}>
           <Input value={draft.warehouse.name} disabled readOnly />
+        </Field>
+        <Field label={tk('count.owner')}>
+          <Input value={draft.ownerParty?.name ?? tk('owner.none')} disabled readOnly />
         </Field>
         <Field label={t('stockOpnameCountForm.fields.notes')}>
           <Input value={notes} disabled={!editable} maxLength={1000} onChange={(e) => setState((prev) => ({ ...prev, notes: e.target.value }))} />

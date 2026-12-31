@@ -8,13 +8,15 @@ interface Line {
   itemId: string; itemName: string; unit: string; systemStock: string; actualStock: string; difference: string;
   ratePct: string; limitQty: string; aboveQty: string; value: string; reason: string | null;
 }
-interface Props { payload: { _preview?: { warehouseName: string; countedLines: number; lines: Line[] } } }
+interface Props { payload: { _preview?: { warehouseName: string; ownerName?: string; countedLines: number; lines: Line[] } } }
 
 export function OpnameApprovalSummary({ payload: { _preview: preview } }: Props) {
   const { t } = useTranslation('stockCount');
+  const { t: tk } = useTranslation('consignment');
   if (!preview) return null;
   return (
     <div className="space-y-2">
+      {preview.ownerName && <p className="text-sm font-medium text-foreground">{tk('count.of', { name: preview.ownerName })}</p>}
       <p className="text-xs text-muted-foreground">{t('approval.counted', { warehouse: preview.warehouseName, count: preview.countedLines, differing: preview.lines.length })}</p>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {preview.lines.map((l) => (

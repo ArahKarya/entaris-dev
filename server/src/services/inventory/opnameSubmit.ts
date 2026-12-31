@@ -10,6 +10,7 @@ import type { CreateStockOpnameSchema } from '../../utils/schemas';
 import { splitCountDifference } from './countSplit';
 import { VALUE_DP } from './inventoryValueMath';
 import { postOpnameEffects, type EffectLine } from './opnameEffects';
+import { assertCountedItems, OWNER_PARTY } from './opnameOwner';
 import { countLimits, hasReason, OpnameReasonRequiredError, type CountLimit } from './opnameLimit';
 import { qtyAsOf } from './stockAsOf';
 import { assertStockAvailable, lockInventoryRows, type LockedItem } from './stockLocks';
@@ -108,14 +109,14 @@ export interface CheckedOpname {
   lines: OpnameLine[];
 }
 
-/** Lines above the normal limit say why, before anything is written. */
-function assertReasons(lines: readonly OpnameLine[], items: Map<string, LockedItem>): void {
-  const missing = lines.filter((l) => !l.aboveQty.isZero() && !hasReason(l.reason));
+/** Lines above the normal limit say why, before anything is written; of consigned goods every difference does (rule 22). */
+function assertReasons(lines: readonly OpnameLine[], items: Map<string, LockedItem>, consigned: boolean): void {
+  const missing = lines.filter((l) => !(consigned ? l.difference : l.aboveQty).isZero() && !hasReason(l.reason));
   if (missing.length === 0) return;
   throw new OpnameReasonRequiredError(missing.map((l) => ({
     itemId: l.itemId, itemName: items.get(l.itemId)!.name, unit: items.get(l.itemId)!.unit, difference: l.difference.toString(),
     ratePct: l.limit.ratePct.toString(), limitQty: l.limit.limitQty.toString(), aboveQty: l.aboveQty.toString(),
-  })));
+  })), consigned);
 }
 
 /**
@@ -144,8 +145,7 @@ export async function checkOpnameInTx(tx: Tx, body: OpnameBody, userId: string):
     pairs: itemIds.map((itemId) => ({ itemId, warehouseId })),
     createMissing: false,
   });
-  const missing = itemIds.find((id) => !locked.items.has(id));
-  if (missing) throw new BusinessError(`Item dengan ID ${missing} tidak ditemukan.`);
+  await assertCountedItems(tx, itemIds, body.ownerPartyId);
   await assertNoLaterCount(tx, { warehouseId, itemIds, day: body.date });
 
   const systemStock = await qtyAsOf(tx, { warehouseId, itemIds, day: body.date });
@@ -180,7 +180,7 @@ export async function checkOpnameInTx(tx: Tx, body: OpnameBody, userId: string):
       reason: input.reason || null,
     };
   });
-  assertReasons(lines, locked.items);
+  assertReasons(lines, locked.items, !!body.ownerPartyId);
 
   // A count dated in the past takes its deficit out of today's stock: the warehouse must still
   // hold it (the stock that left since was counted as there).
@@ -213,6 +213,7 @@ export async function submitOpnameInTx(tx: Tx, body: OpnameBody, userId: string)
       status: 'Submitted',
       notes: body.notes || null,
       warehouseId,
+      ownerPartyId: body.ownerPartyId ?? null,
       fiscalYearId,
       createdById: userId,
       submittedAt: new Date(),
@@ -248,6 +249,7 @@ export async function submitOpnameInTx(tx: Tx, body: OpnameBody, userId: string)
     include: {
       createdBy: { select: { fullName: true } },
       warehouse: { select: { id: true, code: true, name: true } },
+      ownerParty: OWNER_PARTY,
       items: {
         include: { item: { select: { id: true, name: true, code: true, unit: true } } },
         orderBy: { item: { code: 'asc' } },

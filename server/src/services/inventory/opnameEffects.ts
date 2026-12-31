@@ -42,8 +42,12 @@ interface OpnameEffectsInput {
 
 interface CountAccounts { normal: string | null; shortage: string | null; surplus: string | null }
 
-/** Only the accounts these lines post to, so a count without a surplus does not need that role mapped. */
-async function countAccounts(tx: Tx, lines: readonly EffectLine[]): Promise<CountAccounts> {
+/** Raw consigned goods and by-products at Rp 0 post nothing. */
+const carriesValue = ({ stockValue, averageCost }: LockedItem): boolean => !stockValue.isZero() || !averageCost.isZero();
+
+/** Only the accounts these lines post to, so a count without a surplus, or of goods without value, does not need the roles mapped. */
+async function countAccounts(tx: Tx, all: readonly EffectLine[], items: Map<string, LockedItem>): Promise<CountAccounts> {
+  const lines = all.filter((l) => carriesValue(items.get(l.itemId)!));
   const normal = lines.some((l) => !l.difference.equals(l.aboveQty));
   const shortage = lines.some((l) => l.aboveQty.lt(0));
   const surplus = lines.some((l) => l.aboveQty.gt(0));
@@ -86,7 +90,7 @@ export interface PostedLine extends Pick<CountSplit, 'normalValue' | 'aboveValue
  * The movement names the account of the larger part as its offset. Returns the posted lines.
  */
 export async function postOpnameEffects(tx: Tx, i: OpnameEffectsInput): Promise<PostedLine[]> {
-  const accounts = await countAccounts(tx, i.lines);
+  const accounts = await countAccounts(tx, i.lines, i.items);
   const journalLines: JournalLineInput[] = [];
   const posted: PostedLine[] = [];
   const base = {

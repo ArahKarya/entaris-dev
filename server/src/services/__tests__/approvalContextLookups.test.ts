@@ -50,6 +50,12 @@ describe('loadApprovalLookups', () => {
     );
   });
 
+  it('resolves the Customer a production run is for', async () => {
+    const db = makeDb();
+    await loadApprovalLookups(asDb(db), { consignmentOwnerId: 'cust-x', inputs: [] });
+    expect(db.party.findUnique).toHaveBeenCalledWith({ where: { id: 'cust-x' }, select: { id: true, name: true } });
+  });
+
   it('skips queries when the payload has no party or items', async () => {
     const db = makeDb();
     const out = await loadApprovalLookups(asDb(db), { notes: 'x' });

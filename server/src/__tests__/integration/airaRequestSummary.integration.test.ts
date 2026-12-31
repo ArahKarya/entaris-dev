@@ -209,7 +209,8 @@ d('The value an approver reads is the value that is posted', () => {
     const typed = await ask(c, 'gr_create', { date: day('02-03'), partyId: w.supplierA.id, items: [{ ...line, itemName: CLAIM, unit: 'karung', lockedUnitCost: 4_000 }] });
     expect(typed.summary).toMatchObject({ baris: [{ nama: w.item.name, satuan: 'Kg', teks: `${CLAIM} · karung` }], peringatan: [{ code: 'satuan_beda' }] });
     expectValue(typed, 162_000);
-    const titipan = await ask(c, 'gr_create', { date: day('02-03'), partyId: w.supplierA.id, isCustomerOwned: true, items: [line] });
+    const owner = await c.tx.party.create({ data: { name: 'IT Pemilik titipan', partyType: 'Customer', isActive: true } });
+    const titipan = await ask(c, 'gr_create', { date: day('02-03'), partyId: owner.id, isCustomerOwned: true, items: [line] });
     expect(titipan).toMatchObject({ amountState: 'tanpa_nilai', amount: null });
     // What the route refuses has no known value.
     const other = await c.tx.inventoryItem.create({ data: { code: `IT-13A1a-${Date.now()}`, name: 'IT-13A1a baru', unit: 'Kg', isActive: true, accountId: w.accounts.inventory.id } });

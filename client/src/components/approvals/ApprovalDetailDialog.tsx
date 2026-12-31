@@ -191,6 +191,11 @@ function DetailContent({
               <span className="text-muted-foreground">{t('detail.fields.refNo')}</span> <span className="text-foreground">{p.customerRefNo}</span>
             </div>
           )}
+          {isProd && p.consignmentOwnerId && (
+            <div>
+              <span className="text-muted-foreground">{t('detail.fields.consignmentOwner')}</span> <span className="text-foreground">{partyName(p.consignmentOwnerId)}</span>
+            </div>
+          )}
           {isProd && p.warehouseId && (
             <div>
               <span className="text-muted-foreground">{t('detail.fields.warehouse')}</span> <span className="text-foreground">{warehouseMap[p.warehouseId] ?? '—'}</span>

@@ -42,6 +42,16 @@ describe('parseItemListFilters', () => {
     expect(parseItemListFilters({ stockStatus: 'empty' }).ok).toBe(false);
   });
 
+  it('takes own goods or one Customer as the owner', () => {
+    const customer = '11111111-1111-4111-8111-111111111111';
+    expect(parseItemListFilters({ ownerId: 'x' }).ok).toBe(false);
+    for (const [ownerId, consignmentOwnerId] of [['own', null], [customer, customer]] as const) {
+      const r = parseItemListFilters({ ownerId });
+      expect(r).toEqual({ ok: true, filters: { ownerId } });
+      expect(itemDbWhere({ ownerId })).toEqual({ consignmentOwnerId });
+    }
+  });
+
   it('builds the DB where', () => {
     expect(itemDbWhere({ isActive: true, category: 'Beras', search: 'x' })).toEqual({
       isActive: true,

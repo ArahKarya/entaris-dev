@@ -57,6 +57,7 @@ router.get('/', async (req, res) => {
           },
           // OEE: lightweight machine label for the list view.
           machine: { select: { id: true, code: true, name: true } },
+          consignmentOwner: { select: { id: true, name: true } },
           createdBy: { select: { id: true, fullName: true } },
         },
         orderBy,
@@ -156,6 +157,7 @@ router.get('/:id', async (req, res) => {
           include: { machine: { select: { id: true, code: true, name: true } } },
           orderBy: { createdAt: 'asc' },
         },
+        consignmentOwner: { select: { id: true, name: true } },
         createdBy: { select: { id: true, fullName: true } },
       },
     });

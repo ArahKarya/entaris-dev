@@ -16,9 +16,11 @@ export interface RunLines {
   plannedStart: string;
   plannedEnd: string;
   canAdhoc: boolean;
+  /** A run for a Customer: a by-product has no value to type. */
+  consigned?: boolean;
 }
 
-export function useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc }: RunLines) {
+export function useRunLineChecks({ inputs, outputs, runMachines, downtimes, inputCostRows, outputCostRows, plannedStart, plannedEnd, canAdhoc, consigned = false }: RunLines) {
   const { t } = useTranslation('production');
   const item = t('runLinesSections.item');
 
@@ -31,7 +33,7 @@ export function useRunLineChecks({ inputs, outputs, runMachines, downtimes, inpu
   const outputCheck = useLineCheck(outputs, {
     isBlank: (l) => !l.itemId && !positive(l.quantity) && !positive(l.unitPrice),
     // Main outputs may omit unitPrice: the server back-fills it from the loaded HPP. A by-product needs its NRV.
-    missing: (l) => [!l.itemId && 'item', !positive(l.quantity) && 'qty', l.isByProduct && !(parseFloat(l.unitPrice) >= 0) && 'nrv'],
+    missing: (l) => [!l.itemId && 'item', !positive(l.quantity) && 'qty', !consigned && l.isByProduct && !(parseFloat(l.unitPrice) >= 0) && 'nrv'],
     labels: { item, qty: 'Qty', nrv: t('runLinesSections.nrv') },
     section: t('runLinesSections.outputsHeading'),
   });

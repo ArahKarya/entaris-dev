@@ -95,9 +95,15 @@ function validateItems(body: ProductionCostContextInput, itemMap: Map<string, In
 /**
  * The inputs, lines of one item summed, must be in stock at the production warehouse (E6-R4): stock
  * held in another warehouse does not count. allowNegativeStock (the caller passed the
- * negative-stock gate) logs the shortage instead.
+ * negative-stock gate) logs the shortage instead, for our own goods only: those of a Customer never go below 0.
  */
-async function assertInputStock(tx: Tx, body: ProductionCostContextInput, stock: ProductionStockScope): Promise<void> {
+async function assertInputStock(
+  tx: Tx, body: ProductionCostContextInput, stock: ProductionStockScope, itemMap: ReadonlyMap<string, Pick<InventoryItem, 'consignmentOwnerId'>>,
+): Promise<void> {
+  const consigned = body.inputs.filter((i) => itemMap.get(i.itemId)?.consignmentOwnerId);
+  if (body.allowNegativeStock && consigned.length > 0) {
+    await assertInputStock(tx, { ...body, inputs: consigned, allowNegativeStock: false }, stock, itemMap);
+  }
   await assertStockAvailable(
     tx,
     body.inputs.map((input) => ({ itemId: input.itemId, warehouseId: stock.warehouseId, quantity: input.quantity })),
@@ -161,7 +167,7 @@ export async function loadProductionCostContext(
   const allItems = await tx.inventoryItem.findMany({ where: { id: { in: allItemIds } } });
   const itemMap = new Map(allItems.map((i) => [i.id, i]));
   validateItems(body, itemMap);
-  await assertInputStock(tx, body, stock);
+  await assertInputStock(tx, body, stock, itemMap);
   return { itemMap, inputs: await batchInputs(tx, body.inputs, itemMap, stock) };
 }
 
@@ -176,7 +182,7 @@ export const PRODUCTION_COST_ADHOC_FORBIDDEN = 'PRODUCTION_COST_ADHOC_FORBIDDEN'
 /** Capability for cost lines without a master standard (Admin by default). */
 export const PRODUCTION_COST_ADHOC_CAP = 'production.cost_adhoc';
 
-type CostDb = Pick<Tx, 'productionCostStandard' | 'user'>;
+type CostDb = Pick<Tx, 'productionCostStandard' | 'user' | 'inventoryItem'>;
 
 export interface ConversionCostScope {
   /** The production warehouse; null when none resolves (a standard scoped to a warehouse then fails). */
@@ -223,6 +229,16 @@ function checkStandard(line: number, c: CostingCostLine, s: StandardRow | undefi
   return s;
 }
 
+/** A standard of an item also applies to that item held for a Customer. */
+async function withBaseItems(db: CostDb, scope: ConversionCostScope): Promise<ConversionCostScope> {
+  const variants = await db.inventoryItem.findMany({
+    where: { id: { in: [...scope.inputItemIds, ...scope.mainOutputItemIds] }, baseItemId: { not: null } }, select: { id: true, baseItemId: true },
+  });
+  const baseOf = new Map(variants.map((v) => [v.id, v.baseItemId!]));
+  const withBase = (ids: ReadonlyArray<string>) => ids.flatMap((id) => [id, ...(baseOf.has(id) ? [baseOf.get(id)!] : [])]);
+  return { ...scope, inputItemIds: withBase(scope.inputItemIds), mainOutputItemIds: withBase(scope.mainOutputItemIds) };
+}
+
 /**
  * The cost lines a run is costed with (E6-R6). A line with standardId takes rate, side and basis from
  * that active standard of the run's warehouse (or all warehouses) and item (or any item): what the
@@ -252,6 +268,7 @@ export async function resolveConversionCosts(
     },
   });
   const standards = new Map(rows.map((s) => [s.id, s]));
+  const costScope = rows.some((s) => s.itemId) ? await withBaseItems(db, scope) : scope;
   let mayAdhoc: boolean | undefined;
   const out: CostingCostLine[] = [];
   const adhoc: CostingCostLine[] = [];
@@ -260,7 +277,7 @@ export async function resolveConversionCosts(
     if (kept[i]) {
       out.push(c);
     } else if (c.standardId) {
-      const s = checkStandard(i + 1, c, standards.get(c.standardId), scope);
+      const s = checkStandard(i + 1, c, standards.get(c.standardId), costScope);
       out.push({
         ...c,
         costSide: s.costSide as CostingCostLine['costSide'],

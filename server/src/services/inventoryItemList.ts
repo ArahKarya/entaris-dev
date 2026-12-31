@@ -38,7 +38,12 @@ export interface ItemListFilters {
   category?: string;
   stockStatus?: ItemStockStatus;
   vatStatus?: ItemVatFilter;
+  /** OWN_GOODS, or the Customer whose consigned goods are listed; absent = all. */
+  ownerId?: string;
 }
+
+export const OWN_GOODS = 'own';
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export type ItemFilterResult = { ok: true; filters: ItemListFilters } | { ok: false; error: string };
 
@@ -73,6 +78,11 @@ export function parseItemListFilters(query: Record<string, unknown>): ItemFilter
   if (warehouseId) filters.warehouseId = warehouseId;
   const category = firstString(query.category);
   if (category) filters.category = category;
+  const ownerId = firstString(query.ownerId);
+  if (ownerId) {
+    if (ownerId !== OWN_GOODS && !UUID_RE.test(ownerId)) return { ok: false, error: 'Customer pemilik titipan tidak valid.' };
+    filters.ownerId = ownerId;
+  }
 
   return { ok: true, filters };
 }
@@ -82,9 +92,13 @@ export function usesListMode(query: Record<string, unknown>): boolean {
   return ['sort', 'stockStatus', 'category', 'vatStatus'].some((k) => firstString(query[k]) !== undefined);
 }
 
-/** Prisma `where` for the DB part of the filter (search, active flag, category, VAT status). */
+/** Whose goods the list holds. */
+export const ownerWhere = ({ ownerId }: ItemListFilters): { consignmentOwnerId?: string | null } =>
+  (ownerId ? { consignmentOwnerId: ownerId === OWN_GOODS ? null : ownerId } : {});
+
+/** Prisma `where` for the DB part of the filter (search, active flag, category, VAT status, owner). */
 export function itemDbWhere(filters: ItemListFilters): Record<string, unknown> {
-  const where: Record<string, unknown> = {};
+  const where: Record<string, unknown> = { ...ownerWhere(filters) };
   if (filters.isActive !== undefined) where.isActive = filters.isActive;
   if (filters.category) where.category = filters.category;
   if (filters.vatStatus) where.vatStatus = filters.vatStatus === 'empty' ? null : filters.vatStatus;

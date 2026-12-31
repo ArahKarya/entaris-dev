@@ -158,7 +158,7 @@
   },
   "src/components/ProductionRunModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 6
     }
   },
   "src/components/ProjectGuaranteeModal.tsx": {

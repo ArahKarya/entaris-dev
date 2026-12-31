@@ -31,6 +31,7 @@ interface Props {
 
 export function OpnameDraftList({ canEdit, warehouses, onOpen, onChanged }: Props) {
   const { t } = useTranslation('inventory');
+  const { t: tk } = useTranslation('consignment');
   const list = useListState({ filters: FILTER_KEYS });
   const [density, setDensity] = useTableDensity();
   const [discarding, setDiscarding] = useState<DraftRow | null>(null);
@@ -62,6 +63,7 @@ export function OpnameDraftList({ canEdit, warehouses, onOpen, onChanged }: Prop
           {/* Phones: date, warehouse and line count stacked here because their columns are hidden. */}
           <span className="text-xs text-muted-foreground md:hidden">{formatDate(d.date)} · {t('opnameDraft.lineCount', { count: d.jumlahBaris })}</span>
           <span className="max-w-44 truncate text-xs text-muted-foreground sm:hidden">{d.warehouse.name}</span>
+          {d.ownerParty && <span className="max-w-56 truncate text-xs text-muted-foreground">{tk('count.of', { name: d.ownerParty.name })}</span>}
           {d.lewatAira && <ViaAiraLabel />}
           {d.status === 'Draft' && d.lastError && (
             <span className="flex max-w-56 items-start gap-1 text-xs break-words text-warning-text">
@@ -129,7 +131,7 @@ export function OpnameDraftList({ canEdit, warehouses, onOpen, onChanged }: Prop
     },
     // `change` only wraps stable setters and onChanged.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [canEdit, onOpen, t]);
+  ], [canEdit, onOpen, t, tk]);
 
   return (
     <div className="space-y-3">
