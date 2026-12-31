@@ -681,6 +681,10 @@
         "vat-taxable-zero": {
           "title": "Barang kena PPN tidak ditagih 0%",
           "hint": "Customer ini bukan pemungut PPN (WAPU), tetapi Invoice-nya memakai tarif 0%. Periksa Invoice itu; nilainya adalah jumlah sebelum PPN."
+        },
+        "vat-report-vs-ledger": {
+          "title": "Laporan Pajak cocok dengan buku besar",
+          "hint": "Pada bulan dari tanggal yang tertulis, PPN di Laporan Pajak (dari dokumen) ditambah jurnal manual PPN tidak sama dengan mutasi akun PPN yang tertulis. Buka Laporan Pajak bulan itu dan periksa jurnal pada akun itu yang tidak berasal dari dokumen."
         }
       },
       "roles": {

@@ -681,6 +681,10 @@
         "vat-taxable-zero": {
           "title": "Taxable goods are not billed at 0% VAT",
           "hint": "This Customer does not collect VAT itself (WAPU), yet its Invoice uses a 0% rate. Check the Invoice; the amount shown is before VAT."
+        },
+        "vat-report-vs-ledger": {
+          "title": "Tax report agrees with the ledger",
+          "hint": "In the month of the date shown, the VAT of the tax report (from the documents) plus the manual VAT journals is not the movement of the VAT account shown. Open the tax report for that month and check the journals on that account that do not come from a document."
         }
       },
       "roles": {

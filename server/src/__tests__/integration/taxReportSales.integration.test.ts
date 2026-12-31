@@ -24,6 +24,10 @@ import { activePairs, inAccrualWorld, pricedNote, setToday, type AccrualWorld } 
 import { createCapUser } from '../helpers/rbacFixture';
 import { invoiceDelivery } from '../helpers/salesFlowFixture';
 import { expectAgrees, manualJournal, taxReport, taxRows } from '../helpers/taxReportFixture';
+import { STEP12_CLOSE_CHECKS } from '../../services/step12Checks';
+import { VAT_REPORT_VS_LEDGER } from '../../services/step12Checks/taxReportChecks';
+import type { CloseCheckYear } from '../../services/fiscalYearCloseTypes';
+import { businessMonthRange } from '../../utils/businessDate';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
 const Y = 2680;
@@ -228,6 +232,20 @@ d('tax report: beside the events', () => {
     await tx.journalEntry.update({ where: { id: unknown.journal.id }, data: { sourceType: null, entryNumber: 'JV-SI-IT-CORR-PPN' } });
     const [row] = (await report(tx)).months;
     expect(row).toMatchObject({ month: NOV, ppnKeluaran: 0, jurnalManual: { keluaran: 1_000 }, selisihBukuBesar: { keluaran: -500, masukan: 0 } });
+  }));
+
+  it('the month-end and year-close warning names a month whose report and ledger differ, and is quiet when they agree', () => inWorld(async (tx, w) => {
+    const check = STEP12_CLOSE_CHECKS.find((c) => c.id === VAT_REPORT_VS_LEDGER)!;
+    const { firstDay, lastDay, gte, lt } = businessMonthRange(Y, 11);
+    const nov = { startDay: firstDay, endDay: lastDay, gte, lt } as CloseCheckYear;
+    await bill(tx, w, `${NOV}-25`, await pricedNote(tx, w, `${NOV}-20`, 100, 100_000), 100_000);
+    await manualJournal(tx, w.userId, `${NOV}-28`, w.ar, w.taxOutput, 1_000);
+    expect(check.severity).toBe('warn');
+    expect(await check.run(tx, nov)).toEqual({ count: 0, items: [] });
+    const unknown = await manualJournal(tx, w.userId, `${NOV}-28`, w.ar, w.taxOutput, 500, { sourceType: 'SYSTEM_DOC' });
+    await tx.journalEntry.update({ where: { id: unknown.journal.id }, data: { sourceType: null, entryNumber: 'JV-SI-IT-CORR-PPN' } });
+    const accounts = await tx.account.findUniqueOrThrow({ where: { id: w.taxOutput }, select: { accountNumber: true } });
+    expect(await check.run(tx, nov)).toEqual({ count: 1, items: [{ key: `${NOV}:output`, kind: 'Account', label: accounts.accountNumber, date: lastDay, amount: '-500.00' }] });
   }));
 
   it('after a remap the documents from before it still agree', () => inWorld(async (tx, w) => {

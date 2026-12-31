@@ -56,7 +56,8 @@ const checkOf = (side: VatSide, accounts: readonly VatAccount[], f: Figures) => 
   gl: cents(side === 'output' ? f.ledgerOutput : f.ledgerInput), difference: cents(differenceOf(side, f)),
 });
 
-export async function vatReport(tx: Tx, { startDay, endDay, range }: ReportDays) {
+/** The figures of every month with events or PPN journals in the range, and of the range as a whole. */
+async function monthFigures(tx: Tx, { startDay, range }: Pick<ReportDays, 'startDay' | 'range'>) {
   const [events, output, input] = [await vatEvents(tx, range), await vatAccounts(tx, 'output'), await vatAccounts(tx, 'input')];
   const firstMonth = startDay.slice(0, 7);
   const [ledgerOutput, ledgerInput] = [
@@ -64,18 +65,43 @@ export async function vatReport(tx: Tx, { startDay, endDay, range }: ReportDays)
   ];
   const months = [...new Set([...events.map((e) => e.day.slice(0, 7)), ...ledgerOutput.map((m) => m.month), ...ledgerInput.map((m) => m.month)])].sort();
   const ofMonth = <T extends { month: string }>(rows: readonly T[], month: string) => rows.filter((r) => r.month === month);
-  const total = figuresOf(events, ledgerOutput, ledgerInput);
+  return {
+    events, output, input, total: figuresOf(events, ledgerOutput, ledgerInput),
+    months: months.map((month) => ({
+      month, figures: figuresOf(events.filter((e) => e.day.startsWith(month)), ofMonth(ledgerOutput, month), ofMonth(ledgerInput, month)),
+    })),
+  };
+}
+
+export async function vatReport(tx: Tx, { startDay, endDay, range }: ReportDays) {
+  const { events, output, input, total, months } = await monthFigures(tx, { startDay, range });
   return {
     taxStatus: (await loadVatSettings(tx)).taxStatus,
-    months: months.map((month) => ({
-      month, ...rowOf(figuresOf(events.filter((e) => e.day.startsWith(month)), ofMonth(ledgerOutput, month), ofMonth(ledgerInput, month))),
-    })),
+    months: months.map(({ month, figures }) => ({ month, ...rowOf(figures) })),
     totals: rowOf(total),
     /** Sales without PPN, by why they have none. */
     tanpaPpn: { dibebaskan: cents(sumOf(events.map((e) => e.exempt))), tidakKena: cents(sumOf(events.map((e) => e.notTaxable))) },
     belumDiakrual: (await pendingDeliveryVat(tx, { startDay, endDay })).map((p) => ({ ...p, vat: cents(p.vat) })),
     glCheck: { output: checkOf('output', output.mapped, total), input: checkOf('input', input.mapped, total) },
   };
+}
+
+export interface VatLedgerDifference {
+  month: string;
+  side: VatSide;
+  /** The account numbers the role is mapped to now. */
+  accounts: string[];
+  /** Report plus manual journals less ledger. */
+  difference: Decimal;
+}
+
+/** The months and sides where the report and its manual journals are not the ledger; the month-end warning. */
+export async function vatLedgerDifferences(tx: Tx, days: Pick<ReportDays, 'startDay' | 'range'>): Promise<VatLedgerDifference[]> {
+  const { output, input, months } = await monthFigures(tx, days);
+  const mapped = { output: output.mapped, input: input.mapped };
+  return months.flatMap(({ month, figures }) => (['output', 'input'] as const)
+    .map((side) => ({ month, side, accounts: mapped[side].map((a) => a.accountNumber), difference: differenceOf(side, figures).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) }))
+    .filter((d) => !d.difference.isZero()));
 }
 
 /** The documents behind the figures, and the manual journals, for the days given. */
