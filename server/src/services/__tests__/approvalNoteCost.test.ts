@@ -16,7 +16,7 @@ describe('noteCost of a waiting Surat Jalan (screen check M4)', () => {
 
   it('names the account of each type with one read, and null for a role without one', async () => {
     const reader = db();
-    const rows = await withNoteCost(reader, [note('SAMPLE'), note('SALES'), note('REPLACEMENT'), note('DONATION')]);
+    const rows = await withNoteCost(reader as never, [note('SAMPLE'), note('SALES'), note('REPLACEMENT'), note('DONATION')]);
     expect(rows.map((r) => r.noteCost ?? null)).toEqual([
       { noteType: 'SAMPLE', account: { accountNumber: '6.42', name: 'Sampel dan Promosi' } },
       null,
@@ -28,7 +28,7 @@ describe('noteCost of a waiting Surat Jalan (screen check M4)', () => {
 
   it('reads nothing without such a note', async () => {
     const reader = db();
-    expect(await withNoteCost(reader, [note('SALES')])).toEqual([note('SALES')]);
+    expect(await withNoteCost(reader as never, [note('SALES')])).toEqual([note('SALES')]);
     expect(reader.systemAccountMapping.findMany).not.toHaveBeenCalled();
   });
 });
