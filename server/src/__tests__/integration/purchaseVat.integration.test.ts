@@ -19,7 +19,9 @@ import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
 import { cancelPurchaseReturnInTx } from '../../services/purchaseReturnCancel';
 import { submitPurchaseReturnInTx } from '../../services/purchaseReturnSubmit';
 import { PI_REVISE_VAT_OLD_LINE } from '../../services/purchaseInvoiceRevisionLines';
-import { revisePurchaseInvoiceInTx, type ReviseLineInput } from '../../services/purchaseInvoiceRevise';
+import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { listLandedTargets } from '../../services/purchaseLandedTargets';
+import { REVISION_PREVIEW_CHANGED, revisePurchaseInvoiceInTx, type ReviseLineInput } from '../../services/purchaseInvoiceRevise';
 import { purchaseVatChecks } from '../../services/step12Checks/purchaseVatChecks';
 import { runPurchaseAudit } from '../../services/purchasing/purchaseAudit';
 import type { CloseCheckYear } from '../../services/fiscalYearCloseTypes';
@@ -142,6 +144,25 @@ d('purchase Invoice: what the VAT does (P1-P5)', () => {
   });
 });
 
+d('freight of a haulier, spread by DPP over STTs of two orders', () => {
+  it('weighs both by their price before VAT, though one STT carries its VAT', async () => {
+    await inWorld(PKP, async (tx, w) => {
+      const credited = await receive(tx, w, DAY, { order: await orderWithVat(tx, w, DAY, 'CREDITABLE') });
+      const inCost = await receive(tx, w, DAY, { order: await orderWithVat(tx, w, DAY, 'NON_CREDITABLE') });
+      expect([Number(credited.line.lockedUnitCost), Number(inCost.line.lockedUnitCost)]).toEqual([10_000, 11_100]);
+      const targets = [credited, inCost].map((r) => ({ goodsReceiptItemId: r.line.id }));
+      const invoice = await submitPurchaseInvoiceInTx(tx, {
+        date: DAY, partyId: w.supplierB.id,
+        items: [{ itemName: 'Ongkos angkut', quantity: 1, unit: 'pcs', rate: 211_000, taxPct: 0, isLandedCost: true, landedTargets: targets }],
+      }, w.userId);
+      const rows = await tx.purchaseLandedCostAllocation.findMany({ where: { purchaseInvoiceId: invoice.id } });
+      expect(rows.map((r) => [Number(r.basisValue), Number(r.amount)])).toEqual([[1_000_000, 105_500], [1_000_000, 105_500]]);
+      const shown = (await listLandedTargets(tx, { limit: 50 })).filter((t) => targets.some((x) => x.goodsReceiptItemId === t.goodsReceiptItemId));
+      expect(shown.map((t) => [t.priceBeforeVat, t.value])).toEqual([['10000', '1000000.00'], ['10000', '1000000.00']]);
+    });
+  });
+});
+
 d('purchase return (P6)', () => {
   it('after P1: 10 kg take back 11,000 of 1.5.3', async () => {
     await inWorld(PKP, async (tx, w) => {
@@ -218,6 +239,17 @@ d('price revision (P7)', () => {
       const other = await billed(tx, w, CREDITABLE);
       await revise(tx, w, other.invoice.id, [{ itemId: other.line.id, newRate: 10_000, vatTreatment: 'SHARED' }]);
       expect(Number((await tx.purchaseInvoiceItem.findUniqueOrThrow({ where: { id: other.line.id } })).vatCredited)).toBe(55_000);
+    });
+  });
+
+  it('refuses another split between 1.5.3 and the cost than the one that was seen, though the payable is the same', async () => {
+    await inWorld(PKP, async (tx, w) => {
+      const { invoice, line } = await billed(tx, w, CREDITABLE);
+      const input = { invoiceId: invoice.id, reason: REASON, expectedTotalDelta: 0, expectedToInputVat: -44_000, lines: [{ itemId: line.id, newRate: 10_000, vatTreatment: 'SHARED' as const }] };
+      await setCompanyVat(tx, YEAR, { ...PKP, sharedPct: 50 });
+      expect(await codeOf(revisePurchaseInvoiceInTx(tx, input, w.userId))).toBe(REVISION_PREVIEW_CHANGED);
+      await setCompanyVat(tx, YEAR, PKP);
+      expect((await revisePurchaseInvoiceInTx(tx, input, w.userId)).revision).toMatchObject({ totalDelta: '0.00', toInputVat: '-44000.00' });
     });
   });
 

@@ -79,6 +79,8 @@ export interface RevisePurchaseInvoiceInput {
   expectedTotalDelta?: number | null;
   /** The Supplier credit part of that preview (toCredit); refused when the result differs (PR-8.P9). */
   expectedToCredit?: number | null;
+  /** The part of that preview on PPN Masukan (toInputVat); refused when the result differs. Null: not checked. */
+  expectedToInputVat?: number | null;
 }
 
 /** Terms of a revised line before or after the revision, as decimal strings. */
@@ -248,6 +250,13 @@ export async function revisePurchaseInvoiceInTx(
   if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
     throw new BusinessError(
       `Selisih revisi Invoice ${invoice.invoiceNumber} kini Rp ${totalDelta.toFixed(2)}, bukan Rp ${new Decimal(input.expectedTotalDelta).toFixed(2)} seperti saat diajukan. Ajukan ulang revisinya.`,
+      REVISION_PREVIEW_CHANGED,
+    );
+  }
+  // The split can change while the total does not: a line that becomes shared takes the percentage of today.
+  if (input.expectedToInputVat != null && plan.vatDelta.minus(input.expectedToInputVat).abs().gt(PREVIEW_TOLERANCE)) {
+    throw new BusinessError(
+      `Bagian PPN Masukan revisi Invoice ${invoice.invoiceNumber} kini Rp ${plan.vatDelta.toFixed(2)}, bukan Rp ${new Decimal(input.expectedToInputVat).toFixed(2)} seperti saat diajukan. Ajukan ulang revisinya.`,
       REVISION_PREVIEW_CHANGED,
     );
   }

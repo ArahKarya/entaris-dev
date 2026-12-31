@@ -18,20 +18,20 @@ const option = (over: Partial<LandedTargetOption>): LandedTargetOption => ({
   itemName: 'Gabah',
   quantity: '10000',
   unit: 'Kg',
-  lockedUnitCost: '5000',
+  lockedUnitCost: '5000', priceBeforeVat: '5000',
   value: '50000000.00',
   landedCarried: '0.00',
   ...over,
 });
 
 const paddyA = option({});
-const paddyC = option({ goodsReceiptItemId: 'gri-c', sttNumber: 'STT-202611-0002', quantity: '1000', lockedUnitCost: '4000', value: '4000000.00' });
+const paddyC = option({ goodsReceiptItemId: 'gri-c', sttNumber: 'STT-202611-0002', quantity: '1000', lockedUnitCost: '4000', priceBeforeVat: '4000', value: '4000000.00' });
 
 describe('targetWeight (mirror of targetWeightLine, E5-R14)', () => {
   it('DPP weighs the STT value, QTY the physical quantity; unresolved targets have none', () => {
     expect(targetWeight(paddyA, 'DPP')).toBe(50_000_000);
     expect(targetWeight(paddyA, 'QTY')).toBe(10_000);
-    expect(targetWeight(option({ quantity: '0.125', lockedUnitCost: '3' }), 'DPP')).toBe(0.38);
+    expect(targetWeight(option({ quantity: '0.125', lockedUnitCost: '3', priceBeforeVat: '3' }), 'DPP')).toBe(0.38);
     expect(targetWeight({ goodsReceiptItemId: 'gri-x' }, 'DPP')).toBeNull();
   });
 });
@@ -52,9 +52,15 @@ describe('allocateLandedTargets (mirror of planExternalLanded)', () => {
   it('nothing to spread over: no target, an unresolved one, or no weight', () => {
     expect(allocateLandedTargets(1000, [], 'DPP')).toBeNull();
     expect(allocateLandedTargets(1000, [{ goodsReceiptItemId: 'gri-x' }], 'DPP')).toBeNull();
-    expect(allocateLandedTargets(1000, [option({ lockedUnitCost: '0', value: '0' })], 'DPP')).toBeNull();
+    expect(allocateLandedTargets(1000, [option({ lockedUnitCost: '0', priceBeforeVat: '0', value: '0' })], 'DPP')).toBeNull();
     expect(allocateLandedTargets(0, [paddyA], 'DPP')).toEqual([0]);
   });
+});
+
+it('weighs by the price before PPN, not by the cost that carries uncredited PPN', () => {
+  const withVat = option({ quantity: '100', lockedUnitCost: '11100', priceBeforeVat: '10000' });
+  const credited = option({ quantity: '100', lockedUnitCost: '10000', priceBeforeVat: '10000' });
+  expect(allocateLandedTargets(211_000, [credited, withVat], 'DPP')).toEqual([105_500, 105_500]);
 });
 
 describe('picking targets', () => {
@@ -69,7 +75,7 @@ describe('picking targets', () => {
   it('resolves targets carried over by id only; null when nothing changed', () => {
     const refs = [{ goodsReceiptItemId: 'gri-a' }, paddyC];
     const resolved = resolveTargets(refs, [paddyA]);
-    expect(resolved?.[0]).toMatchObject({ sttNumber: 'STT-202611-0001', lockedUnitCost: '5000' });
+    expect(resolved?.[0]).toMatchObject({ sttNumber: 'STT-202611-0001', lockedUnitCost: '5000', priceBeforeVat: '5000' });
     expect(resolved?.[1]).toBe(paddyC);
     expect(resolveTargets(resolved!, [paddyA])).toBeNull();
     expect(resolveTargets([{ goodsReceiptItemId: 'gri-z' }], [paddyA])).toBeNull();

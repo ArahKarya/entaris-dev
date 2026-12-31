@@ -115,6 +115,14 @@ function assertOrderTreatments(lines: readonly OrderedLine[], { regime }: Purcha
   lines.filter((l) => !new Decimal(l.taxAmount.toString()).isZero()).forEach(assertTreatmentChosen);
 }
 
+/** At a Non PKP company the PPN is part of the cost, also on a line saved before the VAT status was filled in. */
+async function storeNonPkpTreatmentInTx(tx: Tx, poId: string, { regime }: PurchaseVatContext): Promise<void> {
+  if (regime !== 'NON_PKP') return;
+  await tx.purchaseOrderItem.updateMany({
+    where: { purchaseOrderId: poId, vatTreatment: null, taxAmount: { not: 0 } }, data: { vatTreatment: 'NON_CREDITABLE' },
+  });
+}
+
 /** Header columns shared by create & update (pricing + terms + destination). */
 function headerData(body: SubmitPurchaseOrderInput, totals: PurchaseOrderTotals) {
   return {
@@ -235,7 +243,9 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
   const lines = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: poId } });
   await assertStockUnits(tx, lines);
   await assertNotConsigned(tx, lines.map((l) => l.inventoryItemId), 'Purchase Order');
-  assertOrderTreatments(lines, await loadPurchaseVatContext(tx, po.date));
+  const vat = await loadPurchaseVatContext(tx, po.date);
+  assertOrderTreatments(lines, vat);
+  await storeNonPkpTreatmentInTx(tx, poId, vat);
 
   const grandTotal = Number(po.grandTotal) || Number(po.totalEstimated);
   const rules = await tx.approvalRule.findMany({
@@ -287,6 +297,7 @@ export async function applyPurchaseOrderApprovalDecisionInTx(
   if (decision !== 'approve' && po.status === 'Draft' && po.approvalStatus === PO_APPROVAL_REJECTED) return po;
   if (!isPendingApproval(po)) throw new BusinessError('PO tidak sedang menunggu persetujuan.');
   if (decision === 'approve') {
+    await storeNonPkpTreatmentInTx(tx, poId, await loadPurchaseVatContext(tx, po.date));
     return tx.purchaseOrder.update({
       where: { id: poId },
       data: { status: 'Submitted', submittedAt: new Date(), approvalStatus: null, approvalNote: note || null },

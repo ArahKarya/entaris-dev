@@ -8,7 +8,7 @@ import { CreatePurchaseInvoiceSchema } from '../../utils/schemas';
 
 const target = (id: string, qty: number, cost: number): LandedTarget => ({
   id, sttNumber: `STT-${id}`, inventoryItemId: 'item', stockMovementId: `sm-${id}`,
-  quantity: new Decimal(qty), lockedUnitCost: new Decimal(cost),
+  quantity: new Decimal(qty), priceBeforeVat: new Decimal(cost),
 });
 
 const targets = new Map([['a', target('a', 10_000, 5_000)], ['b', target('b', 2_000, 10_000)]]);
@@ -19,7 +19,7 @@ const haul = (amount: number, ids: string[], basis?: 'DPP' | 'QTY') => ({
 const amountsOf = (items: ReadonlyArray<{ rate: number }>) => items.map((l) => new Decimal(l.rate));
 
 describe('planExternalLanded', () => {
-  it('spreads by DPP (STT value at its locked cost) by default, rounding on the last target', () => {
+  it('spreads by DPP (STT value before PPN) by default, rounding on the last target', () => {
     const items = [haul(1_000_000, ['a', 'b'])];
     const [source] = planExternalLanded(items, amountsOf(items), targets);
     // 50 jt vs 20 jt.

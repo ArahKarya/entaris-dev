@@ -24,7 +24,7 @@ import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { PoLinesEditor, type POItem, type PoItemOption } from './purchase/PoLinesEditor';
 import { firstWithoutTreatment, itemVatPct, treatmentPayload, vatTotals, type VatTreatment } from './purchase/purchase-vat';
 import { PurchaseVatTotals } from './purchase/PurchaseVatTotals';
-import { usePurchaseVat } from './purchase/usePurchaseVat';
+import { useChosenTreatment, usePurchaseVat } from './purchase/usePurchaseVat';
 import { cn } from '@/lib/utils';
 
 const defaultItem = (): POItem => ({
@@ -84,7 +84,9 @@ interface Props {
 
 const dayPart = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');
 
-const toFormItems = (source?: PurchaseOrderSource | null): POItem[] =>
+type ChosenOn = ReturnType<typeof useChosenTreatment>;
+
+const toFormItems = (source: PurchaseOrderSource | null, chosenOn: ChosenOn): POItem[] =>
   source && source.items.length > 0
     ? source.items.map((it) => ({
         id: crypto.randomUUID(),
@@ -95,7 +97,7 @@ const toFormItems = (source?: PurchaseOrderSource | null): POItem[] =>
         estimatedRate: Number(it.estimatedRate) || 0,
         discount: Number(it.discount ?? 0) || 0,
         taxPct: Number(it.taxPct ?? 0) || 0,
-        vatTreatment: it.vatTreatment ?? null,
+        vatTreatment: chosenOn(dayPart(source.date), it.vatTreatment),
         description: it.description ?? '',
       }))
     : [defaultItem()];
@@ -132,6 +134,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
     isEdit ? dayPart(source?.expectedDeliveryDate) : '',
   );
   const vat = usePurchaseVat(date);
+  const chosenOn = useChosenTreatment();
   const [notes, setNotes] = useState(source?.notes ?? '');
   const [terms, setTerms] = useState(source?.terms ?? '');
   const [warehouseId, setWarehouseId] = useState(source?.warehouseId ?? '');
@@ -142,7 +145,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
   );
   const [otherCosts, setOtherCosts] = useState(() => Number(source?.otherCosts ?? 0) || 0);
   const [otherCostsLabel, setOtherCostsLabel] = useState(source?.otherCostsLabel ?? '');
-  const [items, setItems] = useState<POItem[]>(() => toFormItems(source));
+  const [items, setItems] = useState<POItem[]>(() => toFormItems(source, chosenOn));
   /** Set by the first save: from then on the fields are checked while they are corrected. */
   const [checked, setChecked] = useState<SaveIntent | null>(null);
   const questions = useSaveQuestions();
@@ -214,7 +217,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
   const needsApproval = !!approvalCheck?.required;
   // Ordered PO: raising the total into an approval rule's range is refused by the server.
   const [originalGrandTotal] = useState(() =>
-    source ? computePoTotals(toFormItems(source), Number(source.otherCosts ?? 0) || 0).grandTotal : 0,
+    source ? computePoTotals(toFormItems(source, chosenOn), Number(source.otherCosts ?? 0) || 0).grandTotal : 0,
   );
   const increaseBlocked = !isDraftFlow && needsApproval && totals.grandTotal > originalGrandTotal;
 

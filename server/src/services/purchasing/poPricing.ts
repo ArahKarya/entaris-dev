@@ -68,3 +68,19 @@ export function poReceiptUnitCost(
   const vatInCost = net.times(dec(poLine.taxPct)).div(100).times(uncreditedPart(poLine, regime));
   return net.plus(vatInCost).toDecimalPlaces(UNIT_COST_DP);
 }
+
+/**
+ * The price before PPN of a receipt line locked at `lockedUnitCost`, for weighing by DPP: a line priced from
+ * its PO line may carry PPN that is not credited. A price typed on the receipt has no known PPN part.
+ */
+export function receiptPriceBeforeVat(
+  lockedUnitCost: Num,
+  receiptLine: { unit: string; inventoryItemId: string },
+  poLine: PoReceiptLine | null,
+): Decimal {
+  const locked = dec(lockedUnitCost);
+  if (!poLine) return locked;
+  // The company's VAT status may have been corrected since, so the price itself tells whether it came from the PO.
+  const fromOrder = (['PKP', 'NON_PKP'] as const).some((regime) => poReceiptUnitCost(poLine, receiptLine, regime)?.eq(locked));
+  return fromOrder ? poNetUnitPrice(poLine) : locked;
+}

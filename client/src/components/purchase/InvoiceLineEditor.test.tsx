@@ -19,7 +19,7 @@ beforeAll(() => {
 
 const TARGET = {
   goodsReceiptItemId: 'gri-farmer', goodsReceiptId: 'stt-farmer', sttNumber: 'STT-202611-0007', date: '2026-11-10T00:00:00.000Z',
-  supplier: { id: 'farmer-a', name: 'Petani A' }, itemName: 'Gabah', quantity: '10000', unit: 'Kg', lockedUnitCost: '5000',
+  supplier: { id: 'farmer-a', name: 'Petani A' }, itemName: 'Gabah', quantity: '10000', unit: 'Kg', lockedUnitCost: '5000', priceBeforeVat: '5000',
   value: '50000000.00', landedCarried: '0.00',
 };
 

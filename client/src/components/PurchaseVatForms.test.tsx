@@ -1,6 +1,6 @@
 /** "PPN masukan" in the purchase forms (step 12, rule 2): asked for only at a PKP company, never prefilled, sent per line. */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const { get, post, put, company } = vi.hoisted(() => ({
@@ -110,6 +110,27 @@ describe('PurchaseInvoiceModal', () => {
     expect(screen.getByText(/Biaya Lain tidak punya PPN/)).toBeInTheDocument();
   });
 
+  it.each([['2025-12-20', false], ['2026-01-20', true]])('an STT of a PO of %s: the treatment of the PO is taken over = %s', async (poDate, taken) => {
+    const answer = get.getMockImplementation()!;
+    const poTerms = { poNumber: 'PO-1', poDate, unitPrice: 10_000, taxPct: 11, vatTreatment: 'NON_CREDITABLE', paymentTermDays: null };
+    get.mockImplementation(async (url: string) => (url.startsWith('/goods-receipts/pending')
+      ? { data: { data: [{ id: 'stt-1', sttNumber: 'STT-1', date: '2026-02-10', items: [{ id: 'gri-1', itemName: 'Sekam', inventoryItemId: 'sekam', warehouseId: 'wh-1', unit: 'Kg', quantity: 1000, poTerms }] }] } }
+      : answer(url)));
+    renderInvoice([]);
+    fireEvent.click(screen.getByRole('checkbox', { name: /STT/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /STT-1/ }));
+    await screen.findByRole('combobox', { name: 'PPN masukan baris 1' });
+    expect(screen.queryAllByText(MISSING).length > 0).toBe(!taken);
+    if (!taken) expect(saveInvoice()).toBeDisabled();
+  });
+
+  it('asks again on an Invoice made anew from one of a Non PKP day', async () => {
+    renderInvoice([sekam({ vatTreatment: 'NON_CREDITABLE' })], { date: '2025-12-20' });
+    expect(screen.getByText('Perusahaan Non PKP: PPN masuk harga barang.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Tanggal Invoice/i), { target: { value: '20/01/2026' } });
+    expect(await screen.findByText(MISSING)).toBeInTheDocument();
+  });
+
   it('fills the missing choice of a queued request and sends it again', async () => {
     renderInvoice([sekam({ vatTreatment: null })], { resubmitRequestId: 'req-1' });
     await choose('PPN masukan baris 1', /^Dikreditkan$/);
@@ -126,8 +147,8 @@ describe('PurchaseOrderModal', () => {
     id: 'po-1', poNumber: 'PO-1', status: 'Draft', date: todayLocal(), partyId: null, expectedDeliveryDate: null, notes: null, terms: null,
     items: [{ inventoryItemId: 'sekam', itemName: 'Sekam', quantity: 1000, unit: 'Kg', estimatedRate: 10_000, taxPct: 11, description: null }],
   } as unknown as PurchaseOrderSource;
-  const renderOrder = () => render(
-    <QueryClientProvider client={client()}><PurchaseOrderModal onClose={vi.fn()} mode="duplicate" source={source} /></QueryClientProvider>,
+  const renderOrder = (from = source) => render(
+    <QueryClientProvider client={client()}><PurchaseOrderModal onClose={vi.fn()} mode="duplicate" source={from} /></QueryClientProvider>,
   );
 
   it('saves a draft without the choice but asks for it before ordering', async () => {
@@ -138,6 +159,18 @@ describe('PurchaseOrderModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Simpan Draf/ }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]![1]).toMatchObject({ saveAs: 'draft', items: [{ taxPct: 11, vatTreatment: null }] });
+  });
+
+  it('a copy of a PO from a Non PKP day asks again, a copy of a PKP day keeps the choice', async () => {
+    const withLine = (date: string) => ({ ...source, date, items: [{ ...source.items[0]!, vatTreatment: 'NON_CREDITABLE' }] }) as PurchaseOrderSource;
+    renderOrder(withLine('2025-12-20'));
+    fireEvent.click(screen.getByRole('button', { name: /Pesan|Ajukan/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(MISSING);
+    cleanup();
+    renderOrder(withLine('2026-01-20'));
+    fireEvent.click(screen.getByRole('button', { name: /Pesan|Ajukan/ }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ vatTreatment: 'NON_CREDITABLE' }] });
   });
 
   it('sends the chosen treatment', async () => {

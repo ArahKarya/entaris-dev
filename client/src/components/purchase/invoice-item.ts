@@ -13,6 +13,8 @@ export interface PoTerms {
   poNumber: string;
   unitPrice: number | null;
   taxPct: number;
+  /** YYYY-MM-DD: tells whether vatTreatment was chosen by a person (chosenTreatment). */
+  poDate?: string;
   vatTreatment?: VatTreatment | null;
   paymentTermDays?: number | null;
 }

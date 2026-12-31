@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { poNetUnitPrice, poReceiptUnitCost, sameUnit, type PoReceiptLine } from '../poPricing';
+import { poNetUnitPrice, poReceiptUnitCost, receiptPriceBeforeVat, sameUnit, type PoReceiptLine } from '../poPricing';
 
 const kg = (extra: Partial<{ estimatedRate: number; discount: number; unit: string; inventoryItemId: string | null } & Pick<PoReceiptLine, 'taxPct' | 'vatTreatment' | 'vatSharePct'>> = {}) => ({
   estimatedRate: 6_000, discount: 5, unit: 'Kg', inventoryItemId: 'item-1', taxPct: 0, vatTreatment: null, vatSharePct: null, ...extra,
@@ -64,5 +64,22 @@ describe('poReceiptUnitCost', () => {
   ] as const)('adds the VAT that is not credited: %s, %s', (vatTreatment, regime, expected) => {
     const poLine = kg({ taxPct: 11, vatTreatment, vatSharePct: vatTreatment === 'SHARED' ? 60 : null });
     expect(poReceiptUnitCost(poLine, receipt, regime)?.toNumber()).toBe(expected);
+  });
+});
+
+describe('receiptPriceBeforeVat', () => {
+  const receipt = { unit: 'kg', inventoryItemId: 'item-1' };
+  const price = (locked: number, poLine: PoReceiptLine | null) => receiptPriceBeforeVat(locked, receipt, poLine).toNumber();
+
+  it('takes the uncredited VAT out of a price that came from the order', () => {
+    expect(price(6_327, kg({ taxPct: 11, vatTreatment: 'NON_CREDITABLE' }))).toBe(5_700);
+    expect(price(5_950.8, kg({ taxPct: 11, vatTreatment: 'SHARED', vatSharePct: 60 }))).toBe(5_700);
+    expect(price(6_327, kg({ taxPct: 11, vatTreatment: 'CREDITABLE' }))).toBe(5_700);
+  });
+
+  it('keeps a typed price, a price of an order without a treatment and a line without an order', () => {
+    expect(price(6_000, kg({ taxPct: 11, vatTreatment: 'NON_CREDITABLE' }))).toBe(6_000);
+    expect(price(5_700, kg({ taxPct: 11 }))).toBe(5_700);
+    expect(price(6_327, null)).toBe(6_327);
   });
 });

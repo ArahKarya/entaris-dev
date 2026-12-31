@@ -23,7 +23,7 @@ import { defaultItem, computeLine, type InvoiceItem } from './purchase/invoice-i
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
 import { PurchaseVatTotals } from './purchase/PurchaseVatTotals';
 import { firstWithoutTreatment, itemVatPct, treatmentPayload, vatTotals } from './purchase/purchase-vat';
-import { usePurchaseVat } from './purchase/usePurchaseVat';
+import { useChosenTreatment, usePurchaseVat } from './purchase/usePurchaseVat';
 import { useMatchPreview } from './purchase/useMatchPreview';
 import { MATCH_OVERRIDE_REASON_MIN, softVarianceCount, withoutUnpriced } from './purchase/three-way-match';
 import { incompleteLineHint, matchQuestions, waitingQuestions } from './purchase/invoice-form-hints';
@@ -75,7 +75,14 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const [notes, setNotes] = useState(prefill?.notes ?? '');
   const [biayaLain, setBiayaLain] = useState(prefill?.biayaLain ?? 0);
   const [biayaLainAccountId, setBiayaLainAccountId] = useState(prefill?.biayaLainAccountId ?? '');
-  const [items, setItems] = useState<InvoiceItem[]>(prefill?.items && prefill.items.length > 0 ? prefill.items : [defaultItem()]);
+  const chosenOn = useChosenTreatment();
+  // A treatment the server stored by itself on a day that was not PKP is no choice: the form asks again.
+  const prefillItems = (): InvoiceItem[] | null => {
+    if (!prefill?.items?.length) return null;
+    const day = prefill.date ?? todayLocal();
+    return prefill.items.map((i) => ({ ...i, vatTreatment: chosenOn(day, i.vatTreatment) }));
+  };
+  const [items, setItems] = useState<InvoiceItem[]>(() => prefillItems() ?? [defaultItem()]);
 
   // Reset state when prefill changes (e.g. user edits a different invoice)
   React.useEffect(() => {
@@ -86,8 +93,10 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setNotes(prefill.notes ?? '');
       setBiayaLain(prefill.biayaLain ?? 0);
       setBiayaLainAccountId(prefill.biayaLainAccountId ?? '');
-      if (prefill.items && prefill.items.length > 0) setItems(prefill.items);
+      const filled = prefillItems();
+      if (filled) setItems(filled);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settings loaded later must not undo what was typed
   }, [isOpen, prefill]);
   const vat = usePurchaseVat(invoiceDate);
   const dueDate = manualDueDate ?? shiftDate(invoiceDate, { days: invoiceTermDays(items, DEFAULT_TERM_DAYS) });
@@ -162,7 +171,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       );
       // Without a PO the rate starts from the item's VAT status; the user still compares it with the Supplier's Invoice.
       const added = receiptLinesToItems(stt).map((i) => (i.poTerms
-        ? i
+        ? { ...i, vatTreatment: chosenOn(i.poTerms.poDate ?? '', i.vatTreatment) }
         : { ...i, taxPct: itemVatPct(inventoryItems?.find((x) => x.id === i.inventoryItemId)?.vatStatus, vat) ?? i.taxPct }));
       return [...base, ...added];
     });

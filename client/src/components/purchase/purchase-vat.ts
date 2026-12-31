@@ -52,6 +52,13 @@ export function purchaseVatOn(settings: CompanyVatSettings | null | undefined, d
   };
 }
 
+/**
+ * The treatment a stored document dated `day` can suggest for a new one. On a day the company was not PKP the
+ * server stored it by itself, so nobody chose it and a PKP document asks again.
+ */
+export const chosenTreatment = (settings: CompanyVatSettings | null | undefined, day: string, stored: VatTreatment | null | undefined): VatTreatment | null =>
+  regimeOn(settings, day) === 'PKP' ? (stored ?? null) : null;
+
 /** A treatment has to be chosen: VAT on the line, and the company is PKP on that day. */
 export const asksTreatment = (regime: VatRegime, ppn: number): boolean => regime === 'PKP' && ppn !== 0;
 

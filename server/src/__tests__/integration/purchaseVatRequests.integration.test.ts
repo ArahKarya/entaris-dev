@@ -22,6 +22,7 @@ vi.mock('../../services/notificationService', async (importOriginal) => ({
 import purchaseRouter from '../../routes/purchase';
 import purchaseOrdersRouter from '../../routes/purchaseOrders';
 import approvalsRouter from '../../routes/approvals';
+import { applyPurchaseOrderApprovalDecisionInTx, submitPurchaseOrderDraftInTx, submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { decideApproval } from '../../services/approvalDecision';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
@@ -111,6 +112,38 @@ d('a Purchase Order', () => {
       expect([item!.vatTreatment, Number(item!.vatSharePct)]).toEqual(['SHARED', 60]);
       expect((await callRoute(purchaseOrdersRouter, 'post', '/:id/submit', { params, ...actor })).status).toBeLessThan(300);
       expect((await callRoute(purchaseOrdersRouter, 'put', '/:id', { params, body: orderBody(w), ...actor })).body.code).toBe('VAT_TREATMENT_REQUIRED');
+    });
+  });
+});
+
+d('a Purchase Order from before the VAT status was filled in', () => {
+  const NON_PKP: CompanyVat = { taxStatus: 'NON_PKP' };
+  const draftOf = (tx: Tx, w: PurchaseFlowWorld) => submitPurchaseOrderInTx(tx, {
+    date: DAY, partyId: w.supplierA.id, saveAs: 'draft',
+    items: [{ inventoryItemId: w.item.id, itemName: w.item.name, quantity: 100, unit: w.item.unit, estimatedRate: 10_000, taxPct: 11 }],
+  }, w.userId);
+  const priceOfReceipt = async (tx: Tx, w: PurchaseFlowWorld, poId: string) => {
+    const item = await tx.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: poId } });
+    const { line } = await receive(tx, w, DAY, { order: { po: { id: poId }, item } });
+    return [item.vatTreatment, Number(line.lockedUnitCost)];
+  };
+
+  it('a draft ordered at a Non PKP company has its VAT in the price of the STT', async () => {
+    await inWorld({ taxStatus: null }, async (tx, w) => {
+      const po = await draftOf(tx, w);
+      await setCompanyVat(tx, YEAR, NON_PKP);
+      await submitPurchaseOrderDraftInTx(tx, po.id, w.userId);
+      expect(await priceOfReceipt(tx, w, po.id)).toEqual(['NON_CREDITABLE', 11_100]);
+    });
+  });
+
+  it('so does one that waited for approval meanwhile', async () => {
+    await inWorld({ taxStatus: null }, async (tx, w) => {
+      const po = await draftOf(tx, w);
+      await tx.purchaseOrder.update({ where: { id: po.id }, data: { approvalStatus: 'Pending' } });
+      await setCompanyVat(tx, YEAR, NON_PKP);
+      await applyPurchaseOrderApprovalDecisionInTx(tx, po.id, 'approve');
+      expect(await priceOfReceipt(tx, w, po.id)).toEqual(['NON_CREDITABLE', 11_100]);
     });
   });
 });

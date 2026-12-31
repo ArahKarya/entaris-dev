@@ -72,7 +72,7 @@ describe('linesMissingAccount / linePayloadAccount', () => {
 describe('cross-Supplier landed cost (E5-R14)', () => {
   const target = {
     goodsReceiptItemId: 'gri-farmer', goodsReceiptId: 'stt-farmer', sttNumber: 'STT-1', date: '2026-11-10', supplier: { id: 'a', name: 'Petani A' },
-    itemName: 'Gabah', quantity: '10000', unit: 'Kg', lockedUnitCost: '5000', value: '50000000.00', landedCarried: '0.00',
+    itemName: 'Gabah', quantity: '10000', unit: 'Kg', lockedUnitCost: '5000', priceBeforeVat: '5000', value: '50000000.00', landedCarried: '0.00',
   };
   const haul = (over: Partial<InvoiceItem>) => service({ itemName: 'Angkut', rate: 3_000_000, isLandedCost: true, landedTargets: [target], ...over });
 
