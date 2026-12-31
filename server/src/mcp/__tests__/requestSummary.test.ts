@@ -14,7 +14,7 @@ vi.mock('../../lib/prisma', () => {
     if (!named.on) return [];
     if (model === 'systemAccountMapping') return ['SALES', 'SERVICE_REVENUE'].map((role) => ({ role, account: { id: role, accountNumber: role, name: role } }));
     const ids = query?.where?.id?.in ?? query?.where?.items?.some.id.in ?? [];
-    return ids.map((id) => ({ id, name: `${model} ${id}`, accountNumber: '4', accountId: id, unit: 'Kg', invoiceNumber: `${model} ${id}`, doNumber: id, currentStock: 0, stockValue: 0, averageCost: 0 }));
+    return ids.map((id) => ({ id, name: `${model} ${id}`, accountNumber: '4', accountId: id, unit: 'Kg', invoiceNumber: `${model} ${id}`, doNumber: id, deliveryOrder: { date: new Date('2606-01-01') }, currentStock: 0, stockValue: 0, averageCost: 0 }));
   };
   const prisma: unknown = new Proxy({}, {
     get: (_t, model: string) => {
@@ -67,7 +67,7 @@ describe('which tools state a value', () => {
     const all = [...Object.keys(FAMILIES), ...MASTER_DATA_TOOLS, ...Object.values(WITHOUT_SUMMARY).flat()];
     expect(all.filter((n) => !writes.some((t) => t.name === n))).toEqual([]);
     expect(all.length).toBe(new Set(all).size);
-    expect(Object.keys(DAILY_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay']);
+    expect(Object.keys(DAILY_READERS).sort()).toEqual(['gr_create', 'kas_draft_posting', 'payreq_pay', 'si_create']);
   });
 });
 
