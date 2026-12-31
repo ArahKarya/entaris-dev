@@ -28,14 +28,13 @@ export interface Proceeds {
   proceeds: Decimal;
   /** Where money that was never booked goes; null for money booked then, and without any. */
   proceedsAccountId: string | null;
-  proceedsAlreadyBooked: boolean;
   booked: BookedProceeds | null;
 }
 
 interface Sale { assetId: string; disposedOn: string; amount: Decimal }
 
 const dec = (v: { toString(): string }): Decimal => new Decimal(v.toString());
-const NONE: Proceeds = { proceeds: new Decimal(0), proceedsAccountId: null, proceedsAlreadyBooked: false, booked: null };
+const NONE: Proceeds = { proceeds: new Decimal(0), proceedsAccountId: null, booked: null };
 
 /** Names the credit line in the proof of the asset, so that a later run sees what was taken of it. */
 const lineRef = ({ entryNumber, accountNumber }: Pick<BookedProceeds, 'entryNumber' | 'accountNumber'>): string => `(${entryNumber}@${accountNumber})`;
@@ -128,9 +127,9 @@ export async function proceedsOf(tx: Tx, sale: Sale, a: AssetAnswers): Promise<P
   if (sale.amount.isZero()) throw new NotReady('answers-invalid', 'the asset has no disposal amount, so proceeds is none');
   if (!a.bank_proof) throw new NotReady('answers-needed', 'the asset was sold for money: name the bank statement or the receipt in bank_proof');
   const answer = bookedAnswer(a.proceeds);
-  if (answer) return { proceeds: sale.amount, proceedsAccountId: null, proceedsAlreadyBooked: true, booked: await bookedThen(tx, sale, answer) };
+  if (answer) return { proceeds: sale.amount, proceedsAccountId: null, booked: await bookedThen(tx, sale, answer) };
   const proceedsAccountId = await receivedNow(tx, sale, a.proceeds.slice('account:'.length));
-  return { proceeds: sale.amount, proceedsAccountId, proceedsAlreadyBooked: false, booked: null };
+  return { proceeds: sale.amount, proceedsAccountId, booked: null };
 }
 
 /** Income of a year closed since then is in retained earnings now; any other credit is still on its account. */

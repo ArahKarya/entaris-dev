@@ -132,7 +132,7 @@ async function applyCatchUp(tx: Tx, { row }: ApprovedRow, assetId: string, ctx: 
     assetId, disposalDate: plan.disposedOn, kind: plan.kind, proceeds: plan.proceeds, proceedsAccountId: plan.proceedsAccountId,
     notes: `Pelepasan susulan data lama (${ctx.approvalRef})${answers.bank_proof ? `, bukti ${answers.bank_proof}` : ''}`, disposalProof: proofOf(answers, plan.booked),
     acknowledgeUnposted: answers.acknowledge_unposted === 'yes', actorId, now,
-    catchUp: { journalDate: plan.posting.day, gainLossAccountId: plan.gainLossAccountId, proceedsAlreadyBooked: plan.proceedsAlreadyBooked },
+    catchUp: { journalDate: plan.posting.day, gainLossAccountId: plan.gainLossAccountId, proceedsBookedTo: plan.proceedsBookedTo },
   });
   const [approved, posted] = [plan, done].map((f) => [f.cost, f.accumulated, f.gainLoss].map((v) => v.toFixed(2)).join(' / '));
   if (approved !== posted) throw new Error(`${row.key}: the services arrived at cost / accumulated / gain ${posted}, the approved plan at ${approved}`);

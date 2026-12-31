@@ -65,11 +65,8 @@ export interface CatchUp extends Proceeds {
    * earnings; null without any. The catch-up does not move it: the accountant decides on that reclass.
    */
   misstated: { amount: Decimal; years: string[] } | null;
-  /**
-   * Proceeds booked to an income or expense account of a year still open while the book value goes to retained
-   * earnings: the accountant decides on that reclass. Null when they are of a closed year.
-   */
-  proceedsLeft: { accountNumber: string; year: string; journal: string } | null;
+  /** The account that gives back proceeds booked then. */
+  proceedsBookedTo: string | undefined;
   /** Year of the disposal; null when none covers it. */
   originFiscalYear: string | null;
   originClosed: boolean;
@@ -358,14 +355,15 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   const along = posted.length > 0 ? await depreciationLines(tx, asset, depreciation, retainedId, now) : [];
   const posting = await catchUpDay(tx, disposedOn, await daysBefore(tx, asset, at, along, today), now);
   const toRetained = posting.contra === 'RETAINED_EARNINGS';
-  const gainLossAccountId = toRetained ? retainedId : sold.booked ? settlementAccountId(sold.booked, retainedId) : undefined;
+  const gainLossAccountId = toRetained ? retainedId : undefined;
+  const proceedsBookedTo = sold.booked ? settlementAccountId(sold.booked, retainedId) : undefined;
   const cost = dec(asset.acquisitionCost);
   const accumulated = at.opening.plus(postedOf(asset)).plus(sum(posted));
   const gainLoss = sold.proceeds.minus(cost.minus(accumulated));
   const disposal = disposalLines({ cost, accumulated, proceeds: sold.proceeds, gainLoss }, {
-    asset: asset.assetAccountId, accumulated: asset.accumulatedDepAccountId, proceeds: sold.proceedsAccountId,
+    asset: asset.assetAccountId, accumulated: asset.accumulatedDepAccountId, proceeds: proceedsBookedTo ?? sold.proceedsAccountId,
     gainLoss: gainLossAccountId ?? (await assetDisposalGainLossAccount(tx)).id,
-  }, sold);
+  });
   const origin = await fiscalYearOn(tx, startOfBusinessDay(disposedOn));
   const after = asset.depreciationEntries.filter((e) => isLive(e) && businessDay(e.periodDate) > disposedOn);
   const inOpenYear = toRetained ? after.filter((e) => !e.journalEntry!.fiscalYear.isClosed) : [];
@@ -374,14 +372,11 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   const arrears = at.confirm ? [] : (['EXPENSE', 'RETAINED_EARNINGS'] as const)
     .map((counter) => ({ counter, entryIds: depreciation.late.filter((l) => l.counter === counter).map((l) => l.month.id!) }))
     .filter((g) => g.entryIds.length > 0);
-  const { booked } = sold;
-  const isLeft = toRetained && booked && !booked.yearClosed && booked.rootType !== 'EQUITY';
   return {
-    ...sold, confirm: at.confirm, claims: at.claims, arrears, kind: a.kind as DisposalKind, disposedOn, posting, gainLossAccountId, cost, accumulated, gainLoss,
+    ...sold, confirm: at.confirm, claims: at.claims, arrears, kind: a.kind as DisposalKind, disposedOn, posting, gainLossAccountId, proceedsBookedTo, cost, accumulated, gainLoss,
     confirmedOpening: at.confirm ? at.opening : new Decimal(0), posted: months(posted).sort(),
     // Without a year the disposal lies before the books.
     originFiscalYear: origin?.name ?? null, originClosed: origin === null || origin.isClosed, lines,
-    proceedsLeft: isLeft ? { accountNumber: booked.accountNumber, year: booked.fiscalYear, journal: booked.entryNumber } : null,
     postedAfter: months(after.map((e) => ({ day: businessDay(e.periodDate) }))),
     misstated: inOpenYear.length === 0 ? null : {
       amount: sum(inOpenYear.map((e) => ({ amount: dec(e.amount) }))), years: [...new Set(inOpenYear.map((e) => e.journalEntry!.fiscalYear.name))].sort(),

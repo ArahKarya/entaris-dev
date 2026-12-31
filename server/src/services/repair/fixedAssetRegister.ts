@@ -80,16 +80,8 @@ const reclassNote = (asset: OldDisposal, { amount, years }: NonNullable<CatchUp[
   `${amount.toFixed(2)} of depreciation after the disposal stays in the expense of ${years.join(' ')} while its reversal goes to retained earnings;`
   + ` reclass it with a correction journal (11.G1): DR retained earnings / CR ${asset.depreciationAccount?.accountNumber ?? 'depreciation expense'}`;
 
-const proceedsNote = (amount: Decimal, { accountNumber, year, journal }: NonNullable<CatchUp['proceedsLeft']>): string =>
-  `the proceeds of ${amount.toFixed(2)} credited to ${accountNumber} (${journal}) stay in the result of ${year} while the book value goes to retained earnings;`
-  + ` reclass them with a correction journal (11.G1): DR ${accountNumber} / CR retained earnings`;
-
 /** The account that carries the result of the disposal. */
-function resultAccount({ posting, gainLossAccountId, booked }: CatchUp): string {
-  if (posting.contra === 'RETAINED_EARNINGS') return 'retained earnings';
-  if (gainLossAccountId === undefined || !booked) return 'disposal gain/loss';
-  return gainLossAccountId === booked.accountId ? booked.accountNumber : 'retained earnings';
-}
+const resultAccount = ({ posting }: CatchUp): string => (posting.contra === 'RETAINED_EARNINGS' ? 'retained earnings' : 'disposal gain/loss');
 
 /** The year and the account of the result; an approval holds for these only. */
 const placeOf = (plan: CatchUp): string => `${plan.posting.fiscalYear}, ${resultAccount(plan)}`;
@@ -117,8 +109,7 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
   // catchUpDay found a day that takes a posting; an account that would end further from the register stops the row.
   const cls = worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair';
   const writable = cls === 'repair' || cls === 'irreversible';
-  const { misstated, proceedsLeft } = plan;
-  const notes = [...(misstated ? [reclassNote(asset, misstated)] : []), ...(proceedsLeft ? [proceedsNote(plan.proceeds, proceedsLeft)] : [])];
+  const { misstated } = plan;
   return {
     effects: cls === 'review' ? undefined : effectsOf(impact), since: plan.disposedOn,
     // Until the disposal the register counted the asset, without what it opened with.
@@ -129,16 +120,15 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
       fingerprint: rowFingerprint(cls, base.action, [
         assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed,
         // Retained earnings take the day of the run while their year is running.
-        plan.posting.contra === 'ORIGIN' ? plan.posting.day : plan.posting.fiscalYear, misstated, proceedsLeft && [proceedsLeft.accountNumber, proceedsLeft.year],
+        plan.posting.contra === 'ORIGIN' ? plan.posting.day : plan.posting.fiscalYear, misstated,
       ]),
       detail: {
         ...detail, posting_day: businessToday(now), journal_day: plan.posting.day, accumulated: plan.accumulated.toFixed(2),
-        // What the journal puts on that account; proceeds booked before are in the books already.
-        gain_loss: (plan.proceedsAlreadyBooked ? plan.gainLoss.minus(plan.proceeds) : plan.gainLoss).toFixed(2), gain_loss_with_proceeds: plan.gainLoss.toFixed(2),
+        gain_loss: plan.gainLoss.toFixed(2), proceeds_given_back_by: plan.booked && plan.proceedsBookedTo === plan.booked.accountId ? plan.booked.accountNumber : plan.booked ? 'retained earnings' : null,
         gain_loss_goes_to: resultAccount(plan), place: placeOf(plan),
         months_posted_after_disposal: plan.postedAfter.join(' ') || null, months_posted_along: plan.posted.join(' ') || null,
-        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null, proceeds_left_in_open_year: proceedsLeft ? plan.proceeds.toFixed(2) : null,
-        ...(notes.length > 0 && writable ? { reason: notes.join('; ') } : {}),
+        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null,
+        ...(misstated && writable ? { reason: reclassNote(asset, misstated) } : {}),
         ...(cls === 'review' ? { reason: 'the ledger does not hold this asset next to the assets of the register' } : {}),
       },
     },

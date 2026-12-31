@@ -247,7 +247,7 @@ d('old disposals get their journal', () => {
     });
   }, T);
 
-  it('proceeds booked to other income then: no proceeds line, the two journals leave a gain of 10', async () => {
+  it('J7: proceeds booked to other income then: no cash line, that account gives them back and the gain of 10 is on 8.6', async () => {
     await inWorld(Y, async (tx, w) => {
       await inOpening(tx, w);
       const { id } = await oldMachine(tx, w, `${Y}-02-20`, 50 * JT);
@@ -259,12 +259,12 @@ d('old disposals get their journal', () => {
 
       const asset = await tx.fixedAsset.findUniqueOrThrow({ where: { id }, include: { disposalJournalEntry: { include: { items: true } } } });
       const lines = Object.fromEntries(asset.disposalJournalEntry!.items.map((i) => [i.accountId, (Number(i.debit) - Number(i.credit)) / JT]));
-      expect(lines).toEqual({ [w.registers.accumulated.id]: 60, [w.registers.fixedAsset.id]: -100, [w.other.income.id]: 40 });
+      expect(lines).toEqual({ [w.registers.accumulated.id]: 60, [w.registers.fixedAsset.id]: -100, [w.other.income.id]: 50, [w.registers.disposal.id]: -10 });
       expect([Number(asset.disposalAmount), asset.proceedsAccountId, asset.disposalProof]).toEqual([50 * JT, null, `RK-UJI-01 (${journal.entryNumber}@${w.other.income.accountNumber})`]);
       expect(await disposalDay(tx, id)).toBe(`${Y}-02-20`);
-      expect(await balanceOf(tx, w, w.other.income.id)).toBe(10);
+      expect(await balanceOf(tx, w, w.other.income.id)).toBe(0);
       expect(await balanceOf(tx, w, w.accounts.cash.id)).toBe(50);
-      expect(await gl(tx, w)).toEqual([0, 0, 0, 0, 0]);
+      expect(await gl(tx, w)).toEqual([0, 0, -10, 0, 0]);
       await registersMatch(tx, w);
     });
   }, T);
@@ -279,7 +279,7 @@ d('old disposals get their journal', () => {
       const income = await balanceOf(tx, w, w.other.income.id);
       const file = answersFile({ [id]: income50 ? { ...SOLD(w), proceeds: `booked:${income50.journal.entryNumber}` } : SOLD(w) });
       const approved = await plan(tx, w, file, { [`ASSET-${id}`]: 'catch-up' });
-      expect(rowOf(approved, `ASSET-${id}`)).toMatchObject({ cls: 'repair', originClosed: true, detail: { gain_loss: `${retained * JT}.00`, gain_loss_with_proceeds: '10000000.00', gain_loss_goes_to: 'retained earnings', proceeds_left_in_open_year: null } });
+      expect(rowOf(approved, `ASSET-${id}`)).toMatchObject({ cls: 'repair', originClosed: true, detail: { gain_loss: '10000000.00', gain_loss_goes_to: 'retained earnings', proceeds_given_back_by: booked ? 'retained earnings' : null } });
       expect(rowOf(approved, `ASSET-${id}`)!.detail.reason).toBeUndefined();
       const run = await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, w, approved));
       expect(run.outcomes.map((o) => o.status)).toEqual(['applied']);
@@ -289,7 +289,7 @@ d('old disposals get their journal', () => {
     }, { nextYear: true });
   }, T);
 
-  it('disposed of in a closed year, the money booked as income of the open year after it: the row names the reclass', async () => {
+  it('disposed of in a closed year, the money booked as income of the open year after it: that income gives it back', async () => {
     await inWorld(CLOSED, async (tx, w) => {
       await inOpening(tx, w);
       const { id } = await oldMachine(tx, w, `${CLOSED}-12-20`, 50 * JT);
@@ -298,9 +298,7 @@ d('old disposals get their journal', () => {
       const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: new Date(`${CLOSED + 1}-01-01`) } });
       const { journal } = await book(tx, { ...w, fy: { ...w.fy, id: next.id } }, `${CLOSED + 1}-01-05`, [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: w.other.income.id, credit: 50 * JT }]);
       const late = rowOf(await plan(tx, w, answersFile({ [id]: { ...SOLD(w), proceeds: `booked:${journal.entryNumber}` } })), `ASSET-${id}`)!;
-      expect(late).toMatchObject({ cls: 'repair', detail: { gain_loss: '-40000000.00', gain_loss_with_proceeds: '10000000.00', proceeds_left_in_open_year: '50000000.00' } });
-      expect(late.detail.reason).toContain(journal.entryNumber);
-      expect(late.detail.reason).toContain(`DR ${accountNumber} / CR retained earnings`);
+      expect(late).toMatchObject({ cls: 'repair', detail: { gain_loss: '10000000.00', gain_loss_goes_to: 'retained earnings', proceeds_given_back_by: accountNumber } });
     }, { nextYear: true });
   }, T);
 
