@@ -391,7 +391,7 @@ d('e11-overpayment-to-deposit', () => {
     await refund(tx, w, left, 2 * JT);
   }), 180_000);
 
-  it.each<[Side]>([['CUSTOMER'], ['VENDOR']])('(27) %s: move:<number> takes the rest off an open Invoice of the party without a journal, its closed year stays as it was, and undo gives it back', (side) => inWorld(async (tx, w) => {
+  it.each<[Side]>([['CUSTOMER'], ['VENDOR']])('(27) %s: move:<number>=<amount> takes the rest off an open Invoice of the party without a journal, its closed year stays as it was, and undo gives it back', (side) => inWorld(async (tx, w) => {
     const old = await overpaid(tx, w, { side, day: `${Y}-03-10` });
     const open = await (side === 'CUSTOMER' ? salesInvoice : purchaseInvoice)(tx, w, { day: `${Y}-08-01`, amount: 5 * JT });
     const outstanding = async () => Number((side === 'CUSTOMER' ? await tx.salesInvoice.findUniqueOrThrow({ where: { id: open.id } }) : await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: open.id } })).outstanding);
@@ -401,10 +401,10 @@ d('e11-overpayment-to-deposit', () => {
     expect(await verdicts(tx, w, [old])).toEqual(['repair open-invoices 2']);
     expect((await repair(tx, w)).runId).toBeTruthy();
     expect(await outstanding()).toBe(5 * JT);
-    await expect(dryRun(tx, w, { [old.key]: 'move:TIDAK-ADA' })).rejects.toThrow('there is no such invoice');
+    await expect(dryRun(tx, w, { [old.key]: 'move:TIDAK-ADA=2000000' })).rejects.toThrow('there is no such invoice');
 
     const journals = await tx.journalEntry.count();
-    const run = await assertClosedYearUntouched(tx, [w.oldBook.fyId], () => repair(tx, w, { [old.key]: `move:${open.invoiceNumber}` }));
+    const run = await assertClosedYearUntouched(tx, [w.oldBook.fyId], () => repair(tx, w, { [old.key]: `move:${open.invoiceNumber}=2000000` }));
     expect(run.outcomes).toEqual([{ key: old.key, status: 'applied' }]);
     expect([await outstanding(), await tx.journalEntry.count()]).toEqual([3 * JT, journals]);
     expect(await balances(tx, w, side)).toEqual({ ...before, agingDifference: '0.00' });
@@ -415,8 +415,82 @@ d('e11-overpayment-to-deposit', () => {
     expect(await outstanding()).toBe(5 * JT);
     expect(await balances(tx, w, side)).toEqual(before);
     expect((await tx.paymentRestDecision.findFirstOrThrow({ where: { paymentId: old.paymentId } })).cancelledAt).not.toBeNull();
-    await repair(tx, w, { [old.key]: `move:${open.invoiceNumber}` });
+    await repair(tx, w, { [old.key]: `move:${open.invoiceNumber}=2000000` });
   }), 180_000);
+
+  it('(27) the approved amount of a move is what moves, whatever the Invoice has open at the apply', () => inWorld(async (tx, w) => {
+    const old = await overpaid(tx, w);
+    // The other Invoice keeps the party in debt, so all of the rest may move.
+    await salesInvoice(tx, w, { day: `${Y}-08-01`, amount: 5 * JT });
+    const open = await salesInvoice(tx, w, { day: `${Y}-08-01`, amount: 3 * JT });
+    const pay = (amount: number) => submitPaymentInTx(tx, {
+      date: `${Y}-08-02`, partyId: w.customerA.id, paymentType: 'Receive', accountId: w.accounts.cash.id, amount,
+      allocations: [{ invoiceType: 'SalesInvoice', invoiceId: open.id, amount }],
+    }, w.userId);
+    const outstanding = async () => Number((await tx.salesInvoice.findUniqueOrThrow({ where: { id: open.id } })).outstanding);
+    const move = (amount: string) => ({ [old.key]: `move:${open.invoiceNumber}${amount}` });
+    const { payment: paid } = await pay(2 * JT);
+    // Without an amount, or with more than fits, nothing can be approved.
+    for (const amount of ['', '=0', '=1.000.000']) await expect(dryRun(tx, w, move(amount))).rejects.toThrow(`move:${open.invoiceNumber}=1000000.00`);
+    await expect(dryRun(tx, w, move('=1500000'))).rejects.toThrow('the invoice has only 1000000.00 open');
+    const approved = await dryRun(tx, w, move('=1000000'));
+    expect(approved.effective).toMatchObject([{ item: { decision: `move:${open.invoiceNumber}=1000000` }, lines: [] }]);
+    const apply = () => runRepairInTx(script(w), { mode: 'apply', now: NOW, approved }, tx);
+
+    await trial(tx, async () => {
+      await cancelPaymentInTx(tx, paid.id, cancelTrail(w.userId, 'uji'));
+      expect((await apply()).outcomes).toEqual([{ key: old.key, status: 'applied' }]);
+      expect(await outstanding()).toBe(2 * JT);
+      expect(Number((await tx.paymentRestDecision.findFirstOrThrow({ where: { paymentId: old.paymentId } })).amount)).toBe(1 * JT);
+    });
+    for (const amount of [0.5 * JT, 1 * JT]) {
+      await trial(tx, async () => {
+        await pay(amount);
+        expect((await apply()).outcomes).toEqual([{ key: old.key, status: 'changed-since-plan' }]);
+        expect(await outstanding()).toBe(1 * JT - amount);
+        expect(await tx.paymentRestDecision.count({ where: { paymentId: old.paymentId } })).toBe(0);
+      });
+    }
+  }, { clean: false }), 180_000);
+
+  it('(27) two moves to one Invoice count together, in the list and at the apply', () => inWorld(async (tx, w) => {
+    const [first, second] = [await overpaid(tx, w), await overpaid(tx, w, { day: `${Y}-07-20` })];
+    await salesInvoice(tx, w, { day: `${Y}-08-01`, amount: 9 * JT });
+    const open = await salesInvoice(tx, w, { day: `${Y}-08-01`, amount: 6 * JT });
+    const number = open.invoiceNumber;
+    const outstanding = async () => Number((await tx.salesInvoice.findUniqueOrThrow({ where: { id: open.id } })).outstanding);
+    const { payment } = await submitPaymentInTx(tx, {
+      date: `${Y}-08-02`, partyId: w.customerA.id, paymentType: 'Receive', accountId: w.accounts.cash.id, amount: 3 * JT,
+      allocations: [{ invoiceType: 'SalesInvoice', invoiceId: open.id, amount: 3 * JT }],
+    }, w.userId);
+    await expect(dryRun(tx, w, { [first.key]: `move:${number}=2000000`, [second.key]: `move:${number}=2000000` })).rejects.toThrow('the invoice has only 1000000.00 open');
+    const approved = await dryRun(tx, w, { [first.key]: `move:${number}=2000000`, [second.key]: `move:${number}=1000000` });
+    await trial(tx, async () => {
+      await submitPaymentInTx(tx, {
+        date: `${Y}-08-03`, partyId: w.customerA.id, paymentType: 'Receive', accountId: w.accounts.cash.id, amount: 1 * JT,
+        allocations: [{ invoiceType: 'SalesInvoice', invoiceId: open.id, amount: 1 * JT }],
+      }, w.userId);
+      const { outcomes } = await runRepairInTx(script(w), { mode: 'apply', now: NOW, approved }, tx);
+      expect(outcomes.map((o) => o.status).sort()).toEqual(['applied', 'changed-since-plan']);
+    });
+    await cancelPaymentInTx(tx, payment.id, cancelTrail(w.userId, 'uji'));
+    const run = await runRepairInTx(script(w), { mode: 'apply', now: NOW, approved }, tx);
+    expect(run.outcomes.map((o) => o.status)).toEqual(['applied', 'applied']);
+    expect(await outstanding()).toBe(3 * JT);
+  }, { clean: false }), 180_000);
+
+  it('a payment whose rest a moved amount of another one used cannot be cancelled before the undo of the run', () => inWorld(async (tx, w) => {
+    const [older, younger] = [await overpaid(tx, w), await overpaid(tx, w, { day: `${Y}-07-20` })];
+    await manual(tx, w, w.ar, w.accounts.cash.id, 2 * JT, 'CASH_BOOK');
+    const open = await salesInvoice(tx, w, { day: `${Y}-08-02`, amount: 5 * JT });
+    const { runId } = await repair(tx, w, { [older.key]: `move:${open.invoiceNumber}=2000000` });
+    const actor = await createCapUser(tx, ['doc.cancel']);
+    const refused = await cancelByRoute(actor, younger);
+    expect([refused.status, refused.body.code]).toEqual([400, 'PAYMENT_HAS_REST_DECISION']);
+    expect(refused.body.error).toContain('meng-undo run');
+    await undoRun(tx, w, runId);
+    expect((await cancelByRoute(actor, younger)).status).toBe(200);
+  }, { clean: false }), 180_000);
 
   it('(27) what somebody decided on the screen drops out of an approved plan', () => inWorld(async (tx, w) => {
     const [left, partly] = [await overpaid(tx, w), await overpaid(tx, w, { side: 'VENDOR' })];

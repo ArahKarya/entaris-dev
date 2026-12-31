@@ -21,7 +21,7 @@ export const OVERPAYMENT_NOTES = {
   'opening-unused': 'the party still has an opening balance on this side: check whether the payment settled it',
   'opening-untraced': 'the party had an opening balance that is gone without a row and that no opening journal of the party holds: the payment may have settled it. A journal made by hand since does not settle this, it may be a refund',
   'corrected-before': 'manual journals, an unexplained deposit balance or a settled opening balance cover the rest: check whether it is used up already',
-  'open-invoices': 'the open invoices of the party take its credit: move the amount to one of them (move:<invoice number>), or leave it',
+  'open-invoices': 'the open invoices of the party take its credit: move the amount to one of them (move:<invoice number>=<amount>), or leave it',
   'no-party-credit': 'the ledger holds no credit of the party on the receivable or payable: collect or pay its open invoices, or refund the payment',
   'subledger-agrees': 'the ledger agrees with the documents of the party, so moving the rest would make them differ',
   'partyless-balance': 'the receivable or payable holds a balance without a party, maybe the opening this payment settled: give it to its parties first (e11-correction-journals, phase party)',

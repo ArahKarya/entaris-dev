@@ -31,6 +31,7 @@ import { mappedAccount, type MappedAccount } from '../systemAccounts';
 import {
   isDecidable, movableBudget, movableHeadroom, movesRest, type OpeningTrace, OVERPAYMENT_NOTES, type OverpaymentCause, ownCause, partyBudget, partyCause, type PartyFigures, partyHeadroom, shareBudget, TOLERANCE, usedUp,
 } from './overpaymentBudget';
+import { isMove, MOVE, moveInvoices, type MoveTarget, moveTargets, staleMoves } from './overpaymentMove';
 import { loadOpeningTraces } from './partyOpeningTrace';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
@@ -48,8 +49,6 @@ const ACTION = 'overpayment-to-deposit';
 const RECLASS = 'reclass';
 /** The rest stays in the receivable or payable, where a sourced refund can still give it back (8.P5). */
 const LEAVE = 'leave';
-/** `move:<invoice number>`: to that open Invoice of the same party, as far as it goes. */
-const MOVE = 'move:';
 const KEY_PREFIX = 'PAY-';
 export const paymentKey = (paymentId: string): string => `${KEY_PREFIX}${paymentId}`;
 const paymentIdOf = (key: string): string => key.slice(KEY_PREFIX.length);
@@ -304,42 +303,36 @@ export async function planOverpaymentToDeposit(tx: Tx, now: Date | null, scope: 
   return rows;
 }
 
-// ---- move ----
+// ---- impact ----
 
-interface MoveTarget { invoiceId: string; invoiceType: 'SalesInvoice' | 'PurchaseInvoice'; amount: Decimal }
-
-const targetNumberOf = (decision: string): string | null => (decision.startsWith(MOVE) ? decision.slice(MOVE.length).trim() : null);
-
-/** The Invoice `decision` names and what of the row fits in it; throws, naming the row, when it is no open one of the party. */
-async function moveTargetOf(tx: Tx, { row, decision }: ApprovedRow): Promise<MoveTarget> {
-  const refuse = (why: string): never => { throw new Error(`${row.key} (${row.detail.document}) "${decision}": ${why}`); };
-  const where = { invoiceNumber: targetNumberOf(decision) ?? '' };
-  const customer = sideOf(row.detail.payment_type) === 'CUSTOMER';
-  const { partyId } = await tx.payment.findUniqueOrThrow({ where: { id: paymentIdOf(row.key) }, select: { partyId: true } });
-  const invoice = customer ? await tx.salesInvoice.findUnique({ where }) : await tx.purchaseInvoice.findUnique({ where });
-  if (!invoice) return refuse('there is no such invoice');
-  if (invoice.partyId !== partyId) return refuse('the invoice is of another party');
-  if (!['Submitted', 'PartiallyPaid', 'Overdue'].includes(invoice.status) || dec(invoice.outstanding).lte(TOLERANCE)) return refuse('the invoice has nothing open');
-  return {
-    invoiceId: invoice.id, invoiceType: customer ? 'SalesInvoice' : 'PurchaseInvoice', amount: Decimal.min(dec(row.amount), dec(invoice.outstanding)),
-  };
+/** Party of the payment behind each row. */
+async function partiesOf(tx: Tx, items: readonly ApprovedRow[]): Promise<(item: ApprovedRow) => string> {
+  const parties = new Map((await paymentsOf(tx, items)).map((p) => [p.id, p.partyId]));
+  return ({ row }) => parties.get(paymentIdOf(row.key))!;
 }
 
-/** A move takes the amount off the Invoice, so off the documents, and leaves the ledger. */
-async function moveImpact(tx: Tx, item: ApprovedRow): Promise<ImpactRow[]> {
-  const { amount } = await moveTargetOf(tx, item);
-  const { partyId } = await tx.payment.findUniqueOrThrow({ where: { id: paymentIdOf(item.row.key) }, select: { partyId: true } });
-  return asPlanned(await partyImpact(tx, { lines: [], documents: [{ role: SIDES[sideOf(item.row.detail.payment_type)].control, partyId, delta: amount.neg() }] }));
+/**
+ * Impact per row under its decision. A move takes the amount off the Invoice, so off the documents, and leaves the
+ * ledger. Together, because two moves can name one Invoice.
+ */
+async function impactTogether(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<string, readonly ImpactRow[]>> {
+  const partyOfRow = await partiesOf(tx, items);
+  const targets = await moveTargets(tx, items, partyOfRow);
+  const impacts = new Map<string, readonly ImpactRow[]>();
+  for (const item of items) {
+    const target = targets.get(item);
+    const planned = item.decision === LEAVE ? [] : item.row.impact ?? [];
+    impacts.set(item.row.key, target ? asPlanned(await partyImpact(tx, {
+      lines: [], documents: [{ role: SIDES[sideOf(item.row.detail.payment_type)].control, partyId: partyOfRow(item), delta: target.amount.neg() }],
+    })) : planned);
+  }
+  return impacts;
 }
 
 /** The journal of the row, for the effective CSV. */
 async function preview(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
   const { row, decision } = item;
-  if (decision === LEAVE) return [];
-  if (targetNumberOf(decision) !== null) {
-    await moveTargetOf(tx, item);
-    return [];
-  }
+  if (decision === LEAVE || isMove(item)) return [];
   const side = sideOf(row.detail.payment_type);
   const accounts = await accountsOf(tx, side);
   const { fiscalYear } = await periodStatusNoLock(tx, [{ date: repairDate({ now }) }]);
@@ -389,7 +382,7 @@ async function applyMove(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Prom
   const source = await tx.payment.findUniqueOrThrow({ where: { id: paymentIdOf(item.row.key) } });
   const day = repairDate({ now: ctx.now });
   await assertPeriodOpen(tx, { date: day }, 'pembayaran');
-  const target = await moveTargetOf(tx, item);
+  const target = (await moveTargets(tx, [item], () => source.partyId)).get(item)!;
   const allocationId = await moveRestToInvoiceInTx(tx, {
     paymentId: source.id, side: SIDES[sideOf(source.paymentType)].opening, partyId: source.partyId, invoiceId: target.invoiceId, amount: target.amount, day,
   });
@@ -399,7 +392,7 @@ async function applyMove(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Prom
   });
   await recordRepairItem(tx, ctx, {
     action: ACTION, entityType: 'PaymentAllocation', entityId: allocationId,
-    before: { reason: `rest of ${source.paymentNumber} to ${targetNumberOf(item.decision)}`, rest: item.row.detail.rest, allocation: item.row.detail.allocation },
+    before: { reason: `rest of ${source.paymentNumber} to ${target.invoiceNumber}`, rest: item.row.detail.rest, allocation: item.row.detail.allocation },
     after: await moveState(tx, allocationId), undo: { kind: 'restore-columns' },
   });
 }
@@ -412,18 +405,19 @@ const step: RepairStep = {
     const siblings = await tx.payment.findMany({
       where: { partyId: { in: payments.map((p) => p.partyId) }, paymentType: { in: ['Receive', 'Pay'] }, status: { not: 'Cancelled' } }, select: { id: true },
     });
-    const targets: MoveTarget[] = [];
-    for (const item of items) if (targetNumberOf(item.decision) !== null) targets.push(await moveTargetOf(tx, item));
-    await lockPayments(tx, [...payments, ...siblings].map((p) => p.id), [], payments.some((p) => sideOf(p.paymentType) === 'CUSTOMER'), targets);
+    await lockPayments(
+      tx, [...payments, ...siblings].map((p) => p.id), [], payments.some((p) => sideOf(p.paymentType) === 'CUSTOMER'), await moveInvoices(tx, items),
+    );
   },
   current: async (tx, items) => {
     const partyIds = [...new Set((await paymentsOf(tx, items)).map((p) => p.partyId))];
-    return new Map((await planOverpaymentToDeposit(tx, null, { partyIds })).map((r) => [r.key, r.fingerprint]));
+    const stale = await staleMoves(tx, items, await partiesOf(tx, items));
+    return new Map((await planOverpaymentToDeposit(tx, null, { partyIds })).filter((r) => !stale.has(r.key)).map((r) => [r.key, r.fingerprint]));
   },
   apply: async (tx, item, ctx) => {
     const { row, decision } = item;
     if (decision === LEAVE) return;
-    if (targetNumberOf(decision) !== null) {
+    if (isMove(item)) {
       await applyMove(tx, item, ctx);
       return;
     }
@@ -461,7 +455,7 @@ const step: RepairStep = {
   finish: async (tx, items) => {
     const written = await paymentsOf(tx, items.filter((i) => i.decision !== LEAVE));
     // An open Invoice a rest was moved to may leave the party with a debit balance.
-    const moved = new Set((await paymentsOf(tx, items.filter((i) => targetNumberOf(i.decision) !== null))).map((p) => p.partyId));
+    const moved = new Set((await paymentsOf(tx, items.filter(isMove))).map((p) => p.partyId));
     const above: string[] = [];
     for (const side of ['CUSTOMER', 'VENDOR'] as const) {
       const partyIds = [...new Set(written.filter((p) => sideOf(p.paymentType) === side).map((p) => p.partyId))];
@@ -522,10 +516,6 @@ const undo: UndoHandlers = {
 /** Everything of the script but its name and version; `scope` limits the plan to a test's parties. */
 export function overpaymentToDepositRepair(scope: OverpaymentScope = {}) {
   return {
-    plan: (tx: Tx, { now }: { now: Date }) => planOverpaymentToDeposit(tx, now, scope), preview, step, undo,
-    impact: async (tx: Tx, item: ApprovedRow): Promise<ImpactRow[]> => {
-      if (targetNumberOf(item.decision) !== null) return moveImpact(tx, item);
-      return item.decision === LEAVE ? [] : item.row.impact ?? [];
-    },
+    plan: (tx: Tx, { now }: { now: Date }) => planOverpaymentToDeposit(tx, now, scope), preview, impactTogether, step, undo,
   };
 }

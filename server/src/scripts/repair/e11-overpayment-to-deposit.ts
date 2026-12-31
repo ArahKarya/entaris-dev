@@ -3,8 +3,10 @@
 // its balances show (columns party_* in `detail`), so `amount` can be below `rest`:
 //   repair             reclass (default): the amount becomes Uang Muka of the party, dated the day of the run
 //                      leave: it stays in the receivable or payable and can be refunded from the payment
-//                      move:<invoice number>: it goes to that open invoice of the same party, as far as the invoice
-//                      goes; an allocation row of today, no journal. What does not fit stays for the next run
+//                      move:<invoice number>=<amount>: that much goes to that open invoice of the same party; an
+//                      allocation row of today, no journal. The dry run refuses more than the invoice has open or the
+//                      row has, and the apply leaves the row alone when the invoice no longer takes the amount. What
+//                      is not moved stays for the next run
 //                      cause partyless-offset: leave is the default. An opening without a party may be hidden by
 //                      credits without a party (`balance_without_party_gross`); reclass once it is known not to be
 //                      what this payment settled
