@@ -1,7 +1,7 @@
 // A Surat Jalan billed on an invoice that left some of its lines out (E4-R4, E3-R13; plan step 11, PR-11.S3).
 // Core of scripts/repair/e11-delivery-order-split.ts. The goods left the stock, but no invoice bills those
 // lines and their cost never reached the ledger. The accountant decides per note (question #10): the lines
-// move to a new note that waits to be billed, or the note stays and 11.I2 posts their cost. No journal is
+// move to a new note that waits to be billed, or the note stays and e12-delivery-cost-transition posts their cost. No journal is
 // posted and no stock changes: a movement keeps its quantity, value and date and only names the new note.
 
 import { Prisma } from '@prisma/client';
@@ -10,6 +10,7 @@ import { businessToday } from '../../utils/businessDate';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { assertPeriodOpen, businessDay, type PeriodRef } from '../../utils/periodGuard';
 import { resolveCogsAccountId } from '../cogsAccount';
+import { syncDeliveryBillingInTx } from '../deliveryBillingSync';
 import { findInventoryGlDiffs, INVENTORY_GL_TOLERANCE } from '../inventory/inventoryGlCheck';
 import { relinkDeliveryMovements } from '../inventory/inventoryLedger';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
@@ -36,7 +37,7 @@ const ACCEPT = 'accept';
 export const deliveryOrderKey = (deliveryOrderId: string): string => `DO-${deliveryOrderId}`;
 const noteIdOf = (key: string): string => key.slice('DO-'.length);
 
-/** One unbilled line of an accepted note, in `detail.lines` of its decision (loadRepairDecisions): what 11.I2 posts. */
+/** One unbilled line of an accepted note, in `detail.lines` of its decision (loadRepairDecisions): what waited for e12-delivery-cost-transition. */
 export interface AcceptedLine {
   lineId: string;
   inventoryItemId: string | null;
@@ -51,7 +52,7 @@ export interface AcceptedLine {
 
 /** What the reader of the CSV can do about the row. */
 const WAY_OUT: Record<SplitCause, string> = {
-  'partly-billed': 'split: the lines wait on a new note to be billed; accept: nothing changes here and e11-inventory-gl-align posts their cost',
+  'partly-billed': 'split: the lines wait on a new note to be billed; accept: nothing changes here and e12-delivery-cost-transition posts their cost; they can be billed or closed afterwards',
   'from-invoice': 'made from its invoice, which moved the stock itself: never split',
   accepted: 'already accepted; undo that run to decide again',
   'document-inactive': 'the note or its invoice is a draft or cancelled, check the documents; accept covers the unbilled lines only',
@@ -63,8 +64,8 @@ const WAY_OUT: Record<SplitCause, string> = {
   'free-invoice-line': 'an invoice line typed without an item (invoice_lines_without_note) may bill these goods under another name, and a split would bill them twice: check first',
 };
 
-const closedNote = (todayOpen: boolean): string => `accept: nothing changes here and e11-inventory-gl-align posts the cost today; ${todayOpen
-  ? 'split-today: revenue and COGS fall in the current period, and the close checks of the old year, if it is reopened, see the stock-out as a note not billed yet'
+const closedNote = (todayOpen: boolean): string => `accept: nothing changes here and e12-delivery-cost-transition posts the cost; ${todayOpen
+  ? 'split-today: the revenue falls in the current period; the cost stays with the day of the stock-out, which e12-delivery-cost-transition posts'
   : 'split-today is not offered, because today is in no open period'}`;
 
 const zero = new Prisma.Decimal(0);
@@ -107,7 +108,7 @@ function judge({ note, facts, costs }: Candidate, { todayOpen, accepted, short }
   return classifyNote({ ...facts, todayOpen, accepted: accepted.get(deliveryOrderKey(note.id))?.decision === ACCEPT, ledgerShort: costs.some((c) => short.has(c.id)) });
 }
 
-/** Ledger minus value book minus notes not billed yet, by inventory account (the check Inventory vs GL). */
+/** Ledger minus value book minus notes whose cost waits, by inventory account (the check Inventory vs GL). */
 async function inventoryGaps(tx: Tx, candidates: readonly Candidate[]): Promise<Map<string, Prisma.Decimal>> {
   const accountIds = [...new Set(candidates.flatMap((c) => c.costs.map((a) => a.id)))];
   if (accountIds.length === 0) return new Map();
@@ -119,8 +120,7 @@ async function inventoryGaps(tx: Tx, candidates: readonly Candidate[]): Promise<
  * Accounts whose gap does not cover the unposted cost of every partly billed note on them, whatever its
  * class. Past zero, some of that cost was already posted another way (a manual journal) and billing a new
  * note would post it again. Which note it was cannot be told, so all of them wait. A finished split lowers
- * both sides alike, so a resumed run finds the same accounts. An accepted note counts also after 11.I2 ran,
- * because that run may have skipped it: at worst a note waits for a decision it did not need.
+ * both sides alike, so a resumed run finds the same accounts.
  */
 function shortAccounts(candidates: readonly Candidate[], gaps: ReadonlyMap<string, Prisma.Decimal>): Set<string> {
   const unposted = (id: string): Prisma.Decimal => sum(candidates.flatMap((c) => c.costs.filter((a) => a.id === id).map((a) => a.cost)));
@@ -172,7 +172,7 @@ function detailOf(c: Candidate, verdict: NoteVerdict, gaps: ReadonlyMap<string, 
   };
 }
 
-/** COGS / inventory of today, for corrections.csv; inventory is 11.I2's, so 11.G1 does not post the group. */
+/** COGS / inventory of today, for corrections.csv; inventory belongs to the transition, so 11.G1 does not post the group. */
 function correctionOf(costs: Candidate['costs'], cogsNumber: string | null, doNumber: string): CorrectionLine[] | undefined {
   if (!cogsNumber || costs.length === 0) return undefined;
   const line = (accountNumber: string, amount: Prisma.Decimal): CorrectionLine => ({
@@ -256,6 +256,7 @@ async function stateOf(tx: Tx, ids: readonly string[]): Promise<Record<string, u
   const notes = await loadNotes(tx, ids);
   return ids.flatMap((id) => notes.find((n) => n.id === id) ?? []).map((n) => ({
     id: n.id, doNumber: n.doNumber, date: n.date, status: n.status, partyId: n.partyId, fiscalYearId: n.fiscalYearId, invoiceId: n.invoiceId, salesOrderId: n.salesOrderId,
+    billingStatus: n.billingStatus, costPostedBy: n.costPostedBy,
     lines: n.items.map((l) => ({
       id: l.id, inventoryItemId: l.inventoryItemId, warehouseId: l.warehouseId, quantity: l.quantity, unit: l.unit, invoiceItemId: billedByIds(l), movement: l.stockMovement,
     })),
@@ -294,6 +295,7 @@ async function splitNote(tx: Tx, note: BilledNote, decision: string, ctx: Repair
   const outs = lines.flatMap((l) => ownMovement(note, l) ?? []);
   const lineIds = lines.map((l) => l.id);
   await moveLines(tx, { lineIds, from: note.id, to: created.id, movements: outs.map((m) => ({ id: m.id, number: created.doNumber })) });
+  await syncDeliveryBillingInTx(tx, [note.id, created.id]);
   await recordRepairItem(tx, ctx, {
     action: decision, entityType: 'DeliveryOrder', entityId: note.id, before, after: await stateOf(tx, [note.id, created.id]),
     undo: {
@@ -302,7 +304,7 @@ async function splitNote(tx: Tx, note: BilledNote, decision: string, ctx: Repair
   });
 }
 
-/** Keeps the note as it is and leaves 11.I2 the cost per line; the batch has already recorded the decision without them. */
+/** Keeps the note as it is and leaves the transition the cost per line; the batch has already recorded the decision without them. */
 async function acceptNote(tx: Tx, note: BilledNote, item: ApprovedRow, ctx: RepairRunContext): Promise<void> {
   const accountOf = await itemAccounts(tx, [note]);
   const lines = unbilledLines(note).map((l): AcceptedLine => {
@@ -364,5 +366,6 @@ export const mergeDeliveryOrder: UndoHandler = {
     await moveLines(tx, { lineIds, from: newId, to: item.entityId, movements: movementIds.map((id, i) => ({ id, number: referenceNumbers[i] })) });
     await unlinkTemporaryNotesFromDoInTx(tx, newId);
     await tx.deliveryOrder.update({ where: { id: newId }, data: { status: 'Cancelled', cancelledAt: now } });
+    await syncDeliveryBillingInTx(tx, [item.entityId, newId]);
   },
 };

@@ -162,7 +162,7 @@ describe('findInventoryGlDiffs', () => {
       answers: {
         journal: [{ account_id: 'a140', amount: '10000000.00' }],
         book: [{ account_id: 'a140', book: '6000000.00', qty_avg: '6000000.00', phantom: '0.00' }],
-        delivered: [{ account_id: 'a140', amount: '4000000.00' }],
+        delivered: [{ account_id: 'a140', waiting: '4000000.00', left_out: '0' }],
       },
     });
     const row = (await findInventoryGlDiffs(db as never)).accounts.find((a) => a.accountId === 'a140')!;
@@ -170,6 +170,20 @@ describe('findInventoryGlDiffs', () => {
     expect(row.difference.toFixed(2)).toBe('0.00');
     expect(isInventoryGlBreak(row)).toBe(false);
     expect(hasInventoryGlReconciliation(row)).toBe(true);
+  });
+
+  it('shows the lines an old Invoice left out as a part of the difference', async () => {
+    const db = fakeDb({
+      answers: {
+        journal: [{ account_id: 'a140', amount: '100000.00' }],
+        book: [{ account_id: 'a140', book: '60000.00', qty_avg: '60000.00', phantom: '0.00' }],
+        delivered: [{ account_id: 'a140', waiting: '10000.00', left_out: '25000.00' }],
+      },
+    });
+    const { accounts, total } = await findInventoryGlDiffs(db as never);
+    const row = accounts.find((a) => a.accountId === 'a140')!;
+    expect([row.doUninvoiced, row.doLeftOut, row.difference, total.doLeftOut].map((v) => v.toNumber())).toEqual([10_000, 25_000, 30_000, 25_000]);
+    expect(isInventoryGlBreak(row)).toBe(true);
   });
 
   it('narrows to accountIds and leaves today-only measures out with asOf', async () => {
@@ -190,7 +204,7 @@ describe('findInventoryGlDiffs', () => {
 describe('tolerance', () => {
   const row = (difference: string, extra: Partial<InventoryGlDiff> = {}): InventoryGlDiff => ({
     accountId: 'a', accountNumber: '1.4.0', name: 'x', gl: new Decimal(0), bookValue: new Decimal(0), qtyTimesAvg: new Decimal(0),
-    doUninvoiced: new Decimal(0), docTypedDuplicate: new Decimal(0), nonJournalOther: new Decimal(0), phantomQtyValue: new Decimal(0),
+    doUninvoiced: new Decimal(0), doLeftOut: new Decimal(0), docTypedDuplicate: new Decimal(0), nonJournalOther: new Decimal(0), phantomQtyValue: new Decimal(0),
     difference: new Decimal(difference), ...extra,
   });
 

@@ -18,7 +18,7 @@ describe('drawOn', () => {
 
 describe('splitAccount', () => {
   const year = { id: 'fy', name: '2510', isClosed: true } as ReturnType<AlignFacts['yearOf']>;
-  const diff = (difference: number, over = {}) => ({ difference: D(difference), nonJournalOther: D(0), docTypedDuplicate: D(0), ...over });
+  const diff = (difference: number, over = {}) => ({ difference: D(difference), doLeftOut: D(0), nonJournalOther: D(0), docTypedDuplicate: D(0), ...over });
   const gapOf = (today: object, atBaseline: object | null): InventoryAccountGap => ({ accountId: 'acc', baselineDay: atBaseline && '2511-01-01', today, atBaseline } as unknown as InventoryAccountGap);
   const note = (day: string, amount: number): AlignPart => ({ accountId: 'acc', cause: 'accepted-note', reference: `SJ-${day}`, date: new Date(day), originDate: new Date(day), amount: D(amount) });
   const facts = (over: { parts?: AlignPart[]; posted?: [string, number][]; before?: number; revised?: number } = {}): AlignFacts => ({

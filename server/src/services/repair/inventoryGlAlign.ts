@@ -1,8 +1,8 @@
 // The inventory ledger follows the value book, per account and component (E3-R15; plan step 11, PR-11.I2).
 // Core of scripts/repair/e11-inventory-gl-align.ts, the last script of the inventory stage.
 //
-// Target: what the balance sheet shows on an inventory account = value of its items + goods delivered and
-// not invoiced yet. The gap splits at the account's valuation baseline. On each side the documents that
+// Target: what the balance sheet shows on an inventory account = value of its items + goods delivered whose
+// cost is not posted yet (that cost belongs to scripts/repair/e12-delivery-cost-transition.ts). The gap splits at the account's valuation baseline. On each side the documents that
 // explain it come off with their full amount, old settlement journals and skipped price revisions only as far as what is left goes their
 // way: beyond that the value book holds them as well. What remains before the baseline goes to Retained
 // Earnings; what remains after it has a cause that may still be at work, so it is written only against an
@@ -21,8 +21,9 @@ import { INVENTORY_GL_TOLERANCE, type OutsideRows } from '../inventory/inventory
 import { lockInventoryRows } from '../inventory/stockLocks';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import {
-  ALIGN_KIND, EXPLAINED, MAY_BE_IN_BOOK, componentRef, itemsOn, loadAlignFacts, sideOf, type AlignFacts, type AlignPart, type AlignScope, type ComponentRef, type ExplainedCause, type Side,
+  ALIGN_KIND, EXPLAINED, MAY_BE_IN_BOOK, componentRef, loadAlignFacts, sideOf, type AlignFacts, type AlignPart, type AlignScope, type ComponentRef, type ExplainedCause, type Side,
 } from './inventoryGlAlignFacts';
+import { itemsOn } from './earlierRepairs';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem } from './repairAudit';

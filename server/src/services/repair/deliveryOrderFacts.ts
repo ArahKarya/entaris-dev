@@ -21,6 +21,7 @@ const lineSelect = {
 
 const noteSelect = {
   id: true, doNumber: true, date: true, status: true, partyId: true, fiscalYearId: true, invoiceId: true, salesOrderId: true,
+  billingStatus: true, costPostedBy: true, cogsJournalId: true,
   nomorMobil: true, driverName: true, recipientName: true,
   customer: { select: { name: true } },
   invoice: {

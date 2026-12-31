@@ -4,9 +4,9 @@
 //   Q-<queue row>     a row of a cancelled invoice is cancelled; a row of a valid invoice sold before the
 //                     item's ValuationBaseline is closed without a journal, because the baseline took the
 //                     stock at its average and the difference is part of ledger versus value book (11.I2)
-//   ITEM-<item>       the open rows of valid invoices sold since: settled at today's average, or closed.
-//                     One row per item, because settleCogsBackfillForItem takes every open row of it; the
-//                     item's rows from before the baseline are closed along with it. It waits while the average
+//   ITEM-<item>       the open rows of valid invoices sold since: settled at today's average in the year the goods
+//                     were sold in (cogsQueueLegacySettle.ts), or closed. One row per item, because its rows share
+//                     one average; the item's rows from before the baseline are closed along with it. It waits while the average
 //                     still holds an error: a settlement journal corrected here, a price revision of 11.S4 or a
 //                     value 11.I3 corrects. Settled at that average, the part taken along would come off twice.
 //                     A `skip` on such an error lets it settle (one of a party-worse revision, which comes back once
@@ -34,6 +34,7 @@ import {
 } from '../inventory/legacyCogsQueue';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
+import { partText, saleDaysOf, settlePartsOf, type SaleDays } from './cogsQueueLegacySettle';
 import { CANCELLED_PI_REVISIONS_SCRIPT, loadRevisionFacts, revisionJournalKey } from './cancelledPiRevisionFacts';
 import { VALUE_CORRECTION_SCRIPT } from './inventoryValueCorrection';
 import { suggestValueCorrections } from './inventoryValueFindings';
@@ -85,9 +86,9 @@ function queueRow(r: LegacyQueueRow, baseline: string | undefined): RepairPlanRo
   });
 }
 
-/** The open rows of one item's valid invoices, by whether the goods were sold before its value baseline. */
-export function splitAtBaseline(rows: readonly LegacyQueueRow[], baseline: string | undefined): { before: LegacyQueueRow[]; since: LegacyQueueRow[] } {
-  const isBefore = (r: LegacyQueueRow) => baseline !== undefined && businessDay(r.salesInvoice.date) < baseline;
+/** The open rows of one item's valid invoices, by whether the goods left before its value baseline (saleDaysOf). */
+export function splitAtBaseline(rows: readonly LegacyQueueRow[], baseline: string | undefined, days: SaleDays): { before: LegacyQueueRow[]; since: LegacyQueueRow[] } {
+  const isBefore = (r: LegacyQueueRow) => baseline !== undefined && days.get(r.id)! < baseline;
   return { before: rows.filter(isBefore), since: rows.filter((r) => !isBefore(r)) };
 }
 
@@ -100,14 +101,12 @@ export function settlementOf(rows: readonly LegacyQueueRow[]) {
   return { item, unitCost, qty, differential, valueAfter: dec(item.stockValue).minus(differential) };
 }
 
-/** The settlement posts to COGS of the current year, so a sale of a closed year is not settled (question #17). */
-async function settleRefusal(tx: Tx, rows: readonly LegacyQueueRow[]): Promise<string | null> {
+/** Why the rows cannot be settled; a day no year takes comes from settlePartsOf. */
+function settleRefusal(rows: readonly LegacyQueueRow[]): string | null {
   const { item, qty, valueAfter } = settlementOf(rows);
   if (qty.lte(NEAR_ZERO_QTY)) return 'nothing pending';
   if (dec(item.currentStock).lt(qty)) return 'stock below the quantity to settle';
-  if (valueAfter.lt(0)) return 'stock value would go below zero';
-  const sales = await periodStatusNoLock(tx, rows.map((r) => ({ date: r.salesInvoice.date, fiscalYearId: r.salesInvoice.fiscalYearId })));
-  return sales.yearClosed ? 'sold in a closed year' : null;
+  return valueAfter.lt(0) ? 'stock value would go below zero' : null;
 }
 
 /** Why the average of an item is not final yet. The accountant may settle against `open` once 11.I3 is not to correct it. */
@@ -144,22 +143,26 @@ async function openValueErrors(tx: Tx, itemIds: readonly string[]): Promise<Aver
 }
 
 /** Rows of one item's valid invoices. When it cannot be settled, its rows from before the baseline are closed on their own. */
-async function itemRows(tx: Tx, rows: readonly LegacyQueueRow[], baseline: string | undefined, hold: AverageHold | undefined): Promise<RepairPlanRow[]> {
-  const { before, since } = splitAtBaseline(rows, baseline);
+async function itemRows(
+  tx: Tx, rows: readonly LegacyQueueRow[], { baseline, days, hold, now }: { baseline: string | undefined; days: SaleDays; hold: AverageHold | undefined; now: Date },
+): Promise<RepairPlanRow[]> {
+  const { before, since } = splitAtBaseline(rows, baseline, days);
   if (since.length === 0) return before.map((r) => queueRow(r, baseline));
   const { item, qty, differential, valueAfter } = settlementOf(since);
-  const unsettled = await settleRefusal(tx, since);
+  const parts = await settlePartsOf(tx, since, days, now);
+  const unsettled = settleRefusal(since) ?? (typeof parts === 'string' ? parts : null);
   const refusal = hold?.open ? unsettled ?? hold.reason : hold?.reason ?? unsettled;
   const taken = refusal ? since : [...before, ...since];
   const { fiscalYear } = since[0];
+  const postings = typeof parts === 'string' ? [] : parts.map(partText);
   const row = planRow({
     key: `ITEM-${item.id}`, cls: refusal ? 'review' : 'repair', action: 'settle-item', cause: 'open-post-baseline',
     choices: !refusal ? ['settle', 'close'] : hold?.open && !unsettled ? ['skip', 'settle', 'close'] : ['skip', 'close'], amount: differential,
-    facts: [taken.map(soldFacts), since.length, [item.currentStock, item.averageCost, item.stockValue].map(String)],
+    facts: [taken.map(soldFacts), since.length, [item.currentStock, item.averageCost, item.stockValue].map(String), postings],
     period: { fiscalYear: fiscalYear.name, yearClosed: fiscalYear.isClosed },
     detail: {
       document: since.map((r) => r.salesInvoice.invoiceNumber).join(' '), date: businessDay(since[0].salesInvoice.date), item: itemName(since[0]),
-      settle_refused: refusal, qty_pending: qty.toString(), cost_at_sale: since.map((r) => r.costAtSale.toString()).join(' '),
+      sold_on: since.map((r) => days.get(r.id)).join(' '), posted_on: postings.join('; ') || null, settle_refused: refusal, qty_pending: qty.toString(), cost_at_sale: since.map((r) => r.costAtSale.toString()).join(' '),
       closed_before_baseline: taken.length > since.length ? before.map((r) => r.salesInvoice.invoiceNumber).join(' ') : null, value_baseline: baseline ?? null,
       stock: item.currentStock.toString(), average_cost: item.averageCost.toString(), stock_value: item.stockValue.toString(), stock_value_after: valueAfter.toFixed(2),
     },
@@ -414,15 +417,16 @@ export function byItem(queues: readonly LegacyQueueRow[]): Map<string, LegacyQue
   return items;
 }
 
-export async function planCogsQueueLegacy(tx: Tx, scope: LegacyCogsScope = {}): Promise<RepairPlanRow[]> {
+export async function planCogsQueueLegacy(tx: Tx, now: Date, scope: LegacyCogsScope = {}): Promise<RepairPlanRow[]> {
   const queues = await findLegacyCogsQueues(tx, scope);
   const baselines = await valuationBaselineDays(tx, [...new Set(queues.map((q) => q.inventoryItemId))]);
   const cancelled = queues.filter(isInvoiceCancelled).map((q) => queueRow(q, baselines.get(q.inventoryItemId)));
   const journals = await journalRows(tx, await findCancelledSettleJournals(tx, scope));
   const items = byItem(queues);
-  const settling = [...items].filter(([itemId, rows]) => splitAtBaseline(rows, baselines.get(itemId)).since.length > 0).map(([itemId]) => itemId);
+  const days = await saleDaysOf(tx, queues);
+  const settling = [...items].filter(([itemId, rows]) => splitAtBaseline(rows, baselines.get(itemId), days).since.length > 0).map(([itemId]) => itemId);
   const holds = new Map([...await openValueErrors(tx, settling), ...itemsToRevalue(journals)]);
   const open: RepairPlanRow[] = [];
-  for (const [itemId, rows] of items) open.push(...await itemRows(tx, rows, baselines.get(itemId), holds.get(itemId)));
+  for (const [itemId, rows] of items) open.push(...await itemRows(tx, rows, { baseline: baselines.get(itemId), days, hold: holds.get(itemId), now }));
   return [...cancelled, ...open, ...journals];
 }
