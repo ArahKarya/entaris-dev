@@ -3,12 +3,14 @@
  * the step before the upgrade places that stock with an approved memo, the books come out unchanged, and the goods
  * are settled afterwards by a transfer and a count. The cases run in order on one database.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { psql, scratchDatabase, scratchSupport } from '../helpers/scratchDatabase';
-import { booksOf, fillV425, migrateToV425, runOn, V425, type Ran } from '../helpers/v425Database';
+import { booksOf, fillV425, migrateToV425, runOn, SERVER_DIR, V425, type Ran } from '../helpers/v425Database';
 
 const support = scratchSupport('upgradeFromV425');
 const d = support.createDb ? describe : describe.skip;
@@ -160,4 +162,21 @@ d('an empty database', () => {
     }
     expect(psql(fresh.url, 'SELECT COUNT(*) FROM _prisma_migrations WHERE finished_at IS NULL')).toBe('0');
   }, TIMEOUT);
+
+  it('stops when a loose SQL file fails, so that the app is not started', () => {
+    psql(fresh.url, `DELETE FROM _loose_sql_migrations WHERE filename = '20261231200000_orphan_expense_parents.sql'`);
+    psql(fresh.url, 'ALTER TABLE accounts RENAME TO accounts_hidden');
+    const r = upgrade(fresh.url);
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('Migrasi SQL lepas gagal');
+    expect(r.output).not.toContain('Database siap');
+  }, TIMEOUT);
+
+  it('is the only thing every way to start the app relies on', () => {
+    for (const file of ['deploy.sh', 'docker-entrypoint.sh', 'docker-app-entrypoint.sh']) {
+      const script = readFileSync(join(SERVER_DIR, '..', file), 'utf8');
+      expect(script, file).toContain('prisma/upgrade-database.mjs');
+      expect(script, file).not.toMatch(/^[^#]*(migrate deploy|apply-loose-sql)/m);
+    }
+  });
 });
