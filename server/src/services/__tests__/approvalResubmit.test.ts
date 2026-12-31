@@ -16,7 +16,6 @@ import {
   productionRunResubmitAllowed,
   productionRunResubmitAmount,
   productionRunResubmitCostError,
-  purchaseInvoiceResubmitAmount,
   resubmitAmount,
 } from '../approvalResubmit';
 import { BusinessError } from '../../utils/errors';
@@ -33,20 +32,6 @@ const prodPayload = (inputs: Array<Record<string, unknown>>) => ({
   date: '2026-05-04',
   inputs,
   outputs: [{ itemId: 'out-1', quantity: 600 }],
-});
-
-describe('purchaseInvoiceResubmitAmount', () => {
-  it('is the invoice grand total: Σ line totals (potongan per line deducted) + biayaLain', () => {
-    const payload = {
-      biayaLain: 250_000,
-      items: [piItem({ timbanganDiterima: 1000, potonganItem: 100_000 }), piItem({ quantity: 1, rate: 3_600_000 })],
-    };
-    expect(purchaseInvoiceResubmitAmount(payload as never)).toBe(10_250_000);
-  });
-
-  it('treats a missing biayaLain as zero and ignores a stray item.amount', () => {
-    expect(purchaseInvoiceResubmitAmount({ items: [piItem({ amount: 40 })] } as never)).toBe(6_500_000);
-  });
 });
 
 const units: Record<string, string> = { 'in-ton': 'Ton', 'in-kg': 'Kg', 'in-pcs': 'Pcs', 'out-1': 'Kg' };
@@ -87,7 +72,7 @@ describe('resubmitAmount', () => {
       items: [piItem({ amount: 1, accountId: EXPENSE_ID }), piItem({ quantity: 10, rate: 350_000, accountId: EXPENSE_ID })],
       biayaLain: -15000, biayaLainAccountId: EXPENSE_ID,
     });
-    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', raw)).toEqual({ ok: true, amount: 9_985_000 });
+    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', raw)).toEqual({ ok: true, amount: 9_985_000, payload: raw });
   });
 
   it('PurchaseInvoice: a header potongan the lines do not carry is refused', async () => {

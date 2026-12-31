@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditedVat, firstWithoutTreatment, itemVatPct, purchaseVatOn, regimeOn, storedVatTotals, treatmentPayload, vatTotals } from './purchase-vat';
+import { creditedVat, firstWithoutTreatment, itemVatPct, orderReceiptPrice, purchaseVatOn, regimeOn, storedVatTotals, treatmentPayload, vatTotals } from './purchase-vat';
 
 const PKP = { taxStatus: 'PKP', pkpSince: '2026-07-01T00:00:00.000Z', sharedVatCreditPct: '60', defaultVatPct: '11' } as const;
 
@@ -44,6 +44,15 @@ describe('the split of a line', () => {
     expect(treatmentPayload('PKP', { ppn: 0, vatTreatment: 'SHARED' })).toBeNull();
     expect(treatmentPayload('NON_PKP', { ppn: 100, vatTreatment: 'CREDITABLE' })).toBeNull();
     expect(treatmentPayload('UNSET', { ppn: 100, vatTreatment: 'CREDITABLE' })).toBeNull();
+  });
+});
+
+describe('orderReceiptPrice', () => {
+  it.each([
+    ['NON_CREDITABLE', 'PKP', 6_327], ['CREDITABLE', 'PKP', 5_700], ['SHARED', 'PKP', 5_950.8],
+    ['CREDITABLE', 'NON_PKP', 6_327], [null, 'NON_PKP', 5_700], ['NON_CREDITABLE', 'UNSET', 5_700],
+  ] as const)('prices the receipt as the server does: %s, %s', (vatTreatment, regime, expected) => {
+    expect(orderReceiptPrice(5_700, { taxPct: '11', vatTreatment, vatSharePct: '60' }, regime)).toBe(expected);
   });
 });
 

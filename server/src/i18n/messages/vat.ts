@@ -18,4 +18,8 @@ export const VAT_MESSAGES: MessageDictionary = {
   "Baris pengurang \"{0}\" tidak bisa memakai PPN yang dikreditkan. Kurangi harga atau isi diskon di baris barangnya.": "Deduction line \"{0}\" cannot have creditable VAT. Lower the price or enter a discount on the goods line instead.",
   "PPN baris \"{0}\" sudah masuk harga barang saat Invoice dicatat, jadi tidak bisa diubah menjadi dikreditkan. Batalkan Invoice lalu buat ulang, atau minta akuntan membuat jurnal koreksi.": "The VAT of line \"{0}\" was recorded as part of the cost, so it cannot be changed to creditable. Cancel the Invoice and create it again, or ask the accountant for a correcting journal.",
   "Bagian PPN Masukan revisi Invoice {0} kini Rp {1}, bukan Rp {2} seperti saat diajukan. Ajukan ulang revisinya.": "The input VAT part of the revision of Invoice {0} is now Rp {1}, not Rp {2} as when it was submitted. Submit the revision again.",
+  "Ke PPN Masukan (1.5.3)": "To input VAT (1.5.3)",
+  "Sisa selisih masuk harga barang (persediaan, 5.11 atau akun baris); persetujuan ditolak bila bagian PPN ini berubah.": "The rest of the difference is part of the cost (inventory, 5.11 or the line's account); approval is refused if this VAT part changes.",
+  "{0} · PPN masukan": "{0} · input VAT",
+  "{0} · PPN dikreditkan": "{0} · credited VAT",
 };
