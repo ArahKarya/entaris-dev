@@ -150,3 +150,27 @@ describe('DeliveryOrderModal — edit', () => {
     expect(screen.getByRole('textbox', { name: /satuan/i })).toHaveValue('Kg');
   });
 });
+
+describe('DeliveryOrderModal: prices of a sale without a Sales Order', () => {
+  const PRICED = {
+    ...EDIT_DO,
+    items: [
+      { ...EDIT_DO.items[0]!, id: 'l-1', price: '1000.00', priceDiscount: '5.00', priceTaxPct: null },
+      { ...EDIT_DO.items[0]!, id: 'l-2', quantity: 40, price: '2000.00', priceDiscount: null, priceTaxPct: '11.00' },
+    ],
+  };
+  it('sends the price of every line with an edit, so two lines of one item keep their own', async () => {
+    renderEdit(PRICED);
+    fireEvent.change(await screen.findByLabelText('Harga baris 2'), { target: { value: '2100' } });
+    await submit();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![1].items.map((i: Record<string, unknown>) => [i.price, i.priceDiscount, i.priceTaxPct])).toEqual([[1000, 5, null], [2100, null, 11]]);
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('a line of a Sales Order has no price of its own', async () => {
+    renderEdit(EDIT_SO_DO);
+    await screen.findByDisplayValue('Andreas');
+    expect(screen.queryByLabelText('Harga baris 1')).toBeNull();
+  });
+});

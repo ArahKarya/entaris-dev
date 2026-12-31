@@ -724,6 +724,17 @@
         "wholeMonth": "Daftar ini mencakup sebulan penuh.",
         "openAfter": "Yang bertanggal setelah {{date}} tidak ikut terkunci.",
         "lockedUpTo": "Yang bertanggal sampai {{date}} sudah terkunci sebelumnya."
+      },
+      "accrual": {
+        "title": "Kunci ini mencatat akrual pengiriman yang belum ditagih:",
+        "month_one": "{{month}}: {{count}} Surat Jalan, pendapatan {{net}} dan PPN {{vat}}",
+        "month_other": "{{month}}: {{count}} Surat Jalan, pendapatan {{net}} dan PPN {{vat}}",
+        "refused_one": "Belum bisa dikunci karena {{count}} hal ini:",
+        "refused_other": "Belum bisa dikunci karena {{count}} hal ini:",
+        "more_one": "dan {{count}} lagi",
+        "more_other": "dan {{count}} lagi",
+        "open": "Buka Surat Jalan",
+        "loadFailed": "Akrual Surat Jalan tidak bisa dimuat. Kunci tetap ditolak bila ada yang belum lengkap."
       }
     }
   },

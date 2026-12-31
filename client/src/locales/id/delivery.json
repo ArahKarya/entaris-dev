@@ -46,11 +46,11 @@
     "action": "Isi Harga",
     "title": "Isi harga {{number}}",
     "description": "Harga dipakai untuk akrual akhir bulan dan mengisi Invoice. Stok dan HPP tidak berubah.",
-    "price": "Harga satuan",
+    "price": "Harga",
     "discount": "Diskon %",
     "taxPct": "PPN %",
     "rows": {
-      "price": "Harga satuan baris {{row}}",
+      "price": "Harga baris {{row}}",
       "discount": "Diskon baris {{row}}",
       "taxPct": "PPN baris {{row}}"
     },

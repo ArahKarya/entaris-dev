@@ -17,7 +17,7 @@ export interface ComparisonSection { key?: string; title: string; rows: Comparis
 export interface ApprovalComparison {
   title: string;
   targetNumber: string | null;
-  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice';
+  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice' | 'DeliveryOrder';
   targetId: string | null;
   amountLabel: string;
   sections: ComparisonSection[];

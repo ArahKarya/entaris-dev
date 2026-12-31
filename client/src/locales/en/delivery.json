@@ -46,11 +46,11 @@
     "action": "Enter Prices",
     "title": "Enter prices of {{number}}",
     "description": "Prices are used for the month-end accrual and to fill the Invoice. Stock and COGS do not change.",
-    "price": "Unit price",
+    "price": "Price",
     "discount": "Discount %",
     "taxPct": "VAT %",
     "rows": {
-      "price": "Unit price of line {{row}}",
+      "price": "Price of line {{row}}",
       "discount": "Discount of line {{row}}",
       "taxPct": "VAT of line {{row}}"
     },

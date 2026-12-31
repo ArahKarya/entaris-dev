@@ -724,6 +724,17 @@
         "wholeMonth": "This list covers the whole month.",
         "openAfter": "Items dated after {{date}} are not affected by this lock.",
         "lockedUpTo": "Items dated up to {{date}} were already locked."
+      },
+      "accrual": {
+        "title": "This lock records the accrual of unbilled deliveries:",
+        "month_one": "{{month}}: {{count}} Delivery Order, revenue {{net}} and VAT {{vat}}",
+        "month_other": "{{month}}: {{count}} Delivery Orders, revenue {{net}} and VAT {{vat}}",
+        "refused_one": "It cannot be locked yet because of {{count}} thing:",
+        "refused_other": "It cannot be locked yet because of these {{count}} things:",
+        "more_one": "and {{count}} more",
+        "more_other": "and {{count}} more",
+        "open": "Open Delivery Order",
+        "loadFailed": "The accrual of Delivery Orders could not be loaded. The lock is still refused if something is incomplete."
       }
     }
   },

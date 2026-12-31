@@ -51,7 +51,11 @@ export function PeriodLockCard() {
       setSubmitted(null);
       queryClient.invalidateQueries({ queryKey: ['period-lock'] });
     },
-    onError: (err: unknown) => toast.error(errorMessage(err, t('fiscal.lock.toast.saveError'))),
+    onError: (err: unknown) => {
+      toast.error(errorMessage(err, t('fiscal.lock.toast.saveError')));
+      // A Surat Jalan that changed meanwhile may be what refused it: list it again.
+      queryClient.invalidateQueries({ queryKey: ['period-lock', 'accruals'] });
+    },
   });
 
   const latestLockable = todayLocal(-1);

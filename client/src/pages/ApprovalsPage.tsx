@@ -34,6 +34,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ConfirmDialog, DataTable, Field, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import ApprovalPanel, { type ApprovalRequest } from '@/components/ApprovalPanel';
+import DeliveryOrderDetailDrawer from '@/components/DeliveryOrderDetailDrawer';
 import InvoiceDetailDrawer from '@/components/InvoiceDetailDrawer';
 import ProductionDetailDrawer from '@/components/ProductionDetailDrawer';
 import PurchaseOrderDetailDrawer from '@/components/PurchaseOrderDetailDrawer';
@@ -101,6 +102,7 @@ export default function ApprovalsPage() {
   const [deleteRule, setDeleteRule] = useState<ApprovalRule | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [viewSalesInvoiceId, setViewSalesInvoiceId] = useState<string | null>(null);
+  const [viewDeliveryId, setViewDeliveryId] = useState<string | null>(null);
   const [viewRunId, setViewRunId] = useState<string | null>(null);
   const [viewPoId, setViewPoId] = useState<string | null>(null);
   const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
@@ -247,6 +249,7 @@ export default function ApprovalsPage() {
             else if (req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit') setViewRunId(req.documentId);
             else if (req.documentType === 'PurchaseOrder') setViewPoId(req.documentId);
             else if (req.documentType === 'SalesInvoiceCloseRemainder') setViewSalesInvoiceId(req.documentId);
+            else if (req.documentType === 'DeliveryOrderCloseRemainder') setViewDeliveryId(req.documentId);
           }}
         />
       </TabsContent>
@@ -301,6 +304,7 @@ export default function ApprovalsPage() {
       {/* Final document drawers (from "Lihat Dokumen") */}
       <InvoiceDetailDrawer type="purchase" invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />
       <InvoiceDetailDrawer type="sales" invoiceId={viewSalesInvoiceId} onClose={() => setViewSalesInvoiceId(null)} />
+      {viewDeliveryId && <DeliveryOrderDetailDrawer doId={viewDeliveryId} onClose={() => setViewDeliveryId(null)} />}
       <ProductionDetailDrawer runId={viewRunId} onClose={() => setViewRunId(null)} />
       <PurchaseOrderDetailDrawer poId={viewPoId} onClose={() => setViewPoId(null)} />
       <PurchaseReturnModal open={returnPrefill !== null} prefill={returnPrefill} onClose={() => setReturnPrefill(null)} />

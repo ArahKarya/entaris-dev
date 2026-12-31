@@ -1,19 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Plus, Trash2, Truck } from 'lucide-react';
+import { Plus, Trash2, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field, LineCheckAlert, sourceUnitConflict, StockUnitField } from '@/components/shared';
 import { useLineCheck } from '@/hooks/useLineCheck';
-import { DEFAULT_LINE_QUANTITY, isBlankSalesLine } from '@/lib/blankSalesLine';
+import { isBlankSalesLine } from '@/lib/blankSalesLine';
 import {
   FooterButton,
   FormDialogBody,
@@ -36,64 +35,19 @@ import { cardsBelowLg as cards } from './sales-a/line-cards';
 import { StockTransferModal } from './stock-transfer/StockTransferModal';
 import { DeliveryOrderTypeField } from './DeliveryOrderTypeField';
 import { isSale, type NoteType } from './deliveryOrderBilling';
+import { LinkableNotes } from './delivery/LinkableNotes';
+import { defaultItem, type DOItem, type EditedNote } from './delivery/noteForm';
+import { NotePriceFields } from './delivery/NotePriceFields';
+import { NO_PRICE, priceFromLine, priceValues, type NotePrice } from './delivery/notePrices';
+import { StockShortageNotice, type StockShortage } from './delivery/StockShortageNotice';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
-
-interface DOItem {
-  id: string;
-  inventoryItemId: string;
-  warehouseId: string;
-  itemName: string;
-  quantity: number;
-  unit: string;
-  description: string;
-  // Diisi saat baris ditarik dari SO → submit lewat endpoint generate-do
-  // (otomatis kurangi SO + update status). Kosong = baris manual/standalone.
-  salesOrderItemId?: string;
-  /** Unit of that Sales Order line. */
-  salesOrderUnit?: string;
-  // Diisi saat baris datang dari Surat Jalan Sementara yang dicentang (ditarik lagi saat centang dilepas).
-  fromNoteId?: string;
-}
-
-const defaultItem = (): DOItem => ({
-  id: crypto.randomUUID(),
-  inventoryItemId: '',
-  warehouseId: '',
-  itemName: '',
-  quantity: DEFAULT_LINE_QUANTITY,
-  unit: 'Kg',
-  description: '',
-});
 
 interface Props {
   onClose: () => void;
   /** Existing DO to edit. When provided, modal opens in edit mode: PUT /:id
    *  instead of POST /, pre-filled with the DO's current header + items. */
-  editDO?: {
-    id: string;
-    doNumber: string;
-    date: string;
-    noteType?: NoteType;
-    partyId: string;
-    nomorMobil: string | null;
-    driverName: string | null;
-    recipientName: string | null;
-    notes: string | null;
-    /** Sales Order the note was made from: its customer is fixed and each line keeps its SO line. */
-    salesOrderId?: string | null;
-    items: Array<{
-      id: string;
-      inventoryItemId: string | null;
-      warehouseId: string | null;
-      itemName: string;
-      quantity: number;
-      unit: string;
-      description: string | null;
-      salesOrderItemId?: string | null;
-      salesOrderUnit?: string | null;
-    }>;
-  };
+  editDO?: EditedNote;
 }
 
 const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
@@ -122,6 +76,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           description: it.description ?? '',
           salesOrderItemId: it.salesOrderItemId ?? undefined,
           salesOrderUnit: it.salesOrderUnit ?? undefined,
+          typedPrice: priceFromLine(it),
         }))
       : [defaultItem()],
   );
@@ -330,10 +285,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     const next = [...items];
     // On edit a line that changes item no longer delivers its SO line (the server would refuse it).
     const soLink = isEdit && inventoryId !== next[idx].inventoryItemId ? undefined : next[idx].salesOrderItemId;
+    // Another item is another price.
+    const typedPrice = inventoryId === next[idx].inventoryItemId ? next[idx].typedPrice : undefined;
     if (inv) {
-      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg', salesOrderItemId: soLink };
+      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg', salesOrderItemId: soLink, typedPrice };
     } else {
-      next[idx] = { ...next[idx], inventoryItemId: '', itemName: '', salesOrderItemId: soLink };
+      next[idx] = { ...next[idx], inventoryItemId: '', itemName: '', salesOrderItemId: soLink, typedPrice };
     }
     setItems(next);
   };
@@ -358,14 +315,15 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   }, [editDO]);
 
   // Hanya header (sopir, nomor mobil, penerima, catatan) yang berubah: PATCH, stok dan biaya tetap.
-  const lineSignature = (l: { inventoryItemId: string | null; warehouseId: string | null; itemName: string; quantity: number; unit: string; description: string | null }) =>
-    [l.inventoryItemId || '', l.warehouseId || '', l.itemName, Number(l.quantity), l.unit, (l.description ?? '').trim()].join('|');
+  type SignedLine = { inventoryItemId: string | null; warehouseId: string | null; itemName: string; quantity: number; unit: string; description: string | null };
+  const lineSignature = (l: SignedLine, price: NotePrice) =>
+    [l.inventoryItemId || '', l.warehouseId || '', l.itemName, Number(l.quantity), l.unit, (l.description ?? '').trim(), ...Object.values(priceValues(price))].join('|');
   const headerOnlyEdit = !!editDO
     && date === editDO.date.slice(0, 10)
     && partyId === editDO.partyId
     && !allowNegativeStock
-    && JSON.stringify(items.filter((i) => i.itemName && Number(i.quantity) > 0).map(lineSignature))
-      === JSON.stringify(editDO.items.map(lineSignature));
+    && JSON.stringify(items.filter((i) => i.itemName && Number(i.quantity) > 0).map((i) => lineSignature(i, i.typedPrice ?? NO_PRICE)))
+      === JSON.stringify(editDO.items.map((i) => lineSignature(i, priceFromLine(i))));
 
   /** Stock a line may use; an edit gives back what this delivery order itself took out of the warehouse. */
   const lineAvailable = (itemId: string, warehouseId: string): number | null => {
@@ -382,7 +340,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
       const prev = qtyByKey.get(key);
       qtyByKey.set(key, { itemId: it.inventoryItemId, warehouseId: it.warehouseId, needed: (prev?.needed ?? 0) + (Number(it.quantity) || 0) });
     }
-    const out: { id: string; name: string; unit: string; warehouse: string; available: number; needed: number }[] = [];
+    const out: StockShortage[] = [];
     qtyByKey.forEach(({ itemId, warehouseId, needed }) => {
       const inv = inventoryItems?.find((i: any) => i.id === itemId);
       if (!inv) return;
@@ -414,6 +372,13 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     !hasMissingWarehouse &&
     (!hasShortage || allowNegativeStock) &&
     !mutation.isPending;
+
+  /** The prices of the lines are sent with an edit too, so two lines of one item cannot swap theirs. */
+  const typedPriceBody = (line: DOItem) => {
+    if (!sale || line.salesOrderItemId || !line.typedPrice) return {};
+    const { price, discountPct, taxPct } = priceValues(line.typedPrice);
+    return { price, priceDiscount: discountPct, priceTaxPct: taxPct };
+  };
 
   const handleSubmit = () => {
     setError('');
@@ -491,6 +456,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           description: i.description.trim() || null,
           // An edit keeps each line on its own SO line (two lines of one item are told apart).
           ...(isEdit && i.salesOrderItemId ? { salesOrderItemId: i.salesOrderItemId } : {}),
+          ...typedPriceBody(i),
         })),
       },
     });
@@ -577,31 +543,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
             </div>
 
             {!isEdit && partyId && (linkableNotes?.length ?? 0) > 0 && (
-              <fieldset className="rounded-lg border border-warning/30 bg-warning-subtle px-4 py-3">
-                <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-warning-text">{t('deliveryOrderModal.linkNotes.legend')}</legend>
-                <p className="mb-2 text-xs text-warning-text">
-                  {t('deliveryOrderModal.linkNotes.help')}
-                </p>
-                <div className="space-y-1.5">
-                  {linkableNotes!.map((n: any) => (
-                    <label key={n.id} htmlFor={`tnote-${n.id}`} className="flex cursor-pointer items-start gap-2 text-sm max-sm:min-h-11">
-                      <Checkbox
-                        id={`tnote-${n.id}`}
-                        className="mt-1"
-                        checked={tempNoteIds.includes(n.id)}
-                        onCheckedChange={(checked) => toggleNote(n, checked === true)}
-                      />
-                      <span>
-                        <span className="font-mono text-xs">{n.number}</span>
-                        <span className="text-xs text-muted-foreground"> · {String(n.date).slice(0, 10)}{n.nomorMobil ? ` · ${String(n.nomorMobil).toUpperCase()}` : ''}</span>
-                        <span className="block text-xs text-foreground">
-                          {(n.items ?? []).map((it: any) => `${it.itemName} ${Number(it.quantity).toLocaleString(LOCALE)} ${it.unit}`).join(', ')}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <LinkableNotes notes={linkableNotes!} selected={tempNoteIds} onToggle={toggleNote} />
             )}
 
             <section aria-labelledby="do-items-title">
@@ -672,6 +614,9 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                                 );
                               })()}
                             </div>
+                          )}
+                          {sale && !salesOrderId && !item.salesOrderItemId && (
+                            <NotePriceFields row={idx + 1} value={item.typedPrice ?? NO_PRICE} onChange={(next) => updateItem(idx, 'typedPrice', next)} />
                           )}
                           {orderStockUnit && (
                             <p id={orderUnitId} className="text-xs text-warning-text">
@@ -767,56 +712,22 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                 <p className="mt-3 text-[11px] italic text-muted-foreground">
                   {sale ? t('deliveryOrderModal.summary.note') : t('delivery:form.summaryNote')}
                 </p>
+                {sale && !salesOrderId && items.some((i) => !i.salesOrderItemId) && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">{t('delivery:prices.formHint')}</p>
+                )}
               </div>
             </div>
 
             {hasShortage && (
-              <div role="alert" className="rounded-lg border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
-                <div className="mb-2 flex items-start gap-2">
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  <div>
-                    <p className="font-medium">{t('deliveryOrderModal.shortage.title')}</p>
-                    <ul className="ml-1 mt-1 list-inside list-disc space-y-0.5 text-xs">
-                      {stockShortages.map((s) => (
-                        <li key={s.id}>
-                          <span className="font-medium">{s.name}</span> @ {s.warehouse}: {t('deliveryOrderModal.shortage.line', { available: fmt3(s.available), needed: fmt3(s.needed), unit: s.unit })}
-                          <span> {t('deliveryOrderModal.shortage.short', { qty: fmt3(s.needed - s.available) })}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-                {!sale && <p className="pl-6 text-xs">{t('delivery:form.noNegativeStock')}</p>}
-                {sale && <div className="mt-2 space-y-2 pl-6">
-                  <label className="flex cursor-pointer items-start gap-2 text-xs max-sm:min-h-11">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={allowNegativeStock}
-                      onCheckedChange={(checked) => setAllowNegativeStock(checked === true)}
-                    />
-                    {isAdmin ? (
-                      <span>
-                        <strong>{t('deliveryOrderModal.shortage.adminOverride')}</strong> {t('deliveryOrderModal.shortage.adminOverrideText')}
-                      </span>
-                    ) : (
-                      <span>
-                        <strong>{t('deliveryOrderModal.shortage.requestApproval')}</strong> {t('deliveryOrderModal.shortage.requestApprovalText')} <strong>{t('deliveryOrderModal.shortage.managerApproved')}</strong>.
-                      </span>
-                    )}
-                  </label>
-                  {allowNegativeStock && (
-                    <Field label={isAdmin ? t('deliveryOrderModal.shortage.reasonBypass') : t('deliveryOrderModal.shortage.reasonRequest')} required>
-                      <Textarea
-                        value={negativeStockReason}
-                        onChange={(e) => setNegativeStockReason(e.target.value)}
-                        placeholder={isAdmin ? t('deliveryOrderModal.shortage.reasonBypassPlaceholder') : t('deliveryOrderModal.shortage.reasonPlaceholder')}
-                        className="text-xs"
-                        rows={2}
-                      />
-                    </Field>
-                  )}
-                </div>}
-              </div>
+              <StockShortageNotice
+                shortages={stockShortages}
+                sale={sale}
+                isAdmin={isAdmin}
+                allow={allowNegativeStock}
+                onAllow={setAllowNegativeStock}
+                reason={negativeStockReason}
+                onReason={setNegativeStockReason}
+              />
             )}
 
             <LineCheckAlert messages={lineCheck.messages} />

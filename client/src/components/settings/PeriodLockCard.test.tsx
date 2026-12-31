@@ -19,6 +19,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { PeriodLockCard } from './PeriodLockCard';
 import { movesLockBack } from '@/lib/periodLock';
+import type { AccrualPreview } from './lockAccruals';
 import { monthsToLock } from './monthsToLock';
 
 const state = {
@@ -35,6 +36,7 @@ const monthCheck = (month: string, items = [draft]) => ({
   month, startDay: `${month}-01`, clean: items.length === 0, fiscalYear: { startDay: '2096-01-01' },
   checks: [{ id: 'drafts-other', severity: 'block', status: items.length ? 'fail' : 'ok', count: items.length, baselinedCount: 0, items }],
 });
+let accruals: AccrualPreview = { enabled: true, months: [] };
 const lockNow = () => screen.getByRole('button', { name: /kunci periode|lock period/i });
 
 function renderCard() {
@@ -54,7 +56,8 @@ beforeEach(() => {
   get.mockReset();
   put.mockReset();
   get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
-    (url === '/period-lock' ? { data: state } : { data: monthCheck(config?.params?.month ?? '') }));
+    ({ data: url === '/period-lock' ? state : url === '/period-lock/accruals' ? accruals : monthCheck(config?.params?.month ?? '') }));
+  accruals = { enabled: true, months: [] };
   put.mockResolvedValue({ data: {} });
   perms.journalEdit = false;
   perms.journalView = true;
@@ -128,7 +131,7 @@ describe('PeriodLockCard', () => {
 
   it('says which listed items a lock inside a month does not touch (finding 97)', async () => {
     get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
-      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-03-10' } } : { data: monthCheck(config?.params?.month ?? '') }));
+      ({ data: url === '/period-lock' ? { ...state, lockDate: '2096-03-10' } : url === '/period-lock/accruals' ? accruals : monthCheck(config?.params?.month ?? '') }));
     const dialog = await askLock('20042096');
     await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
     const [april, march] = within(dialog).getAllByRole('region');
@@ -139,10 +142,34 @@ describe('PeriodLockCard', () => {
 
   it('has no such note when whole months are locked', async () => {
     get.mockImplementation(async (url: string, config?: { params?: { month: string } }) =>
-      (url === '/period-lock' ? { data: { ...state, lockDate: '2096-01-31' } } : { data: monthCheck(config?.params?.month ?? '') }));
+      ({ data: url === '/period-lock' ? { ...state, lockDate: '2096-01-31' } : url === '/period-lock/accruals' ? accruals : monthCheck(config?.params?.month ?? '') }));
     const dialog = await askLock('31032096');
     await within(dialog).findAllByRole('link', { name: 'DKB-209604-0002' });
     expect(within(dialog).queryByText(/sebulan penuh|whole month/i)).toBeNull();
+  });
+
+  it('shows count and totals of the accrual the lock records, and leaves its own checks out of the open list', async () => {
+    accruals = { enabled: true, months: [{ month: '2096-04', notes: 3, net: '3600000.00', vat: '396000.00', refusals: [] }] };
+    get.mockImplementation(async (url: string, config?: { params?: { month: string } }) => {
+      if (url === '/period-lock') return { data: state };
+      if (url === '/period-lock/accruals') return { data: accruals };
+      const month = monthCheck(config?.params?.month ?? '');
+      return { data: { ...month, checks: month.checks.map((c) => ({ ...c, id: 'delivery-accrual' })) } };
+    });
+    const dialog = await askLock('24042096');
+    expect(await within(dialog).findByText(/April 2096: 3 .*3[.,]600[.,]000.*396[.,]000/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link', { name: 'DKB-209604-0002' })).toBeNull();
+    await waitFor(() => expect(lockNow()).toBeEnabled());
+  });
+
+  it('a Surat Jalan without a price blocks the lock, with a link to it', async () => {
+    const message = 'Harga Surat Jalan DO-7 belum diisi.';
+    accruals = { enabled: true, months: [{ month: '2096-04', notes: 0, net: '0.00', vat: '0.00', refusals: [{ code: 'DO_PRICE_MISSING', deliveryOrderId: 'd-7', doNumber: 'DO-7', message }] }] };
+    const dialog = await askLock('24042096');
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: /buka surat jalan|open delivery order/i })).toHaveAttribute('href', expect.stringContaining('/delivery-orders'));
+    expect(lockNow()).toBeDisabled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it('cancelling the question leaves the lock as it is', async () => {
