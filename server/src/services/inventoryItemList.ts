@@ -1,6 +1,6 @@
 /**
  * Stock item list, filtered and sorted in memory: with `warehouseId` stock is the per-warehouse
- * balance, which Prisma cannot sort on. Callers sending none of sort/stockStatus/category (pickers,
+ * balance, which Prisma cannot sort on. Callers sending none of sort/stockStatus/category/vatStatus (pickers,
  * AIRA) get the plain behaviour (see `usesListMode`).
  */
 import { firstString, type SortSpec } from '../utils/listQuery';
@@ -12,6 +12,10 @@ export const DEFAULT_ITEM_SORT: SortSpec<ItemSortField> = { field: 'currentStock
 /** Stock state of an item: out (≤ 0), low (below a set minimum) or ok. */
 export const ITEM_STOCK_STATUSES = ['out', 'low', 'ok'] as const;
 export type ItemStockStatus = (typeof ITEM_STOCK_STATUSES)[number];
+
+/** VAT status of an item, or `empty` for the ones that have none yet. */
+export const ITEM_VAT_FILTERS = ['TAXABLE', 'EXEMPT', 'NOT_TAXABLE', 'empty'] as const;
+export type ItemVatFilter = (typeof ITEM_VAT_FILTERS)[number];
 
 type Num = number | string | { toString(): string } | null | undefined;
 const n = (v: Num): number => {
@@ -33,6 +37,7 @@ export interface ItemListFilters {
   warehouseId?: string;
   category?: string;
   stockStatus?: ItemStockStatus;
+  vatStatus?: ItemVatFilter;
 }
 
 export type ItemFilterResult = { ok: true; filters: ItemListFilters } | { ok: false; error: string };
@@ -56,6 +61,12 @@ export function parseItemListFilters(query: Record<string, unknown>): ItemFilter
     filters.stockStatus = stockStatus as ItemStockStatus;
   }
 
+  const vatStatus = firstString(query.vatStatus);
+  if (vatStatus !== undefined) {
+    if (!(ITEM_VAT_FILTERS as readonly string[]).includes(vatStatus)) return { ok: false, error: 'Filter status PPN tidak dikenal.' };
+    filters.vatStatus = vatStatus as ItemVatFilter;
+  }
+
   const search = firstString(query.search);
   if (search) filters.search = search;
   const warehouseId = firstString(query.warehouseId);
@@ -68,14 +79,15 @@ export function parseItemListFilters(query: Record<string, unknown>): ItemFilter
 
 /** True when the caller uses the list-page params (new sort/filter mode). */
 export function usesListMode(query: Record<string, unknown>): boolean {
-  return ['sort', 'stockStatus', 'category'].some((k) => firstString(query[k]) !== undefined);
+  return ['sort', 'stockStatus', 'category', 'vatStatus'].some((k) => firstString(query[k]) !== undefined);
 }
 
-/** Prisma `where` for the DB part of the filter (search, active flag, category). */
+/** Prisma `where` for the DB part of the filter (search, active flag, category, VAT status). */
 export function itemDbWhere(filters: ItemListFilters): Record<string, unknown> {
   const where: Record<string, unknown> = {};
   if (filters.isActive !== undefined) where.isActive = filters.isActive;
   if (filters.category) where.category = filters.category;
+  if (filters.vatStatus) where.vatStatus = filters.vatStatus === 'empty' ? null : filters.vatStatus;
   if (filters.search) {
     where.OR = [
       { name: { contains: filters.search, mode: 'insensitive' } },

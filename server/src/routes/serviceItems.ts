@@ -81,6 +81,7 @@ router.post('/', async (req, res) => {
           defaultRate: body.defaultRate,
           accountId: body.accountId,
           description: body.description,
+          vatStatus: body.vatStatus ?? null,
         },
         include: { account: { select: { id: true, accountNumber: true, name: true } } },
       });

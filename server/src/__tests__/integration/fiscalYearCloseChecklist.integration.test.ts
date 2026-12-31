@@ -28,6 +28,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { setCompanyVat } from '../helpers/purchaseVatFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
@@ -120,6 +121,7 @@ function stubMapping(books: Pick<Books, 'currentProfitId' | 'retainedId'>, missi
 }
 
 async function books(tx: Tx, year = Y): Promise<Books> {
+  await setCompanyVat(tx, year, { taxStatus: 'NON_PKP' });
   const b: Books = {
     fy: await createFiscalYear(tx, { year }),
     cashId: await account(tx, 'ASSET', 'Kas'),

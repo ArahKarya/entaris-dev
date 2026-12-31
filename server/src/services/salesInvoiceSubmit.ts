@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type VatStatus } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { assertDateOrder } from '../utils/dateOrder';
 import { BusinessError } from '../utils/errors';
@@ -17,6 +17,7 @@ import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrd
 import { assertBilledAboveZero } from './deliveryOrderRules';
 import { assertPostableAccount, SALES_LINE_RULE } from './ledger/accountGuard';
 import { lineAmount, salesDocTotals } from './salesDocTotals';
+import { withSalesVat, type VatSource } from './vat/salesLineVat';
 
 type Tx = Prisma.TransactionClient;
 
@@ -59,6 +60,8 @@ export interface SubmitSalesInvoiceInput {
   labelBiaya?: string | null;
   terms?: string | null;
   allowNegativeStock?: boolean;
+  /** The consignment return note the fee belongs to; reference only. */
+  consignmentReturnId?: string | null;
 }
 
 /** Revenue account of a line that names none: the one of its service item, else the role of its kind. */
@@ -87,6 +90,8 @@ export async function submitSalesInvoiceInTx(
   if (!party) throw new BusinessError('Data customer tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Customer sudah tidak aktif.');
 
+  if (body.consignmentReturnId) await assertConsignmentReturn(tx, body.consignmentReturnId, body.partyId);
+
   const arAccount = await systemAccounts.getAccount('AR');
   const salesAccount = await systemAccounts.getAccount('SALES');
   const serviceRevenueAccount = await systemAccounts.getAccount('SERVICE_REVENUE');
@@ -108,9 +113,11 @@ export async function submitSalesInvoiceInTx(
     accountId: string; description: string | null;
     deliveryOrderItemId: string | null;
     sourceMovementId: string | null;  // batch picker
+    vatStatus: VatStatus | null;
   }> = [];
 
-  for (const [index, item] of body.items.entries()) {
+  const ratedItems = await withSalesVat(tx, { date: parsedDate, partyId: body.partyId }, body.items, await noteVatSources(tx, body.items));
+  for (const [index, item] of ratedItems.entries()) {
     const itemAmount = lineAmount(item.quantity, item.rate, item.discount).toNumber();
 
     // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
@@ -135,7 +142,8 @@ export async function submitSalesInvoiceInTx(
       rate: item.rate,
       discount: item.discount ?? 0,
       amount: itemAmount,
-      taxPct: item.taxPct ?? 0,
+      taxPct: item.taxPct,
+      vatStatus: item.vatStatus,
       pphPct: item.pphPct ?? 0,
       accountId: lineAccountId,
       description: item.description || null,
@@ -256,6 +264,7 @@ export async function submitSalesInvoiceInTx(
       labelBiaya: body.labelBiaya || null,
       terms: body.terms || null,
       customerRefNo: body.customerRefNo || null,
+      consignmentReturnId: body.consignmentReturnId || null,
       // Invoice bernilai Rp 0 tidak punya tagihan → langsung Paid supaya tidak
       // menggantung sebagai invoice terbuka.
       status: grandTotalNum === 0 ? 'Paid' : 'Submitted',
@@ -345,6 +354,28 @@ export async function submitSalesInvoiceInTx(
   await refreshDeliveryAccrualInTx(tx, noteIds, { fromDay: businessDay(parsedDate), byPerson: true, actorId: userId });
 
   return invoice;
+}
+
+/** What each billed line brings along: the rate of its Sales Order line, else the one typed on the Surat Jalan, and the day of delivery. */
+async function noteVatSources(tx: Tx, items: SubmitSalesInvoiceInput['items']): Promise<VatSource[]> {
+  const ids = items.flatMap((i) => i.deliveryOrderItemId || []);
+  const lines = ids.length === 0 ? [] : await tx.deliveryOrderItem.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, priceTaxPct: true, vatStatus: true, deliveryOrder: { select: { date: true } }, salesOrderItem: { select: { taxPct: true, vatStatus: true, salesOrder: { select: { taxPct: true } } } } },
+  });
+  const sourceOf = new Map(lines.map(({ id, salesOrderItem: ordered, priceTaxPct, vatStatus, deliveryOrder: { date } }): [string, VatSource] => [
+    id, ordered ? { pct: ordered.taxPct, status: ordered.vatStatus, headerPct: ordered.salesOrder.taxPct, date } : { pct: priceTaxPct, status: vatStatus, date },
+  ]));
+  return items.map((i) => sourceOf.get(i.deliveryOrderItemId ?? '') ?? { pct: null, status: null });
+}
+
+/** Error code: the Invoice names a Surat Jalan that is not a consignment return of its Customer. */
+export const SI_CONSIGNMENT_RETURN_INVALID = 'SI_CONSIGNMENT_RETURN_INVALID';
+
+async function assertConsignmentReturn(tx: Tx, noteId: string, partyId: string): Promise<void> {
+  const note = await tx.deliveryOrder.findUnique({ where: { id: noteId }, select: { noteType: true, partyId: true, status: true } });
+  if (note?.noteType === 'CONSIGNMENT_RETURN' && note.partyId === partyId && note.status !== 'Cancelled') return;
+  throw new BusinessError('Surat Jalan titipan yang dipilih bukan pengembalian titipan aktif milik Customer ini.', SI_CONSIGNMENT_RETURN_INVALID);
 }
 
 async function itemsOfNotes(tx: Tx, noteIds: readonly string[]): Promise<string[]> {

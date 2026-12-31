@@ -38,6 +38,7 @@ import { runDueTemplates } from '../../services/recurringExecute';
 import { systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertArApClean, createPaymentFlowWorld, customerDeposit, pay, purchaseInvoice, receive, salesInvoice } from '../helpers/paymentFlowFixture';
+import { setCompanyVat } from '../helpers/purchaseVatFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import {
   assertRegistersMatchGl, createRegisterWorld, depositGuarantee, journalTemplate, mapRegisterRole, registerAsset, registerDifferences,
@@ -85,6 +86,7 @@ async function settleExisting(tx: Tx, w: RegisterWorld): Promise<void> {
   await tx.goodsReceipt.updateMany({ where: { billingStatus: { not: 'Billed' } }, data: { billingStatus: 'Billed' } });
   await tx.inventoryStock.updateMany({ where: { currentStock: { lt: 0 } }, data: { currentStock: 0 } });
   await mapRegisterRole(tx, 'CASH', w.accounts.cash.id);
+  await setCompanyVat(tx, Y, { taxStatus: 'NON_PKP' });
 }
 
 async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {

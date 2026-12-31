@@ -11,6 +11,8 @@ const db = vi.hoisted(() => {
     salesInvoice: { findUnique: vi.fn() },
     quotation: { findUnique: vi.fn() },
     salesOrder: { findUnique: vi.fn() },
+    companySettings: { findFirst: vi.fn(async () => null) },
+    party: { findUnique: vi.fn(async () => ({ isWapu: false })) },
     journalEntry: { create: vi.fn() },
     accountingLedgerEntry: { create: vi.fn() },
     stockMovement: { create: vi.fn() },

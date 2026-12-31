@@ -17,6 +17,7 @@ import { resolveItems, computeTotals } from '../services/salesDocTotals';
 import { isPastValidUntil } from '../services/quotationValidity';
 import { linkInquiryToQuotation, resolveInquiryCustomer } from '../services/quotationInquiry';
 import { withStockUnits } from '../services/inventory/stockUnit';
+import { sourcesByItem, withSalesVat } from '../services/vat/salesLineVat';
 import {
   awaitingConversionWhere,
   buildQuotationWhere,
@@ -181,17 +182,18 @@ router.post('/', async (req: AuthRequest, res) => {
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fiscalYear = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       const quotationNumber = await generateDocumentNumber(tx, 'QO', date, fiscalYear.id);
-      const items = resolveItems(await withStockUnits(tx, body.items));
-      const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
       const inquiry = body.inquiryId ? await resolveInquiryCustomer(tx, body.inquiryId, body.partyId) : null;
+      // The schema requires a Customer or an inquiry.
+      const partyId = inquiry?.partyId ?? body.partyId!;
+      const items = resolveItems(await withSalesVat(tx, { date, partyId }, await withStockUnits(tx, body.items)));
+      const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
 
       const quotation = await tx.quotation.create({
         data: {
           quotationNumber,
           date,
           validUntil,
-          // The schema requires a Customer or an inquiry.
-          partyId: inquiry?.partyId ?? body.partyId!,
+          partyId,
           status: 'Draft',
           subtotal: totals.subtotal,
           taxPct: 0,
@@ -228,13 +230,14 @@ router.put('/:id', async (req: AuthRequest, res) => {
     const validUntil = new Date(body.validUntil);
 
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const existing = await tx.quotation.findUnique({ where: { id: req.params.id as string } });
+      const existing = await tx.quotation.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!existing) throw new BusinessError('Penawaran tidak ditemukan.');
       if (existing.status !== 'Draft') {
         throw new BusinessError(`Hanya penawaran berstatus Draft yang dapat diubah. Status saat ini: ${existing.status}.`);
       }
 
-      const items = resolveItems(await withStockUnits(tx, body.items));
+      const lines = await withStockUnits(tx, body.items);
+      const items = resolveItems(await withSalesVat(tx, { date, partyId: body.partyId ?? existing.partyId }, lines, sourcesByItem(lines, existing.items)));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
 
       // Replace all items: delete then recreate

@@ -20,6 +20,7 @@ import {
 } from '../../services/inventoryItemList';
 import { logger } from '../../lib/logger';
 import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_MOVEMENTS, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
+import { setItemVatStatus, SetItemVatStatusSchema } from '../../services/inventory/itemVatStatus';
 import { valuedStockCard } from '../../services/inventory/stockAsOf';
 import { businessToday, parseDateParam } from '../../utils/businessDate';
 import { listBatchAvailability } from '../../services/inventory/batchAvailability';
@@ -48,7 +49,7 @@ async function loadItems(where: Record<string, unknown>, warehouseId: string | u
 }
 
 // GET /api/inventory/items: with `warehouseId`, currentStock is that warehouse's stock (0 if no row), else the global total.
-// Sending sort/stockStatus/category switches to list-page mode (services/inventoryItemList); pickers rely on the default response.
+// Sending sort/stockStatus/category/vatStatus switches to list-page mode (services/inventoryItemList); pickers rely on the default response.
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
@@ -235,6 +236,7 @@ router.post('/', async (req: AuthRequest, res) => {
           description: body.description || null,
           minimumStock: body.minimumStock ?? 0,
           accountId: body.accountId || null,
+          vatStatus: body.vatStatus ?? null,
         },
         include: { account: { select: { id: true, name: true, accountNumber: true } } },
       });
@@ -242,6 +244,17 @@ router.post('/', async (req: AuthRequest, res) => {
     return res.status(201).json(item);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /inventory/items error', 'Gagal membuat item stok.');
+  }
+});
+
+// PUT /api/inventory/items/vat-status { ids, vatStatus }: the VAT status of several items at once. Before /:id.
+router.put('/vat-status', async (req: AuthRequest, res) => {
+  const body = validateBody(SetItemVatStatusSchema, req.body, res);
+  if (!body) return;
+  try {
+    return res.json(await prisma.$transaction((tx) => setItemVatStatus(tx, body)));
+  } catch (error) {
+    return handleRouteError(res, error, 'PUT /inventory/items/vat-status', 'Gagal mengubah status PPN item stok.');
   }
 });
 
@@ -272,6 +285,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
           description: clearable(body.description),
           ...(body.minimumStock !== undefined && { minimumStock: body.minimumStock }),
           ...(body.accountId !== undefined && { accountId: body.accountId || null }),
+          ...(body.vatStatus !== undefined && { vatStatus: body.vatStatus }),
           ...(body.isActive !== undefined && { isActive: body.isActive }),
         },
         include: { account: { select: { id: true, name: true, accountNumber: true } } },
