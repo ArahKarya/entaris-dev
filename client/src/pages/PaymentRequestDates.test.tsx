@@ -34,8 +34,13 @@ function open(path: string, detail: PaymentRequestDetail) {
 }
 
 const base = advanceDetail();
+const RECEIPT: PaymentRequestDetail['attachments'][number] = {
+  id: 'att-1', scope: 'REQUEST', fileName: 'nota.pdf', mimeType: 'application/pdf', fileSize: 10, createdAt: '2026-09-25T03:00:00.000Z',
+};
 const draftOf = (kind: PrKind) => advanceDetail({
   ...(kind === 'VENDOR_PAYMENT' ? { payeeKind: 'VENDOR', party: { id: 'p-1', name: 'CV Angkut Jaya' }, payeeName: 'CV Angkut Jaya', vendorInvoiceNo: 'INV-77' } : {}),
+  // A reimbursement is not submitted without its proof.
+  ...(kind === 'REIMBURSEMENT' ? { attachments: [RECEIPT] } : {}),
   status: 'DRAFT', settlementStatus: null, journalEntry: null, type: { ...base.type, kind }, actions: { ...base.actions, edit: true, submit: true },
 });
 const dateField = (n: number) => screen.getByRole('textbox', { name: `Tanggal belanja baris ${n}` });
