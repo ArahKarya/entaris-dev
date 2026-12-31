@@ -41,6 +41,12 @@ async function prepare(page: Page, testInfo: TestInfo, onboardedAt: string | nul
   )
 }
 
+/**
+ * The wizard keeps one primary button for all steps, and that button ignores a second press shortly after the
+ * first (src/lib/doublePress.ts), so a double click does not also submit the next step. A person reads first.
+ */
+const afterStep = (page: Page) => page.waitForTimeout(1_000)
+
 async function axe(page: Page, testInfo: TestInfo, name: string, include?: string) {
   let builder = new AxeBuilder({ page }).withTags(TAGS)
   if (include) builder = builder.include(include)
@@ -63,6 +69,7 @@ test.describe('onboarding', () => {
 
     await page.getByRole('button', { name: 'Mulai penyiapan' }).click()
     await expect(page.getByRole('dialog', { name: 'Profil perusahaan' })).toBeVisible()
+    await afterStep(page)
     await page.getByRole('button', { name: 'Simpan & lanjut' }).click()
     await expect(page.getByText('Nama perusahaan wajib diisi.')).toBeVisible()
     await page.screenshot({ path: shot(testInfo, '2-company-error'), animations: 'disabled' })
@@ -79,6 +86,7 @@ test.describe('onboarding', () => {
 
     await page.getByRole('button', { name: 'Lanjut', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Keamanan akun' })).toBeVisible()
+    await afterStep(page)
     await page.getByLabel('Kata sandi saat ini').fill('x')
     await page.getByLabel('Kata sandi baru', { exact: true }).fill('lemah')
     await page.getByRole('button', { name: 'Ganti kata sandi' }).click()
