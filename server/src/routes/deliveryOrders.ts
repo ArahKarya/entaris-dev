@@ -41,7 +41,7 @@ const DeliveryOrderPricesSchema = z.object({
 // 'doc.cancel'; bypass stok minus = capability 'inventory.negative_stock'.
 
 // GET / list
-// Query: page, limit (≤200), status (Submitted | Invoiced | Cancelled | Draft —
+// Query: page, limit (≤200), status (Submitted | Invoiced | NotBillable | Cancelled | Draft —
 // see services/deliveryOrderList), partyId, startDate, endDate (YYYY-MM-DD),
 // search (DO number / customer name / no. mobil), sort (e.g. "-date").
 // → { data, total, page, limit }
@@ -125,7 +125,7 @@ router.get('/pending', async (req, res) => {
   }
 });
 
-// GET /:id detail
+// GET /:id detail; `invoices` lists every active Invoice that bills a line, `invoice` the first of them.
 router.get('/:id', async (req, res) => {
   try {
     const deliveryOrder = await prisma.deliveryOrder.findUnique({
@@ -148,7 +148,12 @@ router.get('/:id', async (req, res) => {
       },
     });
     if (!deliveryOrder) return res.status(404).json({ error: 'Surat jalan tidak ditemukan.' });
-    return res.json(deliveryOrder);
+    const invoices = await prisma.salesInvoice.findMany({
+      where: { status: { not: 'Cancelled' }, items: { some: { deliveryOrderItem: { deliveryOrderId: deliveryOrder.id } } } },
+      select: { id: true, invoiceNumber: true, status: true, date: true },
+      orderBy: [{ date: 'asc' }, { invoiceNumber: 'asc' }],
+    });
+    return res.json({ ...deliveryOrder, invoices });
   } catch (error) {
     return handleRouteError(res, error, 'GET /delivery-orders/:id', 'Gagal mengambil detail surat jalan.');
   }

@@ -26,7 +26,7 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
-import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
+import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
@@ -55,7 +55,7 @@ const SalesInvoiceModal: React.FC<{
   onClose: () => void;
   prefillFromDO?: { doId: string; partyId: string } | null;
 }> = ({ isOpen, onClose, prefillFromDO }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const [invoiceDate, setInvoiceDate] = useState(() => todayLocal());
   const [dueDate, setDueDate] = useState(() => todayLocal(30));
   const [partyId, setPartyId] = useState('');
@@ -219,7 +219,8 @@ const SalesInvoiceModal: React.FC<{
   const updateItem = (i: number, field: keyof InvoiceItem, value: any) => {
     const next = [...items];
     next[i] = { ...next[i], [field]: value };
-    setItems(next);
+    if (field === 'quantity' && next[i].deliveryOrderItemId) changeNoteRows(next);
+    else setItems(next);
   };
   const selectInventoryItem = (idx: number, inventoryId: string) => {
     const inv = inventoryItems?.find((i: any) => i.id === inventoryId);
@@ -263,11 +264,12 @@ const SalesInvoiceModal: React.FC<{
     setItems(next);
   };
 
-  const headerFor = (doIds: string[]) => headerOfNotes((pendingDOs ?? []).filter((d) => doIds.includes(d.id)), isWapu);
-  // The orders' discount and charges follow the picked notes until the user types another amount.
-  const pickNotes = (doIds: string[]) => {
-    const { potongan: nextPotongan, biayaLain: nextBiaya } = headerFor(doIds);
-    setSelectedDOIds(doIds);
+  const headerFor = (rows: InvoiceItem[]) => headerOfNotes(notesAsBilled(pendingDOs ?? [], rows), isWapu);
+  // The orders' discount and charges follow the billed quantities until the user types another amount.
+  const changeNoteRows = (rows: InvoiceItem[]) => {
+    const { potongan: nextPotongan, biayaLain: nextBiaya } = headerFor(rows);
+    setItems(rows.length > 0 ? rows : [defaultItem()]);
+    setSelectedDOIds((pendingDOs ?? []).filter((d) => d.items.some((line) => rows.some((row) => row.deliveryOrderItemId === line.id))).map((d) => d.id));
     if (potongan === filledHeader.potongan) setPotongan(nextPotongan);
     if (biayaLain === filledHeader.biayaLain) setBiayaLain(nextBiaya);
     setFilledHeader({ potongan: nextPotongan, biayaLain: nextBiaya });
@@ -279,41 +281,15 @@ const SalesInvoiceModal: React.FC<{
 
     if (selectedDOIds.includes(doId)) {
       // Deselect → remove all rows linked to this DO
-      pickNotes(selectedDOIds.filter((id) => id !== doId));
       const itemIdsToRemove = new Set(doc.items.map((it) => it.id));
-      const remaining = items.filter(
-        (row) => !row.deliveryOrderItemId || !itemIdsToRemove.has(row.deliveryOrderItemId),
-      );
-      setItems(remaining.length > 0 ? remaining : [defaultItem()]);
+      changeNoteRows(items.filter((row) => !row.deliveryOrderItemId || !itemIdsToRemove.has(row.deliveryOrderItemId)));
     } else {
-      // Select → push DO items as invoice rows
-      pickNotes([...selectedDOIds, doId]);
-      const newRows: InvoiceItem[] = doc.items.map((doi) => ({
-        id: crypto.randomUUID(),
-        itemName: doi.itemName || doi.inventoryItem?.name || '',
-        itemType: 'product',
-        inventoryItemId: doi.inventoryItemId ?? '',
-        warehouseId: doi.warehouseId ?? '',
-        serviceItemId: '',
-        accountId: '',
-        description: doi.description ?? '',
-        quantity: Number(doi.quantity) || 0,
-        unit: doi.unit,
-        // Harga jual, diskon & PPh diturunkan dari SO (via salesOrderItem) agar tak
-        // perlu ketik ulang; tetap bisa diedit di tabel.
-        rate: Number(doi.salesOrderItem?.rate) || 0,
-        discount: Number(doi.salesOrderItem?.discount) || 0,
-        // PPN of the Sales Order; a WAPU customer is billed without it.
-        taxPct: isWapu ? 0 : Number(doc.salesOrder?.taxPct ?? 0),
-        pphPct: Number(doi.salesOrderItem?.pphPct) || 0,
-        deliveryOrderItemId: doi.id,
-        deliveryOrderNumber: doc.doNumber,
-      }));
+      // Select → what is left of its lines, at the price of the SO or else of the note; all of it stays editable.
       // Drop any default empty row when adding first DO
       const base = items.filter(
         (row) => row.deliveryOrderItemId || row.itemName || row.inventoryItemId || row.serviceItemId,
       );
-      setItems([...base, ...newRows]);
+      changeNoteRows([...base, ...rowsOfNote(doc, isWapu)]);
       // Auto-isi No. PO/SO di invoice (bila belum diisi manual): PO pelanggan
       // dari SO; kalau SO tak punya No. PO, pakai No. SO.
       if (!customerRefNo.trim()) {
@@ -342,11 +318,8 @@ const SalesInvoiceModal: React.FC<{
   };
 
   const removeItemAt = (idx: number) => {
-    // A Surat Jalan is billed whole (server: DELIVERY_BILLING_INCOMPLETE): its rows leave only
-    // together, by unselecting the note in the picker.
-    if (items[idx]?.deliveryOrderItemId) return;
-    const next = items.filter((_, i) => i !== idx);
-    setItems(next.length > 0 ? next : [defaultItem()]);
+    // Left out, a line of a Surat Jalan waits for the next Invoice.
+    changeNoteRows(items.filter((_, i) => i !== idx));
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -379,7 +352,7 @@ const SalesInvoiceModal: React.FC<{
   const taxAmount = items.reduce((s, it) => s + lineTax(it), 0);
   const pphAmount = items.reduce((s, it) => s + linePph(it), 0);
   const grandTotal = cents(subtotal + taxAmount - pphAmount - potongan + biayaLain);
-  const { orders: sourceOrders } = headerFor(selectedDOIds);
+  const { orders: sourceOrders } = headerFor(items);
   // Sum quantities only for rows that share a unit so the figure stays
   // meaningful (mixing Kg + Pcs would be misleading).
   const totalQtyByUnit = items.reduce<Record<string, number>>((acc, it) => {
@@ -402,10 +375,12 @@ const SalesInvoiceModal: React.FC<{
     invoiceDate,
   );
 
+  const overRest = rowsOverRest(items);
+
   const questions = useSaveQuestions();
   const dueBeforeInvoice = isBefore(dueDate, invoiceDate);
   const canSubmit = partyId && !dueBeforeInvoice && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
-    && !hasOrphanInventory && lateNotes.length === 0;
+    && !hasOrphanInventory && lateNotes.length === 0 && overRest.length === 0;
 
   const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
   const handleSave = () => confirmFree(items, save);
@@ -462,9 +437,8 @@ const SalesInvoiceModal: React.FC<{
                         setPartyId(v);
                         // Switching customer → reset any DO selections (DOs are scoped to a party).
                         if (selectedDOIds.length > 0 || items.some((i) => i.deliveryOrderItemId)) {
-                          pickNotes([]);
+                          changeNoteRows([]);
                           setExpandedDOIds([]);
-                          setItems([defaultItem()]);
                         }
                       }}
                       placeholder={t('salesInvoiceModal.customerPlaceholder')}
@@ -538,8 +512,7 @@ const SalesInvoiceModal: React.FC<{
                 fromDOMode={fromDOMode}
                 onToggleMode={(checked) => {
                   setFromDOMode(checked);
-                  setItems([defaultItem()]);
-                  pickNotes([]);
+                  changeNoteRows([]);
                   setExpandedDOIds([]);
                 }}
                 pendingDOs={pendingDOs}
@@ -692,6 +665,13 @@ const SalesInvoiceModal: React.FC<{
               </div>
             </div>
 
+            {overRest.length > 0 && (
+              <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{t('delivery:invoice.overRestRows', { rows: overRest.join(', ') })}</span>
+              </p>
+            )}
+
             {/* Inventory items must go out via Surat Jalan */}
             {lateNotes.length > 0 && (
               <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
@@ -777,6 +757,8 @@ const SalesInvoiceModal: React.FC<{
                     ? t('salesInvoiceModal.footer.orphan')
                     : dueBeforeInvoice
                       ? t('salesInvoiceModal.dueBeforeInvoice')
+                    : overRest.length > 0
+                      ? t('delivery:invoice.overRest')
                     : lateNotes.length > 0
                       ? t('salesInvoiceModal.footer.noteAfterInvoice')
                       : t('salesInvoiceModal.footer.incomplete')}

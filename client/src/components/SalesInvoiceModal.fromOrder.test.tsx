@@ -143,6 +143,52 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
   });
 });
 
+describe('billing part of a Surat Jalan (step 12)', () => {
+  const partly = { ...note('a', 100), items: [{ ...note('a', 100).items[0]!, openQty: 60 }] };
+  const qty = () => screen.getByRole('textbox', { name: 'Qty baris 1' });
+
+  it('starts at what is left, and the part of the discount and charges follows the quantity', async () => {
+    open(false, [partly]);
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    expect(qty()).toHaveValue('60');
+    expect(screen.getByText('Sisa 60 Kg')).toBeInTheDocument();
+    fireEvent.change(qty(), { target: { value: '40' } });
+    expect(discount()).toHaveValue('400.000');
+    expect(charges()).toHaveValue('120.000');
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ deliveryOrderItemId: 'l-a', quantity: 40 }] });
+  });
+
+  it('refuses more than what is left', async () => {
+    open(false, [partly]);
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    fireEvent.change(qty(), { target: { value: '61' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Qty baris 1 harus lebih dari 0 dan tidak melebihi sisa Surat Jalan.');
+    expect(screen.getByRole('button', { name: 'Simpan Invoice' })).toBeDisabled();
+  });
+
+  it('a removed line stays for the next Invoice, and the last one takes the tick off the note', async () => {
+    const two = { ...note('a', 60), items: [note('a', 60).items[0]!, { ...note('a', 40).items[0]!, id: 'l-a2', itemName: 'Bekatul' }] };
+    open(false, [two]);
+    await screen.findByText('Bekatul');
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 2' }));
+    expect(discount()).toHaveValue('600.000');
+    expect(screen.getByRole('checkbox', { name: /DO-a/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 1' }));
+    expect(screen.getByRole('checkbox', { name: /DO-a/ })).not.toBeChecked();
+  });
+
+  it('takes the price typed on a note without a Sales Order', async () => {
+    const typed = { ...note('a', 60), salesOrder: null, items: [{ ...note('a', 60).items[0]!, salesOrderItem: null, price: '15000', priceDiscount: '5', priceTaxPct: '11' }] };
+    open(false, [typed] as never);
+    await screen.findByText('Beras');
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ rate: 15000, discount: 5, taxPct: 11 }] });
+  });
+});
+
 describe('due date (28)', () => {
   const setDate = (label: string, value: string) => {
     const field = screen.getByLabelText(label);

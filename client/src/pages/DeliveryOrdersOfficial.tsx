@@ -1,6 +1,6 @@
 /**
- * Official DO tab of /delivery-orders. "Sudah/Belum Diinvoice" are derived (Submitted ± invoice);
- * the server filter understands status=Submitted|Invoiced|Cancelled.
+ * Official DO tab of /delivery-orders. The badge shows how far a note is billed; the server filter
+ * understands status=Submitted (something left to bill)|Invoiced|NotBillable|Cancelled.
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -21,17 +21,20 @@ import {
   FilterBar,
   PartyFilter,
   RowActions,
-  StatusBadge,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
 import DeliveryOrderDetailDrawer from '@/components/DeliveryOrderDetailDrawer';
+import { DeliveryOrderStatusBadge } from '@/components/DeliveryOrderStatusBadge';
+import { canBill, isSale, type BillingStatus, type NoteType } from '@/components/deliveryOrderBilling';
 
 interface DeliveryOrderRow {
   id: string;
   doNumber: string;
   date: string;
   status: string;
+  noteType?: NoteType;
+  billingStatus?: BillingStatus;
   partyId: string;
   nomorMobil: string | null;
   customer?: { id: string; name: string } | null;
@@ -43,17 +46,12 @@ interface DeliveryOrderRow {
 const ENDPOINT = '/delivery-orders';
 const FILTER_KEYS = ['status', 'partyId', 'startDate', 'endDate'] as const;
 // Filter values are what the API expects; labels match the row badges (built at render to follow the language).
-const statusFilter = () => [
+const statusFilter = (notBillable: string) => [
   { value: 'Submitted', label: getStatusLabel('Uninvoiced', 'delivery_order') },
   { value: 'Invoiced', label: getStatusLabel('Invoiced', 'delivery_order') },
+  { value: 'NotBillable', label: notBillable },
   { value: 'Cancelled', label: getStatusLabel('Cancelled', 'delivery_order') },
 ];
-
-/** Badge status: Submitted splits into Invoiced / Uninvoiced. */
-function deliveryOrderDisplayStatus(row: Pick<DeliveryOrderRow, 'status' | 'invoice'>): string {
-  if (row.status !== 'Submitted') return row.status;
-  return row.invoice ? 'Invoiced' : 'Uninvoiced';
-}
 
 export interface DeliveryOrdersListProps {
   /** Opens the create modal (owned by the page header). */
@@ -62,7 +60,7 @@ export interface DeliveryOrdersListProps {
 }
 
 export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const navigate = useNavigate();
   const list = useListState({ filters: FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
   const [density, setDensity] = useTableDensity();
@@ -140,7 +138,8 @@ export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
         header: t('deliveryOrdersOfficialPage.columns.status'),
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-0.5">
-            <StatusBadge status={deliveryOrderDisplayStatus(row.original)} docType="delivery_order" />
+            <DeliveryOrderStatusBadge note={row.original} />
+            {!isSale(row.original) && <span className="text-xs text-muted-foreground">{t(`delivery:types.${row.original.noteType!}`)}</span>}
             {/* Mobile: invoice number stacked here because its column is hidden. */}
             {row.original.invoice && (
               <span className="num font-mono text-xs text-muted-foreground md:hidden">
@@ -176,7 +175,7 @@ export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
                   // Same deep link as the drawer's "Buat Invoice".
                   label: t('deliveryOrdersOfficialPage.rowActions.createInvoice'),
                   icon: ReceiptText,
-                  hidden: !canInvoice || deliveryOrderDisplayStatus(d) !== 'Uninvoiced',
+                  hidden: !canInvoice || !canBill(d),
                   onSelect: () => navigate(`/sales?fromDO=${d.id}&party=${d.partyId}`),
                 },
               ]}
@@ -194,7 +193,7 @@ export function DeliveryOrdersList({ onCreate }: DeliveryOrdersListProps) {
         list={list}
         searchLabel={t('deliveryOrdersOfficialPage.searchLabel')}
         searchPlaceholder={t('deliveryOrdersOfficialPage.searchPlaceholder')}
-        status={{ options: statusFilter() }}
+        status={{ options: statusFilter(t('delivery:billing.filterNotBillable')) }}
         dateRange
       >
         <PartyFilter partyType="Customer" value={list.filters.partyId} onChange={(v) => list.setFilter('partyId', v)} />

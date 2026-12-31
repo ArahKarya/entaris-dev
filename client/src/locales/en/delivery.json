@@ -1,1 +1,44 @@
-{}
+{
+  "type": {
+    "label": "Delivery Order type",
+    "locked": "The type cannot be changed. Cancel this Delivery Order and create a new one."
+  },
+  "types": {
+    "SALES": "Sale",
+    "SAMPLE": "Sample",
+    "DONATION": "Donation",
+    "REPLACEMENT": "Replacement goods",
+    "CONSIGNMENT_RETURN": "Consignment return",
+    "TRANSFER": "Warehouse transfer"
+  },
+  "typeHint": {
+    "SALES": "The goods are billed with an Invoice. Their cost is posted on save.",
+    "SAMPLE": "Sample goods, not billed. The cost goes to the sample account.",
+    "DONATION": "Goods given away, not billed. The cost goes to the donation account.",
+    "REPLACEMENT": "Replaces damaged or missing goods, not billed. The cost goes to the replacement account.",
+    "CONSIGNMENT_RETURN": "Returns goods consigned by this Customer. Not billed."
+  },
+  "billing": {
+    "partial": "Partly invoiced",
+    "notBilled": "Not billed",
+    "closed": "Rest closed",
+    "released": "Goods back in stock",
+    "filterNotBillable": "Nothing to bill",
+    "invoicedVia_one": "Billed on Invoice",
+    "invoicedVia_other": "Billed on {{count}} Invoices"
+  },
+  "form": {
+    "pendingFreeGoods": "The Delivery Order was submitted and waits for manager approval because its goods are not billed.",
+    "noNegativeStock": "Negative stock is only allowed for a sales Delivery Order. Add stock first.",
+    "summaryNote": "This Delivery Order is not billed. The cost of its goods is posted on save."
+  },
+  "detail": {
+    "billedQty": "Billed",
+    "releasedNotice": "The old Invoice of this Delivery Order was cancelled and its goods went back to stock. Cancel this Delivery Order, and create a new one if the goods are sent again."
+  },
+  "invoice": {
+    "openQty": "{{qty}} {{unit}} left",
+    "overRest": "Quantity is more than what is left on the Delivery Order",
+    "overRestRows": "The quantity of rows {{rows}} must be above 0 and no more than what is left on the Delivery Order."
+  }
+}

@@ -33,6 +33,9 @@ import { addNoteRows, fillIfEmpty, removeNoteRows, rowsFromNote, type SjsLinkabl
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { cardsBelowLg as cards } from './sales-a/line-cards';
+import { StockTransferModal } from './stock-transfer/StockTransferModal';
+import { DeliveryOrderTypeField } from './DeliveryOrderTypeField';
+import { isSale, type NoteType } from './deliveryOrderBilling';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -71,6 +74,7 @@ interface Props {
     id: string;
     doNumber: string;
     date: string;
+    noteType?: NoteType;
     partyId: string;
     nomorMobil: string | null;
     driverName: string | null;
@@ -93,11 +97,14 @@ interface Props {
 }
 
 const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const today = todayLocal();
   const isEdit = !!editDO;
 
   const [date, setDate] = useState(() => editDO ? editDO.date.slice(0, 10) : today);
+  const [noteType, setNoteType] = useState<NoteType>(() => editDO?.noteType ?? 'SALES');
+  const sale = isSale({ noteType });
+  const [transferOpen, setTransferOpen] = useState(false);
   const [partyId, setPartyId] = useState(() => editDO?.partyId ?? '');
   const [nomorMobil, setNomorMobil] = useState(() => editDO?.nomorMobil ?? '');
   const [driverName, setDriverName] = useState(() => editDO?.driverName ?? '');
@@ -272,6 +279,16 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     }
   };
 
+  // Only a sale delivers a Sales Order, and only a sale may go below zero stock (the server refuses the rest).
+  const changeType = (next: NoteType) => {
+    setNoteType(next);
+    if (isSale({ noteType: next })) return;
+    setSalesOrderId('');
+    setItems((prev) => prev.map((row) => ({ ...row, salesOrderItemId: undefined, salesOrderUnit: undefined })));
+    setAllowNegativeStock(false);
+    setNegativeStockReason('');
+  };
+
   const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: async (vars: { endpoint: string; method: 'post' | 'put' | 'patch'; body: any }) => {
@@ -280,7 +297,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     },
     onSuccess: (data: any) => {
       if (data?.pendingApproval) {
-        toast.success(t('deliveryOrderModal.toast.pendingApproval'));
+        toast.success(sale ? t('deliveryOrderModal.toast.pendingApproval') : t('delivery:form.pendingFreeGoods'));
       } else {
         toast.success(
           isEdit
@@ -464,7 +481,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
         notes: notes.trim() || null,
         allowNegativeStock,
         negativeStockReason: allowNegativeStock ? negativeStockReason.trim() : null,
-        ...(isEdit ? {} : { temporaryNoteIds: tempNoteIds }),
+        ...(isEdit ? {} : { noteType, temporaryNoteIds: tempNoteIds }),
         items: validItems.map((i) => ({
           inventoryItemId: i.inventoryItemId || null,
           warehouseId: i.warehouseId || null,
@@ -482,6 +499,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   const sectionLabel = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   const fmt3 = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 3 });
 
+  if (transferOpen) return <StockTransferModal isOpen onClose={onClose} />;
+
   return (
     <Dialog open onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
       <DialogContent className={`${formDialogClass} sm:max-w-4xl`}>
@@ -497,7 +516,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           <FormDialogBody className="space-y-5">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
-                {!isEdit && (
+                <DeliveryOrderTypeField value={noteType} locked={isEdit} onChange={changeType} onTransfer={() => setTransferOpen(true)} />
+                {!isEdit && sale && (
                   <Field
                     label={t('deliveryOrderModal.fields.fromSo')}
                     hint={salesOrderId ? t('deliveryOrderModal.fields.fromSoHint') : undefined}
@@ -745,7 +765,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                   </div>
                 )}
                 <p className="mt-3 text-[11px] italic text-muted-foreground">
-                  {t('deliveryOrderModal.summary.note')}
+                  {sale ? t('deliveryOrderModal.summary.note') : t('delivery:form.summaryNote')}
                 </p>
               </div>
             </div>
@@ -766,7 +786,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                     </ul>
                   </div>
                 </div>
-                <div className="mt-2 space-y-2 pl-6">
+                {!sale && <p className="pl-6 text-xs">{t('delivery:form.noNegativeStock')}</p>}
+                {sale && <div className="mt-2 space-y-2 pl-6">
                   <label className="flex cursor-pointer items-start gap-2 text-xs max-sm:min-h-11">
                     <Checkbox
                       className="mt-0.5"
@@ -794,7 +815,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                       />
                     </Field>
                   )}
-                </div>
+                </div>}
               </div>
             )}
 

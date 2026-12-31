@@ -95,7 +95,7 @@
     "fromDO": "Dari Surat Jalan",
     "fromDOHint": "(Surat Jalan sudah dikirim sebelumnya)",
     "empty": "Tidak ada surat jalan terbuka untuk Customer ini.",
-    "wholeHint": "Surat Jalan ditagih utuh: semua barisnya masuk ke Invoice ini. Untuk menagih sebagian, ubah Surat Jalan dulu.",
+    "restHint": "Yang masuk ke Invoice adalah sisa yang belum ditagih. Untuk menagih sebagian, kurangi qty atau hapus barisnya; sisanya menunggu Invoice berikutnya.",
     "selectAria": "Pilih surat jalan {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} item",
@@ -235,7 +235,7 @@
     "customerRefNo": "No. Referensi PO / Penawaran (opsional)",
     "customerRefNoHint": "Akan dicetak di Invoice sebagai referensi pembeli. PPN & PPh diatur per baris item.",
     "customerRefNoPlaceholder": "mis. PO-2026-001 atau QO-202604-0012",
-    "fromDONotice": "Item ditarik dari Surat Jalan terpilih. Stok tidak akan dikurangi lagi saat Invoice dikirim. HPP diambil dari mutasi stok Surat Jalan. Surat Jalan ditagih utuh: qty dan barangnya tetap, dan barisnya hanya bisa dilepas bersama dengan menghapus centang Surat Jalan di atas.",
+    "fromDONotice": "Item ditarik dari Surat Jalan terpilih. Stok dan HPP sudah dicatat di Surat Jalan, jadi Invoice hanya mencatat tagihan. Qty boleh dikurangi untuk menagih sebagian; sisanya tetap terbuka.",
     "noteAfterInvoice": "Tanggal Invoice sebelum tanggal Surat Jalan {{numbers}}. Ubah tanggal Invoice menjadi sama dengan atau sesudah tanggal Surat Jalan.",
     "itemsTitle": "Daftar Barang / Jasa",
     "addRow": "Tambah Baris",
@@ -363,7 +363,6 @@
       "recipient": "Penerima",
       "createdBy": "Dibuat oleh"
     },
-    "invoicedVia": "Sudah ditagihkan via Invoice",
     "viewInvoice": "Lihat Invoice",
     "items": {
       "title_one": "Daftar Barang ({{count}} item)",
@@ -514,7 +513,7 @@
       "title": "Ringkasan Qty",
       "empty": "Belum ada barang.",
       "total": "Total {{unit}}",
-      "note": "Surat jalan tidak mencatat rupiah. Invoice menyusul setelah pengiriman."
+      "note": "HPP dijurnal saat Surat Jalan disimpan. Invoice menyusul, bisa sekaligus atau bertahap."
     },
     "shortage": {
       "title": "Stok tidak mencukupi untuk:",

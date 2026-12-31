@@ -126,13 +126,15 @@ d('open quantity and prices', () => {
   it('the notes to bill show what is left of each line', () => inWorld(async (tx, w) => {
     const note = await deliver(tx, w, DAY, [{ qty: 10 }]);
     const [line] = note.items;
-    await invoiceDelivery(tx, w, DAY, { items: [{ id: line!.id, quantity: 6 }] }, { rate: 2_000 });
+    const first = await invoiceDelivery(tx, w, DAY, { items: [{ id: line!.id, quantity: 6 }] }, { rate: 2_000 });
     expect(await pending(w)).toMatchObject([{ id: note.id, billingStatus: 'Partial', items: [{ id: line!.id, openQty: 4 }] }]);
     const list = async (status: string) => (await callRoute(router, 'get', '/', { userId: w.userId, query: { partyId: w.customer.id, status } })).body.total;
     expect([await list('Submitted'), await list('Invoiced')]).toEqual([1, 0]);
-    await invoiceDelivery(tx, w, DAY, { items: [{ id: line!.id, quantity: 4 }] }, { rate: 2_000 });
+    const second = await invoiceDelivery(tx, w, DAY, { items: [{ id: line!.id, quantity: 4 }] }, { rate: 2_000 });
     expect(await pending(w)).toEqual([]);
     expect([await list('Submitted'), await list('Invoiced')]).toEqual([0, 1]);
+    const detail = await callRoute(router, 'get', '/:id', { userId: w.userId, params: { id: note.id } });
+    expect(detail.body.invoices.map((i: { id: string }) => i.id)).toEqual([first.id, second.id]);
   }));
 
   it('prices are saved with who set them, cleared with null, and refused at Rp0 or on a sample', () => inWorld(async (tx, w) => {
