@@ -20,3 +20,12 @@ describe('days in server messages (screen check L2)', () => {
     expect((translateBody(body, 'en') as { error: string; date: string })).toMatchObject({ error: expect.stringMatching(/^The period up to Dec 31, 2026 is locked; .* dated Dec 20, 2026 /), date: '2026-12-20' });
   });
 });
+
+describe('one document in English (screen check L3)', () => {
+  it('says document, not documents', async () => {
+    const { translateMessage } = await import('../translateMessage');
+    const message = (n: number) => `Ada ${n} dokumen dengan PPN keluaran atau PPN masukan yang dikreditkan pada hari yang akan menjadi Non PKP: SI-202611-0016. Sesuaikan tanggal mulai atau akhir PKP supaya hari dokumen itu tetap PKP.`;
+    expect(translateMessage(message(1), 'en')).toBe('1 document with output VAT or credited input VAT is dated on a day that would become Non PKP: SI-202611-0016. Adjust the PKP start or end date so that day stays PKP.');
+    expect(translateMessage(message(3), 'en')).toMatch(/^3 documents with output VAT/);
+  });
+});

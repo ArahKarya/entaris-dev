@@ -81,6 +81,7 @@
       "rateInvalid": "Enter a VAT rate between 0 and 100.",
       "sharedInvalid": "Enter a number between 0 and 100.",
       "untilBeforeSince": "The PKP end date must be on or after the start date.",
+      "untilRequired": "Enter the last day the company was PKP, or clear the PKP start date if it never was.",
       "accrualFirstDay": "Choose the 1st of a month."
     },
     "confirm": {

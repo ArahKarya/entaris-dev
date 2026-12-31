@@ -18,6 +18,15 @@ describe('withStatus', () => {
     expect(withStatus(EMPTY, 'PKP')).toEqual({ ...EMPTY, taxStatus: 'PKP', defaultVatPct: '11' });
     expect(withStatus({ ...taxFormOf(stored), defaultVatPct: '12' }, 'PKP')).toMatchObject({ defaultVatPct: '12', deliveryAccrualFrom: '2026-01-01' });
   });
+
+  it('a PKP start alone means nothing at a Non PKP company: it ends yesterday, or goes when it has not begun (screen check L4)', () => {
+    expect(withStatus(taxFormOf(stored), 'NON_PKP', '2027-01-01')).toMatchObject({ taxStatus: 'NON_PKP', pkpSince: '2026-01-01', pkpUntil: '2026-12-31' });
+    expect(withStatus(taxFormOf(stored), 'NON_PKP', '2026-01-01')).toMatchObject({ taxStatus: 'NON_PKP', pkpSince: '', pkpUntil: '' });
+    expect(withStatus({ ...taxFormOf(stored), pkpUntil: '2026-06-30' }, 'NON_PKP', '2027-01-01')).toMatchObject({ pkpSince: '2026-01-01', pkpUntil: '2026-06-30' });
+    expect(withStatus(EMPTY, 'NON_PKP', '2027-01-01')).toEqual({ ...EMPTY, taxStatus: 'NON_PKP' });
+    // The wizard has no PKP period fields: the dates go.
+    expect(withStatus(taxFormOf(stored), 'NON_PKP', '2027-01-01', { keepsPkpPeriod: false })).toMatchObject({ pkpSince: '', pkpUntil: '' });
+  });
 });
 
 describe('taxStatusErrors', () => {
@@ -29,6 +38,7 @@ describe('taxStatusErrors', () => {
     expect(taxStatusErrors({ ...taxFormOf(stored), taxStatus: 'NON_PKP', pkpUntil: '2025-12-31', deliveryAccrualFrom: '2026-02-02' }, false))
       .toEqual({ pkpUntil: 'untilBeforeSince', deliveryAccrualFrom: 'accrualFirstDay' });
     expect(taxStatusErrors({ ...EMPTY, taxStatus: 'NON_PKP', pkpUntil: '2025-12-31' }, false)).toEqual({ pkpUntil: 'untilBeforeSince' });
+    expect(taxStatusErrors({ ...EMPTY, taxStatus: 'NON_PKP', pkpSince: '2026-01-01' }, false)).toEqual({ pkpUntil: 'untilRequired' });
   });
 });
 

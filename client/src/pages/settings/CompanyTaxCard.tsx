@@ -28,7 +28,7 @@ export function CompanyTaxCard({ form, onChange, errors, disabled }: CompanyTaxC
   return (
     <SettingsCard title={t('company.title')} description={t('company.description')}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <TaxStatusFields form={form} onChange={onChange} errors={errors} disabled={disabled} />
+        <TaxStatusFields form={form} onChange={onChange} errors={errors} disabled={disabled} showsPkpPeriod />
         {form.taxStatus === 'NON_PKP' && PKP_PERIOD.map(({ key, label, hint }) => (
           <Field key={key} label={t(label)} hint={t(hint)} error={error(key)}>
             {(control) => <DateInput {...control} disabled={disabled} value={form[key]} onChange={(value) => onChange({ ...form, [key]: value })} />}
