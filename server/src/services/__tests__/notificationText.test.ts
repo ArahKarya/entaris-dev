@@ -31,14 +31,14 @@ describe('notifications in the language of the reader', () => {
   });
 
   it('about an AIRA request compose its title from the data, with every line in English', async () => {
-    const confirm = 'Batalkan Surat Jalan SJ-1. Stok kembali';
+    const confirm = 'Batalkan Surat Jalan SJ-1. Stok kembali dan jurnal HPP-nya dibatalkan';
     m.findMany.mockResolvedValue([{ id: 'r', payload: { tool: 'do_cancel', confirm, title: { values: { id: 'SJ-1' } } } }]);
     const [row] = await inReaderLanguage([{
       type: 'approval_pending', title: '🔔 Persetujuan: Permintaan AIRA', metadata: { requestId: 'r' },
       message: `Ani (via AIRA/telegram) meminta: ${confirm}\nPihak: CV A\nTanggal: 2026-12-05\n- 2026-12-05, masuk, Beras, 5 Kg, gudang Utama\n… dan 2 baris lain\n⚠️ ${WARNINGS.tidak_seimbang}\n\n🔗 Buka & proses: http://x`,
     }], 'en');
     expect(row.title).toBe('🔔 Approval: AIRA request');
-    expect(row.message).toBe('Ani (via AIRA/telegram) requests: Cancel delivery order SJ-1. The stock comes back\nParty: CV A\nDate: 5 Dec 2026\n- 5 Dec 2026, in, Beras, 5 Kg, warehouse Utama\n… and 2 more lines\n⚠️ Debit and credit are not equal.\n\n🔗 Open and process: http://x');
+    expect(row.message).toBe('Ani (via AIRA/telegram) requests: Cancel delivery order SJ-1. The stock comes back and its cost journal is cancelled\nParty: CV A\nDate: 5 Dec 2026\n- 5 Dec 2026, in, Beras, 5 Kg, warehouse Utama\n… and 2 more lines\n⚠️ Debit and credit are not equal.\n\n🔗 Open and process: http://x');
   });
 
   it('of the CRM reminder and of a payment request are in English too', () => {

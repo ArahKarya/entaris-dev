@@ -2,14 +2,14 @@
 // requestKeys.ts). A name the route does not know is dropped without a word, and one the tool does not
 // mention cannot be used by an agent, so every difference is fixed or listed in paramDifferences.ts.
 
-import { NOT_CLEARABLE, NOT_OFFERED, NOT_SEEN, NOT_USED, OPEN_FIELDS, S12_PENDING_PARAMS } from '../paramDifferences';
+import { NOT_CLEARABLE, NOT_OFFERED, NOT_SEEN, NOT_USED, OPEN_FIELDS } from '../paramDifferences';
 import type { ToolDef, ToolParam } from '../types';
 import { normalizeHandlerPath, type RouteRecord } from './inventoryRoutes';
 import { schemaParams } from './zodFields';
 
 export type ParamDrift = Readonly<Record<'missing' | 'unknown' | 'openFields' | 'notClearable' | 'clearableWithoutNull', string[]>>;
 
-const LISTED = { missing: { ...NOT_OFFERED, ...NOT_USED, ...S12_PENDING_PARAMS }, unknown: NOT_SEEN, openFields: OPEN_FIELDS, notClearable: NOT_CLEARABLE, clearableWithoutNull: {} };
+const LISTED = { missing: { ...NOT_OFFERED, ...NOT_USED }, unknown: NOT_SEEN, openFields: OPEN_FIELDS, notClearable: NOT_CLEARABLE, clearableWithoutNull: {} };
 
 function compareNames(tool: ToolParam[], route: ToolParam[], prefix: string, drift: ParamDrift): void {
   for (const p of route) if (!tool.some((t) => t.name === p.name)) drift.missing.push(`${prefix}${p.name}`);

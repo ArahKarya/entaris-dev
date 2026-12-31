@@ -10,6 +10,7 @@ import { buildRouteInventory, normalizeHandlerPath } from '../catalog/inventoryR
 import { DENY_RULES, matchDenylist } from '../catalog/denylist';
 import { checkParams } from '../catalog/paramCheck';
 import { diffDocs, generateDocs, loadGeneratorInput } from '../catalog/docsGenerator';
+import * as paramDifferences from '../paramDifferences';
 import { CLEARED_LABELS, clearableParams } from '../../mcp/args';
 import { loadRegistry, validateTool } from '../registry';
 import { TOOLSETS } from '../types';
@@ -206,5 +207,23 @@ describe('routes of step 10 (plan step 13 §2.7)', () => {
     };
     expect(Object.fromEntries(Object.keys(want).map((r) => [r, status(r)]))).toEqual(want);
     for (const route of Object.keys(want)) expect(inventory.some((r) => key(r.method, r.path) === key(...(route.split(' ') as [string, string]))), route).toBe(true);
+  });
+});
+
+describe('routes of step 12', () => {
+  it('nothing waits for a tool: no rule or parameter difference is a placeholder', () => {
+    const placeholder = /_PENDING|menyusul|(step|langkah) 12/i;
+    expect(DENY_RULES.filter((r) => placeholder.test(`${r.id} ${r.reason}`)).map((r) => r.id)).toEqual([]);
+    const lists = Object.entries(paramDifferences);
+    expect(lists.length).toBeGreaterThan(0);
+    expect(lists.filter(([list, reasons]) => placeholder.test(`${list} ${Object.values(reasons).join(' ')}`)).map(([list]) => list)).toEqual([]);
+  });
+
+  it('approving a repair and accepting an old difference stay with a person', () => {
+    const kept = inventory.filter((r) => /\/(repair-runs\/approvals|baseline)(\/|$)/.test(r.path)).filter((r) => r.method !== 'GET');
+    expect(kept.length).toBeGreaterThanOrEqual(5);
+    expect(kept.filter((r) => !matchDenylist(r.method, r.path)).map((r) => key(r.method, r.path))).toEqual([]);
+    const denied = new Set(kept.map((r) => key(r.method, r.path)));
+    expect(tools.filter((t) => denied.has(handlerKey(t.handler))).map((t) => t.name)).toEqual([]);
   });
 });

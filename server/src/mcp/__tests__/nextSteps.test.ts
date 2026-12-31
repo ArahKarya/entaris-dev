@@ -44,6 +44,13 @@ describe('suggestedSteps', () => {
     expect(bill).toMatchObject({ tool: 'si_create', args: { partyId: 'p1' }, untuk: expect.stringContaining('pphPct') });
   });
 
+  it.each(['SAMPLE', 'DONATION', 'REPLACEMENT', 'CONSIGNMENT_RETURN'])('a Surat Jalan of type %s is not billed; a sale is, also in part', (noteType) => {
+    expect(after('do_create', { status: 201, data: { id: 'd1', partyId: 'p1', noteType } })).toEqual([]);
+    const [look, bill] = after('do_create', { status: 201, data: { id: 'd1', partyId: 'p1', noteType: 'SALES' } });
+    expect(look.untuk).toContain('openQty');
+    expect(bill.untuk).toContain('atau sebagian');
+  });
+
   it("nothing after a Customer's own goods, a refusal, an answer cut to text, or a tool without a chain", () => {
     expect(after('gr_create', { data: { id: 'd1', partyId: 'p1', isCustomerOwned: true } })).toEqual([]);
     expect(after('gr_create', { ok: false, data: { id: 'd1' } })).toEqual([]);

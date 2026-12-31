@@ -19,10 +19,10 @@ interface ApprovalFact {
   resubmit: boolean;
 }
 
-/** Step 12 types without a tool yet, so the guide leaves them out. Lane L14 describes them below and empties this list. */
-export const S12_PENDING_TYPES = ['DeliveryOrderCloseRemainder', 'StockOpname'] as const satisfies readonly GatedDocumentType[];
-const DESCRIBED_TYPES = ['PurchaseOrder', ...GATED_DOCUMENT_TYPES].filter((t): t is DescribedType => !(S12_PENDING_TYPES as readonly string[]).includes(t));
-type DescribedType = 'PurchaseOrder' | Exclude<GatedDocumentType, (typeof S12_PENDING_TYPES)[number]>;
+type DescribedType = 'PurchaseOrder' | GatedDocumentType;
+const DESCRIBED_TYPES: readonly DescribedType[] = ['PurchaseOrder', ...GATED_DOCUMENT_TYPES];
+
+const OR_LOWERED_HPP = 'oleh peran tanpa `approval.bypass`; juga oleh pemegangnya bila HPP atau harga hasil utama diketik di bawah hitungan sistem dan ia bukan penyetujunya';
 
 /** A new gated type does not compile until it is described here. */
 const APPROVAL_FACTS: Record<DescribedType, ApprovalFact> = {
@@ -35,15 +35,23 @@ const APPROVAL_FACTS: Record<DescribedType, ApprovalFact> = {
     effect: 'Invoice dibuat dan diposting seperti `pi_create`: baris STT membalik Hutang Belum Tagih, baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice',
     resubmit: true,
   },
-  ProductionRun: { tools: ['prod_draft_post'], effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
-  SalesReturn: { tools: ['sret_create'], effect: 'Retur diposting (stok masuk, pembalikan penjualan dan HPP)', resubmit: false },
+  ProductionRun: { tools: ['prod_draft_post'], when: OR_LOWERED_HPP, effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
+  SalesReturn: { tools: ['sret_create'], effect: 'Retur diposting (stok masuk, pembalikan HPP, dan pembalikan penjualan bila sudah ditagih)', resubmit: false },
   DeliveryOrder: {
-    tools: ['do_create'], when: 'hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`',
-    effect: 'Surat Jalan dibuat (stok keluar)', resubmit: false,
+    tools: ['do_create'], when: 'hanya untuk barang tanpa ditagih (sampel, sumbangan, pengganti) oleh peran tanpa `approval.bypass`, dan untuk stok minus (`allowNegativeStock`) oleh peran tanpa `inventory.negative_stock`, juga bila ia memegang `approval.bypass`',
+    effect: 'Surat Jalan dibuat (stok keluar, HPP atau bebannya dijurnal)', resubmit: false,
   },
   PurchaseReturn: { tools: ['pret_create'], effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },
-  ProductionRunEdit: { tools: ['prod_run_update'], effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
+  ProductionRunEdit: { tools: ['prod_run_update'], when: OR_LOWERED_HPP, effect: 'Efek lama dibalik, efek baru diposting', resubmit: false },
   PurchaseInvoiceRevisePrice: { tools: ['pi_revise_price'], effect: 'Harga direvisi dengan satu jurnal selisih', resubmit: false },
+  DeliveryOrderCloseRemainder: {
+    tools: ['do_close_remainder', 'do_reopen_remainder'],
+    effect: 'Sisa Surat Jalan ditutup atau dibuka lagi; ditolak bila PPN sisanya berubah sejak diajukan', resubmit: false,
+  },
+  StockOpname: {
+    tools: ['opn_create', 'opn_draft_post'],
+    effect: 'Stok Opname diposting (stok dan jurnal selisih); ditolak bila stok sistemnya berubah sejak dihitung', resubmit: false,
+  },
   SalesInvoiceCloseRemainder: { tools: ['si_close_remainder'], effect: 'Sisa tagihan ditutup sebesar yang disimpan saat diajukan', resubmit: false },
 };
 

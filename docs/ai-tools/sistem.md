@@ -1000,7 +1000,7 @@ Autentikasi (`/api/auth/*`), administrasi pengguna dan peran (`/api/users`, `/ap
 
 ### set_company_update
 
-**Ringkasan:** Simpan profil perusahaan (upsert penuh): companyName, alamat, kontak, NPWP, fiscalYearStartMonth (1-12), logo, dan invoiceSettings (rekening bank & catatan kaki Invoice). PERHATIAN: bukan patch — field yang tidak dikirim di-reset (alamat/telepon/email/NPWP jadi kosong, fiscalYearStartMonth jadi 1). Kirim ulang semua nilai yang ada kecuali mata uang: jangan kirim currency (server selalu menyimpan IDR, pembukuan hanya rupiah); nilai selain 'IDR' ditolak 400.
+**Ringkasan:** Simpan profil perusahaan (upsert penuh): companyName, alamat, kontak, NPWP, fiscalYearStartMonth (1-12), logo, dan invoiceSettings (rekening bank & catatan kaki Invoice). PERHATIAN: bukan patch — field yang tidak dikirim di-reset (alamat/telepon/email/NPWP jadi kosong, fiscalYearStartMonth jadi 1). Kirim ulang semua nilai yang ada kecuali mata uang: jangan kirim currency (server selalu menyimpan IDR, pembukuan hanya rupiah); nilai selain 'IDR' ditolak 400. Kecuali tujuh field pajak dan tanggal mulai (taxStatus sampai purchaseMonthDepreciationFrom): yang tidak dikirim tidak berubah. Jangan menebak status pajak, tarif, atau tanggal; tanyakan ke pengguna.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1034,6 +1034,15 @@ Autentikasi (`/api/auth/*`), administrasi pengguna dan peran (`/api/users`, `/ap
 | `invoiceSettings.purchase.showSignature` | body | `boolean` | tidak |  |
 | `invoiceSettings.purchase.signatureLabels` | body | `array<string>` | tidak |  |
 | `defaultLanguage` | body | enum: `id`, `en` | tidak | Bahasa bawaan perusahaan. Tidak dikirim = tidak berubah. |
+| `taxStatus` | body | enum: `PKP`, `NON_PKP` | tidak | Status pajak perusahaan: PKP atau NON_PKP. |
+| `pkpSince` | body | `date` | tidak | Tanggal mulai PKP (YYYY-MM-DD); wajib untuk PKP. |
+| `pkpUntil` | body | `date` | tidak | Hari terakhir PKP (YYYY-MM-DD); null = masih PKP. |
+| `defaultVatPct` | body | `number` | tidak | Tarif PPN umum (%), dipakai barang kena PPN bila baris tidak menyebut tarif. |
+| `sharedVatCreditPct` | body | `number` | tidak | Persentase PPN Masukan yang dikreditkan untuk pembelian yang dipakai bersama (0-100). |
+| `deliveryAccrualFrom` | body | `date` | tidak | Tanggal mulai akrual pendapatan Surat Jalan (tanggal 1). Hanya Super Admin. |
+| `purchaseMonthDepreciationFrom` | body | `date` | tidak | Aset yang dibeli sejak tanggal ini disusutkan mulai bulan pembeliannya. Hanya Super Admin. |
+
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["pkpSince"]`): `pkpSince`, `pkpUntil`, `defaultVatPct`, `sharedVatCreditPct`, `deliveryAccrualFrom`, `purchaseMonthDepreciationFrom`
 
 **Contoh pemanggilan**
 
@@ -1060,13 +1069,17 @@ Autentikasi (`/api/auth/*`), administrasi pengguna dan peran (`/api/users`, `/ap
 
 **Isi hasil:** Record CompanySettings terbaru.
 
-**Efek pembukuan/stok:** Tidak ada jurnal. Mengubah konfigurasi global: awal tahun fiskal, NPWP, rekening bank pada Invoice, logo — berdampak ke dokumen/laporan berikutnya.
+**Efek pembukuan/stok:** Tidak ada jurnal. Mengubah konfigurasi global: awal tahun fiskal, NPWP, rekening bank pada Invoice, logo — berdampak ke dokumen/laporan berikutnya. Status pajak, tanggal PKP, dan dua tanggal mulai menentukan PPN, akrual akhir bulan, dan penyusutan dokumen berikutnya.
 
 **Teks konfirmasi:** Ubah profil perusahaan
 
 **Error umum**
 
 - 400: validasi (email, bulan 1-12, mata uang selain IDR) atau logo > ~4MB
+- 403 COMPANY_START_DATES_SUPER_ADMIN: deliveryAccrualFrom dan purchaseMonthDepreciationFrom hanya boleh diubah Super Admin
+- 400 COMPANY_TAX_STATUS_REQUIRED / COMPANY_PKP_SINCE_REQUIRED / COMPANY_PKP_DATES: status atau tanggal PKP belum lengkap atau terbalik
+- 400 COMPANY_VAT_DOCUMENTS_EXIST / COMPANY_TAX_PERIOD_CLOSED / COMPANY_ACCRUALS_EXIST: sudah ada dokumen ber-PPN, periode tertutup, atau akrual yang bertentangan dengan perubahan itu; sampaikan pesannya, jangan diulang
+- 409 PERIOD_BUSY: periode sedang diproses; coba lagi sebentar lagi
 
 **Tool terkait:** [`set_company_get`](#set_company_get)
 

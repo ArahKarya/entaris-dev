@@ -108,6 +108,15 @@ const paymentRequest = (posted: (pr: Prisma.PaymentRequestGetPayload<{ include: 
 
 const LOADERS: Readonly<Record<string, Load>> = {
   pay_cancel: payment('Receive', 'Pay', 'CustomerRefund', 'VendorRefund'),
+  pay_rest_decision_cancel: async (id) => {
+    const d = await prisma.paymentRestDecision.findUnique({ ...byId(id), include: { payment: { select: { paymentNumber: true, party: PARTY } }, resultPayment: { select: { paymentNumber: true } } } });
+    return d && {
+      status: statusOf(d.cancelledAt !== null), date: d.decidedAt, party: d.payment.party, value: d.decision === 'leave' ? null : d.amount, fixed: d.decision,
+      rujukan: [
+        { jenis: 'Pembayaran', nomor: d.payment.paymentNumber, jumlah: money(d.amount.toString()) }, ...(d.resultPayment ? [{ jenis: 'Hasil keputusan', nomor: d.resultPayment.paymentNumber }] : []),
+      ],
+    };
+  },
   cdep_cancel: payment('CustomerDeposit'),
   vdep_cancel: payment('VendorDeposit'),
   cdep_refund_payment_cancel: payment('CustomerDepositRefund'),
@@ -137,8 +146,13 @@ const LOADERS: Readonly<Record<string, Load>> = {
     return d && { ...d, party: d.supplier, value: d.grandTotal };
   },
   sret_cancel: async (id) => {
-    const d = await prisma.salesReturn.findUnique({ ...byId(id), include: { customer: PARTY, salesInvoice: { select: { invoiceNumber: true } } } });
-    return d && { ...d, party: d.customer, value: d.totalReturn, rujukan: d.salesInvoice ? [{ jenis: 'Invoice', nomor: d.salesInvoice.invoiceNumber }] : [] };
+    const d = await prisma.salesReturn.findUnique({ ...byId(id), include: { customer: PARTY, salesInvoice: { select: { invoiceNumber: true } }, deliveryOrder: { select: { doNumber: true } } } });
+    if (!d?.deliveryOrder) return d && { ...d, party: d.customer, value: d.totalReturn, rujukan: d.salesInvoice ? [{ jenis: 'Invoice', nomor: d.salesInvoice.invoiceNumber }] : [] };
+    // Goods back before their Invoice: no receivable, only the cost its journal put back.
+    const booked = await prisma.journalEntry.findMany({
+      where: { entryNumber: { in: [`JV-${d.returnNumber}`, `JV-COGS-${d.returnNumber}`] }, status: { not: 'Cancelled' } }, select: { items: { select: { debit: true } } },
+    });
+    return { ...d, party: d.customer, value: booked.length > 0 ? debits(booked) : null, rujukan: [{ jenis: 'Surat Jalan', nomor: d.deliveryOrder.doNumber }] };
   },
   pret_cancel: async (id) => {
     const d = await prisma.purchaseReturn.findUnique({ ...byId(id), include: { supplier: PARTY, items: GOODS } });
@@ -152,8 +166,9 @@ const LOADERS: Readonly<Record<string, Load>> = {
     };
   },
   do_cancel: async (id) => {
-    const d = await prisma.deliveryOrder.findUnique({ ...byId(id), include: { customer: PARTY, items: GOODS } });
-    return d && { ...d, party: d.customer, efekStok: 'masuk', ...(await goods(d.items)) };
+    const d = await prisma.deliveryOrder.findUnique({ ...byId(id), include: { customer: PARTY, items: GOODS, cogsJournal: { select: { items: { select: { debit: true } } } } } });
+    // The cost it took out of stock comes back; a note from before that cost was posted with it has none.
+    return d && { ...d, party: d.customer, value: d.cogsJournal && debits([d.cogsJournal]), efekStok: 'masuk', ...(await goods(d.items)) };
   },
   tdn_cancel: async (id) => {
     const d = await getTemporaryNote(prisma, id);

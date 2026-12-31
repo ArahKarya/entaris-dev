@@ -514,7 +514,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 ### payreq_approve
 
-**Ringkasan:** Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.
+**Ringkasan:** Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di tanggal tiap nota (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -559,9 +559,13 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 **Isi hasil:** Pengajuan dengan status tahap berikutnya.
 
-**Efek pembukuan/stok:** Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per bulan belanja, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal akhir bulan belanja (bulan berjalan: tanggal persetujuan); periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.
+**Efek pembukuan/stok:** Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per tanggal nota, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal hari nota itu; periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.
 
 **Teks konfirmasi:** Setujui Pengajuan Pembayaran {id}
+
+**Prasyarat**
+
+- Reimbursement: bukti (nota atau kuitansi) sudah dilampirkan.
 
 **Error umum**
 
@@ -577,6 +581,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - 400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); kembalikan untuk direvisi (payreq_return)
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; Pengajuan Pembayaran tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
 - 403 SERVICE_ACCOUNT_FIXED: akun layanan (token jadwal) tidak bisa memutus, membayar, atau mengatur akun Pengajuan Pembayaran; itu harus dilakukan orang. Jangan dipanggil dari jadwal
+- 400 PR_ATTACHMENT_REQUIRED: reimbursement tanpa bukti; kembalikan untuk direvisi (payreq_return), pengaju melampirkan notanya
 
 **Tool terkait:** [`payreq_reject`](#payreq_reject), [`payreq_return`](#payreq_return), [`payreq_set_accounts`](#payreq_set_accounts), [`payreq_pay`](#payreq_pay)
 
@@ -1709,7 +1714,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 ### payreq_submit
 
-**Ringkasan:** Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.
+**Ringkasan:** Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan (REIMBURSEMENT selalu butuh bukti sebelum disetujui), dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.
 
 - **Risk:** `write`, tanpa menunggu persetujuan di level Standar dan Langsung
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)

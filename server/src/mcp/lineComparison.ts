@@ -5,13 +5,15 @@
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { linesWithUnsurePrice, pairNoteLines, type NoteLineData } from '../services/deliveryOrderLines';
 import { resolveLinePph, type PphLine } from '../services/salesOrderPph';
 import { mayCompare, updateCall, type Call, type UpdateCall } from './presentValues';
 import { ids, oneLine, warehouseNames } from './requestFamilies';
+import { CHOICES } from './requestTitleWords';
 
 /** Documents whose update replaces all `items`, with the column that holds the price of a line. */
-const LINE_PRICE: Readonly<Record<string, string | null>> = {
-  'sales-orders': 'rate', quotations: 'rate', 'proforma-invoices': 'rate', 'purchase-orders': 'estimatedRate', inquiries: 'estimatedPrice', 'delivery-orders': null,
+const LINE_PRICE: Readonly<Record<string, string>> = {
+  'sales-orders': 'rate', quotations: 'rate', 'proforma-invoices': 'rate', 'purchase-orders': 'estimatedRate', inquiries: 'estimatedPrice', 'delivery-orders': 'price',
 };
 const LINES = 'items';
 const MAX_LINES = 30;
@@ -49,26 +51,53 @@ const percent = (value: unknown): string | undefined => {
   return found && !found.isZero() ? found.toString() : undefined;
 };
 const words = (value: unknown): string | undefined => (typeof value === 'string' ? oneLine(value) || undefined : undefined);
+const vatTreatmentWords = (value: unknown): string | undefined => (typeof value === 'string' && Object.hasOwn(CHOICES, value) ? CHOICES[value].id : undefined);
 const idOf = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
 
-function toLine(row: Row, priceColumn: string | null, warehouses: Map<string, string>, units: Map<string, string>): ComparedLine {
+function toLine(row: Row, priceColumn: string, warehouses: Map<string, string>, units: Map<string, string>): ComparedLine {
   const warehouseId = idOf(row.warehouseId);
   const line: Record<string, string | undefined> = {
     nama: words(row.itemName),
     qty: decimal(row.quantity, 3)?.toString(),
     satuan: words(row.unit) ?? units.get(idOf(row.inventoryItemId) ?? ''),
-    harga: priceColumn ? decimal(row[priceColumn], 2)?.toFixed(2) : undefined,
-    diskon: percent(row.discount),
-    ppn: percent(row.taxPct),
+    harga: decimal(row[priceColumn], 2)?.toFixed(2),
+    diskon: percent(row.discount ?? row.priceDiscount),
+    ppn: percent(row.taxPct ?? row.priceTaxPct),
     pph: percent(row.pphPct),
     gudang: warehouseId && (warehouses.get(warehouseId) ?? `#${oneLine(warehouseId, 8)}`),
-    keterangan: words(row.description),
+    keterangan: [words(row.description), vatTreatmentWords(row.vatTreatment)].filter(Boolean).join('; ') || undefined,
   };
   return Object.fromEntries(Object.entries(line).filter(([, value]) => value !== undefined));
 }
 
-/** The requested lines as the route will store them: an order line without pphPct keeps the PPh it has. */
+const NOTE_PRICE = ['price', 'priceDiscount', 'priceTaxPct'] as const;
+type PricedLine = Parameters<typeof linesWithUnsurePrice>[0][number];
+
+const noteLine = (row: Row): NoteLineData => ({
+  inventoryItemId: idOf(row.inventoryItemId) ?? null, warehouseId: idOf(row.warehouseId) ?? null, itemName: String(row.itemName ?? ''),
+  quantity: Number(row.quantity), unit: String(row.unit ?? ''), description: null, stockMovementId: null, salesOrderItemId: null,
+});
+
+/**
+ * A Surat Jalan line sent without a price keeps the price of the line the route pairs it with
+ * (deliveryOrderLines.ts), unless the route cannot tell which price that was; a new line gets none.
+ */
+function withKeptPrices(now: readonly Row[], next: readonly Row[]): Row[] {
+  const olds = now as unknown as PricedLine[];
+  const news = next.map(noteLine);
+  const pairs = pairNoteLines(olds, news, new Map());
+  const unsure = linesWithUnsurePrice(olds, news, pairs);
+  const byId = new Map(now.map((row) => [row.id, row]));
+  return next.map((line, index) => {
+    const old = byId.get(pairs.get(index));
+    if (NOTE_PRICE.some((column) => line[column] !== undefined) || !old || unsure.has(index)) return line;
+    return { ...line, ...Object.fromEntries(NOTE_PRICE.map((column) => [column, old[column]])) };
+  });
+}
+
+/** The requested lines as the route will store them: an order line without pphPct keeps the PPh it has, a Surat Jalan line its price. */
 function asStored(resource: string, now: readonly Row[], next: readonly Row[]): Row[] {
+  if (resource === 'delivery-orders') return withKeptPrices(now, next);
   if (resource !== 'sales-orders') return [...next];
   try {
     return resolveLinePph(next.map((row) => ({ ...row, itemName: words(row.itemName) ?? '' }) as Row & PphLine), now as unknown as (Row & PphLine)[]);

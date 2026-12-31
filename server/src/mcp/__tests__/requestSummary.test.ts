@@ -50,7 +50,7 @@ const WITHOUT_SUMMARY: Record<string, string[]> = {
     appr_rule_create appr_rule_update appr_rule_delete fy_create fy_close fy_reopen period_lock_set sysacct_update sysacct_sweep coa_create coa_update coa_delete coa_set_balance
     set_company_update tax_create_config tax_update_config tax_delete_config payreqtype_create payreqtype_update payreqtype_delete payreq_set_accounts prod_cost_create prod_cost_update prod_cost_delete`),
   'no summary planned: read on the screen': names(`
-    pi_create pi_revise_price si_close_remainder si_close_remainder_cancel do_update do_from_invoice so_generate_do po_close payreq_settlement_post kas_draft_konfirmasi_duplikat kas_baris_tetapkan_karyawan
+    pi_create pi_revise_price si_close_remainder si_close_remainder_cancel do_update do_set_prices do_from_invoice so_generate_do po_close payreq_settlement_post kas_draft_konfirmasi_duplikat kas_baris_tetapkan_karyawan
     crm_settings_update eambill_pay eambill_cancel ga_asset_bulk_delete ga_bld_delete_rental ga_eqp_delete_calibration ga_veh_add_service ga_veh_add_tax ga_veh_update_service ga_veh_update_tax
     ga_veh_cancel_service_journal ga_veh_cancel_service_req ga_veh_cancel_tax_request ga_veh_delete_insurance ga_veh_delete_service ga_veh_delete_tax ga_veh_post_service_journal
     gd_delete gi_movement_create gi_stock_set gm_wo_add_parts gm_wo_cancel gmr_cancel gmr_procurement_update gmr_receive_item`),

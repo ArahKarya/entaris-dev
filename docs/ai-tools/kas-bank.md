@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-44 tool (read 18, write 16, critical 10)
+47 tool (read 19, write 16, critical 12)
 
 ## Tujuan
 
@@ -22,6 +22,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
   - `CustomerRefund` - kita mengembalikan uang ke Customer.
 - `Receive`/`Pay` dialokasikan otomatis ke invoice **terlama** yang masih terbuka, kecuali `allocations` diisi manual. Pembayaran boleh multi-akun lewat `splits` (mis. 270 jt ke BCA + 7,5 jt ke Kas Kecil + 2,5 jt beban komisi); total split harus sama dengan `amount`.
 - Sisa yang tidak teralokasi mengurangi saldo awal pihak di sisi pembayaran. Sisa sesudah itu (> Rp 0,01) ditolak `PAYMENT_OVERPAYMENT`, kecuali pengguna memilih menjadikannya uang muka (`overpayment: "deposit"`): sisa itu menjadi Uang Muka Customer (Receive) atau Uang Muka Supplier (Pay) bernomor PAY kedua, tercatat di jurnal pembayaran yang sama, bisa dipakai di Invoice (`cdep_apply`/`vdep_apply`) atau di-refund. Uang muka itu tidak bisa dibatalkan dari menu Uang Muka (`DEPOSIT_FROM_PAYMENT`); `pay_cancel` atas pembayaran asalnya melepasnya, dan ditolak selama uang muka itu sudah dipakai atau di-refund. Jangan mengirim `deposit` tanpa pilihan pengguna.
+- **Sisa pembayaran lama tanpa tujuan** (`pay_rests`): tiap sisa butuh satu keputusan pengguna lewat `pay_rest_decide`: `deposit` (jadi uang muka), `refund` (dikembalikan), `move` (dipindah ke Invoice lain pihak yang sama), `correct` (nominal salah ketik), atau `leave` (dibiarkan, dengan alasan). Tidak ada pilihan bawaan: bacakan sisa dan sebabnya, lalu tanyakan keputusannya beserta tanggal dan referensi mutasi bank atau alasannya. Jangan memutus banyak sisa sekaligus dengan satu jawaban umum. Salah putus: `pay_rest_decision_cancel`, dengan alasan.
 - Untuk melihat Invoice yang bisa dilunasi, pakai `party_open_invoices` (`side=sales` untuk Customer, `side=purchase` untuk Supplier): semua Invoice terbuka tanpa batas halaman, urut tertua dulu. `si_list`/`pi_list` memuat paling banyak satu halaman, jadi Customer dengan banyak Invoice bisa terpotong.
 - Potongan pembayaran (split ke akun bukan kas, mis. beban komisi) dibagi ke tiap Invoice menurut porsi pembayaran yang melunasi Invoice itu: pembayaran 100 jt dengan komisi 1 jt yang melunasi 60 jt dan 40 jt mencatat potongan 600 rb dan 400 rb. Akun kas = akun berperan Kas & Bank (`CASH`) di Akun Sistem.
 - Pembayaran selalu langsung `Submitted` (tidak ada draft). Nomor `PAY-...`.
@@ -106,13 +107,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - Modul kas-bank **tidak** melewati antrian `needsApproval`: `pay_record`, `pg_create`, `pg_settle`, dan `rec_execute` langsung memposting bagi pemanggil yang punya izin ubah modulnya. Yang membatasinya adalah izin peran dan level AIRA: di level Standar tool kritis menunggu persetujuan, di level Langsung tidak.
 - Draft Buku Kas memakai izin modul `journal` (lihat = view, ubah/posting = edit, sama dengan jurnal manual); posting tidak lewat `needsApproval` tetapi aktor AIRA level Standar selalu lewat antrian persetujuan.
 - Akun lawan Draft Buku Kas memakai aturan Buku Kas (bukan aturan jurnal manual): akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) dan setiap akun di kelompok akun Persediaan (mis. 1.4.1, juga tanpa item) **selalu ditolak** `ACCOUNT_CONTROL`, juga bagi pemegang `journal.control`; begitu juga aset tetap dan akumulasi penyusutan (modul Aset Tetap), uang jaminan proyek (modul Uang Jaminan Proyek), uang muka karyawan (hanya lewat baris `uang_muka`/`terima_kasbon`), dan hutang reimburse karyawan (Pengajuan Pembayaran). Hanya akun PPN Masukan/Keluaran yang butuh capability `journal.control` (bawaan hanya Admin). Akun kontrol yang diusulkan engine dibuang saat draft dibuat (baris `needsReview` dengan alasan "akun kontrol, pakai modul Pembayaran"); mengubah baris ke akun kontrol ditolak; saat posting baris itu gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, uang muka, atau pembelian barang, selalu arahkan ke modul Pembayaran (`pay_record`), Uang Muka, atau Pembelian.
-- Pembatalan butuh capability `doc.cancel` (bawaan Admin dan Accountant): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
+- Pembatalan butuh capability `doc.cancel` (bawaan Admin dan Accountant): `pay_cancel`, `pay_rest_decision_cancel`, `pg_cancel`, `pg_settlement_cancel`.
 - Izin modul: `payment`, `reconciliation`, `recurring`, `project_guarantee` (Accountant edit; Viewer hanya `payment` dan `project_guarantee` lihat; StaffProduksi tidak punya akses bawaan kecuali yang dikonfigurasi).
 
 ### Jebakan umum
 
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (Customer membayar kita) vs `Pay` (kita membayar Supplier). Uang muka dan refund punya jenis sendiri.
-- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. `Receive`/`Pay` lama yang kelebihan bayarnya sudah dijadikan uang muka oleh skrip perbaikan data (atau sudah ikut dalam uang muka dari pembayaran lain pihak itu) ditolak `PAYMENT_HAS_REPAIR_CREDIT`: run perbaikannya harus di-undo operator dulu, tidak ada tool-nya. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka Customer di penjualan).
+- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. Pembayaran yang sisanya sudah diputus ditolak `PAYMENT_HAS_REST_DECISION`: batalkan keputusannya dulu (`pay_rest_decision_cancel`). `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. `Receive`/`Pay` lama yang kelebihan bayarnya sudah dijadikan uang muka oleh skrip perbaikan data (atau sudah ikut dalam uang muka dari pembayaran lain pihak itu) ditolak `PAYMENT_HAS_REPAIR_CREDIT`: run perbaikannya harus di-undo operator dulu, tidak ada tool-nya. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka Customer di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - Jumlah `splits` harus sama dengan `amount`, sampai sennya. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
@@ -169,6 +170,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | [`pay_ledger_summary`](#pay_ledger_summary) | read | - | `GET /api/payments/ledger/summary` |
 | [`pay_list`](#pay_list) | read | - | `GET /api/payments` |
 | [`pay_record`](#pay_record) | critical | tidak | `POST /api/payments` |
+| [`pay_rest_decide`](#pay_rest_decide) | critical | tidak | `POST /api/payments/:id/rest-decisions` |
+| [`pay_rest_decision_cancel`](#pay_rest_decision_cancel) | critical | tidak | `POST /api/payments/rest-decisions/:id/cancel` |
+| [`pay_rests`](#pay_rests) | read | - | `GET /api/payments/rests` |
 | [`pg_cancel`](#pg_cancel) | critical | tidak | `PATCH /api/project-guarantees/:id/cancel` |
 | [`pg_create`](#pg_create) | critical | tidak | `POST /api/project-guarantees` |
 | [`pg_get`](#pg_get) | read | - | `GET /api/project-guarantees/:id` |
@@ -1105,8 +1109,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 PI_REVISION_CREDIT_ACTIVE: Pay ini melunasi Invoice yang revisi harga turunnya membuat kredit Supplier, pembatalannya akan membuka Invoice melebihi grand total, dan kredit yang belum dipakai tidak cukup menutup kelebihan itu karena sisanya sudah dipakai di Invoice lain atau di-refund; batalkan penggunaan/refund kredit itu dulu
 - 409 PI_REVISION_CREDIT_RACE: Invoice yang dilunasi Pay ini baru saja direvisi dan menghasilkan kredit Supplier saat pembatalan berjalan; ulangi pembatalan
+- 400 PAYMENT_HAS_REST_DECISION: sisa pembayaran ini, atau pembayaran lain yang memakai sisanya, sudah punya keputusan; batalkan keputusannya dulu lewat pay_rest_decision_cancel
 
-**Tool terkait:** [`pay_get`](#pay_get), [`vdep_cancel`](pembelian.md#vdep_cancel), [`pi_cancel`](pembelian.md#pi_cancel)
+**Tool terkait:** [`pay_get`](#pay_get), [`vdep_cancel`](pembelian.md#vdep_cancel), [`pi_cancel`](pembelian.md#pi_cancel), [`pay_rests`](#pay_rests)
 
 ### pay_cash_journals
 
@@ -1341,7 +1346,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_record
 
-**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari Customer), Pay (bayar ke Supplier), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.
+**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari Customer), Pay (bayar ke Supplier), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits. Sisa pembayaran lama yang belum punya tujuan diselesaikan lewat pay_rests dan pay_rest_decide.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1444,7 +1449,175 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400 PARTY_TYPE_MISMATCH: mitra tidak punya sisi pembayaran ini (Receive, CustomerDeposit, CustomerRefund = sisi Piutang: Customer/Both; Pay, VendorDeposit, VendorRefund = sisi Hutang: Supplier/Both)
 
-**Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger), [`party_open_invoices`](#party_open_invoices)
+**Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger), [`party_open_invoices`](#party_open_invoices), [`pay_rests`](#pay_rests)
+
+### pay_rest_decide
+
+**Ringkasan:** Memutuskan sisa kelebihan bayar sebuah Receive/Pay: deposit = jadi uang muka, refund = uang dikembalikan, move = dipindah ke Invoice lain pihak yang sama, correct = nominal salah ketik dan diperbaiki, leave = dibiarkan dengan alasan. Tidak ada pilihan bawaan: tanyakan keputusannya ke pengguna, juga tanggal dan referensi mutasi bank, akun, atau alasannya; jangan dikarang. Baca pay_rests dulu.
+
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `payment` / `edit`)
+- **Handler:** `POST /api/payments/:id/rest-decisions` (src/routes/payments.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID pembayaran asal (payment.id di pay_rests). |
+| `decision` | body | enum: `deposit`, `refund`, `move`, `correct`, `leave` | ya | Keputusan pengguna: deposit, refund, move, correct, atau leave. |
+| `amount` | body | `number` | ya | Jumlah yang diputus, paling banyak available di pay_rests (maks 2 desimal). correct selalu seluruh sisanya. |
+| `targetInvoiceId` | body | `string` | tidak | move: ID Invoice terbuka pihak yang sama. Jenis lain: jangan diisi. |
+| `accountId` | body | `string` | tidak | refund: akun kas/bank tempat uang keluar atau masuk. Jenis lain: jangan diisi. |
+| `bankMutationDate` | body | `date` | tidak | refund, move, correct: tanggal mutasi bank yang sudah dicocokkan pengguna (YYYY-MM-DD). |
+| `bankReference` | body | `string` | tidak | refund, move, correct: referensi mutasi bank (maks 100 karakter). |
+| `reason` | body | `string` | tidak | correct dan leave: alasan dari pengguna (maks 500 karakter). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pay_rest_decide",
+  "args": {
+    "id": "<id>",
+    "decision": "deposit",
+    "amount": 1
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Putuskan sisa pembayaran <id>: jadi uang muka Rp 1"
+}
+```
+
+**Isi hasil:** 201 { id (ID keputusan), decision, amount, resultPayment { id, paymentNumber } atau null }.
+
+**Efek pembukuan/stok:** deposit: jurnal JV-<nomor PAY> hari ini, Piutang/Hutang Usaha lawan Uang Muka pihak. refund: pembayaran refund bertanggal mutasi bank, Kas/Bank lawan Piutang/Hutang Usaha. move: alokasi ke Invoice tujuan, tanpa jurnal; sisa tagihannya turun. correct: periode terbuka = pembayaran dibatalkan dan dicatat ulang tanpa sisanya; periode tertutup atau terkunci = refund hari ini di akun bank yang sama. leave: tanpa jurnal, hanya alasan. Tidak ada efek stok.
+
+**Teks konfirmasi:** Putuskan sisa pembayaran {id}: {decision} Rp {amount}[, akun {accountId}][, tanggal mutasi bank {bankMutationDate}][, alasan: {reason}]
+
+**Error umum**
+
+- 400 PAYMENT_REST_NONE / PAYMENT_REST_EXCEEDS: tidak ada sisa, atau amount melebihi yang tersedia; baca ulang pay_rests
+- 400 PAYMENT_REST_OTHER_PARTY: Invoice tujuan milik pihak lain
+- 400 PAYMENT_REST_BANK_DATE: tanggal mutasi bank sesudah hari ini
+- 400 PAYMENT_REST_CANCEL_RIGHT: correct di periode terbuka butuh capability doc.cancel
+- 400 PAYMENT_REST_CORRECT_WHOLE / PAYMENT_REST_CORRECT_SPLIT / PAYMENT_REST_CORRECT_DECIDED: correct hanya untuk seluruh sisa, bukan pembayaran multi-akun atau yang sebagian sisanya sudah diputus; tanyakan keputusan lain
+- 400 PAYMENT_REST_UNCLEAR: asal sisanya belum jelas; hanya leave yang bisa, selebihnya diperiksa akuntan
+- 400: tanggal, referensi, akun, Invoice tujuan, atau alasan yang dibutuhkan keputusan itu kosong
+
+**Tool terkait:** [`pay_rests`](#pay_rests), [`pay_rest_decision_cancel`](#pay_rest_decision_cancel), [`party_open_invoices`](#party_open_invoices)
+
+### pay_rest_decision_cancel
+
+**Ringkasan:** Membatalkan satu keputusan atas sisa kelebihan bayar, dengan alasan: efeknya dibalik dan sisanya kembali terbuka. id dari pay_rests status=decided. Butuh capability doc.cancel.
+
+- **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `payment` / `edit`, capability `doc.cancel`)
+- **Handler:** `POST /api/payments/rest-decisions/:id/cancel` (src/routes/payments.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID keputusan (pay_rests status=decided), bukan ID pembayaran. |
+| `reason` | body | `string` | ya | Alasan pembatalan dari pengguna (maks 500 karakter). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pay_rest_decision_cancel",
+  "args": {
+    "id": "<id>",
+    "reason": "<reason>"
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan keputusan sisa pembayaran <id>, alasan: <reason>. Efeknya dibalik"
+}
+```
+
+**Isi hasil:** { id, status: 'Cancelled' }.
+
+**Efek pembukuan/stok:** Jurnal, pembayaran, atau alokasi yang dibuat keputusan itu dibatalkan dan saldonya dibalik; leave tanpa jurnal. Tidak ada efek stok.
+
+**Teks konfirmasi:** Batalkan keputusan sisa pembayaran {id}[, alasan: {reason}]. Efeknya dibalik
+
+**Error umum**
+
+- 400 PAYMENT_REST_DECISION_CANCELLED: keputusan sudah dibatalkan
+- 400 PAYMENT_REST_OF_REPAIR: keputusan dari perbaikan data; hanya operator yang bisa membaliknya
+- 400 PAYMENT_REST_REENTERED: pembayarannya sudah dicatat ulang (correct); batalkan pembayaran barunya
+- 400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang mukanya sudah dipakai di Invoice; batalkan pemakaiannya dulu
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: periode dokumennya sudah tertutup atau terkunci
+- 403: tanpa capability doc.cancel
+- 400 PAYMENT_REST_MOVE_REFUNDED: nilai yang dipindahkan sudah dikembalikan dengan refund; batalkan refund itu dulu
+
+**Tool terkait:** [`pay_rests`](#pay_rests), [`pay_rest_decide`](#pay_rest_decide)
+
+### pay_rests
+
+**Ringkasan:** Sisa kelebihan bayar: pembayaran Receive/Pay yang sebagian uangnya belum punya tujuan (status=open), atau keputusan yang sudah diambil atasnya (status=decided). Dipakai sebelum pay_rest_decide dan untuk mencari id keputusan yang akan dibatalkan.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
+- **Handler:** `GET /api/payments/rests` (src/routes/payments.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `status` | query | enum: `open`, `decided` | tidak | open = belum diputus (bawaan), decided = sudah diputus. |
+| `side` | query | enum: `sales`, `purchase` | tidak | sales = dari Customer, purchase = ke Supplier. Kosong = keduanya. |
+| `search` | query | `string` | tidak | Cari nomor pembayaran atau nama pihak. |
+| `page` | query | `number` | tidak | Halaman mulai 1. |
+| `limit` | query | `number` | tidak | Baris per halaman (bawaan 25, maks 100). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pay_rests",
+  "args": {
+    "status": "open",
+    "side": "sales"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ data, total, page, limit, totalAmount }. open: { payment { id, paymentNumber, date, amou>"
+}
+```
+
+**Isi hasil:** { data, total, page, limit, totalAmount }. open: { payment { id, paymentNumber, date, amount, side, party, account, period open|closed|locked|missing }, rest, available (yang bisa diputus; 0 = sebabnya belum jelas, hanya leave), cause, correctBlocked split|decided|null }. decided: { id, decision, amount, payment, target, resultPayment, bankMutationDate, bankReference, reason, decidedBy, decidedAt, fromRepair }.
+
+**Tool terkait:** [`pay_rest_decide`](#pay_rest_decide), [`pay_rest_decision_cancel`](#pay_rest_decision_cancel), [`pay_get`](#pay_get)
 
 ### pg_cancel
 

@@ -89,6 +89,8 @@ d('An Accountant on level Standar: one request per document', () => {
     const invoice = await c.tx.purchaseInvoice.findUniqueOrThrow({ where: { id: piId }, include: { items: true } });
     expect([invoice.partyId, Number(invoice.grandTotal), invoice.createdBy]).toEqual([w.supplierA.id, 600_000, c.person.userId]);
 
+    // A revision posts on today, so today is in the fixture year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day('02-03')}T05:00:00Z`) });
     expect(await oneApproval(c, 'pi_revise_price', { id: piId, lines: [{ itemId: invoice.items[0].id, newRate: 6_100 }], reason: 'IT-13K2 harga dikoreksi Supplier' }, 'PurchaseInvoiceRevisePrice')).toBe(piId);
     expect(Number((await c.tx.purchaseInvoice.findUniqueOrThrow({ where: { id: piId } })).grandTotal)).toBe(610_000);
 
@@ -161,7 +163,7 @@ d('An Accountant on level Standar: one request per document', () => {
     // The settings say so.
     const { body: tools } = await mcp.api(c.approver, 'GET', '/ai/config/tools');
     expect((tools as { name: string; documentApproval: boolean }[]).filter((t) => t.documentApproval).map((t) => t.name).sort())
-      .toEqual(['pi_create', 'pi_revise_price', 'pret_create', 'prod_draft_post', 'prod_run_update', 'si_close_remainder', 'sret_create']);
+      .toEqual(['do_close_remainder', 'do_reopen_remainder', 'pi_create', 'pi_revise_price', 'pret_create', 'prod_draft_post', 'prod_run_update', 'si_close_remainder', 'sret_create']);
 
     await c.tx.aiToolConfig.deleteMany();
     const group = await mcp.call(c.token, 'pi_create', purchase(1_002), { uid: c.person.userId, ch: 'telegram', gf: true });

@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-15 tool (read 15, write 0, critical 0)
+17 tool (read 17, write 0, critical 0)
 
 ## Tujuan
 
@@ -53,7 +53,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 - **Arus kas** dibangun dari mutasi akun yang dipetakan Kas & Bank (peran CASH) di Akun Sistem, dicocokkan per id (bukan awalan nomor 1.1.x); mutasi dikelompokkan menurut kategori arus kas efektif akun lawan (atribut COA, warisan induk), bukan nomor akun; akun tanpa kategori masuk operasi dan tercantum di `meta.review`. Jurnal yang memuat akun aset tetap (peran Aset Tetap atau Akumulasi Penyusutan, atau akun di daftar Aset Tetap) seluruhnya investasi, termasuk laba/rugi pelepasan. Jurnal saldo awal masuk `openingCash`, bukan arus; transfer antarkas tidak tampil. `closingCash` = kas di Neraca, `difference` seharusnya 0.
 - **Aging**: sisa tagihan per pihak direkonstruksi per akhir `asOf` dari dokumen bertanggal (Invoice yang sekarang tidak Draft/Cancelled, dikurangi pembayaran, uang muka, retur, dan penyesuaian sampai tanggal itu) plus saldo awal pihak. Umur = hari kalender WIB dari jatuh tempo (tanpa jatuh tempo: tanggal Invoice) sampai `asOf`. Bucket: `current` (belum jatuh tempo), `d1to30`, `d31to60`, `d61to90`, `over90`. Per pihak, bucket + `adjustments` (jurnal manual ber-pihak) + `difference` = saldo buku besar; `difference` ≠ 0 perlu diperiksa. `legacy[]` = bentuk lama (hanya jumlah berumur).
 - **Jadwal piutang/hutang**: Invoice dengan `outstanding > 0` dan status bukan Draft/Cancelled. Status: `overdue` (lewat jatuh tempo), `due_soon` (jatuh tempo <= 7 hari), `on_track`. Invoice tanpa jatuh tempo dihitung dari tanggal fakturnya, jadi `overdue` sejak sehari sesudahnya (`dueDate` = null).
-- **HPP (`rpt_hpp`) dan profitabilitas SKU**: dari nilai yang DIPOSTING, per tanggal Invoice penjualan (status bukan Draft/Cancelled). HPP baris = nilai mutasi keluar Surat Jalan milik baris itu; Invoice lama tanpa Surat Jalan (juga bila Surat Jalan dibuat belakangan dari Invoice) = mutasi keluar milik Invoice, masing-masing sekali. Pendapatan = DPP neto baris sesudah potongan/biaya lain header, tanpa PPN/PPh; Invoice lama dengan PPN header yang dijurnal sebagai pendapatan hanya dihitung DPP-nya dan tercantum di `meta.headerTaxInRevenue`. Retur penjualan aktif mengurangi pendapatan (DPP neto) dan HPP (nilai barang masuk) di periode tanggal retur. Tidak dihitung ulang dengan rata-rata sekarang, jadi laporan bulan lama tidak bergeser. `glCheck` membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (`SalesInvoice`, `SalesReturn`, `InventoryTrueUp` koreksi nilai saat batal/ubah dokumen, `ProductionRun`, tipe mutasi stok lain, `Other` = jurnal manual dll.); `difference` = HPP yang bukan dari penjualan, `salesDifference` ≠ 0 berarti posting penjualan/retur perlu diperiksa (data lama tanpa jurnal HPP juga muncul di sini). `rpt_profitability_sku`: `loadedCogs`/`postedCogs` = HPP diposting; `materialCogs` = qty neto x rata-rata biaya SAAT INI, hanya pembanding; `coveragePct` = porsi baris Invoice yang mutasi keluarnya ditemukan.
+- **HPP (`rpt_hpp`) dan profitabilitas SKU**: dari nilai yang DIPOSTING. Pendapatan per tanggal Invoice penjualan (status bukan Draft/Cancelled); HPP = nilai barang keluar Surat Jalan di tanggal Surat Jalannya, ditagih atau belum; Invoice lama tanpa Surat Jalan (juga bila Surat Jalan dibuat belakangan dari Invoice) = mutasi keluar milik Invoice, masing-masing sekali. Pendapatan = DPP neto baris sesudah potongan/biaya lain header, tanpa PPN/PPh; Invoice lama dengan PPN header yang dijurnal sebagai pendapatan hanya dihitung DPP-nya dan tercantum di `meta.headerTaxInRevenue`. Retur penjualan aktif mengurangi pendapatan (DPP neto) dan HPP (nilai barang masuk) di periode tanggal retur. Tidak dihitung ulang dengan rata-rata sekarang, jadi laporan bulan lama tidak bergeser. `glCheck` membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (`DeliveryOrder`, `SalesInvoice`, `SalesReturn`, `InventoryTrueUp` koreksi nilai saat batal/ubah dokumen, `ProductionRun`, tipe mutasi stok lain, `Other` = jurnal manual dll.); `difference` = HPP yang bukan dari penjualan, `salesDifference` ≠ 0 berarti posting penjualan/retur perlu diperiksa (data lama tanpa jurnal HPP juga muncul di sini). `rpt_profitability_sku`: `loadedCogs`/`postedCogs` = HPP diposting; `materialCogs` = qty neto x rata-rata biaya SAAT INI, hanya pembanding; `coveragePct` = porsi baris Invoice yang mutasi keluarnya ditemukan.
 - **Modal produksi (`rpt_production_cost_summary`)**: per production run tidak batal, dari nilai yang DIPOSTING (mutasi stok run, tidak dihitung ulang dengan rata-rata sekarang). Kg lewat satuan massa (kg, ton, kuintal); input bersatuan lain (karung, pcs) = kemasan (`packagingRp`, `packagingPerKg`), tidak masuk kg bahan. `rawMaterialPerKg` = nilai bahan keluar (`materialRp`, tanpa kemasan) dibagi kg output utama; `glPerKg` = nilai output utama yang diposting (bahan + kemasan − NRV produk samping + biaya konversi) dibagi kg; `yieldPct` = kg output utama / kg bahan; `conversionCostRp` = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tidak berubah sesudah peran dipindah; bukan baris biaya run). `inputRp` = bahan + kemasan. Run tanpa output utama tampil di baris `withoutMainOutput` dan masuk jumlah total. Yield dan angka per kg (`rawMaterialPerKg`, `packagingPerKg`, `glPerKg`) di baris, grup, dan total hanya dari run berbasis kg (bahan dan semua output utama dalam kg/ton/kuintal); run tanpa output utama atau dengan output utama pcs/karung (`nonMassMainOutput`, jumlahnya di `meta.runsWithNonMassMainOutput`) tetap masuk jumlah Rp dan kg, tidak ke yield dan per kg; `null` bila tidak ada run berbasis kg. `inputPerKg` = nilai bahan / kg bahan semua run. Detail run (`prod_run_get`) `glSummary` memakai angka yang sama. Informasi saja.
 - **Keuangan di laporan harian (`rpt_daily`)**: semua angka per **akhir tanggal laporan** dari jurnal aktif, jadi laporan 5 Maret yang dibuka 20 Maret tetap menunjukkan keadaan 5 Maret (saldo kas = Neraca 5 Maret). Pendapatan (`sales.summary.totalRevenue`) = DPP tanpa PPN/PPh, dikurangi DPP retur hari itu (retur Invoice lama ber-PPN header tanpa porsi PPN-nya, sama dengan `rpt_hpp`); bisa negatif bila retur melebihi penjualan. Sisa per Invoice (`outstanding`) dan piutang/hutang baru = sisa per akhir tanggal laporan. Kas masuk/keluar = gerak akun kas hari itu tanpa jurnal saldo awal dan tanpa transfer antarkas; `otherIn`/`otherOut` = gerak kas di luar daftar Pembayaran. Piutang/hutang per pihak dari rekonstruksi aging (`unaged` = penyesuaian + selisih buku besar). Uang muka Supplier dan Customer = saldo per pihak per tanggal (bukan per dokumen).
 - **Produksi di laporan harian (`rpt_daily` → `production`)**: run tidak batal pada tanggal itu. `outputs` = hasil utama lalu produk samping (`isByProduct: true`). Kg lewat satuan massa (kg, ton, kuintal); karung/pcs tidak masuk kg. `summary.totalOutputKg` = kg hasil utama saja, produk samping di `totalByProductKg`. `avgYield` = total kg hasil utama / total kg input dari run berbasis kg (`runsWithYield`), tertimbang kg, bukan rata-rata per run; run tanpa yield tidak dihitung 0%; `null` bila tidak ada run berbasis kg.
@@ -100,6 +100,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 | [`rpt_cash_flow`](#rpt_cash_flow) | read | - | `GET /api/reports/cash-flow` |
 | [`rpt_daily`](#rpt_daily) | read | - | `GET /api/reports/daily` |
 | [`rpt_hpp`](#rpt_hpp) | read | - | `GET /api/reports/hpp` |
+| [`rpt_inventory_vs_ledger`](#rpt_inventory_vs_ledger) | read | - | `GET /api/reports/inventory-vs-ledger` |
 | [`rpt_ledger_book`](#rpt_ledger_book) | read | - | `GET /api/reports/ledger-book` |
 | [`rpt_ledger_detail`](#rpt_ledger_detail) | read | - | `GET /api/reports/ledger-detail` |
 | [`rpt_po_outstanding`](#rpt_po_outstanding) | read | - | `GET /api/reports/po-outstanding` |
@@ -107,6 +108,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 | [`rpt_profit_loss`](#rpt_profit_loss) | read | - | `GET /api/reports/profit-loss` |
 | [`rpt_profitability_sku`](#rpt_profitability_sku) | read | - | `GET /api/reports/profitability-per-sku` |
 | [`rpt_supplier_performance`](#rpt_supplier_performance) | read | - | `GET /api/reports/supplier-performance` |
+| [`rpt_unbilled_deliveries`](#rpt_unbilled_deliveries) | read | - | `GET /api/reports/unbilled-deliveries` |
 
 ## Rincian tool
 
@@ -429,7 +431,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 }
 ```
 
-**Isi hasil:** {date, sales, purchases, production, finance, receivables, payables, vendorDeposits, customerDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. sales.summary.totalRevenue = DPP (jumlah baris − potongan + biaya lain, tanpa PPN/PPh) Invoice hari itu dikurangi DPP retur bertanggal hari itu (returnRevenue; retur Invoice lama ber-PPN header tanpa porsi PPN-nya, aturan yang sama dengan rpt_hpp); tiap invoice membawa dpp di samping grandTotal; outstanding tiap invoice (penjualan dan pembelian) dan totalNewReceivables/totalNewPayables = sisa per akhir tanggal laporan (dokumen aging yang sama), bukan sisa hari ini. finance: semua angka per AKHIR tanggal laporan dari jurnal aktif: cashBankBalances = saldo tiap akun kas (akun yang dipetakan ke peran Kas, per id) pada akhir hari itu (sama dengan Neraca tanggal itu); summary.totalIn/totalOut = debit/kredit akun kas hari itu tanpa jurnal saldo awal (OPENING) dan tanpa jurnal yang semua barisnya akun kas (transfer antarkas: menggeser saldo, bukan kas masuk/keluar); paymentsIn/paymentsOut = rincian Pembayaran di akun kas (tanpa saldo awal uang muka); summary.otherIn/otherOut = gerak kas jurnal yang tidak ada di daftar Pembayaran (jurnal manual, buku kas, pengajuan pembayaran, split non-kas); totalCash = jumlah saldo kas. receivables.byCustomer / payables.bySupplier: umur piutang/hutang per pihak (partyId) per tanggal laporan dari rekonstruksi aging yang sama dengan laporan aging, umur dari jatuh tempo atau tanggal Invoice; unaged = penyesuaian manual + selisih terhadap jurnal; total = saldo buku besar pihak; summary.totalOutstanding = buku besar piutang/hutang. vendorDeposits / customerDeposits: saldo uang muka Supplier / Customer per pihak per akhir tanggal dari jurnal (deposits[] = {partyId, supplierName|customerName, remaining}); summary totalDeposits (masuk, termasuk saldo awal), totalApplied (dipakai), totalRefunded (direfund), totalRemaining (= Σ baris).
+**Isi hasil:** {date, sales, purchases, production, finance, receivables, payables, vendorDeposits, customerDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. sales.summary.totalRevenue = DPP (jumlah baris − potongan + biaya lain, tanpa PPN/PPh) Invoice hari itu dikurangi DPP retur bertanggal hari itu (returnRevenue; retur Invoice lama ber-PPN header tanpa porsi PPN-nya, aturan yang sama dengan rpt_hpp); accruedRevenue = pendapatan akrual akhir bulan yang dijurnal hari itu (minus di hari pembaliknya), di luar totalRevenue; tiap invoice membawa dpp di samping grandTotal; outstanding tiap invoice (penjualan dan pembelian) dan totalNewReceivables/totalNewPayables = sisa per akhir tanggal laporan (dokumen aging yang sama), bukan sisa hari ini. finance: semua angka per AKHIR tanggal laporan dari jurnal aktif: cashBankBalances = saldo tiap akun kas (akun yang dipetakan ke peran Kas, per id) pada akhir hari itu (sama dengan Neraca tanggal itu); summary.totalIn/totalOut = debit/kredit akun kas hari itu tanpa jurnal saldo awal (OPENING) dan tanpa jurnal yang semua barisnya akun kas (transfer antarkas: menggeser saldo, bukan kas masuk/keluar); paymentsIn/paymentsOut = rincian Pembayaran di akun kas (tanpa saldo awal uang muka); summary.otherIn/otherOut = gerak kas jurnal yang tidak ada di daftar Pembayaran (jurnal manual, buku kas, pengajuan pembayaran, split non-kas); totalCash = jumlah saldo kas. receivables.byCustomer / payables.bySupplier: umur piutang/hutang per pihak (partyId) per tanggal laporan dari rekonstruksi aging yang sama dengan laporan aging, umur dari jatuh tempo atau tanggal Invoice; unaged = penyesuaian manual + selisih terhadap jurnal; total = saldo buku besar pihak; summary.totalOutstanding = buku besar piutang/hutang. vendorDeposits / customerDeposits: saldo uang muka Supplier / Customer per pihak per akhir tanggal dari jurnal (deposits[] = {partyId, supplierName|customerName, remaining}); summary totalDeposits (masuk, termasuk saldo awal), totalApplied (dipakai), totalRefunded (direfund), totalRemaining (= Σ baris).
 
 **Error umum**
 
@@ -437,7 +439,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 
 ### rpt_hpp
 
-**Ringkasan:** Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Bawaan awal tahun s.d. hari ini.
+**Ringkasan:** Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai barang keluar Surat Jalan di tanggal Surat Jalannya (jurnal JV-COGS-<nomor SJ>), ditagih atau belum (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (DeliveryOrder, DeliveryRestVat, SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Bawaan awal tahun s.d. hari ini. Akrual akhir bulan Surat Jalan yang belum ditagih ikut dihitung per barang di bulan jurnalnya (accruedQty, accruedRevenue), dan dikurangi lagi di bulan pembaliknya; meta.accrualFrom = hari pertama akrual, null bila tidak aktif. Barang sampel, sumbangan, dan pengganti ada di akun bebannya, bukan di laporan ini.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -476,6 +478,51 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 **Isi hasil:** {period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[], headerTaxInRevenue[] {invoiceNumber, amount}}}.
 
 **Tool terkait:** [`rpt_profitability_sku`](#rpt_profitability_sku), [`rpt_profit_loss`](#rpt_profit_loss)
+
+### rpt_inventory_vs_ledger
+
+**Ringkasan:** Nilai buku persediaan dibanding saldo akun Persediaan di Buku Besar per akhir satu tanggal, per akun, dengan sebab selisihnya. Hanya other yang belum terjelaskan. notJournaled = HPP Surat Jalan yang belum dijurnal pada tanggal itu; pada data lama dibereskan operator, jangan menyarankan jurnal manual.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
+- **Handler:** `GET /api/reports/inventory-vs-ledger` (src/routes/reports/inventoryLedger.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `asOf` | query | `date` | tidak | Per akhir tanggal ini (YYYY-MM-DD). Bawaan hari ini. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "rpt_inventory_vs_ledger",
+  "args": {
+    "asOf": "2026-01-31"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ asOf, accounts[] { accountId, accountNumber, name, gl, bookValue, notJournaled, leftOut >"
+}
+```
+
+**Isi hasil:** { asOf, accounts[] { accountId, accountNumber, name, gl, bookValue, notJournaled, leftOut (bagian notJournaled yang dilewati Invoice lama), other = gl - bookValue - notJournaled }, total (sama, accountId null) }.
+
+**Error umum**
+
+- 400: asOf bukan tanggal YYYY-MM-DD
+- 403: tanpa izin lihat Laporan
+
+**Tool terkait:** [`do_unbilled`](penjualan.md#do_unbilled)
 
 ### rpt_ledger_book
 
@@ -716,7 +763,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 
 ### rpt_profitability_sku
 
-**Ringkasan:** Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Bawaan awal tahun s.d. hari ini.
+**Ringkasan:** Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (barang keluar di tanggal Surat Jalan, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Bawaan awal tahun s.d. hari ini. Akrual akhir bulan Surat Jalan yang belum ditagih ikut dihitung per barang di bulan jurnalnya (accruedQty, accruedRevenue), dan dikurangi lagi di bulan pembaliknya; meta.accrualFrom = hari pertama akrual, null bila tidak aktif.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -802,4 +849,49 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dasbor**; l
 - 400: format tanggal harus YYYY-MM-DD
 
 **Tool terkait:** [`rpt_po_outstanding`](#rpt_po_outstanding)
+
+### rpt_unbilled_deliveries
+
+**Ringkasan:** Surat Jalan penjualan yang belum ditagih per akhir satu tanggal: umur, nilai sebelum PPN, HPP, dan apakah pendapatannya sudah diakrual. Informasi, bukan selisih. Daftar hari ini dengan PPN atau untuk satu Customer: do_unbilled.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
+- **Handler:** `GET /api/reports/unbilled-deliveries` (src/routes/reports/inventoryLedger.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `asOf` | query | `date` | tidak | Per akhir tanggal ini (YYYY-MM-DD). Bawaan hari ini. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "rpt_unbilled_deliveries",
+  "args": {
+    "asOf": "2026-01-31"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ asOf, rows[] { id, doNumber, deliveryDay, customerName, ageDays, lines[] { deliveryOrder>"
+}
+```
+
+**Isi hasil:** { asOf, rows[] { id, doNumber, deliveryDay, customerName, ageDays, lines[] { deliveryOrderItemId, itemName, unit, open, priceSource SALES_ORDER|NOTE|null, net, cost }, net, cost, problem DO_PRICE_MISSING|DO_VAT_MISSING|null, accrual ACCRUED|WAITING|OFF|BEFORE_START|PROBLEM, accruedMonth }, totals { count, net, cost } }. Baris tanpa harga dihitung 0: bila problem terisi, sebutkan bahwa net belum lengkap.
+
+**Error umum**
+
+- 400: asOf bukan tanggal YYYY-MM-DD
+- 403: tanpa izin lihat Laporan
+
+**Tool terkait:** [`do_unbilled`](penjualan.md#do_unbilled), [`do_set_prices`](penjualan.md#do_set_prices)
 

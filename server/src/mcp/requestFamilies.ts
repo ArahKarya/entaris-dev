@@ -10,6 +10,7 @@ import { prisma } from '../lib/prisma';
 import { loadApprovalLookups, type AccountLabel } from '../services/approvalContextLookups';
 import { dayString } from '../services/cashBookDraft';
 import { isAdvanceRow } from '../services/cashBookEmployee';
+import { isFreeGoodsNote } from '../services/deliveryCost';
 import { estimateGoodsReceipt, type EstimatedReceiptLine } from '../services/goodsReceiptEstimate';
 import { unconfirmedVendorBills } from '../services/paymentRequest/vendorBillDuplicate';
 import { canViewRequest } from '../services/paymentRequestRules';
@@ -26,6 +27,7 @@ import {
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { ArgsError, buildRequest } from './execute';
+import { givenAwayValue } from './givenAwayValue';
 import type { AmountState, Requester, RequestSummary, SummaryLine, WarningCode } from './requestSummary';
 
 export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'baris' | 'barisLain' | 'total' | 'kolom' | 'peringatan' | 'teksAgen'>> {
@@ -275,17 +277,37 @@ async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
   };
 }
 
+/** Price of a Surat Jalan line for its Invoice later; the discount and rate stand next to it because the line has no room of its own for them. */
+function notePrice(line: { price?: number | null; priceDiscount?: number | null; priceTaxPct?: number | null }): Pick<SummaryLine, 'harga'> & { terms?: string } {
+  const terms = text(line.priceDiscount ? `diskon ${line.priceDiscount}%` : null, line.priceTaxPct === undefined || line.priceTaxPct === null ? null : `PPN ${line.priceTaxPct}%`);
+  return { ...(line.price === undefined || line.price === null ? {} : { harga: money(line.price) }), terms };
+}
+
+/** Goods given away are worth what their journal debits: the cost, and the output VAT of a PKP company on it. */
+async function givenAwayTotal(items: Parameters<typeof givenAwayValue>[0], date: string): Promise<Pick<FamilySummary, 'state' | 'total' | 'rincian'>> {
+  const day = postingDay(date);
+  if (!day) throw new BusinessError('Format tanggal tidak valid.');
+  const { cost, vat } = await givenAwayValue(items, day);
+  const rincian = vat.isZero() ? [] : [{ kode: 'subtotal' as const, jumlah: money(cost) }, { kode: 'ppn' as const, jumlah: money(vat) }];
+  return { state: 'rupiah', total: cost.plus(vat), ...(rincian.length ? { rincian } : {}) };
+}
+
+/** A sale has no value until its Invoice; goods given away are decided on what their delivery posts. */
 async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
   const body = parseBody(CreateDeliveryOrderSchema, input);
+  const givenAway = isFreeGoodsNote(body.noteType ?? 'SALES');
   const from = await Promise.all(body.items.map((l) => (l.inventoryItemId ? resolveWarehouseId(prisma, l.warehouseId) : l.warehouseId ?? null)));
   const [names, warehouses] = await Promise.all([namesOf(body.partyId, ids(body.items.map((l) => l.inventoryItemId)), []), warehouseNames(ids(from))]);
   const shown = body.items.map((l) => goodsLine(names, l));
   return {
-    state: 'tanpa_nilai',
+    ...(givenAway ? await givenAwayTotal(body.items, body.date) : { state: 'tanpa_nilai' as const }),
     pihak: names.party,
     efekStok: 'keluar',
-    lines: shown.map(({ line }, i) => ({ ...line, gudang: warehouses.get(from[i] ?? '') })),
-    warnings: [...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
+    lines: shown.map(({ line }, i) => {
+      const { terms, ...price } = notePrice(body.items[i]);
+      return { ...line, gudang: warehouses.get(from[i] ?? ''), ...price, teks: text(terms, line.teks) };
+    }),
+    warnings: [...(givenAway ? ['nilai_perkiraan' as const] : []), ...(body.allowNegativeStock ? ['stok_minus' as const] : []), ...(shown.some((s) => s.otherUnit) ? ['satuan_beda' as const] : [])],
     states: ['date', 'partyId', 'items', 'allowNegativeStock'],
   };
 }
@@ -478,7 +500,7 @@ export const DAILY_FAMILIES: Readonly<Record<string, Family>> = {
  * are read on the screen.
  */
 export const MASTER_DATA_TOOLS: ReadonlySet<string> = new Set(`
-  party_create party_update party_delete inv_item_create inv_item_update inv_item_delete svc_create svc_update svc_delete
+  party_create party_update party_delete inv_item_create inv_item_update inv_item_delete inv_items_vat_status svc_create svc_update svc_delete
   wh_create wh_update wh_delete mach_create mach_update mach_delete prod_proc_create prod_proc_update prod_proc_delete
   gam_asset_cat_create gam_asset_cat_update gam_asset_cat_delete gam_branch_create gam_branch_update gam_branch_delete
   gam_cost_center_create gam_cc_update gam_cc_delete gam_doctype_create gam_doctype_update gam_doctype_delete

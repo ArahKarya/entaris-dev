@@ -4,16 +4,16 @@ Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang anta
 
 **Urutan**
 
-1. `wh_list` memberi `warehouseId`. Satu opname untuk satu gudang.
+1. `wh_list` memberi `warehouseId`. Satu opname untuk satu gudang dan satu pemilik: barang titipan dihitung terpisah per Customer (`ownerPartyId`).
 2. `opn_system_stock` dengan tanggal hitungnya memberi `itemId` dan `systemStock`. Minta hasil hitung fisik dari pengguna.
-3. Tunjukkan baris yang berbeda dan minta pengguna memastikan. `opn_create` hanya dengan baris yang berbeda: `actualStock` = hitungan fisik, `expectedSystemStock` = `systemStock` dari langkah 2. Stok dan jurnalnya langsung disesuaikan.
+3. Tunjukkan baris yang berbeda dan minta pengguna memastikan. `opn_create` hanya dengan baris yang berbeda: `actualStock` = hitungan fisik, `expectedSystemStock` = `systemStock` dari langkah 2. `opn_shrinkage` memberi batas susut wajar; baris yang melewatinya wajib `reason`: tanyakan sebabnya. Stok dan jurnalnya langsung disesuaikan.
 4. `opn_get` memuat selisih dan nilainya.
 5. Pindah gudang: `stf_create` dari `fromWarehouseId` ke `toWarehouseId`. Tidak ada jurnal, karena nilainya tidak berubah.
 
 **Persetujuan**
 
 - Level Standar: `opn_create`, `opn_draft_post`, dan `stf_create`, masing-masing satu persetujuan. Mengisi draft berjalan langsung.
-- Level Langsung: tidak ada.
+- Level Langsung: hanya opname dari peran tanpa `approval.bypass` (satu persetujuan dokumen); selain itu tidak ada.
 
 **Cara lanjut**
 

@@ -41,7 +41,7 @@ const WRITES = {
     stf_mark_printed stf_update tdn_link wh_create wh_update
   `),
   uang: names(`
-    coa_create coa_update do_from_invoice fy_create ga_veh_add_tax ga_veh_update_service ga_veh_update_tax gmr_procurement_update inv_item_update kas_draft_konfirmasi_duplikat party_update payreq_set_accounts
+    coa_create coa_update do_close_remainder do_from_invoice do_reopen_remainder do_set_prices fy_create ga_veh_add_tax ga_veh_update_service ga_veh_update_tax gmr_procurement_update inv_item_update inv_items_vat_status kas_draft_konfirmasi_duplikat party_update payreq_set_accounts
     payreqtype_create payreqtype_delete payreqtype_update prod_cost_create prod_cost_update rec_create rec_delete rec_update si_close_remainder svc_create svc_delete svc_update tax_create_config tax_update_config
   `),
 };
@@ -55,7 +55,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(174);
+    expect(writes).toHaveLength(178);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {
@@ -254,16 +254,15 @@ const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
   'routes/purchaseOrders.ts POST /': 'po_create makes a plan without effect on the books, and is class bebas',
   'routes/purchaseOrders.ts POST /:id/submit': 'po_submit: the same',
   'services/deliveryOrderQueue.ts': 'do_create asks only below zero stock and for goods given away; other notes post at once',
-  // Step 12, lane L14: no tool yet; do_close_remainder and do_reopen_remainder move these to GATED_ROUTES.
-  'routes/deliveryOrders.ts POST /:id/close-remainder': 'no tool yet',
-  'routes/deliveryOrders.ts POST /:id/reopen-remainder': 'no tool yet',
-  // Step 12, lane L14: both belong in DOCUMENT_APPROVAL_TOOLS once a StockOpname request carries the notes of the AIRA queue
+  // Step 12: both belong in DOCUMENT_APPROVAL_TOOLS once a StockOpname request carries the notes of the AIRA queue
   // (lines others counted, lines gone stale). Until then the count waits twice for a role without approval.bypass.
   'routes/stockOpname.ts POST /': 'opn_create: still through the AIRA queue',
   'routes/stockOpnameDrafts.ts POST /:id/post': 'opn_draft_post: still through the AIRA queue',
 };
 
 const GATED_ROUTES: Readonly<Record<string, string>> = {
+  'routes/deliveryOrders.ts POST /:id/close-remainder': 'do_close_remainder',
+  'routes/deliveryOrders.ts POST /:id/reopen-remainder': 'do_reopen_remainder',
   'routes/inventory/productionRunDrafts.ts POST /:id/post': 'prod_draft_post',
   'routes/inventory/productionRuns.ts PUT /:id': 'prod_run_update',
   'routes/purchase.ts POST /': 'pi_create',

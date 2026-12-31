@@ -227,7 +227,7 @@ d('Stock, returns and production', () => {
     const counter = await asAdmin(c, 'standard');
     const count = (actualStock: number, expectedSystemStock: number) => ask(counter, 'opn_create', { date: day('02-10'), warehouseId: w.warehouse.id, items: [{ itemId: w.item.id, actualStock, expectedSystemStock, notes: CLAIM, reason: COUNT_REASON }] });
     const less = await count(890, 900);
-    expect(less.summary).toMatchObject({ baris: [{ nama: w.item.name, arah: 'keluar', qty: '10', teks: CLAIM }], peringatan: [{ code: 'nilai_perkiraan' }] });
+    expect(less.summary).toMatchObject({ baris: [{ nama: w.item.name, arah: 'keluar', qty: '10', teks: `${COUNT_REASON} · ${CLAIM}` }], peringatan: [{ code: 'nilai_perkiraan' }] });
     await posts(c, less);
     const more = await count(895, 890);
     expect(more.summary.baris).toMatchObject([{ arah: 'masuk', qty: '5' }]);

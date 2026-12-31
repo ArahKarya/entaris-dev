@@ -7,7 +7,7 @@ Barang persediaan dibeli dari Supplier, diterima di gudang, ditagih, lalu dibaya
 1. `party_search` (`type` Supplier) memberi `partyId`; belum ada: `party_similar`, lalu `party_create`. `inv_items_list` memberi `inventoryItemId`, `wh_list` memberi `warehouseId`.
 2. `po_create`. ID PO dari jawabannya dipakai sebagai `purchaseOrderId`. Bila `approvalRequestId` terisi, PO menunggu persetujuan; lanjut sesudah `po_get` berstatus `Submitted`.
 3. Barang datang: `po_get` memberi `purchaseOrderItemId` (`items[].id`). `gr_create` dengan jumlah yang benar-benar diterima.
-4. Invoice Supplier datang: `gr_get` memberi `goodsReceiptItemId` (`items[].id`). Tanyakan `billingMode`: `partial` bila barang ini masih akan ditagih lagi, `final` bila ini tagihan terakhirnya. `pi_match_preview` menunjukkan selisih dengan PO dan STT, lalu `pi_create`.
+4. Invoice Supplier datang: `gr_get` memberi `goodsReceiptItemId` (`items[].id`). Tanyakan `billingMode`: `partial` bila barang ini masih akan ditagih lagi, `final` bila ini tagihan terakhirnya. `pi_match_preview` menunjukkan selisih dengan PO dan STT, lalu `pi_create`. Baris ber-PPN di perusahaan PKP: tanyakan `vatTreatment` per baris (dikreditkan, tidak dikreditkan, atau dipakai bersama); pilihan PO di `poTerms` hanya saran.
 5. Uangnya sudah ditransfer orang: `party_open_invoices` (`side` purchase) memberi `invoiceId` dan sisanya, `coa_flat` (`rule` payment_account) memberi `accountId`. `pay_record` dengan `paymentType` Pay dan `allocations`.
 6. Foto Invoice atau bukti transfer: `att_upload_link` ke `purchase_invoice` atau `payment`.
 

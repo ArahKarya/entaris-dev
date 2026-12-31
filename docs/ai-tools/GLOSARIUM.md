@@ -12,7 +12,9 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **DO / SJ** | Delivery Order / **Surat Jalan** — pengiriman; stok keluar + HPP (COGS) | `DeliveryOrder` |
 | **SJS / Surat Jalan Sementara** | Temporary Delivery Note — catatan pengiriman sementara sebelum SJ resmi | `TemporaryDeliveryNote` |
 | **SI / Invoice Penjualan** | Tagihan ke Customer; DR Piutang 1.2.1 / CR Penjualan 4.1 | `SalesInvoice` |
-| **Retur Penjualan** | Pengembalian barang dari Customer (dapat restock) | `SalesReturn` |
+| **Sampel, sumbangan, pengganti barang rusak** | Surat Jalan yang tidak ditagih; HPP-nya ke beban jenis itu | `noteType` `SAMPLE`, `DONATION`, `REPLACEMENT` |
+| **Sisa Surat Jalan** | Bagian yang sudah dikirim dan belum ditagih, diretur, atau ditutup | `rest` di `do_get`, `do_close_remainder` |
+| **Retur Penjualan** | Pengembalian barang dari Customer (dapat restock), atas Invoice atau atas Surat Jalan yang belum ditagih | `SalesReturn` |
 | **PO** | Purchase Order / Pesanan Pembelian — perencanaan, tanpa jurnal/stok | `PurchaseOrder` |
 | **STT / BPB** | **Surat Tanda Terima / Bukti Penerimaan Barang** (Goods Receipt): stok masuk + akrual hutang (DR Persediaan 1.4.0 / CR Hutang Belum Tagih, akun sistem `ACCRUED_PAYABLE`, bawaan 2.2.3) | `GoodsReceipt` |
 | **PI / Invoice Pembelian** | Invoice Supplier: harga aktual, selisih harga (5.11), hutang riil (2.1.1) | `PurchaseInvoice` |
@@ -21,6 +23,7 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **Pengajuan Pembayaran** | Permintaan pembayaran internal (karyawan/Supplier) yang diverifikasi atasan -> Keuangan -> dibayar | `PaymentRequest`, `/payment-requests` |
 | **Pertanggungjawaban uang muka** | Penyelesaian (settlement) realisasi biaya vs uang muka | `PaymentRequest settlement` |
 | **Tagihan EAM** | Antrian tagihan aset (pajak kendaraan, servis, MR sparepart) yang diposting lewat Pengajuan Pembayaran | `/payment-requests/eam` |
+| **Barang titipan** | Barang milik Customer di gudang kita; tanpa nilai di buku | `consignmentOwnerId`, `isCustomerOwned`, `CONSIGNMENT_RETURN` |
 | **Stok Opname** | Perhitungan fisik stok; finalisasi menyesuaikan stok & buku besar | `StockOpname` |
 | **Transfer Stok** | Pemindahan antar gudang | `StockTransfer` |
 | **DPR** | Draft Production Run (`DPR-YYYYMM-NNNN`) — input produksi selalu draft dulu | `ProductionRunDraft` |
@@ -37,6 +40,8 @@ Istilah bisnis (Indonesia) dan padanan teknisnya di kode/tool. Lihat juga pandua
 | **GL** | General Ledger / Buku Besar |
 | **DR / CR** | Debit / Kredit |
 | **Piutang (1.2.1) / Hutang Usaha (2.1.1)** | AR / AP dagang |
+| **PPN Masukan (1.5.3)** | PPN pembelian yang dikreditkan; pilihannya per baris | `vatTreatment`, akun sistem `TAX_INPUT` |
+| **Piutang Belum Ditagih** | Pendapatan Surat Jalan yang belum ditagih di akhir bulan; dibalik di awal bulan berikutnya | `period_lock_accruals`, `do_unbilled` |
 | **Hutang Belum Tagih (2.2.3)** | Akrual penerimaan barang yang belum difakturkan |
 | **WAC / HPP** | Weighted Average Cost (biaya rata-rata tertimbang) / Harga Pokok Penjualan (COGS, akun 5) |
 | **Selisih Harga Pembelian (5.11)** | Variance harga STT (provisional) vs PI (aktual) |

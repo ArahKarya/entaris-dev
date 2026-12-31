@@ -4,7 +4,7 @@ Barang dikembalikan sesudah diterima atau ditagih, atau Supplier mengoreksi harg
 
 **Urutan**
 
-1. Retur dari Customer: `sret_invoices` (cari nomor Invoice atau nama Customer) memberi `salesInvoiceId`. `sret_eligible` memberi `salesInvoiceItemId` dan sisa yang bisa diretur (`remaining`). `sret_preview` memberi nilainya; tunjukkan kepada pengguna, lalu `sret_create` dengan isi yang sama.
+1. Retur dari Customer: `sret_invoices` (cari nomor Invoice atau nama Customer) memberi `salesInvoiceId`. `sret_eligible` memberi `salesInvoiceItemId` dan sisa yang bisa diretur (`remaining`). `sret_preview` memberi nilainya; tunjukkan kepada pengguna, lalu `sret_create` dengan isi yang sama. Barangnya belum ditagih: `sret_invoices` dengan `source` delivery memberi `deliveryOrderId`, `sret_eligible_delivery` memberi `deliveryOrderItemId` dan sisanya, lalu `sret_create` dengan `deliveryOrderId`; tidak ada piutang yang berubah.
 2. Retur ke Supplier: `pret_sources` dengan `kind` `invoice` (sudah ditagih) atau `receipt` (STT belum ditagih) memberi `sourceId` untuk `pret_eligible`. Dari sana `purchaseInvoiceItemId` atau `goodsReceiptItemId`, lalu `pret_create`.
 3. Kelebihan nilai menjadi kredit: `cdep_list` (Customer) atau `vdep_list` (Supplier) memberi `depositPaymentId`, dipakai di Invoice lain dengan `cdep_apply` atau `vdep_apply`.
 4. Koreksi harga Invoice Pembelian: `pi_get` memberi `itemId` (`items[].id`). `pi_revise_preview` memberi `totalDelta` dan `toCredit`; tunjukkan, lalu `pi_revise_price` dengan keduanya di `previewTotalDelta` dan `previewToCredit`.

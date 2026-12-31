@@ -55,7 +55,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   'di pengaturan perusahaan': 'in the company settings', 'pengaturan perusahaan diubah': 'company settings changed', 'pengaturan perusahaan disimpan, rekening bank di Invoice tetap': 'company settings saved, the bank account on invoices is the same',
   'memuat nomor': 'contains the number', 'memuat angka': 'contains digits', 'ada angka di nama bank atau pemilik': 'the bank or holder name contains digits', 'ada alamat atau tautan di nama bank atau pemilik': 'the bank or holder name contains an address or a link',
   'nama bank atau pemilik diubah, nomornya tetap': 'bank or holder name changed, the number is the same',
-  'mulai': 'from', 'diputus': 'decided by', 'terbuka': 'open', 'kunci periode': 'period lock', 'kunci periode tidak berubah': 'period lock not changed',
+  'mulai': 'from', 'diputus': 'decided by', 'terbuka': 'open', 'Keputusan kelebihan bayar': 'Overpayment decision', 'Kunci periode': 'Period lock', 'kunci periode': 'period lock', 'kunci periode tidak berubah': 'period lock not changed',
   'tahun buku ditutup': 'fiscal year closed', 'tahun buku dibuka kembali': 'fiscal year reopened', 'akun sistem': 'system accounts', 'ke': 'to',
   'sisa saldo akun lama dipindahkan': 'rest of the old account moved', 'tidak ada sisa': 'nothing left',
   'aturan persetujuan dibuat': 'approval rule created', 'aturan persetujuan diubah': 'approval rule changed', 'aturan persetujuan dihapus': 'approval rule deleted',

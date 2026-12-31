@@ -2,22 +2,22 @@
 
 > Dibangkitkan otomatis — jangan ubah manual (`npm run ai-tools:docs`).
 
-Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secara bawaan (override per tool di Pengaturan → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
+Total **573** tool (read 268 · write 178 · critical 127); semuanya aktif secara bawaan (override per tool di Pengaturan → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md). Pekerjaan dari awal sampai akhir: [PROSEDUR.md](PROSEDUR.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
-| [Penjualan](penjualan.md) | 99 | 43 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Customer. |
+| [Penjualan](penjualan.md) | 104 | 45 | 39 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Customer. |
 | [Pembelian](pembelian.md) | 39 | 19 | 5 | 15 | PO, Penerimaan Barang (STT), Invoice Pembelian, Uang Muka Supplier. |
-| [Persediaan](persediaan.md) | 43 | 23 | 10 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
+| [Persediaan](persediaan.md) | 46 | 25 | 11 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
-| [Akuntansi](akuntansi.md) | 46 | 20 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
-| [Kas & Bank](kas-bank.md) | 44 | 18 | 16 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
+| [Akuntansi](akuntansi.md) | 51 | 25 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
+| [Kas & Bank](kas-bank.md) | 47 | 19 | 16 | 12 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 142 | 49 | 69 | 24 | Aset, kendaraan, gedung, peralatan, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
 | [Persetujuan](persetujuan.md) | 15 | 6 | 3 | 6 | Antrian persetujuan, keputusan setuju/tolak/revisi, aturan persetujuan. |
-| [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
+| [Laporan](laporan.md) | 17 | 17 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
 | [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dasbor. |
 | [Master Data](master-data.md) | 12 | 6 | 5 | 1 | Customer & Supplier (Party). |
 | [Sistem](sistem.md) | 20 | 15 | 4 | 1 | Jejak audit, notifikasi, pencarian, profil perusahaan, kesehatan sistem. |
@@ -92,12 +92,16 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`crm_settings_get`](penjualan.md#crm_settings_get) | penjualan | read | - | Admin, Accountant, Viewer | `GET /api/crm/settings` |
 | [`crm_settings_update`](penjualan.md#crm_settings_update) | penjualan | critical | tidak | Admin | `PUT /api/crm/settings` |
 | [`do_cancel`](penjualan.md#do_cancel) | penjualan | critical | tidak | Admin, Accountant | `POST /api/delivery-orders/:id/cancel` |
+| [`do_close_remainder`](penjualan.md#do_close_remainder) | penjualan | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/delivery-orders/:id/close-remainder` |
 | [`do_create`](penjualan.md#do_create) | penjualan | critical | tidak | Admin, Accountant, StaffProduksi | `POST /api/delivery-orders` |
 | [`do_from_invoice`](penjualan.md#do_from_invoice) | penjualan | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/delivery-orders/from-invoice/:invoiceId` |
 | [`do_get`](penjualan.md#do_get) | penjualan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/delivery-orders/:id` |
 | [`do_list`](penjualan.md#do_list) | penjualan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/delivery-orders` |
 | [`do_patch`](penjualan.md#do_patch) | penjualan | write | tidak | Admin, Accountant, StaffProduksi | `PATCH /api/delivery-orders/:id` |
 | [`do_pending`](penjualan.md#do_pending) | penjualan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/delivery-orders/pending` |
+| [`do_reopen_remainder`](penjualan.md#do_reopen_remainder) | penjualan | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/delivery-orders/:id/reopen-remainder` |
+| [`do_set_prices`](penjualan.md#do_set_prices) | penjualan | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/delivery-orders/:id/prices` |
+| [`do_unbilled`](penjualan.md#do_unbilled) | penjualan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/delivery-orders/unbilled` |
 | [`do_update`](penjualan.md#do_update) | penjualan | critical | tidak | Admin, Accountant | `PUT /api/delivery-orders/:id` |
 | [`doc_pdf_get`](penjualan.md#doc_pdf_get) | penjualan | read | - | Admin, Accountant, StaffProduksi, Viewer | `POST /api/attachments/pdf-link` |
 | [`eambill_cancel`](pengajuan-pembayaran.md#eambill_cancel) | pengajuan-pembayaran | critical | tidak | Admin, Accountant | `POST /api/payment-requests/eam/:kind/:id/cancel` |
@@ -112,11 +116,13 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`fa_depreciate_bulk`](akuntansi.md#fa_depreciate_bulk) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/depreciate-bulk` |
 | [`fa_depreciation_arrears`](akuntansi.md#fa_depreciation_arrears) | akuntansi | critical | tidak | Admin | `POST /api/fixed-assets/:id/depreciation/arrears` |
 | [`fa_depreciation_cancel`](akuntansi.md#fa_depreciation_cancel) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/depreciation/:entryId/cancel` |
+| [`fa_disposals`](akuntansi.md#fa_disposals) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/disposals` |
 | [`fa_dispose`](akuntansi.md#fa_dispose) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/dispose` |
 | [`fa_dispose_cancel`](akuntansi.md#fa_dispose_cancel) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/dispose/cancel` |
 | [`fa_dispose_preview`](akuntansi.md#fa_dispose_preview) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id/dispose/preview` |
 | [`fa_get`](akuntansi.md#fa_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id` |
 | [`fa_import`](akuntansi.md#fa_import) | akuntansi | critical | tidak | Admin | `POST /api/fixed-assets/import` |
+| [`fa_import_check`](akuntansi.md#fa_import_check) | akuntansi | read | - | Admin | `POST /api/fixed-assets/import/check` |
 | [`fa_list`](akuntansi.md#fa_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets` |
 | [`fa_summary_by_category`](akuntansi.md#fa_summary_by_category) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/summary/by-category` |
 | [`fa_update`](akuntansi.md#fa_update) | akuntansi | write | tidak | Admin, Accountant | `PUT /api/fixed-assets/:id` |
@@ -303,6 +309,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`inv_item_update`](persediaan.md#inv_item_update) | persediaan | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/inventory/items/:id` |
 | [`inv_items_list`](persediaan.md#inv_items_list) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items` |
 | [`inv_items_summary`](persediaan.md#inv_items_summary) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items/summary` |
+| [`inv_items_vat_status`](persediaan.md#inv_items_vat_status) | persediaan | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/inventory/items/vat-status` |
 | [`inv_mov_cancel`](persediaan.md#inv_mov_cancel) | persediaan | critical | tidak | Admin, Accountant | `PUT /api/inventory/movements/:id/cancel` |
 | [`inv_mov_create`](persediaan.md#inv_mov_create) | persediaan | critical | tidak | Admin, Accountant, StaffProduksi | `POST /api/inventory/movements` |
 | [`inv_mov_get`](persediaan.md#inv_mov_get) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/movements/:id` |
@@ -310,6 +317,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`inv_mov_summary`](persediaan.md#inv_mov_summary) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/movements/summary` |
 | [`inv_mov_update`](persediaan.md#inv_mov_update) | persediaan | critical | tidak | Admin, Accountant | `PUT /api/inventory/movements/:id` |
 | [`je_cancel`](akuntansi.md#je_cancel) | akuntansi | critical | tidak | Admin, Accountant | `PATCH /api/journals/:id/cancel` |
+| [`je_control_accounts`](akuntansi.md#je_control_accounts) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals/control-accounts` |
 | [`je_create`](akuntansi.md#je_create) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/journals` |
 | [`je_get`](akuntansi.md#je_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals/:id` |
 | [`je_list`](akuntansi.md#je_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals` |
@@ -336,6 +344,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`notif_read_all`](sistem.md#notif_read_all) | sistem | write | tidak | Admin, Accountant, StaffProduksi, Viewer | `PATCH /api/notifications/read-all` |
 | [`notif_types`](sistem.md#notif_types) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/notifications/types` |
 | [`notif_unread_count`](sistem.md#notif_unread_count) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/notifications/unread-count` |
+| [`opn_by_warehouse`](persediaan.md#opn_by_warehouse) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/by-warehouse` |
 | [`opn_cancel`](persediaan.md#opn_cancel) | persediaan | critical | tidak | Admin, Accountant | `PUT /api/stock-opname/:id/cancel` |
 | [`opn_create`](persediaan.md#opn_create) | persediaan | critical | tidak | Admin, Accountant | `POST /api/stock-opname` |
 | [`opn_draft_create`](persediaan.md#opn_draft_create) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `POST /api/stock-opname/drafts` |
@@ -347,6 +356,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`opn_draft_update`](persediaan.md#opn_draft_update) | persediaan | write | ya | Admin, Accountant, StaffProduksi | `PATCH /api/stock-opname/drafts/:id` |
 | [`opn_get`](persediaan.md#opn_get) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/:id` |
 | [`opn_list`](persediaan.md#opn_list) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname` |
+| [`opn_shrinkage`](persediaan.md#opn_shrinkage) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-opname/shrinkage` |
 | [`opn_system_stock`](persediaan.md#opn_system_stock) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-opname/system-stock` |
 | [`party_create`](master-data.md#party_create) | master-data | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/parties` |
 | [`party_dashboard`](master-data.md#party_dashboard) | master-data | read | - | Admin, Accountant, StaffProduksi | `GET /api/parties/dashboard` |
@@ -364,6 +374,9 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`pay_ledger_summary`](kas-bank.md#pay_ledger_summary) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/payments/ledger/summary` |
 | [`pay_list`](kas-bank.md#pay_list) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/payments` |
 | [`pay_record`](kas-bank.md#pay_record) | kas-bank | critical | tidak | Admin, Accountant | `POST /api/payments` |
+| [`pay_rest_decide`](kas-bank.md#pay_rest_decide) | kas-bank | critical | tidak | Admin, Accountant | `POST /api/payments/:id/rest-decisions` |
+| [`pay_rest_decision_cancel`](kas-bank.md#pay_rest_decision_cancel) | kas-bank | critical | tidak | Admin, Accountant | `POST /api/payments/rest-decisions/:id/cancel` |
+| [`pay_rests`](kas-bank.md#pay_rests) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/payments/rests` |
 | [`payreq_advances_ledger`](pengajuan-pembayaran.md#payreq_advances_ledger) | pengajuan-pembayaran | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/payment-requests/advances` |
 | [`payreq_advances_summary`](pengajuan-pembayaran.md#payreq_advances_summary) | pengajuan-pembayaran | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/payment-requests/advances/summary` |
 | [`payreq_approve`](pengajuan-pembayaran.md#payreq_approve) | pengajuan-pembayaran | critical | tidak | Admin, Accountant, StaffProduksi, Viewer | `POST /api/payment-requests/:id/approve` |
@@ -393,6 +406,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`payreqtype_delete`](pengajuan-pembayaran.md#payreqtype_delete) | pengajuan-pembayaran | write | tidak | Admin | `DELETE /api/payment-request-types/:id` |
 | [`payreqtype_list`](pengajuan-pembayaran.md#payreqtype_list) | pengajuan-pembayaran | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/payment-request-types` |
 | [`payreqtype_update`](pengajuan-pembayaran.md#payreqtype_update) | pengajuan-pembayaran | write | tidak | Admin | `PUT /api/payment-request-types/:id` |
+| [`period_lock_accruals`](akuntansi.md#period_lock_accruals) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/period-lock/accruals` |
 | [`period_lock_get`](akuntansi.md#period_lock_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/period-lock` |
 | [`period_lock_set`](akuntansi.md#period_lock_set) | akuntansi | critical | tidak | Admin | `PUT /api/period-lock` |
 | [`pg_cancel`](kas-bank.md#pg_cancel) | kas-bank | critical | tidak | Admin, Accountant | `PATCH /api/project-guarantees/:id/cancel` |
@@ -507,6 +521,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`rpt_dashboard`](dashboard.md#rpt_dashboard) | dashboard | read | - | Admin, Accountant, Viewer | `GET /api/dashboard/metrics` |
 | [`rpt_fa_dashboard`](dashboard.md#rpt_fa_dashboard) | dashboard | read | - | Admin, Accountant, Viewer | `GET /api/dashboard/fixed-assets` |
 | [`rpt_hpp`](laporan.md#rpt_hpp) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/hpp` |
+| [`rpt_inventory_vs_ledger`](laporan.md#rpt_inventory_vs_ledger) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/inventory-vs-ledger` |
 | [`rpt_ledger_book`](laporan.md#rpt_ledger_book) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/ledger-book` |
 | [`rpt_ledger_detail`](laporan.md#rpt_ledger_detail) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/ledger-detail` |
 | [`rpt_po_outstanding`](laporan.md#rpt_po_outstanding) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/po-outstanding` |
@@ -514,6 +529,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`rpt_profit_loss`](laporan.md#rpt_profit_loss) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/profit-loss` |
 | [`rpt_profitability_sku`](laporan.md#rpt_profitability_sku) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/profitability-per-sku` |
 | [`rpt_supplier_performance`](laporan.md#rpt_supplier_performance) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/supplier-performance` |
+| [`rpt_unbilled_deliveries`](laporan.md#rpt_unbilled_deliveries) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/unbilled-deliveries` |
 | [`search_global`](sistem.md#search_global) | sistem | read | - | Admin, Accountant, StaffProduksi | `GET /api/search` |
 | [`set_company_get`](sistem.md#set_company_get) | sistem | read | - | Admin | `GET /api/settings/company` |
 | [`set_company_update`](sistem.md#set_company_update) | sistem | critical | tidak | Admin | `PUT /api/settings/company` |
@@ -536,6 +552,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`sret_cancel`](penjualan.md#sret_cancel) | penjualan | critical | tidak | Admin, Accountant | `POST /api/sales-returns/:id/cancel` |
 | [`sret_create`](penjualan.md#sret_create) | penjualan | critical | ya | Admin, Accountant, StaffProduksi | `POST /api/sales-returns` |
 | [`sret_eligible`](penjualan.md#sret_eligible) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/eligible/:invoiceId` |
+| [`sret_eligible_delivery`](penjualan.md#sret_eligible_delivery) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/eligible-delivery/:deliveryOrderId` |
 | [`sret_get`](penjualan.md#sret_get) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/:id` |
 | [`sret_invoices`](penjualan.md#sret_invoices) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/invoices` |
 | [`sret_list`](penjualan.md#sret_list) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns` |
@@ -557,6 +574,7 @@ Total **555** tool (read 256 · write 174 · critical 125); semuanya aktif secar
 | [`tax_delete_config`](akuntansi.md#tax_delete_config) | akuntansi | critical | tidak | Admin | `DELETE /api/tax/config/:id` |
 | [`tax_get_config`](akuntansi.md#tax_get_config) | akuntansi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/tax/config` |
 | [`tax_report`](akuntansi.md#tax_report) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/tax/report` |
+| [`tax_report_rows`](akuntansi.md#tax_report_rows) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/tax/report/rows` |
 | [`tax_update_config`](akuntansi.md#tax_update_config) | akuntansi | write | tidak | Admin | `PUT /api/tax/config/:id` |
 | [`tdn_cancel`](penjualan.md#tdn_cancel) | penjualan | critical | tidak | Admin, Accountant | `POST /api/temporary-delivery-notes/:id/cancel` |
 | [`tdn_create`](penjualan.md#tdn_create) | penjualan | write | ya | Admin, Accountant, StaffProduksi | `POST /api/temporary-delivery-notes` |

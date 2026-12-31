@@ -23,6 +23,23 @@ the client turned down our offer | quot_reject
 bengkel bilang mesinnya sudah beres | gm_wo_complete
 calon pelanggan itu akhirnya beli di tempat lain | inq_set_status quot_reject
 `),
+  // Written for step 12, before its tools were scored.
+  'rests, consigned goods and VAT': parseRequests(`
+customer cuma terima 95 dari 100 sak, sisa surat jalannya tidak usah ditagih | do_close_remainder
+tutup sisa surat jalan yang tidak ditagih | do_close_remainder
+sisa surat jalan yang ditutup kemarin mau ditagih lagi | do_reopen_remainder
+surat jalan mana saja yang belum ditagih dari semua customer | do_unbilled do_pending rpt_dash_pending_do
+isi harga surat jalan itu 12 ribu per kilo | do_set_prices
+siapa yang transfernya kelebihan | pay_rests
+kembalikan kelebihan bayar customer itu | pay_rest_decide
+batalkan keputusan kelebihan bayar tadi | pay_rest_decision_cancel
+tandai barang-barang ini kena PPN | inv_items_vat_status
+gudang mana yang belum opname bulan ini | opn_by_warehouse
+berapa susut stok bulan lalu | opn_shrinkage
+aset apa saja yang dijual atau dibuang tahun ini | fa_disposals
+akrual apa yang ikut diposting kalau periode dikunci | period_lock_accruals
+which deliveries are not invoiced yet | do_unbilled do_pending rpt_dash_pending_do
+`),
   'a document to pass on': parseRequests(`
 pak hendra minta file invoice yang kemarin, mau saya wa | doc_pdf_get
 minta softcopy surat jalan buat dikirim ke bu rina lewat email | doc_pdf_get

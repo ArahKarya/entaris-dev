@@ -2,10 +2,8 @@
 // step 13 PR-13.D1): an agent acts on these sentences, so one that fell behind misleads it.
 import { describe, expect, it } from 'vitest';
 import { generateDocs, loadGeneratorInput } from '../catalog/docsGenerator';
-import { S12_PENDING_TYPES } from '../catalog/generatedFacts';
 import { BUILTIN_ROLES, CAPABILITY_KEYS, DEFAULT_CAPS, MODULE_KEYS } from '../../constants/modules';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
-import { HPP_RULE_TYPE } from '../../services/approvalAuthority';
 import { GATED_DOCUMENT_TYPES } from '../../services/approvalGate';
 import { resubmitAmount } from '../../services/approvalResubmit';
 import { APPROVAL_RULE_DOCUMENT_TYPES } from '../../utils/approvalRuleSchemas';
@@ -32,11 +30,10 @@ const texts: Record<string, string> = {
 };
 
 describe('approval types', () => {
-  const pending = (type: string): boolean => ([...S12_PENDING_TYPES, HPP_RULE_TYPE] as readonly string[]).includes(type);
   const rows = rowsOf(docs['persetujuan.md'], APPROVAL_RULE_DOCUMENT_TYPES);
 
-  it('the guide lists exactly GATED_DOCUMENT_TYPES and PurchaseOrder, without the types lane L14 still has to describe', () => {
-    expect(rows.map(([type]) => type.replaceAll('`', '')).sort()).toEqual([...GATED_DOCUMENT_TYPES, 'PurchaseOrder'].filter((t) => !pending(t)).sort());
+  it('the guide lists exactly GATED_DOCUMENT_TYPES and PurchaseOrder', () => {
+    expect(rows.map(([type]) => type.replaceAll('`', '')).sort()).toEqual([...GATED_DOCUMENT_TYPES, 'PurchaseOrder'].sort());
   });
 
   it('names real tools, and says "bisa" for exactly the types a requester can resubmit', async () => {
@@ -51,7 +48,7 @@ describe('approval types', () => {
 
   it('the rule tool offers every type a rule can have', () => {
     const param = tools.find((t) => t.name === 'appr_rule_create')!.params!.find((p) => p.name === 'documentType')!;
-    expect(APPROVAL_RULE_DOCUMENT_TYPES.filter((t) => !pending(t) && !param.description?.includes(t))).toEqual([]);
+    expect(APPROVAL_RULE_DOCUMENT_TYPES.filter((t) => !param.description?.includes(t))).toEqual([]);
   });
 });
 
@@ -62,7 +59,7 @@ describe('what waits for approval at which level', () => {
 
   it('a tool whose route can ask for a document approval says so, also for level Langsung', () => {
     expect(gated).toEqual([
-      'do_create', 'pi_create', 'pi_revise_price', 'po_create', 'po_submit', 'pret_create', 'prod_draft_post', 'prod_run_update', 'sret_create', 'si_close_remainder',
+      'do_close_remainder', 'do_create', 'do_reopen_remainder', 'opn_create', 'opn_draft_post', 'pi_create', 'pi_revise_price', 'po_create', 'po_submit', 'pret_create', 'prod_draft_post', 'prod_run_update', 'sret_create', 'si_close_remainder',
     ].sort());
     for (const name of gated) expect(pages.get(name), name).toMatch(/\*\*Risk:\*\*.*kecuali persetujuan dokumennya/);
     const inTable = rowsOf(docs['persetujuan.md'], APPROVAL_RULE_DOCUMENT_TYPES).flatMap(([, , from]) => [...from.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]));

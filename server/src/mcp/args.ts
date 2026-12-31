@@ -32,6 +32,9 @@ export const CLEARED_LABELS: Readonly<Record<string, string>> = {
   rangeTested: 'rentang uji', recipientName: 'nama penerima', reorderCycleDays: 'siklus order', reorderSnoozedUntil: 'jeda radar', reportGroup: 'kelompok laporan',
   salesOwnerId: 'PIC sales', serialNumber: 'nomor seri', size: 'ukuran', sourceNote: 'catatan sumber', statementDate: 'tanggal mutasi', statementDesc: 'keterangan mutasi', taxId: 'NPWP', terms: 'syarat pembayaran',
   vendorName: 'nama Supplier', warehouseId: 'gudang', workOrderId: 'work order',
+  consignmentOwnerId: 'pemilik titipan', defaultVatPct: 'tarif PPN bawaan', deliveryAccrualFrom: 'mulai akrual pendapatan', isLandOrBuilding: 'tanda tanah atau bangunan',
+  pkpSince: 'PKP sejak', pkpUntil: 'PKP sampai', purchaseMonthDepreciationFrom: 'mulai penyusutan dari bulan perolehan', sharedVatCreditPct: 'bagian PPN Masukan yang dikreditkan',
+  vatStatus: 'status PPN',
 };
 
 /** Names agents tend to use for a param that is called something else. */

@@ -168,6 +168,7 @@ describe('coverage', () => {
       'ga/vehicle/service-requests',
       'ga/vehicle/tax-requests',
       'notifications',
+      'payments/rest-decisions',
       'project-guarantees/settlements',
       'reconciliation',
       'temporary-delivery-notes',

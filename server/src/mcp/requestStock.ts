@@ -3,6 +3,7 @@
 
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
+import { consignmentOwner } from '../services/consignmentVariant';
 import { DRAFT_TO_POST, opnameBodyOf } from '../services/inventory/opnameDraftPost';
 import { isInbound, manualMovementValue } from '../services/inventory/manualMovement';
 import type { submitOpnameInTx } from '../services/inventory/opnameSubmit';
@@ -13,13 +14,14 @@ import { estimateProductionRun } from '../services/production/productionEstimate
 import { parseDraftPayload } from '../services/productionRunDraft';
 import type { SubmitProductionRunInput } from '../services/productionRunSubmit';
 import { previewPurchaseReturnInTx } from '../services/purchaseReturnSubmit';
-import { invoiceReturn, planSalesReturnInTx } from '../services/salesReturnPlan';
+import { planDeliveryReturnInTx } from '../services/salesReturnDeliveryPlan';
+import { invoiceReturn, isDeliveryReturn, planSalesReturnInTx, type DeliveryReturnInput } from '../services/salesReturnPlan';
 import { CreateStockTransferSchema } from '../services/stockTransfer';
 import {
   CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, PostOpnameDraftSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { dated, goodsLine, ids, money, namesOf, parseBody, postingDay, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names, type ReaderInput } from './requestFamilies';
+import { dated, goodsLine, ids, money, namesOf, oneLine, parseBody, postingDay, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names, type ReaderInput } from './requestFamilies';
 import type { BoundFamily, BoundSummary } from './requestFamilyTable';
 import type { SummaryLine } from './requestSummary';
 
@@ -35,13 +37,18 @@ async function itemNames(itemIds: string[]): Promise<Names['item']> {
 /** The route refuses a count whose stock moved by more than this since the agent read it. */
 const COUNT_TOLERANCE = 0.0005;
 
+/** The Customer whose goods are counted or worked on; the route refuses one that is none. */
+async function ownerOf(ownerId: string | null | undefined): Promise<Pick<BoundSummary, 'pihak'>> {
+  return ownerId ? { pihak: oneLine((await consignmentOwner(prisma, ownerId)).name) } : {};
+}
+
 /** Only the lines that differ post something; a surplus comes in at the average. */
 async function countSummary(body: Parameters<typeof submitOpnameInTx>[1]): Promise<BoundSummary> {
   const itemIds = body.items.map((l) => l.itemId);
   const found = await prisma.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, averageCost: true } });
   const average = new Map(found.map((i) => [i.id, i.averageCost.toString()]));
-  const [system, item, warehouses] = await Promise.all([
-    qtyAsOf(prisma, { warehouseId: body.warehouseId, itemIds, day: body.date }), itemNames(itemIds), warehouseNames([body.warehouseId]),
+  const [system, item, warehouses, owner] = await Promise.all([
+    qtyAsOf(prisma, { warehouseId: body.warehouseId, itemIds, day: body.date }), itemNames(itemIds), warehouseNames([body.warehouseId]), ownerOf(body.ownerPartyId),
   ]);
   if (body.items.some((l) => system.get(l.itemId)!.minus(l.expectedSystemStock).abs().gt(COUNT_TOLERANCE))) throw refused();
   const counted = body.items
@@ -53,13 +60,14 @@ async function countSummary(body: Parameters<typeof submitOpnameInTx>[1]): Promi
   return {
     state: 'rupiah',
     total: sum(values.map((v) => v.value)),
+    ...owner,
     tanggal: body.date,
     lines: counted.map((l, i) => ({
-      ...item(l.itemId), arah: l.difference.gt(0) ? 'masuk' : 'keluar', qty: qtyText(l.difference.abs()), gudang: warehouses.get(body.warehouseId), jumlah: money(values[i].value), teks: text(l.notes),
+      ...item(l.itemId), arah: l.difference.gt(0) ? 'masuk' : 'keluar', qty: qtyText(l.difference.abs()), gudang: warehouses.get(body.warehouseId), jumlah: money(values[i].value), teks: text(l.reason, l.notes),
     })),
     slack: values.map((v) => v.slack),
     warnings: counted.length > 0 ? ['nilai_perkiraan'] : [],
-    states: ['date', 'items', ...(counted.length > 0 ? ['warehouseId'] : [])],
+    states: ['date', 'items', 'ownerPartyId', ...(counted.length > 0 ? ['warehouseId'] : [])],
   };
 }
 
@@ -132,9 +140,29 @@ async function movementEdit(input: CallInput): Promise<BoundSummary> {
   };
 }
 
+/** Goods back from a Surat Jalan that is not billed: worth their cost, never a receivable. */
+async function deliveryReturn(body: DeliveryReturnInput): Promise<BoundSummary> {
+  const plan = await planDeliveryReturnInTx(prisma, body, { lock: false });
+  const [names, warehouses] = await Promise.all([namesOf(plan.note.partyId, ids(plan.lines.map((l) => l.inventoryItemId)), []), warehouseNames(ids(plan.lines.map((l) => l.warehouseId)))]);
+  // Only goods taken back into stock come off the cost, with the VAT of each line (salesReturnDeliverySubmit.ts).
+  const total = plan.stockValue.plus(plan.taxAmount);
+  return {
+    ...(total.isZero() ? { state: 'tanpa_nilai' as const } : { state: 'rupiah' as const, total }),
+    pihak: names.party,
+    ...(plan.lines.some((l) => l.restock) ? { efekStok: 'masuk' as const } : {}),
+    rujukan: [{ jenis: 'Surat Jalan', nomor: plan.note.doNumber }],
+    lines: plan.lines.map((l) => ({
+      ...goodsLine(names, l).line, jumlah: money((l.restock ? l.value : new Decimal(0)).plus(l.taxAmount)),
+      ...(l.restock ? { arah: 'masuk' as const, gudang: warehouses.get(l.warehouseId ?? '') } : {}),
+    })),
+    states: ['date', 'deliveryOrderId', 'items'],
+  };
+}
+
 async function salesReturn(input: CallInput): Promise<BoundSummary> {
-  const body = parseBody(CreateSalesReturnSchema, input);
-  const plan = await planSalesReturnInTx(prisma, invoiceReturn(body), { lock: false });
+  const body = invoiceReturn(parseBody(CreateSalesReturnSchema, input));
+  if (isDeliveryReturn(body)) return deliveryReturn(body);
+  const plan = await planSalesReturnInTx(prisma, body, { lock: false });
   const [names, warehouses] = await Promise.all([namesOf(plan.invoice.partyId, ids(plan.lines.map((l) => l.inventoryItemId)), []), warehouseNames(ids(plan.lines.map((l) => l.warehouseId)))]);
   return {
     state: 'rupiah',
@@ -181,7 +209,7 @@ async function productionDraft({ args, requesterId }: ReaderInput): Promise<Boun
   const body = parseDraftPayload(draft.payload);
   const { warehouseId, costing, costs, slack, total } = await estimateProductionRun(prisma, body, requesterId);
   return {
-    state: 'rupiah', total, tanggal: postingDay(body.date), lines: await productionLines(body, warehouseId, costing),
+    state: 'rupiah', total, ...(await ownerOf(body.consignmentOwnerId)), tanggal: postingDay(body.date), lines: await productionLines(body, warehouseId, costing),
     // The results carry the value of all materials together.
     slack: [...slack, ...body.outputs.map(() => sum(slack))],
     warnings: ['nilai_perkiraan', ...(body.allowNegativeStock ? ['stok_minus' as const] : [])],
@@ -195,8 +223,8 @@ async function productionEdit(input: CallInput): Promise<BoundSummary> {
   const run = await prisma.productionRun.findUnique({ where: { id: String(input.args.id) }, select: { isCancelled: true, updatedAt: true } });
   if (!run || run.isCancelled) throw refused();
   return {
-    state: 'tidak_diketahui', lines: await productionLines(body, await resolveWarehouseId(prisma, body.warehouseId)), warnings: body.allowNegativeStock ? ['stok_minus'] : [],
-    states: ['date', 'allowNegativeStock'], fixed: run.updatedAt.toISOString(),
+    state: 'tidak_diketahui', ...(await ownerOf(body.consignmentOwnerId)), lines: await productionLines(body, await resolveWarehouseId(prisma, body.warehouseId)), warnings: body.allowNegativeStock ? ['stok_minus'] : [],
+    states: ['date', 'allowNegativeStock', 'consignmentOwnerId'], fixed: run.updatedAt.toISOString(),
   };
 }
 
