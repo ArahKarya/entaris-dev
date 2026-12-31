@@ -3,7 +3,7 @@
  * line of a purchase invoice may name the STT lines it is spread over (`landedTargets`), from any
  * Supplier, instead of the STT lines the invoice bills itself; e.g. a hauler's invoice for carrying
  * a farmer's paddy. The line is spread over its targets by `landedBasis`: DPP (the target's value at
- * its locked STT cost, the default) or QTY (its physical quantity). A target is an STT line of a
+ * its STT price before PPN, the default) or QTY (its physical quantity). A target is an STT line of a
  * Submitted STT that is not customer-owned and not a legacy backfill, dated on or before the
  * invoice, and not billed by the same invoice (that one takes a landed-cost line without targets).
  *
@@ -17,9 +17,14 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { businessDayOf } from '../utils/businessDate';
 import { localDayRange } from '../utils/listQuery';
+import { receiptPriceBeforeVat } from './purchasing/poPricing';
 import { allocateLanded, type LandedAllocationRow, type LandedBasis } from './purchaseLandedCost';
 
 type Db = Prisma.TransactionClient;
+
+const TARGET_PO_SELECT = {
+  estimatedRate: true, discount: true, taxPct: true, vatTreatment: true, vatSharePct: true, unit: true, inventoryItemId: true,
+} satisfies Prisma.PurchaseOrderItemSelect;
 
 /** Error code (400): a landed-cost target that cannot take landed cost (see the module header). */
 export const PI_LANDED_TARGET_INVALID = 'PI_LANDED_TARGET_INVALID';
@@ -47,7 +52,8 @@ export interface LandedTarget {
   sttNumber: string;
   inventoryItemId: string;
   quantity: Decimal;
-  lockedUnitCost: Decimal;
+  /** The STT price without the PPN that is not credited; the locked cost when that part is unknown. */
+  priceBeforeVat: Decimal;
   stockMovementId: string;
 }
 
@@ -92,7 +98,8 @@ export async function loadLandedTargets(
   const rows = await db.goodsReceiptItem.findMany({
     where: { id: { in: ids } },
     select: {
-      id: true, inventoryItemId: true, quantity: true, lockedUnitCost: true, stockMovementId: true,
+      id: true, inventoryItemId: true, quantity: true, unit: true, lockedUnitCost: true, stockMovementId: true,
+      purchaseOrderItem: { select: TARGET_PO_SELECT },
       goodsReceipt: { select: { sttNumber: true, date: true, status: true, isCustomerOwned: true, isLegacyBackfill: true } },
     },
   });
@@ -118,7 +125,7 @@ export async function loadLandedTargets(
     }
     targets.set(id, {
       id, sttNumber: stt.sttNumber, inventoryItemId: row.inventoryItemId, stockMovementId: row.stockMovementId,
-      quantity: new Decimal(row.quantity.toString()), lockedUnitCost: new Decimal(row.lockedUnitCost.toString()),
+      quantity: new Decimal(row.quantity.toString()), priceBeforeVat: receiptPriceBeforeVat(row.lockedUnitCost, row, row.purchaseOrderItem),
     });
   }
   return targets;
@@ -130,19 +137,19 @@ export interface ExternalLandedSource {
   lineIndex: number;
   basis: LandedBasis;
   targetIds: string[];
-  /** Per target: its weight (DPP at the locked STT cost, or the STT quantity). */
+  /** Per target: its weight (DPP at the STT price before PPN, or the STT quantity). */
   bases: Decimal[];
   /** Per target: its part of the line amount; they add up to the amount (rounding on the last). */
   shares: Decimal[];
 }
 
 /**
- * The weight of a target: DPP is its value at the locked STT cost (quantity × lockedUnitCost, the
- * accrual its Supplier billed against), QTY its physical STT quantity. Shaped as an invoice line so
+ * The weight of a target: DPP is its value at the STT price before PPN (as the lines of
+ * the invoice's own STTs are weighed), QTY its physical STT quantity. Shaped as an invoice line so
  * the one landed-cost spread (allocateLandedCost) weighs it.
  */
 function targetWeightLine(target: LandedTarget, basis: LandedBasis) {
-  return { quantity: target.quantity.toNumber(), rate: basis === 'QTY' ? 1 : target.lockedUnitCost.toNumber() };
+  return { quantity: target.quantity.toNumber(), rate: basis === 'QTY' ? 1 : target.priceBeforeVat.toNumber() };
 }
 
 /**
@@ -223,7 +230,8 @@ export async function listLandedTargets(db: Db, q: LandedTargetQuery) {
       } : {}),
     },
     select: {
-      id: true, itemName: true, quantity: true, unit: true, lockedUnitCost: true,
+      id: true, itemName: true, inventoryItemId: true, quantity: true, unit: true, lockedUnitCost: true,
+      purchaseOrderItem: { select: TARGET_PO_SELECT },
       inventoryItem: { select: { id: true, name: true } },
       warehouse: { select: { id: true, name: true } },
       goodsReceipt: { select: { id: true, sttNumber: true, date: true, supplier: { select: { id: true, name: true } } } },
@@ -239,7 +247,7 @@ export async function listLandedTargets(db: Db, q: LandedTargetQuery) {
   const carriedBy = new Map(carried.map((c) => [c.goodsReceiptItemId, new Decimal(c._sum.amount?.toString() ?? 0)]));
   return rows.map((r) => {
     const quantity = new Decimal(r.quantity.toString());
-    const cost = new Decimal(r.lockedUnitCost.toString());
+    const priceBeforeVat = receiptPriceBeforeVat(r.lockedUnitCost, r, r.purchaseOrderItem);
     return {
       goodsReceiptItemId: r.id,
       goodsReceiptId: r.goodsReceipt.id,
@@ -251,8 +259,9 @@ export async function listLandedTargets(db: Db, q: LandedTargetQuery) {
       itemName: r.itemName,
       quantity: quantity.toString(),
       unit: r.unit,
-      lockedUnitCost: cost.toString(),
-      value: quantity.times(cost).toDecimalPlaces(2).toFixed(2),
+      lockedUnitCost: new Decimal(r.lockedUnitCost.toString()).toString(),
+      priceBeforeVat: priceBeforeVat.toString(),
+      value: quantity.times(priceBeforeVat).toDecimalPlaces(2).toFixed(2),
       landedCarried: (carriedBy.get(r.id) ?? new Decimal(0)).toFixed(2),
     };
   });

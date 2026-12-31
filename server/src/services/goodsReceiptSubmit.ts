@@ -10,13 +10,16 @@ import { postInbound } from './inventory/inventoryLedger';
 import { assertStockUnits, stockItems } from './inventory/stockUnit';
 import { UNIT_COST_DP } from './inventory/inventoryValueMath';
 import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
+import { loadPurchaseVatContext } from './purchasing/purchaseLineVat';
 import { lockPurchaseOrder, lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import {
   assertReceiptLineMatchesPo, assertReceiptLineOnPo, overReceiptError, receiptOverages, writeReceiptPoAudit, type ReceiptPoLine,
 } from './purchasing/receiptPoCheck';
+import { assertNotConsigned } from './inventory/consignmentGuard';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { updateAccountBalance } from '../utils/accountBalance';
 import { systemAccounts } from './systemAccounts';
+import type { VatRegime } from './vat/regime';
 import { logger } from '../lib/logger';
 
 type Tx = Prisma.TransactionClient;
@@ -126,15 +129,15 @@ export async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: re
 
 /**
  * Unit cost of a line of the company's own goods and the value it posts (E5-R8), in order: price entered
- * on the STT line → net price of the linked PO line (after its discount, before PPN; only in the same unit
+ * on the STT line → net price of the linked PO line (after its discount, with the PPN that is not credited; only in the same unit
  * and for the same item or a PO line without one, poReceiptUnitCost) → the item's current average. 0 when
  * there is none. The PI later sets the actual price and posts the variance.
  */
 export function provisionalCost(
-  line: Pick<ReceiptLine, 'quantity' | 'unit' | 'lockedUnitCost'>, item: { id: string; averageCost: Decimal }, poLine?: PoReceiptLine,
+  line: Pick<ReceiptLine, 'quantity' | 'unit' | 'lockedUnitCost'>, item: { id: string; averageCost: Decimal }, regime: VatRegime, poLine?: PoReceiptLine,
 ): { unitCost: Decimal; value: Decimal } {
   const provided = Number(line.lockedUnitCost ?? 0);
-  const poCost = poLine ? poReceiptUnitCost(poLine, { unit: line.unit, inventoryItemId: item.id }) : null;
+  const poCost = poLine ? poReceiptUnitCost(poLine, { unit: line.unit, inventoryItemId: item.id }, regime) : null;
   const cost = provided > 0 ? new Decimal(provided) : poCost ?? Decimal.max(item.averageCost, 0);
   const unitCost = cost.toDecimalPlaces(UNIT_COST_DP);
   return { unitCost, value: unitCost.times(line.quantity).toDecimalPlaces(2) };
@@ -215,6 +218,7 @@ export async function submitGoodsReceiptInTx(
       where: { id: { in: linkedPoItemIds }, purchaseOrderId: body.purchaseOrderId },
       select: {
         id: true, itemName: true, estimatedRate: true, discount: true, unit: true, inventoryItemId: true, quantity: true, qtyReceived: true,
+        taxPct: true, vatTreatment: true, vatSharePct: true,
       },
     });
     if (owned.length !== linkedPoItemIds.length) {
@@ -222,6 +226,8 @@ export async function submitGoodsReceiptInTx(
     }
     for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
+  if (!isCustomerOwned) await assertNotConsigned(tx, lines.map((l) => l.inventoryItemId), 'STT barang milik sendiri');
+  const { regime } = await loadPurchaseVatContext(tx, parsedDate);
   const stock = await stockItems(tx, lines);
   for (const line of lines) {
     if (poNumber) assertReceiptLineOnPo(line, poNumber);
@@ -294,7 +300,7 @@ export async function submitGoodsReceiptInTx(
     // Customer-owned goods are valued at 0 (not our asset), so the JE is skipped (totalCr = 0).
     const { unitCost, value: totalValue } = isCustomerOwned
       ? { unitCost: new Decimal(0), value: new Decimal(0) }
-      : provisionalCost(line, invItem, poLine);
+      : provisionalCost(line, invItem, regime, poLine);
 
     // Own goods must not come in at cost 0: it dilutes WAC to 0 and later Outs drive the
     // inventory GL balance negative. Customer-owned goods are exempt.

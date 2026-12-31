@@ -13,6 +13,8 @@ import { OptionPicker } from '@/components/purchase-cash/OptionPicker';
 import { formatRupiah } from '@/lib/format';
 import { itemsForLine } from '@/lib/inventoryItemLists';
 import { cn } from '@/lib/utils';
+import { asksTreatment, type PurchaseVat, type VatTreatment } from './purchase-vat';
+import { VatTreatmentPicker } from './VatTreatmentPicker';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -25,6 +27,7 @@ export interface POItem {
   estimatedRate: number;
   discount: number;
   taxPct: number;
+  vatTreatment: VatTreatment | null;
   description: string;
 }
 
@@ -32,13 +35,14 @@ export interface PoItemOption {
   value: string;
   label: string;
   isActive: boolean;
-  meta: { unit: string; name: string };
+  meta: { unit: string; name: string; vatStatus?: string | null };
 }
 
 interface PoLinesEditorProps {
   items: readonly POItem[];
   /** Amount per line (computePoTotals). */
-  amounts: ReadonlyArray<{ amount: number } | undefined>;
+  amounts: ReadonlyArray<{ amount: number; taxAmount: number } | undefined>;
+  vat: PurchaseVat;
   itemOptions: PoItemOption[];
   /** The stock items as loaded, for the unit of a line. */
   stockItems: React.ComponentProps<typeof StockUnitField>['stockItems'];
@@ -84,8 +88,9 @@ function ColumnHeadings() {
   );
 }
 
-export function PoLinesEditor({ items, amounts, itemOptions, stockItems, lineErrors, error, onUpdate, onPickItem, onAdd, onRemove }: PoLinesEditorProps) {
+export function PoLinesEditor({ items, amounts, vat, itemOptions, stockItems, lineErrors, error, onUpdate, onPickItem, onAdd, onRemove }: PoLinesEditorProps) {
   const { t } = useTranslation('purchasing');
+  const { t: tv } = useTranslation('vat');
   return (
     <section aria-labelledby="po-items-title" className="overflow-hidden rounded-xl border border-border">
       <h3 id="po-items-title" className="bg-muted px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -153,6 +158,12 @@ export function PoLinesEditor({ items, amounts, itemOptions, stockItems, lineErr
                   <Trash2 aria-hidden />
                 </Button>
               </div>
+              {asksTreatment(vat.regime, amounts[idx]?.taxAmount ?? 0) && (
+                <div className="flex flex-col gap-1 xl:ml-auto xl:w-96">
+                  <span aria-hidden className="text-xs font-medium text-muted-foreground">{tv('purchase.label')}</span>
+                  <VatTreatmentPicker line={n} value={it.vatTreatment} onChange={(v) => onUpdate(idx, { vatTreatment: v })} sharedPct={vat.sharedPct} />
+                </div>
+              )}
               {lineErr && <p role="alert" className="text-xs font-medium text-danger-text">{t('poForm.row.error', { n, message: lineErr })}</p>}
             </li>
           );

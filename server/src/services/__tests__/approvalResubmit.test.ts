@@ -53,6 +53,7 @@ const units: Record<string, string> = { 'in-ton': 'Ton', 'in-kg': 'Kg', 'in-pcs'
 const unitOf = (itemId: string) => units[itemId] ?? null;
 /** A db whose inventoryItem.findMany answers from `units`. */
 const unitDb = {
+  companySettings: { findFirst: async () => null },
   inventoryItem: {
     findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
       where.id.in.filter((id) => id in units).map((id) => ({ id, unit: units[id] })),

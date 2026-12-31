@@ -21,6 +21,9 @@ import { Callout, ErrorAlert } from './purchase-cash/ErrorAlert';
 import { InvoiceLineEditor } from './purchase/InvoiceLineEditor';
 import { defaultItem, computeLine, type InvoiceItem } from './purchase/invoice-item';
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
+import { PurchaseVatTotals } from './purchase/PurchaseVatTotals';
+import { firstWithoutTreatment, itemVatPct, treatmentPayload, vatTotals } from './purchase/purchase-vat';
+import { useChosenTreatment, usePurchaseVat } from './purchase/usePurchaseVat';
 import { useMatchPreview } from './purchase/useMatchPreview';
 import { MATCH_OVERRIDE_REASON_MIN, softVarianceCount, withoutUnpriced } from './purchase/three-way-match';
 import { incompleteLineHint, matchQuestions, waitingQuestions } from './purchase/invoice-form-hints';
@@ -64,6 +67,7 @@ interface PurchaseInvoiceModalProps {
 
 const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onClose, prefill, resubmitRequestId, onAssetsBought }) => {
   const { t } = useTranslation('purchasing');
+  const { t: tv } = useTranslation('vat');
   const [invoiceDate, setInvoiceDate] = useState(() => prefill?.date ?? todayLocal());
   // null = follows the invoice date by the payment term; set once the user picks a date.
   const [manualDueDate, setManualDueDate] = useState<string | null>(prefill?.dueDate ?? null);
@@ -71,7 +75,14 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const [notes, setNotes] = useState(prefill?.notes ?? '');
   const [biayaLain, setBiayaLain] = useState(prefill?.biayaLain ?? 0);
   const [biayaLainAccountId, setBiayaLainAccountId] = useState(prefill?.biayaLainAccountId ?? '');
-  const [items, setItems] = useState<InvoiceItem[]>(prefill?.items && prefill.items.length > 0 ? prefill.items : [defaultItem()]);
+  const chosenOn = useChosenTreatment();
+  // A treatment the server stored by itself on a day that was not PKP is no choice: the form asks again.
+  const prefillItems = (): InvoiceItem[] | null => {
+    if (!prefill?.items?.length) return null;
+    const day = prefill.date ?? todayLocal();
+    return prefill.items.map((i) => ({ ...i, vatTreatment: chosenOn(day, i.vatTreatment) }));
+  };
+  const [items, setItems] = useState<InvoiceItem[]>(() => prefillItems() ?? [defaultItem()]);
 
   // Reset state when prefill changes (e.g. user edits a different invoice)
   React.useEffect(() => {
@@ -82,9 +93,12 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setNotes(prefill.notes ?? '');
       setBiayaLain(prefill.biayaLain ?? 0);
       setBiayaLainAccountId(prefill.biayaLainAccountId ?? '');
-      if (prefill.items && prefill.items.length > 0) setItems(prefill.items);
+      const filled = prefillItems();
+      if (filled) setItems(filled);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settings loaded later must not undo what was typed
   }, [isOpen, prefill]);
+  const vat = usePurchaseVat(invoiceDate);
   const dueDate = manualDueDate ?? shiftDate(invoiceDate, { days: invoiceTermDays(items, DEFAULT_TERM_DAYS) });
   const dueBeforeDate = isBefore(dueDate, invoiceDate);
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
@@ -155,7 +169,11 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       const base = cur.filter(
         (i) => (i.goodsReceiptItemId || i.itemName || i.rate > 0) && !(i.goodsReceiptItemId && grItemIds.has(i.goodsReceiptItemId)),
       );
-      return [...base, ...receiptLinesToItems(stt)];
+      // Without a PO the rate starts from the item's VAT status; the user still compares it with the Supplier's Invoice.
+      const added = receiptLinesToItems(stt).map((i) => (i.poTerms
+        ? { ...i, vatTreatment: chosenOn(i.poTerms.poDate ?? '', i.vatTreatment) }
+        : { ...i, taxPct: itemVatPct(inventoryItems?.find((x) => x.id === i.inventoryItemId)?.vatStatus, vat) ?? i.taxPct }));
+      return [...base, ...added];
     });
   };
 
@@ -276,6 +294,9 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
 
   const lineCalcs = useMemo(() => items.map(computeLine), [items]);
   const subtotalItems = lineCalcs.reduce((s, c) => s + c.hargaAkhir, 0);
+  const vatLines = lineCalcs.map((c, i) => ({ ppn: c.ppn, vatTreatment: items[i]?.vatTreatment }));
+  const vatSplit = vatTotals(vatLines, vat);
+  const lineWithoutTreatment = firstWithoutTreatment(vat.regime, vatLines);
   const totalPpn = lineCalcs.reduce((s, c) => s + c.ppn, 0);
   const totalPph = lineCalcs.reduce((s, c) => s + c.pph, 0);
   const totalPotongan = items.reduce((s, i) => s + (i.potonganItem || 0), 0);
@@ -319,6 +340,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     rate: i.rate,
     discount: 0,
     taxPct: i.taxPct,
+    vatTreatment: treatmentPayload(vat.regime, vatLines[idx]!),
     pphPct: i.pphPct,
     potonganItem: i.potonganItem,
     kualitas: i.kualitas || null,
@@ -386,6 +408,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     !hasOrphanInventory &&
     !accountsIncomplete &&
     !hasBillingIssue &&
+    lineWithoutTreatment === -1 &&
     grandTotal > 0 &&
     !dueBeforeDate &&
     !overrideReasonMissing &&
@@ -398,6 +421,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     if (incompleteLine) return incompleteLine;
     if (dueBeforeDate) return t('invoiceForm.dueBeforeDate');
     if (hasBillingIssue) return t('invoiceForm.footerBilling');
+    if (lineWithoutTreatment !== -1) return tv('purchase.missing', { n: lineWithoutTreatment + 1 });
     if (landed.unspreadable) return t('invoiceForm.footerLandedNoBasis');
     if (landed.targetsIncomplete) return t('invoiceForm.footerLandedTargets');
     if (accountsIncomplete) return t('invoiceForm.footerAccount');
@@ -502,6 +526,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
           landed={landed}
         />
 
+        {vat.regime === 'NON_PKP' && <p className="text-xs text-muted-foreground">{tv('purchase.nonPkp')}</p>}
+
         <section aria-labelledby="pi-docs-title" className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 id="pi-docs-title" className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -571,6 +597,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
               <dt>{t('invoiceForm.totalVat')}</dt>
               <dd className="num">{formatRupiah(totalPpn)}</dd>
             </div>
+            {vat.regime === 'PKP' && totalPpn !== 0 && vatSplit && <PurchaseVatTotals totals={vatSplit} />}
             <div className="flex justify-between text-xs text-muted-foreground">
               <dt>{t('invoiceForm.totalPph')}</dt>
               <dd className="num">−{formatRupiah(totalPph)}</dd>
@@ -628,6 +655,12 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                   <dd className="text-xs text-muted-foreground">{t('invoiceForm.otherCostsLanded')}</dd>
                 </div>
               )
+            )}
+            {vat.regime === 'PKP' && biayaLain !== 0 && (
+              <div>
+                <dt className="sr-only">{tv('purchase.label')}</dt>
+                <dd className="text-xs text-muted-foreground">{tv('purchase.otherCosts')}</dd>
+              </div>
             )}
             <div className="flex items-baseline justify-between border-t border-border pt-2.5">
               <dt className="text-sm font-semibold text-foreground">{t('invoiceForm.total')}</dt>

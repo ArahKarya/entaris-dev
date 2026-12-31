@@ -24,6 +24,7 @@ export interface PurchaseReturnDetail {
   apReducedAmount: Money;
   accrualReducedAmount: Money;
   creditCreatedAmount: Money;
+  vatCredited?: Money;
   inventoryCredit: Money;
   varianceAmount: Money;
   reason?: string | null;
@@ -57,6 +58,7 @@ const sectionTitle = 'mb-2 text-xs font-semibold uppercase tracking-wide text-mu
 
 export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Props) {
   const { t } = useTranslation('purchasing');
+  const { t: tv } = useTranslation('vat');
   const { data: ret, isLoading, error, refetch } = useQuery({
     queryKey: ['purchase-returns', 'detail', returnId],
     queryFn: async () => (await api.get<PurchaseReturnDetail>(`/purchase/returns/${returnId}`)).data,
@@ -114,6 +116,12 @@ export function PurchaseReturnDetailDrawer({ returnId, onClose, onCancel }: Prop
                   <dd className="tabular-nums">{formatRupiah(num(v))}</dd>
                 </div>
               ))}
+              {num(ret.vatCredited) !== 0 && (
+                <div className="flex justify-between">
+                  <dt>{tv('purchase.returnCredited')}</dt>
+                  <dd className="tabular-nums">{formatRupiah(num(ret.vatCredited))}</dd>
+                </div>
+              )}
             </dl>
           </section>
 

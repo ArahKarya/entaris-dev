@@ -5,9 +5,11 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import {
-  buildReviseLines, initialReviseForm, setReviseField,
+  buildReviseLines, initialReviseForm, setReviseField, setReviseTreatment,
   type ReviseField, type ReviseForm, type ReviseRequestLine, type ReviseSourceLine,
 } from './revise-price';
+import type { VatRegime, VatTreatment } from '@/components/purchase/purchase-vat';
+import { usePurchaseVat } from '@/components/purchase/usePurchaseVat';
 import { useRevisionPreview, type RevisionPreviewState } from './useRevisionPreview';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
@@ -26,6 +28,10 @@ export interface InvoiceReviseState {
   close: () => void;
   form: ReviseForm;
   setField: (lineId: string, field: ReviseField, value: string) => void;
+  setTreatment: (lineId: string, value: VatTreatment) => void;
+  /** The company's VAT status on the Invoice date, and the shared percentage of today. */
+  regime: VatRegime;
+  sharedPct: number | null;
   invalidLineIds: readonly string[];
   /** Number of lines the revision would change. */
   changedCount: number;
@@ -42,7 +48,10 @@ export function useInvoiceRevise(invoiceId: string | null, items: readonly Revis
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<ReviseForm>({});
   const [reason, setReason] = useState('');
-  const built = useMemo(() => buildReviseLines(items, form), [items, form]);
+  // The detail the drawer already loaded: its own date decides about VAT, not today.
+  const detail = queryClient.getQueryData<{ date?: string }>(['purchase-invoice-detail', invoiceId]);
+  const { regime, sharedPct } = usePurchaseVat(detail?.date?.slice(0, 10) ?? '');
+  const built = useMemo(() => buildReviseLines(items, form, regime), [items, form, regime]);
   const lines = built.ok ? built.lines : null;
   const preview = useRevisionPreview(invoiceId, lines, open);
 
@@ -108,6 +117,9 @@ export function useInvoiceRevise(invoiceId: string | null, items: readonly Revis
     close,
     form,
     setField: (lineId, field, value) => setForm((prev) => setReviseField(prev, lineId, field, value)),
+    setTreatment: (lineId, value) => setForm((prev) => setReviseTreatment(prev, lineId, value)),
+    regime,
+    sharedPct,
     invalidLineIds: built.ok ? [] : built.invalidLineIds,
     changedCount: built.ok ? built.lines.length : 0,
     reason,

@@ -169,7 +169,7 @@ d('read paths show the unbilled remainder (E5-R12)', () => {
       const gri = stt.lines[0].id;
       const lineOf = async (id: string) => (await pending(w)).find((g) => g.id === id)?.items[0];
 
-      expect(await lineOf(stt.id)).toMatchObject({ poTerms: { poNumber: po.poNumber, unitPrice: 6_120, taxPct: 11 }, waitingRequest: null });
+      expect(await lineOf(stt.id)).toMatchObject({ poTerms: { poNumber: po.poNumber, poDate: day('05-01'), unitPrice: 6_120, taxPct: 11 }, waitingRequest: null });
       expect(await lineOf(loose.id)).toMatchObject({ poTerms: null, waitingRequest: null });
 
       const payload = invoicePayload(w, { day: day('05-05'), lines: [{ goodsReceiptItemId: gri, qty: 600, rate: 6_120 }] });

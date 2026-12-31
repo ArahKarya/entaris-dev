@@ -1,1 +1,28 @@
-{}
+{
+  "purchase": {
+    "label": "Input VAT *",
+    "treatmentRow": "Input VAT of line {{line}}",
+    "pick": "Choose the VAT treatment...",
+    "CREDITABLE": "Credited",
+    "NON_CREDITABLE": "Not credited",
+    "SHARED": "Shared use ({{pct}}%)",
+    "sharedNotSet": "Shared use (set the percentage under Settings > Company)",
+    "missing": "Line {{n}}: choose whether the VAT is credited, not credited or shared.",
+    "nonPkp": "The company is not VAT registered (Non PKP): VAT is part of the cost of the goods.",
+    "otherCosts": "Other costs carry no VAT. Enter freight or other costs with VAT as a service/cost line.",
+    "deduction": "A deduction line cannot have credited VAT.",
+    "draftHint": "May stay empty in a draft; required before the PO is submitted.",
+    "totals": {
+      "credited": "Credited VAT (1.5.3)",
+      "inCost": "VAT in the cost of the goods"
+    },
+    "revision": {
+      "toInputVat": "To Input VAT (1.5.3)",
+      "oldValue": "Was: {{value}}",
+      "none": "none",
+      "oldLine": "The VAT of this line has been part of the cost since the Invoice was recorded, so a revision cannot credit it.",
+      "history": "Input VAT {{amount}}"
+    },
+    "returnCredited": "Credited VAT reversed"
+  }
+}

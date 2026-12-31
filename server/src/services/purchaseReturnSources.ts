@@ -51,6 +51,8 @@ export interface ReturnLine {
   apUnitValue: Decimal;
   /** Payable value given back: Hutang Usaha / credit for an invoice, Hutang Belum Ditagih for an STT. */
   apAmount: Decimal;
+  /** The part of apAmount that is VAT credited on the invoice; 0 for an STT. */
+  vatCredited: Decimal;
   sourceMovementId: string | null;
 }
 
@@ -133,10 +135,11 @@ async function priorInvoiceReturns(tx: Tx, lineIds: readonly string[]) {
   const rows = await tx.purchaseReturnItem.groupBy({
     by: ['purchaseInvoiceItemId'],
     where: { purchaseInvoiceItemId: { in: [...lineIds] }, ...ACTIVE_RETURN },
-    _sum: { quantity: true, apAmount: true },
+    _sum: { quantity: true, apAmount: true, vatCredited: true },
   });
   return new Map(rows.map((r) => [r.purchaseInvoiceItemId!, {
     qty: new Decimal(r._sum.quantity?.toString() ?? 0), amount: new Decimal(r._sum.apAmount?.toString() ?? 0),
+    vat: new Decimal(r._sum.vatCredited?.toString() ?? 0),
   }]));
 }
 
@@ -165,7 +168,7 @@ export async function loadInvoiceSource(
 function invoiceReturnLine(
   it: LockedInvoice['items'][number],
   quantity: Decimal,
-  ctx: { own: string | null; prior?: { qty: Decimal; amount: Decimal } },
+  ctx: { own: string | null; prior?: { qty: Decimal; amount: Decimal; vat: Decimal } },
 ): ReturnLine {
   const gr = it.goodsReceiptItem;
   const itemId = gr?.inventoryItemId ?? it.inventoryItemId;
@@ -177,7 +180,7 @@ function invoiceReturnLine(
     throw new BusinessError(`Baris "${it.itemName}" tidak punya gudang, jadi barangnya tidak bisa dikeluarkan.`, PURCHASE_RETURN_NO_WAREHOUSE);
   }
   const covered = new Decimal((gr ? it.receiptQtyCovered ?? gr.quantity : it.quantity).toString());
-  const returned = ctx.prior ?? { qty: new Decimal(0), amount: new Decimal(0) };
+  const returned = ctx.prior ?? { qty: new Decimal(0), amount: new Decimal(0), vat: new Decimal(0) };
   const left = returnableQty(covered, returned.qty);
   if (quantity.gt(left)) {
     throw new BusinessError(
@@ -185,12 +188,12 @@ function invoiceReturnLine(
       PURCHASE_RETURN_OVER_INVOICE,
     );
   }
-  const value = returnPayableValue({
-    amount: new Decimal(it.amount.toString()), covered, returnedQty: returned.qty, returnedAmount: returned.amount, quantity,
-  });
+  const share = { covered, returnedQty: returned.qty, quantity };
+  const value = returnPayableValue({ ...share, amount: new Decimal(it.amount.toString()), returnedAmount: returned.amount });
+  const vat = returnPayableValue({ ...share, amount: new Decimal(it.vatCredited.toString()), returnedAmount: returned.vat });
   return {
     purchaseInvoiceItemId: it.id, goodsReceiptItemId: gr?.id ?? null, itemId, warehouseId, itemName: it.itemName,
-    unit: gr?.unit ?? it.unit, quantity, apUnitValue: value.unitValue, apAmount: value.amount,
+    unit: gr?.unit ?? it.unit, quantity, apUnitValue: value.unitValue, apAmount: value.amount, vatCredited: vat.amount,
     sourceMovementId: gr ? gr.stockMovementId : ctx.own,
   };
 }
@@ -260,7 +263,7 @@ function receiptReturnLine(gr: LockedReceiptLine, quantity: Decimal, accrualReve
   });
   return {
     purchaseInvoiceItemId: null, goodsReceiptItemId: gr.id, itemId: gr.inventoryItemId, warehouseId: gr.warehouseId,
-    itemName: gr.itemName, unit: gr.unit, quantity, apUnitValue: value.unitValue, apAmount: value.amount,
+    itemName: gr.itemName, unit: gr.unit, quantity, apUnitValue: value.unitValue, apAmount: value.amount, vatCredited: new Decimal(0),
     sourceMovementId: gr.stockMovementId,
   };
 }

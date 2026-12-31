@@ -51,6 +51,12 @@ describe('PurchaseReturnDetailDrawer', () => {
     expect(screen.queryByRole('button', { name: /Batalkan Retur/ })).not.toBeInTheDocument();
   });
 
+  it('shows the credited VAT it reversed', async () => {
+    get.mockResolvedValue({ data: detail({ vatCredited: '275000.00' }) });
+    renderDrawer();
+    expect((await screen.findByText('PPN dikreditkan yang dibalik')).nextSibling).toHaveTextContent(/275\.000/);
+  });
+
   it('offers cancel for a posted return only when allowed', async () => {
     get.mockResolvedValue({ data: detail() });
     const onCancel = vi.fn();

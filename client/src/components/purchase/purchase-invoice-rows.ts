@@ -5,6 +5,7 @@
  */
 import { toNumber } from '@/lib/format';
 import type { LandedBasis, LandedTargetRef } from './landed-targets';
+import type { VatTreatment } from './purchase-vat';
 
 type Money = string | number;
 
@@ -21,6 +22,7 @@ export interface PurchaseInvoiceItemRow {
   rate?: Money | null;
   discount?: Money | null;
   taxPct?: Money | null;
+  vatTreatment?: VatTreatment | null;
   pphPct?: Money | null;
   potonganItem?: Money | null;
   amount?: Money | null;
@@ -94,6 +96,7 @@ export interface PurchaseInvoicePrefillItem {
   timbanganDiterima: number;
   rate: number;
   taxPct: number;
+  vatTreatment: VatTreatment | null;
   pphPct: number;
   potonganItem: number;
   nomorMobil: string;
@@ -199,6 +202,7 @@ export function toPurchaseInvoicePrefill(
       timbanganDiterima: Number(it.timbanganDiterima ?? it.quantity ?? 0),
       rate: Number(it.rate ?? 0),
       taxPct: Number(it.taxPct ?? 0),
+      vatTreatment: it.vatTreatment ?? null,
       pphPct: Number(it.pphPct ?? 0),
       potonganItem: Number(it.potonganItem ?? 0),
       nomorMobil: it.nomorMobil ?? '',

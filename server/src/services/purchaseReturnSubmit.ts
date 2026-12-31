@@ -13,7 +13,7 @@
  *   - posts one journal JV-<RB> through postJournal (values in services/purchaseReturnLines.ts):
  *     DR Hutang Usaha up to the invoice outstanding, DR Uang Muka Pembelian for the rest (a Supplier
  *     credit, services/vendorCredit.ts), DR Hutang Belum Ditagih for an STT return, CR inventory,
- *     the difference on 5.11; the payable lines carry the Supplier;
+ *     CR TAX_INPUT for the credited VAT of the returned part, the difference on 5.11; the payable lines carry the Supplier;
  *   - lowers the invoice outstanding (setPurchaseInvoiceOutstandingInTx) or, for an STT return,
  *     raises qty_returned_unbilled / accrual_returned and recounts the STT billing status.
  * Revaluations of the invoice are not taken back. Called by POST /api/purchase/returns
@@ -30,6 +30,7 @@ import { mappedAccount } from './systemAccounts';
 import { assertStockAvailable, lockInventoryRows, type LockedInventory } from './inventory/stockLocks';
 import { postOutbound } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
+import { postableMappedAccount } from './ledger/systemRoleAccounts';
 import { postJournal } from './ledger/postJournal';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { assertPartySideLocked } from './ledger/partySides';
@@ -143,7 +144,7 @@ async function postReturnMovements(
 }
 
 async function createReturnRow(tx: Tx, body: SubmitPurchaseReturnInput, source: ReturnSource, head: {
-  returnNumber: string; date: Date; fiscalYearId: string; userId: string; apReduce: Decimal; accrual: Decimal; credit: Decimal;
+  returnNumber: string; date: Date; fiscalYearId: string; userId: string; apReduce: Decimal; accrual: Decimal; credit: Decimal; vatCredited: Decimal;
 }) {
   return tx.purchaseReturn.create({
     data: {
@@ -151,7 +152,7 @@ async function createReturnRow(tx: Tx, body: SubmitPurchaseReturnInput, source: 
       purchaseInvoiceId: source.kind === 'invoice' ? source.id : null,
       goodsReceiptId: source.kind === 'receipt' ? source.id : null,
       status: 'Submitted', apReducedAmount: head.apReduce.toFixed(2), accrualReducedAmount: head.accrual.toFixed(2),
-      creditCreatedAmount: head.credit.toFixed(2), reason: body.reason || null, notes: body.notes || null,
+      creditCreatedAmount: head.credit.toFixed(2), vatCredited: head.vatCredited.toFixed(2), reason: body.reason || null, notes: body.notes || null,
       fiscalYearId: head.fiscalYearId, createdBy: head.userId, submittedAt: new Date(),
     },
     select: { id: true, returnNumber: true, date: true, fiscalYearId: true },
@@ -220,18 +221,20 @@ export async function submitPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseRetur
   const payable = source.lines.reduce((s, l) => s.plus(l.apAmount), new Decimal(0));
   const split = source.kind === 'invoice' ? splitReturnPayable(payable, source.outstanding) : { apReduce: new Decimal(0), credit: new Decimal(0) };
   const accrual = source.kind === 'receipt' ? payable : new Decimal(0);
-  const ret = await createReturnRow(tx, body, source, { returnNumber, date, fiscalYearId: fiscalYear.id, userId, ...split, accrual });
+  const vatCredited = source.lines.reduce((s, l) => s.plus(l.vatCredited), new Decimal(0));
+  const ret = await createReturnRow(tx, body, source, { returnNumber, date, fiscalYearId: fiscalYear.id, userId, ...split, accrual, vatCredited });
 
   const [ap, vendorDeposit, accruedPayable, variance] = await Promise.all([
     mappedAccount(tx, 'AP'), mappedAccount(tx, 'VENDOR_DEPOSIT'), mappedAccount(tx, 'ACCRUED_PAYABLE'), purchaseVarianceAccount(tx),
   ]);
+  const vat = vatCredited.isZero() ? null : { accountId: (await postableMappedAccount(tx, 'TAX_INPUT')).id, amount: vatCredited };
   const posted = await postReturnMovements(tx, ret, source.lines, {
     locked, userId, offsetAccountId: source.kind === 'invoice' ? ap.id : accruedPayable.id,
   });
   // The PAY number before the journal locks account rows (step 3 before step 4), as payment submit does.
   const paymentNumber = split.credit.gt(0) ? await generateDocumentNumber(tx, 'PAY', date, fiscalYear.id) : undefined;
   const journal = await postReturnJournal(tx, { returnNumber, date, fiscalYearId: fiscalYear.id, userId }, source, posted, {
-    split, accrual, accounts: { ap: ap.id, vendorDeposit: vendorDeposit.id, accruedPayable: accruedPayable.id, variance: variance.id },
+    split, accrual, vat, accounts: { ap: ap.id, vendorDeposit: vendorDeposit.id, accruedPayable: accruedPayable.id, variance: variance.id },
   });
 
   let vendorDepositId: string | null = null;
@@ -249,7 +252,7 @@ export async function submitPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseRetur
   });
   logger.info({
     returnNumber, source: source.number, apReduced: split.apReduce.toFixed(2), credit: split.credit.toFixed(2),
-    accrual: accrual.toFixed(2), inventory: journal.inventory.toFixed(2), variance: journal.variance.toFixed(2), userId,
+    accrual: accrual.toFixed(2), vatCredited: vatCredited.toFixed(2), inventory: journal.inventory.toFixed(2), variance: journal.variance.toFixed(2), userId,
   }, 'Purchase return submitted');
   return saved;
 }
@@ -259,14 +262,14 @@ async function postReturnJournal(
   head: { returnNumber: string; date: Date; fiscalYearId: string; userId: string },
   source: ReturnSource,
   posted: readonly PostedLine[],
-  values: { split: { apReduce: Decimal; credit: Decimal }; accrual: Decimal; accounts: { ap: string; vendorDeposit: string; accruedPayable: string; variance: string } },
+  values: { split: { apReduce: Decimal; credit: Decimal }; accrual: Decimal; vat: { accountId: string; amount: Decimal } | null; accounts: { ap: string; vendorDeposit: string; accruedPayable: string; variance: string } },
 ): Promise<{ inventory: Decimal; variance: Decimal }> {
   const inventoryCredit = new Map<string, Decimal>();
   for (const p of posted) inventoryCredit.set(p.accountId, (inventoryCredit.get(p.accountId) ?? new Decimal(0)).plus(p.outValue));
   const inventory = [...inventoryCredit.values()].reduce((s, v) => s.plus(v), new Decimal(0));
   const { lines, variance } = purchaseReturnJournalLines({
     partyId: source.partyId, description: `Retur Pembelian ${head.returnNumber}`, accounts: values.accounts,
-    apReduce: values.split.apReduce, credit: values.split.credit, accrual: values.accrual, inventoryCredit,
+    apReduce: values.split.apReduce, credit: values.split.credit, accrual: values.accrual, vat: values.vat, inventoryCredit,
   });
   if (lines.length === 0) return { inventory, variance };
   // partyRule 'off': Hutang Belum Ditagih is no party role, yet carries the Supplier as the STT
@@ -285,7 +288,7 @@ async function writeReturnLines(tx: Tx, purchaseReturnId: string, posted: readon
       purchaseReturnId, purchaseInvoiceItemId: line.purchaseInvoiceItemId, goodsReceiptItemId: line.goodsReceiptItemId,
       inventoryItemId: line.itemId, warehouseId: line.warehouseId, itemName: line.itemName, unit: line.unit,
       quantity: line.quantity.toFixed(3), apUnitValue: line.apUnitValue.toFixed(6), apAmount: line.apAmount.toFixed(2),
-      stockMovementId: movementId, outValue: outValue.toFixed(2),
+      vatCredited: line.vatCredited.toFixed(2), stockMovementId: movementId, outValue: outValue.toFixed(2),
     })),
   });
 }

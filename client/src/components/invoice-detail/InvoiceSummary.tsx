@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { formatNumber, formatRupiah } from '@/lib/format';
 import type { DeductionsSummary } from '@/lib/invoiceDeductions';
 import i18n from '@/i18n';
+import { PurchaseVatTotals } from '@/components/purchase/PurchaseVatTotals';
+import { storedVatTotals } from '@/components/purchase/purchase-vat';
 
 interface InvoiceSummaryProps {
   invoice: any;
@@ -34,6 +36,7 @@ export function InvoiceSummary({
   deductions,
   netAfterDeductions,
 }: InvoiceSummaryProps) {
+  const vatSplit = storedVatTotals(invoice.items);
   return (
     <div className="border-b border-border px-6 py-4">
       <div className="flex justify-end">
@@ -54,6 +57,7 @@ export function InvoiceSummary({
               <span className="tabular-nums text-foreground">{formatRupiah(taxAmount)}</span>
             </div>
           )}
+          {vatSplit && <dl className="space-y-1"><PurchaseVatTotals totals={vatSplit} /></dl>}
           {pphAmount > 0 && (
             <div className="flex justify-between text-sm">
               <span className="text-warning-text">{i18n.t('sales:invoiceExtras.withholdingPerItem')}</span>

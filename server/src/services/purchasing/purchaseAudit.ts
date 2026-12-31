@@ -13,6 +13,7 @@
 //   approval-queue     queued invoices that fail the coming hard rules; every queued price revision
 //   return-like        manual stock-outs and manual "retur" journals to a Supplier
 //   po-discount        open discounted PO lines
+//   input-vat          Invoices and returns whose credited VAT differs from their journals on PPN Masukan
 // A section reading a column an older database lacks (a production dump before step 6) reports
 // "not available" with the missing columns instead of failing the run.
 
@@ -21,6 +22,7 @@ import { businessDayOf } from '../../utils/businessDate';
 import { csvCell } from '../../utils/csv';
 import { MATCH_PRICE_TOLERANCE_PCT } from '../threeWayMatch';
 import { runApprovalQueue } from './purchaseAuditQueue';
+import { findPurchaseVatDiffs } from './purchaseVatLedger';
 import {
   legacyRevisionsSql, piServiceLinesSql, piSttMismatchSql, poDiscountSql, poOverReceivedSql, returnLikeSql, sttBillingSql, sttPoMismatchSql,
 } from './purchaseAuditSql';
@@ -42,6 +44,14 @@ async function rowsOf(tx: Tx, section: PurchaseAuditSectionId, queries: readonly
     for (const r of rows) out.push({ ...r, section, date: r.date ? businessDayOf(r.date) : null });
   }
   return out;
+}
+
+async function runInputVat(tx: Tx): Promise<PurchaseAuditRow[]> {
+  return (await findPurchaseVatDiffs(tx)).map((d) => ({
+    section: 'input-vat', cause: d.kind === 'PurchaseInvoice' ? 'invoice-vat-differs' : 'return-vat-differs', key: d.id, document: d.document,
+    date: businessDayOf(d.date), supplier: d.supplier, item: null, quantity: null, amount: d.posted.minus(d.credited).toFixed(2),
+    detail: `credited on the lines ${d.credited.toFixed(2)}, journals on PPN Masukan ${d.posted.toFixed(2)}`,
+  }));
 }
 
 const querySection = (
@@ -79,6 +89,12 @@ export const PURCHASE_AUDIT_SECTIONS: readonly PurchaseAuditSection[] = [
   querySection('po-discount', 'Open PO lines with a discount',
     [col('purchase_orders', 'closed_at'), col('purchase_orders', 'approval_status')],
     () => [poDiscountSql()]),
+  {
+    id: 'input-vat',
+    title: 'Credited VAT of invoices and returns vs PPN Masukan in the ledger',
+    requires: [col('purchase_invoice_items', 'vat_credited'), col('purchase_returns', 'vat_credited')],
+    run: runInputVat,
+  },
 ];
 
 /** `table.column` names of `refs` the current schema lacks. */

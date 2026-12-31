@@ -13,4 +13,9 @@ export const VAT_MESSAGES: MessageDictionary = {
   "Persentase harus berupa angka.": "The percentage must be a number.",
   "Persentase tidak boleh negatif.": "The percentage cannot be negative.",
   "Persentase maksimal 100%.": "The percentage may be at most 100%.",
+  "Pilih perlakuan PPN baris \"{0}\": dikreditkan, tidak dikreditkan, atau dipakai bersama.": "Choose how to treat the VAT of line \"{0}\": creditable, not creditable, or shared.",
+  "Perusahaan tidak berstatus PKP pada tanggal dokumen, jadi PPN baris \"{0}\" masuk harga barang dan tidak bisa dikreditkan.": "The company is not VAT registered (PKP) on the document date, so the VAT of line \"{0}\" is part of the cost and cannot be credited.",
+  "Baris pengurang \"{0}\" tidak bisa memakai PPN yang dikreditkan. Kurangi harga atau isi diskon di baris barangnya.": "Deduction line \"{0}\" cannot have creditable VAT. Lower the price or enter a discount on the goods line instead.",
+  "PPN baris \"{0}\" sudah masuk harga barang saat Invoice dicatat, jadi tidak bisa diubah menjadi dikreditkan. Batalkan Invoice lalu buat ulang, atau minta akuntan membuat jurnal koreksi.": "The VAT of line \"{0}\" was recorded as part of the cost, so it cannot be changed to creditable. Cancel the Invoice and create it again, or ask the accountant for a correcting journal.",
+  "Bagian PPN Masukan revisi Invoice {0} kini Rp {1}, bukan Rp {2} seperti saat diajukan. Ajukan ulang revisinya.": "The input VAT part of the revision of Invoice {0} is now Rp {1}, not Rp {2} as when it was submitted. Submit the revision again.",
 };

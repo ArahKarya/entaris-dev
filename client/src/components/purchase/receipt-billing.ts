@@ -67,6 +67,7 @@ export function receiptLinesToItems(
       receiptRemainder: remainder,
       rate: line.poTerms?.unitPrice ?? 0,
       taxPct: line.poTerms?.taxPct ?? 0,
+      vatTreatment: line.poTerms?.vatTreatment ?? null,
       poTerms: line.poTerms ?? null,
     };
   });

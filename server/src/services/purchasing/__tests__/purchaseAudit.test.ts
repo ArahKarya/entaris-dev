@@ -28,10 +28,10 @@ describe('parsePurchaseAuditArgs', () => {
 });
 
 describe('section registry', () => {
-  it('has the nine plan sections, in plan order', () => {
+  it('has the plan sections in plan order, then the later ones', () => {
     expect(PURCHASE_AUDIT_SECTIONS.map((s) => s.id)).toEqual([...PURCHASE_AUDIT_SECTION_IDS]);
     expect(PURCHASE_AUDIT_SECTION_IDS).toEqual([
-      'po-over-received', 'stt-po-mismatch', 'pi-stt-mismatch', 'pi-service-lines', 'stt-billing', 'legacy-revisions', 'approval-queue', 'return-like', 'po-discount',
+      'po-over-received', 'stt-po-mismatch', 'pi-stt-mismatch', 'pi-service-lines', 'stt-billing', 'legacy-revisions', 'approval-queue', 'return-like', 'po-discount', 'input-vat',
     ]);
   });
 });

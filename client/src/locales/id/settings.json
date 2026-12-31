@@ -574,6 +574,10 @@
           "title": "HPP Surat Jalan sudah dijurnal",
           "hint": "Surat Jalan lama yang HPP-nya belum dijurnal. Jalankan Jurnal Peralihan."
         },
+        "purchase-vat-vs-ledger": {
+          "title": "PPN Masukan pembelian cocok dengan buku besar",
+          "hint": "Dokumen pembelian yang PPN dikreditkannya beda dari jurnalnya di 1.5.3. Periksa jurnal dokumen itu."
+        },
         "ar-subledger": {
           "title": "Piutang sesuai Invoice",
           "hint": "Saldo Piutang Customer ini di Buku Besar berbeda dengan sisa tagihan Invoice-nya (saldo hari ini). Koreksi lewat dokumen atau jurnal; selisih lama sudah tercatat sebagai selisih awal."

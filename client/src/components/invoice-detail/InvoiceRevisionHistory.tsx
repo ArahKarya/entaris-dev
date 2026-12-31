@@ -8,6 +8,8 @@ export interface InvoiceRevisionEntry {
   seq: number;
   reason: string;
   totalDelta: string | number;
+  /** Part of it that changed PPN Masukan. */
+  vatCreditedDelta?: string | number | null;
   status: 'Active' | 'Cancelled';
   isLegacy: boolean;
   createdAt: string;
@@ -26,6 +28,7 @@ const fmtRate = (v: string | undefined) => (v === undefined ? '—' : Number(v).
 
 export function InvoiceRevisionHistory({ revisions }: InvoiceRevisionHistoryProps) {
   const { t } = useTranslation('sales');
+  const { t: tv } = useTranslation('vat');
   if (revisions.length === 0) return null;
   return (
     <section aria-labelledby="invoice-revision-history">
@@ -51,6 +54,11 @@ export function InvoiceRevisionHistory({ revisions }: InvoiceRevisionHistoryProp
                 {cancelled && <span className="ml-2 rounded-sm border border-border px-1.5">{t('invoiceRevisionHistory.cancelled')}</span>}
                 {r.isLegacy && <span className="ml-2 rounded-sm border border-border px-1.5">{t('invoiceRevisionHistory.legacy')}</span>}
               </p>
+              {Number(r.vatCreditedDelta ?? 0) !== 0 && (
+                <p className="num mt-0.5 text-muted-foreground">
+                  {tv('purchase.revision.history', { amount: `${Number(r.vatCreditedDelta) > 0 ? '+' : ''}${formatRupiah(Number(r.vatCreditedDelta))}` })}
+                </p>
+              )}
               <p className="mt-1 text-foreground">{r.reason}</p>
               {revised.length > 0 && (
                 <ul className="mt-1 space-y-0.5 text-muted-foreground">

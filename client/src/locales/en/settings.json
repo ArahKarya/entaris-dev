@@ -574,6 +574,10 @@
           "title": "Delivery Order cost is posted",
           "hint": "Older Delivery Orders whose cost is not posted yet. Run the transition journal."
         },
+        "purchase-vat-vs-ledger": {
+          "title": "Purchase input VAT matches the ledger",
+          "hint": "Purchase documents whose credited VAT differs from their journal on 1.5.3. Check the journal of those documents."
+        },
         "ar-subledger": {
           "title": "Receivables match invoices",
           "hint": "The Receivable balance of this Customer in the General Ledger differs from its invoices' outstanding amount (today's balances). Correct it with a document or a journal; old differences are in the baseline."

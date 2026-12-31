@@ -1,11 +1,14 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type VatTreatment } from '@prisma/client';
+import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
 import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purchaseOrderRules';
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
+import { assertNotConsigned } from './inventory/consignmentGuard';
 import { assertStockUnits } from './inventory/stockUnit';
+import { assertTreatmentChosen, loadPurchaseVatContext, purchaseLineVat, withPurchaseRates, type PurchaseVatContext } from './purchasing/purchaseLineVat';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
 import { recordRequestEvent } from './aira/eventOutbox';
 import { snapshotRequiredRoleInTx } from './approvalAuthority';
@@ -51,6 +54,8 @@ export interface SubmitPurchaseOrderInput {
     estimatedRate?: number;
     discount?: number;
     taxPct?: number;
+    /** Rule 2: what will happen to the line's PPN; needed to submit a PO with PPN at a PKP company. */
+    vatTreatment?: VatTreatment | null;
     description?: string | null;
   }>;
 }
@@ -75,7 +80,14 @@ async function assertWarehouse(tx: Tx, warehouseId: string | null | undefined) {
   if (!wh.isActive) throw new BusinessError(`Gudang '${wh.name}' tidak aktif.`);
 }
 
-function toItemRows(items: PoItemInput[], lines: PurchaseOrderLineTotals[]) {
+/** The treatment a line keeps. A PKP draft may still leave it open; submitting it does not (assertOrderTreatments). */
+function lineTreatment(item: PoItemInput, taxAmount: Decimal, vat: PurchaseVatContext) {
+  if (vat.regime === 'PKP' && !item.vatTreatment) return { vatTreatment: null, vatSharePct: null };
+  const { treatment, sharePct } = purchaseLineVat(item, taxAmount, vat);
+  return { vatTreatment: treatment, vatSharePct: sharePct?.toString() ?? null };
+}
+
+function toItemRows(items: PoItemInput[], lines: PurchaseOrderLineTotals[], vat: PurchaseVatContext) {
   return items.map((it, i) => ({
     inventoryItemId: it.inventoryItemId ?? null,
     itemName: it.itemName,
@@ -84,10 +96,31 @@ function toItemRows(items: PoItemInput[], lines: PurchaseOrderLineTotals[]) {
     estimatedRate: it.estimatedRate ?? 0,
     discount: it.discount ?? 0,
     taxPct: it.taxPct ?? 0,
+    ...lineTreatment(it, lines[i].taxAmount, vat),
     taxAmount: lines[i].taxAmount.toNumber(),
     estimatedAmount: lines[i].amount.toNumber(),
     description: it.description ?? null,
   }));
+}
+
+interface OrderedLine {
+  itemName: string;
+  taxAmount: { toString(): string };
+  vatTreatment?: VatTreatment | null;
+}
+
+/** A PO that goes to the Supplier says what happens to its PPN: the receipts take their price from it. */
+function assertOrderTreatments(lines: readonly OrderedLine[], { regime }: PurchaseVatContext): void {
+  if (regime !== 'PKP') return;
+  lines.filter((l) => !new Decimal(l.taxAmount.toString()).isZero()).forEach(assertTreatmentChosen);
+}
+
+/** At a Non PKP company the PPN is part of the cost, also on a line saved before the VAT status was filled in. */
+async function storeNonPkpTreatmentInTx(tx: Tx, poId: string, { regime }: PurchaseVatContext): Promise<void> {
+  if (regime !== 'NON_PKP') return;
+  await tx.purchaseOrderItem.updateMany({
+    where: { purchaseOrderId: poId, vatTreatment: null, taxAmount: { not: 0 } }, data: { vatTreatment: 'NON_CREDITABLE' },
+  });
 }
 
 /** Header columns shared by create & update (pricing + terms + destination). */
@@ -135,9 +168,12 @@ export async function submitPurchaseOrderInTx(
   await assertSupplier(tx, body.partyId);
   await assertWarehouse(tx, body.warehouseId);
   await assertStockUnits(tx, body.items);
+  await assertNotConsigned(tx, body.items.map((it) => it.inventoryItemId), 'Purchase Order');
+  const items = await withPurchaseRates(tx, body.date, body.items);
+  const vat = await loadPurchaseVatContext(tx, body.date);
 
   const poNumber = await generateDocumentNumber(tx, 'PO', parsedDate, fiscalYear.id);
-  const totals = computePurchaseOrderTotals(body.items, body.otherCosts ?? 0);
+  const totals = computePurchaseOrderTotals(items, body.otherCosts ?? 0);
 
   const po = await tx.purchaseOrder.create({
     data: {
@@ -147,7 +183,7 @@ export async function submitPurchaseOrderInTx(
       status: 'Draft',
       fiscalYearId: fiscalYear.id,
       createdBy: userId,
-      items: { create: toItemRows(body.items, totals.lines) },
+      items: { create: toItemRows(items, totals.lines, vat) },
     },
   });
 
@@ -204,7 +240,12 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
   await closeEarlierRequestsInTx(tx, poId, userId, session);
   await lockPurchaseOrder(tx, poId);
   const po = await readSubmittable(tx, poId);
-  await assertStockUnits(tx, await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: poId } }));
+  const lines = await tx.purchaseOrderItem.findMany({ where: { purchaseOrderId: poId } });
+  await assertStockUnits(tx, lines);
+  await assertNotConsigned(tx, lines.map((l) => l.inventoryItemId), 'Purchase Order');
+  const vat = await loadPurchaseVatContext(tx, po.date);
+  assertOrderTreatments(lines, vat);
+  await storeNonPkpTreatmentInTx(tx, poId, vat);
 
   const grandTotal = Number(po.grandTotal) || Number(po.totalEstimated);
   const rules = await tx.approvalRule.findMany({
@@ -256,6 +297,7 @@ export async function applyPurchaseOrderApprovalDecisionInTx(
   if (decision !== 'approve' && po.status === 'Draft' && po.approvalStatus === PO_APPROVAL_REJECTED) return po;
   if (!isPendingApproval(po)) throw new BusinessError('PO tidak sedang menunggu persetujuan.');
   if (decision === 'approve') {
+    await storeNonPkpTreatmentInTx(tx, poId, await loadPurchaseVatContext(tx, po.date));
     return tx.purchaseOrder.update({
       where: { id: poId },
       data: { status: 'Submitted', submittedAt: new Date(), approvalStatus: null, approvalNote: note || null },
@@ -352,9 +394,13 @@ export async function updatePurchaseOrderInTx(tx: Tx, poId: string, body: Submit
   await assertSupplier(tx, body.partyId);
   await assertWarehouse(tx, body.warehouseId);
   await assertStockUnits(tx, body.items);
+  await assertNotConsigned(tx, body.items.map((it) => it.inventoryItemId), 'Purchase Order');
 
-  const totals = computePurchaseOrderTotals(body.items, body.otherCosts ?? 0);
+  const items = await withPurchaseRates(tx, body.date, body.items);
+  const vat = await loadPurchaseVatContext(tx, body.date);
+  const totals = computePurchaseOrderTotals(items, body.otherCosts ?? 0);
   if (po.status === 'Submitted') {
+    assertOrderTreatments(items.map((it, i) => ({ ...it, taxAmount: totals.lines[i].taxAmount })), vat);
     const rules = await tx.approvalRule.findMany({
       where: { documentType: 'PurchaseOrder', isActive: true },
       select: { minAmount: true, isActive: true },
@@ -374,7 +420,7 @@ export async function updatePurchaseOrderInTx(tx: Tx, poId: string, body: Submit
       ...headerData(body, totals),
       date: parsedDate,
       fiscalYearId: fiscalYear.id,
-      items: { create: toItemRows(body.items, totals.lines) },
+      items: { create: toItemRows(items, totals.lines, vat) },
     },
   });
 

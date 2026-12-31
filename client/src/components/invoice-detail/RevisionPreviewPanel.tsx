@@ -16,10 +16,10 @@ interface RevisionPreviewPanelProps {
   className?: string;
 }
 
-type PreviewRow = 'totalDelta' | 'toStock' | 'toVariance' | 'toLineAccounts' | 'toCredit' | 'grandTotal' | 'outstanding';
+type PreviewRow = 'totalDelta' | 'toInputVat' | 'toStock' | 'toVariance' | 'toLineAccounts' | 'toCredit' | 'grandTotal' | 'outstanding';
 
 /** Rows shown only when not zero. */
-const HIDDEN_AT_ZERO: readonly PreviewRow[] = ['toLineAccounts', 'toCredit'];
+const HIDDEN_AT_ZERO: readonly PreviewRow[] = ['toInputVat', 'toLineAccounts', 'toCredit'];
 
 const signed = (v: string | number) => {
   const n = Number(v);
@@ -28,6 +28,7 @@ const signed = (v: string | number) => {
 
 export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPreviewPanelProps) {
   const { t } = useTranslation('sales');
+  const { t: tv } = useTranslation('vat');
   const { preview, error, loading } = state;
   const shell = cn('rounded-lg border border-border bg-muted/40 p-3 text-xs', className);
 
@@ -46,6 +47,7 @@ export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPr
 
   const rows: { key: PreviewRow; value: string | undefined; strong?: boolean; signedValue?: boolean }[] = [
     { key: 'totalDelta', value: preview?.totalDelta, strong: true, signedValue: true },
+    { key: 'toInputVat', value: preview?.toInputVat ?? '0', signedValue: true },
     { key: 'toStock', value: preview?.toStock, signedValue: true },
     { key: 'toVariance', value: preview?.toVariance, signedValue: true },
     { key: 'toLineAccounts', value: preview?.toLineAccounts, signedValue: true },
@@ -69,7 +71,7 @@ export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPr
             .filter((r) => !HIDDEN_AT_ZERO.includes(r.key) || Number(r.value) !== 0)
             .map((r) => (
               <div key={r.key} className="contents">
-                <dt className={cn('text-muted-foreground', r.strong && 'font-medium text-foreground')}>{t(`revisionPreview.rows.${r.key}` as const)}</dt>
+                <dt className={cn('text-muted-foreground', r.strong && 'font-medium text-foreground')}>{r.key === 'toInputVat' ? tv('purchase.revision.toInputVat') : t(`revisionPreview.rows.${r.key}` as const)}</dt>
                 <dd className={cn('num text-right tabular-nums', r.strong && 'font-semibold text-foreground')}>
                   {r.value === undefined ? '—' : r.signedValue ? signed(r.value) : formatRupiah(Number(r.value))}
                 </dd>

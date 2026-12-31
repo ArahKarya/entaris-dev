@@ -17,8 +17,10 @@ import {
   FormDialogHeader,
 } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
-import { REVISE_FIELDS, isRevisable, type ReviseField } from './revise-price';
+import { VatTreatmentPicker } from '@/components/purchase/VatTreatmentPicker';
+import { REVISE_FIELDS, isRevisable, revisesTreatment, type ReviseField } from './revise-price';
 import type { InvoiceReviseState } from './useInvoiceRevise';
+import type { VatTreatment } from '@/components/purchase/purchase-vat';
 import { RevisionPreviewPanel } from './RevisionPreviewPanel';
 
 interface InvoiceRevisePriceDialogProps {
@@ -31,7 +33,8 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString(LOCALE, { maximumFract
 
 export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevisePriceDialogProps) {
   const { t } = useTranslation('sales');
-  const { open, close, form, setField, invalidLineIds, changedCount, reason, setReason, preview, pending, submit } = state;
+  const { t: tv } = useTranslation('vat');
+  const { open, close, form, setField, setTreatment, regime, sharedPct, invalidLineIds, changedCount, reason, setReason, preview, pending, submit } = state;
   const fieldLabel = (f: ReviseField) => t(`invoiceRevisePriceDialog.fields.${f}`);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !pending && close()}>
@@ -49,9 +52,10 @@ export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevis
               <Trans t={t} i18nKey="invoiceRevisePriceDialog.explainer" components={{ strong: <strong /> }} />
             </p>
             <ul className="space-y-2">
-              {items.map((it: any) => {
+              {items.map((it: any, index: number) => {
                 const entry = form[it.id];
                 const invalid = invalidLineIds.includes(it.id);
+                const asksVat = isRevisable(it) && !!entry && revisesTreatment(it, entry, regime);
                 return (
                   <li key={it.id} className="rounded-lg border border-border p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -83,7 +87,28 @@ export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevis
                         ))}
                       </div>
                     )}
-                    {invalid && <p role="alert" className="mt-1.5 text-xs text-danger-text">{t('invoiceRevisePriceDialog.invalidLine')}</p>}
+                    {asksVat && (
+                      <Field
+                        label={tv('purchase.label')}
+                        hint={tv('purchase.revision.oldValue', { value: it.vatTreatment ? tv(`purchase.${it.vatTreatment as VatTreatment}`, { pct: fmt(it.vatSharePct) }) : tv('purchase.revision.none') })}
+                        className="mt-2 sm:max-w-xs"
+                      >
+                        {(control) => (
+                          <VatTreatmentPicker
+                            id={control.id}
+                            line={it.itemName}
+                            value={entry.vatTreatment}
+                            onChange={(v) => setTreatment(it.id, v)}
+                            sharedPct={it.vatSharePct == null ? sharedPct : Number(it.vatSharePct)}
+                            invalid={invalid && !entry.vatTreatment}
+                          />
+                        )}
+                      </Field>
+                    )}
+                    {isRevisable(it) && entry && regime === 'PKP' && it.vatAmount == null && Number(entry.taxPct) > 0 && (
+                      <p className="mt-1.5 text-xs text-muted-foreground">{tv('purchase.revision.oldLine')}</p>
+                    )}
+                    {invalid && <p role="alert" className="mt-1.5 text-xs text-danger-text">{asksVat && !entry.vatTreatment ? tv('purchase.missing', { n: index + 1 }) : t('invoiceRevisePriceDialog.invalidLine')}</p>}
                   </li>
                 );
               })}

@@ -7,6 +7,7 @@
  *   amount / receipt_qty_covered (the STT quantity the line closes, refaksi included), or amount /
  *   quantity for an old invoice line without STT. Its landed share is not given back (owner
  *   decision #17). The line can be returned up to that quantity less its active returns.
+ *   Of the line's credited VAT the same part is taken back from TAX_INPUT.
  * - From an STT line not billed yet the return takes back the accrual on Hutang Belum Ditagih at the
  *   locked cost, up to the remainder R (services/purchaseBilling.ts). The return that takes the last
  *   of R (or of an invoice line) takes what is left of the value, so nothing stays behind in cents.
@@ -101,6 +102,8 @@ export interface ReturnJournalInput {
   partyId: string;
   description: string;
   accounts: { ap: string; vendorDeposit: string; accruedPayable: string; variance: string };
+  /** Credited VAT taken back, and its account; null when there is none. */
+  vat?: { accountId: string; amount: Decimal } | null;
   apReduce: Decimal;
   credit: Decimal;
   accrual: Decimal;
@@ -118,14 +121,14 @@ export interface ReturnJournalLine {
 
 /**
  * Lines of JV-<RB>: DR Hutang Usaha / Uang Muka Pembelian / Hutang Belum Ditagih (with the Supplier),
- * CR inventory per account, and the difference (inventory credit − payable value) on 5.11, debit
+ * CR inventory per account, CR the credited VAT, and the difference (inventory + VAT − payable value) on 5.11, debit
  * when the goods left above the value the Supplier gives back. Lines of 0 are left out. Returns the
  * signed variance (debit +) with the lines.
  */
 export function purchaseReturnJournalLines(i: ReturnJournalInput): { lines: ReturnJournalLine[]; variance: Decimal } {
   const payable = i.apReduce.plus(i.credit).plus(i.accrual);
   const inventory = [...i.inventoryCredit.values()].reduce((s, v) => s.plus(v), new Decimal(0));
-  const variance = inventory.minus(payable);
+  const variance = inventory.plus(i.vat?.amount ?? 0).minus(payable);
   const line = (accountId: string, signed: Decimal, partyId: string | null): ReturnJournalLine => ({
     accountId,
     debit: signed.gt(0) ? signed.toFixed(MONEY_DP) : '0',
@@ -138,6 +141,7 @@ export function purchaseReturnJournalLines(i: ReturnJournalInput): { lines: Retu
     line(i.accounts.vendorDeposit, i.credit, i.partyId),
     line(i.accounts.accruedPayable, i.accrual, i.partyId),
     ...[...i.inventoryCredit].map(([accountId, v]) => line(accountId, v.neg(), null)),
+    ...(i.vat ? [line(i.vat.accountId, i.vat.amount.neg(), null)] : []),
     line(i.accounts.variance, variance, null),
   ].filter((l) => l.debit !== '0' || l.credit !== '0');
   return { lines, variance };

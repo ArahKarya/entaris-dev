@@ -15,7 +15,6 @@ import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/
 import { submitPurchaseInvoiceInTx } from '../services/purchaseInvoiceSubmit';
 import { revisePurchaseInvoiceInTx } from '../services/purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from '../services/purchaseInvoiceRevisePreview';
-import { computePurchaseInvoiceTotals } from '../services/purchaseInvoiceCalc';
 import { invoiceTaxSummaryView } from '../services/invoiceTaxSummary';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { viaAiraNote } from '../services/approvalOrigin';
@@ -25,8 +24,7 @@ import { sumMoney } from '../utils/sumMoney';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
-import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
-import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
+import { preparePurchaseInvoiceRequest } from '../services/purchasing/purchaseInvoiceRequest';
 import { purchaseInvoiceFixedAssets } from '../services/assets/assetPurchaseInvoice';
 import { foldRefundRowsIntoSources, foldRevisionCreditRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
@@ -197,7 +195,7 @@ router.get('/:id', async (req, res) => {
         // Price revision history (E5-R13), cancelled and legacy ones included, oldest first.
         revisions: {
           select: {
-            id: true, seq: true, reason: true, totalDelta: true, lines: true, status: true, isLegacy: true, createdAt: true, cancelledAt: true,
+            id: true, seq: true, reason: true, totalDelta: true, vatCreditedDelta: true, lines: true, status: true, isLegacy: true, createdAt: true, cancelledAt: true,
             journalEntry: { select: { id: true, entryNumber: true } },
             user: { select: { fullName: true } },
           },
@@ -262,23 +260,19 @@ router.post('/', async (req: AuthRequest, res) => {
   try {
     // Approval gate: roles without approval.bypass are queued; the document is created on approve.
     if (await needsApproval(req.user!.role)) {
-      // The payload carries no line amounts, so the queue amount (list, notification, dialog)
-      // is the invoice grand total computed with the same helper the posting uses.
-      const amount = computePurchaseInvoiceTotals(body).grandTotal.toNumber();
       // The hard match rules and the line accounts (E5-R10) run before queueing, so an approver
       // never gets a payload bound to fail.
-      const request = await prisma.$transaction(async (tx) => {
-        assertDateOrder('invoiceDue', body.date, body.dueDate);
-        await assertLinkedLinesMatch(tx, body);
-        await planPurchaseInvoiceLines(tx, body);
-        return queueApproval(tx, {
+      const { request, amount } = await prisma.$transaction(async (tx) => {
+        const { payload, amount } = await preparePurchaseInvoiceRequest(tx, req.body, body);
+        const request = await queueApproval(tx, {
           documentType: 'PurchaseInvoice',
-          payload: req.body,
+          payload,
           amount,
           requestedBy: req.user!.userId,
           session: req.user,
           label: 'Invoice Pembelian (menunggu approval)',
         });
+        return { request, amount };
       });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);

@@ -3,7 +3,7 @@
  * server/src/services/purchaseLandedTargets.ts. A landed-cost line either spreads over the STT
  * lines of its own invoice (landedTargets unset) or over STT lines it picks from any Supplier
  * (landedTargets set, maybe still empty), weighed by landedBasis: DPP (the target's value at its
- * locked STT cost) or QTY (its physical quantity). The server stays the judge; the preview here
+ * STT price before PPN) or QTY (its physical quantity). The server stays the judge; the preview here
  * only mirrors planExternalLanded so the user sees each target's share before posting.
  */
 import { toNumber } from '@/lib/format';
@@ -26,7 +26,9 @@ export interface LandedTargetOption {
   quantity: Num;
   unit: string;
   lockedUnitCost: Num;
-  /** quantity × lockedUnitCost, 2 decimals (the DPP weight). */
+  /** The STT price without the PPN that is not credited. */
+  priceBeforeVat: Num;
+  /** quantity × priceBeforeVat, 2 decimals (the DPP weight). */
   value: Num;
   /** Landed cost the line already carries from active invoices. */
   landedCarried: Num;
@@ -51,17 +53,17 @@ export const landedBasisOf = (item: Pick<TargetFields, 'landedBasis'>): LandedBa
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
-/** The target has what its weight needs (quantity, and the locked cost for DPP). */
-const isResolved = (t: LandedTargetRef): boolean => t.quantity != null && t.lockedUnitCost != null;
+/** The target has what its weight needs (quantity, and the price before PPN for DPP). */
+const isResolved = (t: LandedTargetRef): boolean => t.quantity != null && t.priceBeforeVat != null;
 
 /**
- * Weight of a target: DPP = round(quantity × lockedUnitCost, 2), QTY = round(quantity, 2), as the
+ * Weight of a target: DPP = round(quantity × priceBeforeVat, 2), QTY = round(quantity, 2), as the
  * server weighs it (targetWeightLine through landedCostBasis). Null while the target is unresolved.
  */
 export function targetWeight(target: LandedTargetRef, basis: LandedBasis): number | null {
   if (!isResolved(target)) return null;
   const qty = toNumber(target.quantity) ?? 0;
-  const rate = basis === 'QTY' ? 1 : (toNumber(target.lockedUnitCost) ?? 0);
+  const rate = basis === 'QTY' ? 1 : (toNumber(target.priceBeforeVat) ?? 0);
   return round2(qty * rate);
 }
 
