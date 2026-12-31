@@ -38,6 +38,15 @@ const CLOSE = {
   documentType: 'SalesInvoiceCloseRemainder', documentId: 's', documentNumber: 'SI-1',
   payload: { amount: '6500', reason: 'x', [BEFORE_KEY]: { kind: 'SalesInvoiceCloseRemainder', invoiceNumber: 'SI-1', customerName: 'CV A', grandTotal: 9, outstanding: 6500 } },
 };
+const rest = (action: 'close' | 'reopen') => ({
+  documentType: 'DeliveryOrderCloseRemainder', documentId: 'd', documentNumber: 'DO-1',
+  payload: {
+    action, reason: 'x', [BEFORE_KEY]: {
+      kind: 'DeliveryOrderCloseRemainder', action, doNumber: 'DO-1', customerName: 'CV A', closeKind: 'NOT_CHARGED', vat: '396000.00',
+      lines: [{ itemName: 'GKP', unit: 'kg', quantity: '40' }], closedDay: action === 'reopen' ? '2026-12-10' : null,
+    },
+  },
+});
 type Request = Parameters<typeof buildApprovalComparison>[0];
 
 const read = (request: Request, lang: Language | null) => translateFields(buildApprovalComparison(request, lang), lang, ['title', 'label', 'note', 'amountLabel'])!;
@@ -49,12 +58,13 @@ const texts = (request: Request, lang: Language) => {
 };
 
 /** The same in both languages, or named by the item. */
-const SAME = new Set(['Total input', 'Customer', 'GKP', 'Shift', 'Downtime']);
+const SAME = new Set(['Total input', 'Customer', 'GKP', 'GKP (kg)', 'Shift', 'Downtime']);
 /** Named by the screen from its key. */
 const BY_KEY = new Set(['Catatan', 'Jam kerja shift', 'Mesin', 'Biaya konversi', 'HPP manual (per kg)']);
 
 describe('a comparison in the language of the reader', () => {
-  it.each([['production edit', RUN], ['price revision', REVISION], ['price revision without a preview', { ...REVISION, payload: queuedBeforePreview }], ['close of a balance', CLOSE]] as [string, Request][])('%s has no Indonesian name in English', (_name, request) => {
+  it.each([['production edit', RUN], ['price revision', REVISION], ['price revision without a preview', { ...REVISION, payload: queuedBeforePreview }], ['close of a balance', CLOSE],
+    ['close of a rest', rest('close')], ['reopening of a rest', rest('reopen')]] as [string, Request][])('%s has no Indonesian name in English', (_name, request) => {
     const [id, en] = [texts(request, 'id'), texts(request, 'en')];
     expect(en).toHaveLength(id.length);
     expect(id.filter((text, i) => en[i] === text && !SAME.has(text) && !BY_KEY.has(text))).toEqual([]);

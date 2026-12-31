@@ -254,6 +254,9 @@ const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
   'routes/purchaseOrders.ts POST /': 'po_create makes a plan without effect on the books, and is class bebas',
   'routes/purchaseOrders.ts POST /:id/submit': 'po_submit: the same',
   'services/deliveryOrderQueue.ts': 'do_create asks only below zero stock and for goods given away; other notes post at once',
+  // Step 12, lane L14: no tool yet; do_close_remainder and do_reopen_remainder move these to GATED_ROUTES.
+  'routes/deliveryOrders.ts POST /:id/close-remainder': 'no tool yet',
+  'routes/deliveryOrders.ts POST /:id/reopen-remainder': 'no tool yet',
   // Step 12, lane L14: both belong in DOCUMENT_APPROVAL_TOOLS once a StockOpname request carries the notes of the AIRA queue
   // (lines others counted, lines gone stale). Until then the count waits twice for a role without approval.bypass.
   'routes/stockOpname.ts POST /': 'opn_create: still through the AIRA queue',

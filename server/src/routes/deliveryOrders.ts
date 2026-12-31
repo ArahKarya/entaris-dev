@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
@@ -25,8 +25,21 @@ import { needsApproval } from '../services/approvalGate';
 import { noteQueueReason, queueDeliveryOrder } from '../services/deliveryOrderQueue';
 import { assertEditKeepsApproval } from '../services/deliveryOrderRules';
 import { setNotePricesInTx } from '../services/deliveryPrices';
+import { queueEditApproval, type QueueEditResult } from '../services/approvalEditRequests';
+import { CloseDeliveryRestSchema, ReopenDeliveryRestSchema, runDeliveryRestInTx, type RestRequest } from '../services/deliveryRestRequest';
+import { listUnbilledNotes, readDeliveryRest } from '../services/deliveryRestView';
 
 const router = Router();
+
+const answerQueued = (res: Response, queued: QueueEditResult) => (queued.ok
+  ? res.status(queued.status).json(queued.body)
+  : res.status(queued.status).json({ error: queued.error, ...(queued.code ? { code: queued.code } : {}) }));
+
+async function runRestNow(req: AuthRequest, res: Response, request: RestRequest) {
+  const id = req.params.id as string;
+  const result = await prisma.$transaction((tx) => runDeliveryRestInTx(tx, id, request, req.user!.userId), { timeout: 15000 });
+  return res.status(201).json({ ...result, rest: await readDeliveryRest(prisma, id) });
+}
 
 const DeliveryOrderPricesSchema = z.object({
   items: z.array(z.object({
@@ -125,7 +138,19 @@ router.get('/pending', async (req, res) => {
   }
 });
 
-// GET /:id detail; `invoices` lists every active Invoice that bills a line, `invoice` the first of them.
+// GET /unbilled?partyId= lists every sales note with a rest that is not billed, oldest delivery first, with the
+// value of the rest as the month-end accrual prices it; `problem` names a missing price or VAT answer.
+router.get('/unbilled', async (req, res) => {
+  const partyId = typeof req.query.partyId === 'string' && req.query.partyId ? req.query.partyId : undefined;
+  try {
+    return res.json(await listUnbilledNotes(prisma, partyId));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /delivery-orders/unbilled', 'Gagal mengambil Surat Jalan yang belum ditagih.');
+  }
+});
+
+// GET /:id detail; `invoices` lists every active Invoice that bills a line, `invoice` the first of them, `rest`
+// what is still open with its value, the closings of a rest and the month-end accruals.
 router.get('/:id', async (req, res) => {
   try {
     const deliveryOrder = await prisma.deliveryOrder.findUnique({
@@ -153,7 +178,7 @@ router.get('/:id', async (req, res) => {
       select: { id: true, invoiceNumber: true, status: true, date: true },
       orderBy: [{ date: 'asc' }, { invoiceNumber: 'asc' }],
     });
-    return res.json({ ...deliveryOrder, invoices });
+    return res.json({ ...deliveryOrder, invoices, rest: await readDeliveryRest(prisma, deliveryOrder.id) });
   } catch (error) {
     return handleRouteError(res, error, 'GET /delivery-orders/:id', 'Gagal mengambil detail surat jalan.');
   }
@@ -265,6 +290,41 @@ router.put('/:id/prices', async (req: AuthRequest, res) => {
     return res.json({ id, items });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /delivery-orders/:id/prices', 'Gagal menyimpan harga surat jalan.');
+  }
+});
+
+// POST /:id/close-remainder closes what will not be billed of the note: kind SHORT (less was received, no
+// journal) or NOT_CHARGED (received, not billed: its VAT stays due). POST /:id/reopen-remainder takes a closing
+// back. Both need a reason and wait for approval for a role without approval.bypass.
+router.post('/:id/close-remainder', async (req: AuthRequest, res) => {
+  const body = validateBody(CloseDeliveryRestSchema, req.body, res);
+  if (!body) return;
+  try {
+    const request: RestRequest = { ...body, action: 'close' };
+    if (await needsApproval(req.user!.role)) {
+      return answerQueued(res, await queueEditApproval(prisma, {
+        documentType: 'DeliveryOrderCloseRemainder', targetId: req.params.id as string, body: request, rawBody: request, userId: req.user!.userId, session: req.user,
+      }));
+    }
+    return await runRestNow(req, res, request);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /delivery-orders/:id/close-remainder', 'Gagal menutup sisa Surat Jalan.');
+  }
+});
+
+router.post('/:id/reopen-remainder', async (req: AuthRequest, res) => {
+  const body = validateBody(ReopenDeliveryRestSchema, req.body, res);
+  if (!body) return;
+  try {
+    const request: RestRequest = { ...body, action: 'reopen' };
+    if (await needsApproval(req.user!.role)) {
+      return answerQueued(res, await queueEditApproval(prisma, {
+        documentType: 'DeliveryOrderCloseRemainder', targetId: req.params.id as string, body: request, rawBody: request, userId: req.user!.userId, session: req.user,
+      }));
+    }
+    return await runRestNow(req, res, request);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /delivery-orders/:id/reopen-remainder', 'Gagal membuka kembali sisa Surat Jalan.');
   }
 });
 
