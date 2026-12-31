@@ -7,6 +7,7 @@ import api from '@/lib/api';
 import i18n from '@/i18n';
 import { taxStatusErrors, type CompanyTaxFields, type TaxStatusForm } from '@/components/settings/tax-status';
 import { tenantName } from '@/components/auth/login-helpers';
+import { todayLocal } from '@/lib/date';
 
 /** Wizard steps, in order. Label: `shell:onboarding.steps.<id>`. */
 export const STEPS = [{ id: 'welcome' }, { id: 'company' }, { id: 'fiscal' }, { id: 'security' }, { id: 'done' }] as const;
@@ -149,8 +150,10 @@ export function setupChecklist(opts: {
   fiscalYears: FiscalYearLite[] | undefined;
   /** Total users, or undefined when the viewer cannot list users. */
   userCount: number | undefined;
+  /** YYYY-MM-DD; the open year must hold it. */
+  today?: string;
 }): ChecklistItem[] {
-  const { company, fiscalYears, userCount } = opts;
+  const { company, fiscalYears, userCount, today = todayLocal() } = opts;
   const items: ChecklistItem[] = [
     {
       id: 'profile',
@@ -182,7 +185,7 @@ export function setupChecklist(opts: {
       id: 'fiscalYear',
       ...checklistCopy('fiscalYear'),
       href: '/settings',
-      done: !!fiscalYears?.some((fy) => !fy.isClosed),
+      done: !!fiscalYears?.some((fy) => !fy.isClosed && fy.startDate.slice(0, 10) <= today && today <= fy.endDate.slice(0, 10)),
     },
   ];
   if (userCount !== undefined) {
@@ -194,4 +197,22 @@ export function setupChecklist(opts: {
     });
   }
   return items;
+}
+
+export interface OfferedYear {
+  name: string;
+  startDate: string;
+  endDate: string;
+}
+
+/**
+ * The calendar year of `today` (YYYY-MM-DD) when no fiscal year holds today, so a new installation can record its
+ * first documents (screen check M7); null while one does, open or closed.
+ */
+export function yearToOffer(years: readonly Pick<FiscalYearLite, 'startDate' | 'endDate'>[] | undefined, today: string): OfferedYear | null {
+  if (!years) return null;
+  const holds = years.some((fy) => fy.startDate.slice(0, 10) <= today && today <= fy.endDate.slice(0, 10));
+  if (holds) return null;
+  const year = today.slice(0, 4);
+  return { name: year, startDate: `${year}-01-01`, endDate: `${year}-12-31` };
 }

@@ -505,7 +505,12 @@
       "post": "New opening balance posted",
       "replace": "Replaces the recorded opening balance {{recorded}}",
       "replaceKinds": "Replaces the recorded opening balance ({{changes}})",
-      "kind": { "AR": "Receivable", "AP": "Payable", "VDEP": "Supplier deposit", "CDEP": "Customer deposit" },
+      "kind": {
+        "AR": "Receivable",
+        "AP": "Payable",
+        "VDEP": "Supplier deposit",
+        "CDEP": "Customer deposit"
+      },
       "kept": "Has transactions: opening balance unchanged",
       "refused": "This account takes no opening balance here",
       "runningBalance": "equals the running balance",
@@ -616,9 +621,12 @@
     "fiscal": {
       "loading": "Loading fiscal years…",
       "emptyTitle": "No fiscal year yet",
-      "emptyDescription": "Create a fiscal year in Settings › Fiscal Year after this setup.",
       "intro": "Transactions can only be recorded in an open fiscal year. New fiscal years and year-end closing are managed in Settings › Fiscal Year.",
-      "yearName": "Fiscal year {{name}}"
+      "yearName": "Fiscal year {{name}}",
+      "missingToday": "No fiscal year holds today yet, so today's transactions cannot be recorded. Create fiscal year {{name}} ({{range}})?",
+      "create": "Create fiscal year {{name}}",
+      "created": "Fiscal year {{name}} created.",
+      "createFailed": "Could not create the fiscal year."
     },
     "security": {
       "intro": "After the password changes, you will be asked to sign in again with the new password. Leave all fields empty if you do not want to change it now.",

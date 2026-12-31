@@ -108,11 +108,18 @@ describe('onboarding-state', () => {
   it('builds the checklist; placeholder name is not a profile, team needs >1 user', () => {
     const items = setupChecklist({
       company: { ...BASE_COMPANY, address: 'Jl. A' },
-      fiscalYears: [{ id: 'f', name: '2026', startDate: '', endDate: '', isClosed: false }],
+      fiscalYears: [{ id: 'f', name: '2026', startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z', isClosed: false }],
       userCount: 1,
+      today: '2026-12-31',
     });
     const done = Object.fromEntries(items.map((i) => [i.id, i.done]));
     expect(done).toEqual({ profile: false, logo: false, taxId: true, taxStatus: false, fiscalYear: true, team: false });
+    // Screen check M7: an open 2026 does not hold 1 January 2027, so the year of today is still to set up.
+    const next = setupChecklist({
+      company: BASE_COMPANY, userCount: 1, today: '2027-01-01',
+      fiscalYears: [{ id: 'f', name: '2026', startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z', isClosed: false }],
+    });
+    expect(next.find((i) => i.id === 'fiscalYear')?.done).toBe(false);
     expect(setupChecklist({ company: BASE_COMPANY, fiscalYears: [], userCount: undefined }).map((i) => i.id)).not.toContain('team');
   });
 });
@@ -333,7 +340,7 @@ describe('SetupChecklistCard', () => {
   beforeEach(() => {
     stubStorage();
     apiMock.get.mockReset().mockImplementation(async (url: string) =>
-      url === '/users' ? { data: { total: 1 } } : { data: [{ id: 'f', name: '2026', startDate: '', endDate: '', isClosed: false }] },
+      url === '/users' ? { data: { total: 1 } } : { data: [{ id: 'f', name: 'all', startDate: '2000-01-01T00:00:00.000Z', endDate: '2999-12-31T00:00:00.000Z', isClosed: false }] },
     );
   });
 
