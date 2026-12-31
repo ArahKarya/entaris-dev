@@ -9,6 +9,7 @@ import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks'
 import { reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
+import { accrualLockIds } from './accrual/accrualLocks';
 import { noteCostAccountIds } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
@@ -116,6 +117,7 @@ export async function cancelSalesReturnInTx(
     accountIds: [
       ...journals.flatMap((j) => j.items.map((l) => l.accountId)),
       ...(trueUps.length > 0 ? await noteCostAccountIds(tx, 'SALES', trueUps.map((r) => r.itemId)) : []),
+      ...(ret.deliveryOrderId ? await accrualLockIds(tx, [ret.deliveryOrderId], businessDay(ret.date)) : []),
     ],
   });
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Retur ${ret.returnNumber}` });

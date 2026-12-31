@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { businessDay } from '../utils/periodGuard';
+import { accrualLockIds } from './accrual/accrualLocks';
 import { isFreeGoodsNote, noteCostAccountIds, postWaitingCostsInTx, type NoteType } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { lockInventoryRows } from './inventory/stockLocks';
@@ -86,7 +87,10 @@ export async function submitDeliveryReturnInTx(tx: Tx, body: DeliveryReturnInput
   const waitingAccounts = plan.costWaiting ? await noteCostAccountIds(tx, note.noteType, await itemsOf(tx, note.id)) : [];
   await lockReturnAccounts(tx, {
     date: plan.date, restocked, givesCredit: false,
-    accountIds: [...plan.lines.map((l) => l.costAccountId), ...waitingAccounts, ...(taxAccountId ? [taxAccountId] : [])],
+    accountIds: [
+      ...plan.lines.map((l) => l.costAccountId), ...waitingAccounts, ...(taxAccountId ? [taxAccountId] : []),
+      ...await accrualLockIds(tx, [note.id], businessDay(plan.date)),
+    ],
     settles: [...lockedItems.values()].some((item) => item.currentStock.lt(0)),
   });
   await postWaitingCostsInTx(tx, [note.id], userId);
