@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get, post, user } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), user: { caps: [] as string[] } }));
+const { get, post, user } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), user: { caps: [] as string[], company: null as object | null } }));
+vi.mock('@/contexts/CompanySettingsContext', () => ({ useCompanySettings: () => user.company }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true, cap: (name: string) => user.caps.includes(name) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -53,6 +54,7 @@ afterAll(() => { vi.useRealTimers(); });
 
 beforeEach(() => {
   user.caps = [];
+  user.company = null;
   post.mockReset();
   post.mockResolvedValue({ data: {} });
   get.mockReset();
@@ -75,7 +77,7 @@ describe('FixedAssetFormDialog', () => {
     fireEvent.click(save());
     expect(await screen.findByText('Pilih sumber perolehan.')).toBeInTheDocument();
     await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
-    expect(screen.getByText(/tanpa PPN bila PPN-nya dikreditkan/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Harga beli tanpa PPN/)).toHaveValue('120.000.000');
     fireEvent.click(save());
     expect(await screen.findByText('Pilih akun lawan.')).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
@@ -87,6 +89,43 @@ describe('FixedAssetFormDialog', () => {
     expect(post).toHaveBeenCalledWith('/fixed-assets', expect.anything(), { idempotencyKey: expect.any(String) });
     expect(sent()).toMatchObject({ acquisitionSource: 'NEW_JOURNAL', counterAccountId: 'a-cash', assetAccountId: 'a-asset', depreciationAccountId: 'a-exp', accumulatedDepAccountId: 'a-accum', usefulLifeMonths: 60 });
     for (const field of ['openingAccumulated', 'remainingMonths', 'alreadyInGl', 'closedMonths']) expect(sent()).not.toHaveProperty(field);
+  });
+
+  it('PPN of a PKP company: the treatment is asked, the cost follows it, the price and PPN are sent (step 12, number 34)', async () => {
+    user.company = { taxStatus: 'PKP', pkpSince: '2090-01-01', defaultVatPct: '11', sharedVatCreditPct: '60' };
+    const onOpenChange = open();
+    await fillMachine();
+    await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
+    await pick(/^Akun lawan/, /1\.1\.1/);
+    type(/^PPN \(%\)/, '11');
+    expect(screen.getByLabelText(/^PPN \(Rp\)/)).toHaveValue('13.200.000');
+    expect(screen.queryByText(/^Harga perolehan Rp/)).toBeNull();
+    fireEvent.click(save());
+    expect(await screen.findByText('Pilih perlakuan PPN aset ini.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+
+    await chooseOption(/Perlakuan PPN/, 'Dipakai bersama (60%)');
+    expect(screen.getByText(/^Harga perolehan Rp.125\.280\.000, PPN Masukan \(1\.5\.3\) Rp.7\.920\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/2\.088\.000 per bulan/)).toBeInTheDocument();
+    fireEvent.click(save());
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(sent()).toMatchObject({ purchasePrice: 120_000_000, vatPct: 11, vatTreatment: 'SHARED' });
+    for (const field of ['acquisitionCost', 'vatAmount']) expect(sent()).not.toHaveProperty(field);
+  });
+
+  it('a company that is not PKP: the PPN joins the cost without a question; a typed amount is sent as it is', async () => {
+    user.company = { taxStatus: 'NON_PKP' };
+    const onOpenChange = open();
+    await fillMachine();
+    await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
+    await pick(/^Akun lawan/, /1\.1\.1/);
+    type(/^PPN \(Rp\)/, '13199999');
+    expect(screen.queryByRole('combobox', { name: /Perlakuan PPN/ })).toBeNull();
+    expect(screen.getByText(/^Harga perolehan Rp.133\.199\.999/)).toHaveTextContent('tidak berstatus PKP');
+    fireEvent.click(save());
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(sent()).toMatchObject({ purchasePrice: 120_000_000, vatAmount: 13_199_999 });
+    for (const field of ['acquisitionCost', 'vatPct', 'vatTreatment']) expect(sent()).not.toHaveProperty(field);
   });
 
   it('links a purchase journal and answers the question about closed months; other figures ask again', async () => {

@@ -99,6 +99,7 @@ export function FixedAssetDetailSheet({
 }: FixedAssetDetailSheetProps) {
   const { t } = useTranslation('finance');
   const { t: tTax } = useTranslation('assetTax');
+  const { t: tVat } = useTranslation('vat');
   const detailQuery = useQuery({
     queryKey: ['fixed-asset', assetId],
     queryFn: async () => (await api.get<FixedAssetRow>(`/fixed-assets/${assetId}`)).data,
@@ -205,6 +206,18 @@ export function FixedAssetDetailSheet({
                   <Detail label={t('assetAcquisition.openingAccumulated')}>
                     {t('fixedAssetDetailSheet.openingFrom', { amount: formatRupiah(asset.openingAccumulated), date: formatDate(asset.openingAsOf) })}
                   </Detail>
+                )}
+                {num(asset.vatAmount ?? 0) > 0 && (
+                  <>
+                    <Detail label={tTax('vat.detail.price')}>{formatRupiah(asset.purchasePrice ?? 0)}</Detail>
+                    <Detail label={tTax('vat.detail.vat')}>{formatRupiah(asset.vatAmount ?? 0)}</Detail>
+                    <Detail label={tTax('vat.detail.credited')}>{formatRupiah(asset.vatCredited ?? 0)}</Detail>
+                    {asset.vatTreatment && (
+                      <Detail label={tTax('vat.detail.treatment')}>
+                        {tVat(`purchase.${asset.vatTreatment}`, { pct: formatNumber(num(asset.vatSharePct ?? 0), { maxDecimals: 2 }) })}
+                      </Detail>
+                    )}
+                  </>
                 )}
                 {asset.gaAsset && (
                   <Detail label={t('fixedAssetDetailSheet.fields.eamAsset')}>

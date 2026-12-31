@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
+const { get, company } = vi.hoisted(() => ({ get: vi.fn(), company: { settings: null as object | null } }));
+vi.mock('@/contexts/CompanySettingsContext', () => ({ useCompanySettings: () => company.settings }));
 vi.mock('@/lib/api', () => ({ default: { get } }));
 
 import { InvoiceLineEditor } from './InvoiceLineEditor';
@@ -27,7 +28,7 @@ const INVENTORY = [{ id: 'gabah', code: 'GBH', name: 'Gabah' }, { id: 'beras', c
 
 const ACCOUNTS = [{ value: 'acc-6', label: '6.1.4 · Beban Pemeliharaan Mesin' }];
 
-function renderLines(items: InvoiceItem[], onUpdate = vi.fn(), onPatch = vi.fn()) {
+function renderLines(items: InvoiceItem[], onUpdate = vi.fn(), onPatch = vi.fn(), assetAccountIds?: ReadonlySet<string>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -43,11 +44,35 @@ function renderLines(items: InvoiceItem[], onUpdate = vi.fn(), onPatch = vi.fn()
         onAddMaterial={vi.fn()}
         onAddService={vi.fn()}
         accountOptions={ACCOUNTS}
+        assetAccountIds={assetAccountIds}
         landed={planLandedCost(items, 0)}
       />
     </QueryClientProvider>,
   );
 }
+
+describe('a line that buys a fixed asset (step 12, number 34)', () => {
+  const machine: InvoiceItem = { ...defaultItem(), id: 'fa', itemType: 'service', itemName: 'Mesin', accountId: 'acc-6', timbanganDiterima: 1, rate: 100_000_000 };
+  const show = (over: Partial<InvoiceItem> = {}) => renderLines([{ ...machine, ...over }], vi.fn(), vi.fn(), new Set(['acc-6']));
+
+  it('takes PPN with its treatment once the VAT status is known, and no PPh', () => {
+    company.settings = { taxStatus: 'PKP', pkpSince: '2020-01-01', sharedVatCreditPct: '60' };
+    const { container } = show({ taxPct: 11 });
+    expect(container.querySelector('#pi-ppn-fa')).toBeEnabled();
+    expect(container.querySelector('#pi-pph-fa')).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'PPN masukan baris 1' })).toBeInTheDocument();
+    expect(screen.getByText(/PPN yang tidak dikreditkan masuk harga asetnya/)).toBeInTheDocument();
+    company.settings = null;
+  });
+
+  it('takes no PPN while the VAT status is not set, and says why', () => {
+    company.settings = null;
+    const { container } = show();
+    expect(container.querySelector('#pi-ppn-fa')).toBeDisabled();
+    show({ taxPct: 11 });
+    expect(screen.getByText(/Status PKP perusahaan belum diisi/)).toBeInTheDocument();
+  });
+});
 
 describe('InvoiceLineEditor — baris dari STT (E5-R11)', () => {
   it('mengunci barang dan gudang baris dari STT; baris manual tetap bisa dipilih', () => {

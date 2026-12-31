@@ -76,5 +76,26 @@
       "title": "Not journalled",
       "description": "Assets disposed of without a journal, so no gain or loss was recorded. Not part of the total above."
     }
+  },
+  "vat": {
+    "price": "Purchase price without VAT (Rp)",
+    "priceHint": "The acquisition cost is this price plus the VAT that is not credited.",
+    "pct": "VAT (%)",
+    "pctHint": "The company rate is {{pct}}%. Leave empty when this purchase has no VAT.",
+    "amount": "VAT (Rp)",
+    "amountHint": "Filled in from the percentage. Change it when the Supplier's Invoice rounds it.",
+    "treatment": "VAT treatment",
+    "treatmentHint": "The VAT of an asset used only for goods free of VAT, such as rice, is not credited.",
+    "result": "Acquisition cost {{cost}}, input VAT (1.5.3) {{credited}}.",
+    "inCost": "The company is not VAT registered (PKP) on this date, so the VAT is part of the acquisition cost.",
+    "detail": {
+      "price": "Purchase price without VAT",
+      "vat": "VAT on purchase",
+      "credited": "VAT credited",
+      "treatment": "VAT treatment"
+    },
+    "errors": {
+      "treatment": "Choose the VAT treatment of this asset."
+    }
   }
 }

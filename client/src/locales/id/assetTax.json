@@ -76,5 +76,26 @@
       "title": "Belum dijurnal",
       "description": "Aset dilepas tanpa jurnal, sehingga laba ruginya belum tercatat. Tidak ikut total di atas."
     }
+  },
+  "vat": {
+    "price": "Harga beli tanpa PPN (Rp)",
+    "priceHint": "Harga perolehan dihitung dari harga ini ditambah PPN yang tidak dikreditkan.",
+    "pct": "PPN (%)",
+    "pctHint": "Tarif perusahaan {{pct}}%. Kosongkan bila pembelian ini tanpa PPN.",
+    "amount": "PPN (Rp)",
+    "amountHint": "Terisi dari persentasenya. Ubah bila Invoice Supplier membulatkannya.",
+    "treatment": "Perlakuan PPN",
+    "treatmentHint": "PPN aset yang hanya dipakai untuk barang bebas PPN, misalnya beras, tidak dikreditkan.",
+    "result": "Harga perolehan {{cost}}, PPN Masukan (1.5.3) {{credited}}.",
+    "inCost": "Perusahaan tidak berstatus PKP pada tanggal ini, jadi PPN masuk harga perolehan.",
+    "detail": {
+      "price": "Harga beli tanpa PPN",
+      "vat": "PPN pembelian",
+      "credited": "PPN dikreditkan",
+      "treatment": "Perlakuan PPN"
+    },
+    "errors": {
+      "treatment": "Pilih perlakuan PPN aset ini."
+    }
   }
 }

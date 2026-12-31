@@ -2983,7 +2983,6 @@
     },
     "counterAccount": "Counter account",
     "counterHint": "Cash, bank, or a lease or bank loan. Payables cannot be used.",
-    "costVatHint": "Enter the cost without VAT when the VAT is credited, with VAT when it cannot be credited.",
     "invoiceCostHint": "At most {{amount}}, what the Invoice booked and is not registered yet.",
     "purchaseInvoice": "Purchase Invoice",
     "journal": "Purchase journal",

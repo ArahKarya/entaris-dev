@@ -122,7 +122,7 @@ export function InvoiceLineEditor({
           // A service, or goods by name only: booked to its own account or spread as landed cost (E5-R10).
           const needsAccount = (kind === 'account' || kind === 'landed') && (isService || item.itemName.trim().length > 0);
           const share = landed.shares[idx];
-          // The server refuses PPN and PPh on such a line; a value entered before the account was picked can still be cleared.
+          // The server refuses PPh on such a line, and PPN until the VAT status is set; a value entered before the account was picked can still be cleared.
           const buysAsset = kind === 'account' && !!assetAccountIds?.has(item.accountId);
           return (
             <li
@@ -251,6 +251,7 @@ export function InvoiceLineEditor({
                   hasReceipt={landed.hasReceipt}
                   accountOptions={accountOptions}
                   buysAsset={buysAsset}
+                  vatStatusUnset={vat.regime === 'UNSET'}
                   invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
                   onAccount={(v) => onUpdate(idx, 'accountId', v)}
                   onPatch={(patch) => onPatch(idx, patch)}
@@ -329,7 +330,7 @@ export function InvoiceLineEditor({
                     inputMode="decimal"
                     value={item.taxPct || ''}
                     onChange={(e) => onUpdate(idx, 'taxPct', clampPct(e.target.value))}
-                    disabled={buysAsset && !item.taxPct}
+                    disabled={buysAsset && vat.regime === 'UNSET' && !item.taxPct}
                     placeholder="0"
                     className={numCls}
                   />
@@ -432,6 +433,8 @@ interface LineAccountFieldProps {
   accountOptions: PickerOption[] | null;
   /** The picked account is a fixed asset account. */
   buysAsset: boolean;
+  /** The company has not answered its VAT status. */
+  vatStatusUnset: boolean;
   /** The picked account is not one the server accepts for a line (e.g. Persediaan on an old invoice). */
   invalid: boolean;
   onAccount: (accountId: string) => void;
@@ -445,11 +448,16 @@ type LandedSpread = 'invoice' | 'targets';
  * spreads over this invoice's STT lines or over STT lines it picks from any Supplier (E5-R14); without
  * STT lines on the invoice only the picked ones are left.
  */
-function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, buysAsset, invalid, onAccount, onPatch }: LineAccountFieldProps) {
+function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, buysAsset, vatStatusUnset, invalid, onAccount, onPatch }: LineAccountFieldProps) {
   const { t } = useTranslation('purchasing');
   const k = item.id;
   const hintId = `pi-landed-hint-${k}`;
-  const accountError = invalid ? t('lineEditor.accountInvalid') : buysAsset && (item.taxPct || item.pphPct) ? t('lineEditor.assetTaxInvalid') : null;
+  const assetError = () => {
+    if (!buysAsset) return null;
+    if (item.pphPct) return t('lineEditor.assetTaxInvalid');
+    return vatStatusUnset && item.taxPct ? t('lineEditor.assetVatStatusUnset') : null;
+  };
+  const accountError = invalid ? t('lineEditor.accountInvalid') : assetError();
   const spread: LandedSpread = usesLandedTargets(item) ? 'targets' : 'invoice';
   const onLanded = (on: boolean) =>
     onPatch(on
