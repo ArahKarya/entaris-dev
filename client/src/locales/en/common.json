@@ -437,5 +437,9 @@
     "title": "Check before saving",
     "confirm": "This is right, save",
     "cancel": "Review again"
+  },
+  "approver": {
+    "role": "the {{role}} role",
+    "any": "someone who may approve"
   }
 }

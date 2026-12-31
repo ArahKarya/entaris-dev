@@ -684,9 +684,5 @@
   "noteCost": {
     "line": "Jenis {{type}}, tidak ditagih. Biayanya ke akun {{account}}.",
     "noAccount": "Jenis {{type}}, tidak ditagih. Akun biayanya belum dipetakan di Akun Sistem."
-  },
-  "approver": {
-    "role": "peran {{role}}",
-    "any": "pemegang hak persetujuan"
   }
 }

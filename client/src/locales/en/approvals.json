@@ -684,9 +684,5 @@
   "noteCost": {
     "line": "Type {{type}}, not billed. Its cost goes to account {{account}}.",
     "noAccount": "Type {{type}}, not billed. Its cost account is not mapped in System Accounts yet."
-  },
-  "approver": {
-    "role": "the {{role}} role",
-    "any": "someone who may approve"
   }
 }

@@ -437,5 +437,9 @@
     "title": "Periksa sebelum menyimpan",
     "confirm": "Sudah benar, simpan",
     "cancel": "Periksa lagi"
+  },
+  "approver": {
+    "role": "peran {{role}}",
+    "any": "pemegang hak persetujuan"
   }
 }

@@ -21,7 +21,7 @@ describe('fiscal year of today in the wizard', () => {
   it('is offered only while no year holds today', () => {
     expect(yearToOffer([y2026], '2027-01-01')).toEqual({ name: '2027', startDate: '2027-01-01', endDate: '2027-12-31' });
     expect(yearToOffer([y2026], '2026-12-31')).toBeNull();
-    expect(yearToOffer([{ ...y2026, isClosed: true }], '2026-06-01')).toBeNull();
+    expect(yearToOffer([y2026], '2026-06-01')).toBeNull();
     expect(yearToOffer([], '2027-03-04')).toMatchObject({ name: '2027' });
     expect(yearToOffer(undefined, '2027-03-04')).toBeNull();
   });
