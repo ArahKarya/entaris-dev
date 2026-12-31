@@ -48,7 +48,8 @@
     "loadFailed": "Data opname per gudang gagal dimuat"
   },
   "approval": {
-    "counted": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
+    "counted_one": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
+    "counted_other": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
     "limit": "Batas wajar {{rate}}%: {{limit}} {{unit}}. Di atas batas: {{above}} {{unit}}.",
     "recheck": "Nilai dihitung saat diajukan. Bila stok sistem berubah sejak itu, persetujuan ditolak dan barang dihitung lagi."
   }

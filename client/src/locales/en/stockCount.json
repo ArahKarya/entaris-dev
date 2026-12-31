@@ -48,7 +48,8 @@
     "loadFailed": "Counts by warehouse could not be loaded"
   },
   "approval": {
-    "counted": "{{warehouse}}: {{count}} lines counted, {{differing}} with a difference.",
+    "counted_one": "{{warehouse}}: {{count}} line counted, {{differing}} with a difference.",
+    "counted_other": "{{warehouse}}: {{count}} lines counted, {{differing}} with a difference.",
     "limit": "Normal limit {{rate}}%: {{limit}} {{unit}}. Above the limit: {{above}} {{unit}}.",
     "recheck": "Values were calculated when this was submitted. If the system stock has changed since, the approval is refused and the items are counted again."
   }
