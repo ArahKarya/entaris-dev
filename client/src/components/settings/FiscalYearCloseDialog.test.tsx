@@ -51,6 +51,10 @@ const blocked = list({
   ],
 });
 
+/** The checklist; the year has no accepted differences. */
+const answer = (checklist: CloseChecklist) =>
+  get.mockImplementation(async (url: string) => ({ data: url.endsWith('/baseline') ? { items: [] } : checklist }));
+
 function renderDialog(onOpenChange = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -84,7 +88,7 @@ describe('closeCheckLink', () => {
 
 describe('FiscalYearCloseDialog', () => {
   it('links the items and says the year still runs (finding 97)', async () => {
-    get.mockResolvedValue({ data: blocked });
+    answer(blocked);
     const { onOpenChange } = renderDialog();
     const warn = await screen.findByTestId('close-check-do-uninvoiced');
     expect(screen.getByTestId('year-still-running')).toHaveTextContent('2096');
@@ -95,7 +99,7 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('lists blocking checks and warnings and keeps the close disabled', async () => {
-    get.mockResolvedValue({ data: blocked });
+    answer(blocked);
     renderDialog();
 
     const block = await screen.findByTestId('close-check-depreciation-unposted');
@@ -115,9 +119,7 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('closes when nothing blocks, even with warnings', async () => {
-    get.mockResolvedValue({
-      data: list({ warnings: 1, checks: [ok('prev-year-open'), { ...blocked.checks[3]! }] }),
-    });
+    answer(list({ warnings: 1, checks: [ok('prev-year-open'), { ...blocked.checks[3]! }] }));
     post.mockResolvedValue({ data: { id: YEAR.id, isClosed: true } });
     const { onOpenChange } = renderDialog();
 
@@ -130,7 +132,7 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('a refusal from the server replaces the checklist with the one it returns', async () => {
-    get.mockResolvedValue({ data: list({ checks: [ok('prev-year-open'), ok('depreciation-unposted')] }) });
+    answer(list({ checks: [ok('prev-year-open'), ok('depreciation-unposted')] }));
     post.mockRejectedValue({
       response: { data: { error: 'Tahun buku 2096 belum bisa ditutup', code: 'CLOSE_CHECKLIST_FAILED', checklist: blocked } },
     });
@@ -145,8 +147,7 @@ describe('FiscalYearCloseDialog', () => {
 
   it('labels the register checks and the year-end warnings in the user language', async () => {
     const ids = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register', 'recurring-backlog', 'expense-cutoff'] as const;
-    get.mockResolvedValue({
-      data: list({
+    answer(list({
         canClose: false,
         blocking: 4,
         warnings: 2,
@@ -154,8 +155,7 @@ describe('FiscalYearCloseDialog', () => {
           id, severity: id.endsWith('-register') ? 'block' : 'warn', status: 'fail', count: 1, baselinedCount: 0,
           items: [{ key: `k-${id}`, kind: 'Account', label: `item ${id}`, amount: '5000000.00' }],
         })),
-      }),
-    });
+      }));
     renderDialog();
     for (const id of ids) {
       const row = await screen.findByTestId(`close-check-${id}`);
@@ -165,21 +165,18 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('labels a check it does not know by its id', async () => {
-    get.mockResolvedValue({
-      data: list({
+    answer(list({
         canClose: false,
         blocking: 1,
         checks: [{ id: 'no-such-check', severity: 'block', status: 'fail', count: 1, baselinedCount: 0, items: [{ key: 'x', kind: 'Item', label: 'Beras' }] }],
-      }),
-    });
+      }));
     renderDialog();
     const row = await screen.findByTestId('close-check-no-such-check');
     expect(within(row).getByText(/no-such-check/)).toBeInTheDocument();
   });
 
   it('labels the inventory vs GL check and its notes in the user language', async () => {
-    get.mockResolvedValue({
-      data: list({
+    answer(list({
         canClose: false,
         blocking: 1,
         warnings: 1,
@@ -193,8 +190,7 @@ describe('FiscalYearCloseDialog', () => {
             items: [{ key: 'Account:a2', kind: 'ValuationBaseline', label: '1.4.2 Persediaan Barang Jadi', date: '2097-01-01' }],
           },
         ],
-      }),
-    });
+      }));
     renderDialog();
     const block = await screen.findByTestId('close-check-inventory-vs-gl');
     expect(within(block).getByText(i18n.t('settings:fiscal.checklist.checks.inventory-vs-gl.title'), { exact: false })).toBeInTheDocument();
@@ -206,16 +202,14 @@ describe('FiscalYearCloseDialog', () => {
   });
 
   it('shows a missing system-account role in the user language, not the server label', async () => {
-    get.mockResolvedValue({
-      data: list({
+    answer(list({
         canClose: false,
         blocking: 1,
         checks: [{
           id: 'system-accounts', severity: 'block', status: 'fail', count: 1, baselinedCount: 0,
           items: [{ key: 'CURRENT_PROFIT', kind: 'SystemAccountRole', label: 'Laba Tahun Berjalan' }],
         }],
-      }),
-    });
+      }));
     await i18n.changeLanguage('en');
     try {
       renderDialog();
