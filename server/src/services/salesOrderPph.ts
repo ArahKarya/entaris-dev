@@ -51,8 +51,11 @@ export function resolveLinePph<T extends PphLine>(lines: readonly T[], stored: r
   });
 }
 
-/** Lines of the quotation a new order is made from, with their PPh and PPN; none without a quotation. */
-export async function quotationTaxLines(tx: Pick<Prisma.TransactionClient, 'quotationItem'>, quotationId: string | null | undefined) {
-  if (!quotationId) return [];
-  return tx.quotationItem.findMany({ where: { quotationId }, select: { inventoryItemId: true, itemName: true, pphPct: true, taxPct: true, vatStatus: true } });
+/** Day and lines of the quotation a new order is made from, with their PPh and PPN; no lines without a quotation. */
+export async function quotationTaxSource(tx: Pick<Prisma.TransactionClient, 'quotation'>, quotationId: string | null | undefined) {
+  const quotation = !quotationId ? null : await tx.quotation.findUnique({
+    where: { id: quotationId },
+    select: { date: true, items: { select: { inventoryItemId: true, itemName: true, pphPct: true, taxPct: true, vatStatus: true } } },
+  });
+  return { lines: quotation?.items ?? [], date: quotation?.date };
 }

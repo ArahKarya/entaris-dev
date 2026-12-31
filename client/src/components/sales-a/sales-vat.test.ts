@@ -47,6 +47,10 @@ describe('notesWithVat', () => {
     expect(pct({ salesOrder: { taxPct: 5 }, items: [line({ salesOrderItem: { taxPct: null } })] })).toEqual([5]);
     expect(pct({ items: [line({ priceTaxPct: '7' }), line({}), line({ inventoryItemId: 'exempt' })] })).toEqual([7, 11, 0]);
   });
+  it('follows the item where the 0 of the order dates from before PKP, and keeps a 0 agreed later', () => {
+    const ordered = (inventoryItemId: string, date: string) => line({ inventoryItemId, salesOrderItem: { taxPct: '0', salesOrder: { date } } });
+    expect(pct({ salesOrder: { taxPct: 0 }, items: [ordered('taxable', '2026-06-30T00:00:00.000Z'), ordered('exempt', '2026-06-30'), ordered('taxable', '2026-07-01')] })).toEqual([11, 0, 0]);
+  });
   it('charges nothing on goods delivered before PKP, nor to a WAPU Customer', () => {
     expect(pct({ date: '2026-06-30', items: [line({ priceTaxPct: '11' })] })).toEqual([0]);
     expect(pct({ items: [line({ priceTaxPct: '11' })] }, PKP, true)).toEqual([0]);

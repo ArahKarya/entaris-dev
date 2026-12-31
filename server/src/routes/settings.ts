@@ -144,7 +144,7 @@ router.put('/company', humanOnlyWhen('kendali_oleh_orang'), requirePerm('setting
     const result = await prisma.$transaction(async (tx) => {
       const saved = { ...data, ...(await companyTaxData(tx, body, isSuperAdmin)) };
       return tx.companySettings.upsert({ where: { slug: 'default' }, update: saved, create: { ...saved, slug: 'default' } });
-    });
+    }, { timeout: 15000 }); // a change of the tax status waits for running postings
 
     return res.json(result);
   } catch (error) {

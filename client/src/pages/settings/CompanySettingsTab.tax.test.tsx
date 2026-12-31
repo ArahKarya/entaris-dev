@@ -76,10 +76,24 @@ describe('CompanySettingsTab: tax status', () => {
     expect(body()).not.toHaveProperty('deliveryAccrualFrom');
   });
 
-  it('only a Super Admin can type the two start dates; PKP proposes the 1st of this month for him', async () => {
+  it('a Non PKP company can enter the days it was PKP', async () => {
+    await open();
+    await choose('Non PKP');
+    setDay(/PKP sejak tanggal/, '01/01/2025');
+    setDay(/PKP sampai tanggal/, '31/12/2025');
+    save();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(/Sesudah 31 Des 2025/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(body()).toMatchObject({ taxStatus: 'NON_PKP', pkpSince: '2025-01-01', pkpUntil: '2025-12-31' });
+  });
+
+  it('only a Super Admin can type the two start dates; PKP does not fill them in', async () => {
     await open();
     await choose('PKP (memungut PPN)');
-    expect((screen.getByLabelText(/Akrual pendapatan mulai/) as HTMLInputElement).value).toMatch(/^0?1[ /]/);
+    expect(screen.getByLabelText(/Akrual pendapatan mulai/)).toHaveValue('');
+    expect(screen.getByLabelText(/Akrual pendapatan mulai/)).toBeEnabled();
     expect(screen.getByLabelText(/Penyusutan dari bulan beli mulai/)).toBeEnabled();
   });
 

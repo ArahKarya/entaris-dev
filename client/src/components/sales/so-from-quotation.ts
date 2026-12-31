@@ -5,6 +5,8 @@ type Money = string | number;
 export interface QuotationForSalesOrder {
   id: string;
   quotationNumber: string;
+  /** Day of the quotation: it decides whether a 0% on its lines was agreed (sales-vat.ts carriedVatPct). */
+  date?: string;
   partyId: string;
   status: string;
   notes?: string | null;
@@ -22,6 +24,7 @@ export interface QuotationForSalesOrder {
     discount?: Money | null;
     /** PPN and PPh of a quotation are per line; its header rate is always 0. */
     taxPct?: Money | null;
+    vatStatus?: string | null;
     pphPct?: Money | null;
     description?: string | null;
   }> | null;
@@ -30,6 +33,7 @@ export interface QuotationForSalesOrder {
 export interface SalesOrderPrefill {
   quotationId: string;
   quotationNumber: string;
+  sourceDate?: string;
   partyId: string;
   notes: string;
   potongan: number;
@@ -44,6 +48,7 @@ export interface SalesOrderPrefill {
     rate: number;
     discount: number;
     taxPct: number;
+    vatStatus?: string | null;
     pphPct: number;
     description: string;
   }>;
@@ -58,6 +63,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
   return {
     quotationId: q.id,
     quotationNumber: q.quotationNumber,
+    sourceDate: q.date,
     partyId: q.partyId,
     notes: q.notes ?? '',
     potongan: Number(q.potongan ?? 0),
@@ -71,6 +77,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
       rate: Number(it.rate),
       discount: Number(it.discount ?? 0),
       taxPct: Number(it.taxPct ?? 0),
+      vatStatus: it.vatStatus,
       pphPct: Number(it.pphPct ?? 0),
       description: it.description ?? '',
     })),

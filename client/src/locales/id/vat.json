@@ -64,6 +64,7 @@
       "NON_PKP": "Non PKP"
     },
     "since": "PKP sejak tanggal",
+    "wasPkpHint": "Isi bila perusahaan pernah PKP. Kosongkan bila tidak pernah.",
     "until": "PKP sampai tanggal",
     "untilHint": "Hari terakhir perusahaan masih PKP. Kosongkan bila tidak pernah PKP.",
     "rate": "Tarif PPN (%)",

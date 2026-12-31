@@ -101,7 +101,7 @@ describe('query builders', () => {
   it('sales-totals recomputes Sales Order, quotation and proforma totals with PPN before the header discount', () => {
     const text = sqlOf(salesTotalsSql({ orderPph: true }));
     expect(text).toContain('(t.sub + t.tax - t.pph - d.potongan + d.biaya_lain)');
-    expect(text).toContain('SUM(ROUND(l.quantity * l.rate * (1 - l.discount / 100), 2)) * MAX(h.tax_pct) / 100');
+    expect(text).toContain("SUM(ROUND(l.quantity * l.rate * (1 - l.discount / 100), 2) * COALESCE((to_jsonb(l) ->> 'tax_pct')::numeric, h.tax_pct) / 100)");
     expect(text).toContain("d.grand_total < 0 AND d.status::text <> 'Cancelled'");
   });
 

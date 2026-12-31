@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { DateInput, Field } from '@/components/shared';
 import { FormNumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { todayLocal } from '@/lib/date';
 import { withStatus, type TaxStatusErrors, type TaxStatusForm } from './tax-status';
 
 interface TaxStatusFieldsProps {
@@ -12,11 +11,9 @@ interface TaxStatusFieldsProps {
   errors: TaxStatusErrors;
   required?: boolean;
   disabled?: boolean;
-  /** Fill in the start of the revenue accrual together with PKP. */
-  proposeAccrual?: boolean;
 }
 
-export function TaxStatusFields({ form, onChange, errors, required, disabled, proposeAccrual = false }: TaxStatusFieldsProps) {
+export function TaxStatusFields({ form, onChange, errors, required, disabled }: TaxStatusFieldsProps) {
   const { t } = useTranslation('vat');
   const error = (key: keyof TaxStatusForm) => (errors[key] ? t(`company.errors.${errors[key]}`) : undefined);
   return (
@@ -26,7 +23,7 @@ export function TaxStatusFields({ form, onChange, errors, required, disabled, pr
           <Select
             value={form.taxStatus}
             disabled={disabled}
-            onValueChange={(v) => (v === 'PKP' || v === 'NON_PKP') && onChange(withStatus(form, v, todayLocal(), proposeAccrual))}
+            onValueChange={(v) => (v === 'PKP' || v === 'NON_PKP') && onChange(withStatus(form, v))}
           >
             <SelectTrigger {...control}>
               <SelectValue placeholder={t('company.status.placeholder')} />

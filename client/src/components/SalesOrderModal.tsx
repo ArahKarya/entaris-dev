@@ -26,8 +26,8 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { toast } from 'sonner';
 import { todayLocal } from '@/lib/date';
-import { pickedVatPct, showsVat, vatHint } from './sales-a/sales-vat';
-import { useSalesVat } from './sales-a/useSalesVat';
+import { carriedVatPct, pickedVatPct, salesVatOn, showsVat, vatHint } from './sales-a/sales-vat';
+import { useSalesVat, useVatSettings } from './sales-a/useSalesVat';
 import { VatPctInput } from './sales-a/VatPctInput';
 import { cardsBelowLg as cards } from './sales-a/line-cards';
 
@@ -100,6 +100,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   });
 
   const isWapu = !!partyPicker.selectedParty?.isWapu;
+  const vatSettings = useVatSettings();
   const vat = useSalesVat(date, isWapu);
   // A stored order keeps its rates; on a new one a WAPU Customer is charged no PPN.
   useEffect(() => {
@@ -128,7 +129,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           rate: Number(it.rate) || 0,
           discount: Number(it.discount) || 0,
           // An order from before PPN per line has one rate for all of it.
-          taxPct: Number(it.taxPct ?? editTarget.taxPct) || 0,
+          taxPct: carriedVatPct({ taxPct: it.taxPct ?? editTarget.taxPct, vatStatus: it.vatStatus }, editTarget.sourceDate, vatSettings, salesVatOn(vatSettings, today, false)),
           pphPct: Number(it.pphPct) || 0,
           description: it.description || '',
         })));

@@ -14,10 +14,9 @@ describe('taxPayload', () => {
 });
 
 describe('withStatus', () => {
-  it('proposes 11% and, for a Super Admin, the first day of this month as accrual start', () => {
-    expect(withStatus(EMPTY, 'PKP', '2027-03-15', true)).toMatchObject({ taxStatus: 'PKP', defaultVatPct: '11', deliveryAccrualFrom: '2027-03-01' });
-    expect(withStatus(EMPTY, 'PKP', '2027-03-15', false).deliveryAccrualFrom).toBe('');
-    expect(withStatus(taxFormOf(stored), 'PKP', '2027-03-15', true)).toMatchObject({ defaultVatPct: '11', deliveryAccrualFrom: '2026-01-01' });
+  it('proposes 11% and leaves the accrual start as it is stored', () => {
+    expect(withStatus(EMPTY, 'PKP')).toEqual({ ...EMPTY, taxStatus: 'PKP', defaultVatPct: '11' });
+    expect(withStatus({ ...taxFormOf(stored), defaultVatPct: '12' }, 'PKP')).toMatchObject({ defaultVatPct: '12', deliveryAccrualFrom: '2026-01-01' });
   });
 });
 
@@ -29,6 +28,7 @@ describe('taxStatusErrors', () => {
     expect(taxStatusErrors({ ...EMPTY, taxStatus: 'PKP' }, true)).toEqual({ pkpSince: 'sinceRequired', defaultVatPct: 'rateInvalid' });
     expect(taxStatusErrors({ ...taxFormOf(stored), taxStatus: 'NON_PKP', pkpUntil: '2025-12-31', deliveryAccrualFrom: '2026-02-02' }, false))
       .toEqual({ pkpUntil: 'untilBeforeSince', deliveryAccrualFrom: 'accrualFirstDay' });
+    expect(taxStatusErrors({ ...EMPTY, taxStatus: 'NON_PKP', pkpUntil: '2025-12-31' }, false)).toEqual({ pkpUntil: 'untilBeforeSince' });
   });
 });
 

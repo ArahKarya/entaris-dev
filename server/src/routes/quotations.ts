@@ -237,7 +237,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       }
 
       const lines = await withStockUnits(tx, body.items);
-      const items = resolveItems(await withSalesVat(tx, { date, partyId: body.partyId ?? existing.partyId }, lines, sourcesByItem(lines, existing.items)));
+      const items = resolveItems(await withSalesVat(tx, { date, partyId: body.partyId ?? existing.partyId }, lines, sourcesByItem(lines, existing.items, { agreedOn: existing.date })));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
 
       // Replace all items: delete then recreate

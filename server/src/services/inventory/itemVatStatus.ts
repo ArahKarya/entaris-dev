@@ -2,6 +2,7 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { BusinessError } from '../../utils/errors';
+import { lockInventoryRows } from './stockLocks';
 
 /** Error code (404): one of the items does not exist (any more). */
 export const ITEM_VAT_STATUS_ITEM_MISSING = 'ITEM_VAT_STATUS_ITEM_MISSING';
@@ -18,6 +19,7 @@ export type SetItemVatStatusInput = z.infer<typeof SetItemVatStatusSchema>;
 /** All or none. Documents made before keep the status and rate stored on their lines. */
 export async function setItemVatStatus(tx: Prisma.TransactionClient, { ids, vatStatus }: SetItemVatStatusInput): Promise<{ updated: number }> {
   const unique = [...new Set(ids)];
+  await lockInventoryRows(tx, { itemIds: unique }); // in id order, as every stock posting takes them
   const { count } = await tx.inventoryItem.updateMany({ where: { id: { in: unique } }, data: { vatStatus } });
   if (count !== unique.length) throw new BusinessError('Ada item stok yang sudah tidak ada. Muat ulang daftar lalu coba lagi.', ITEM_VAT_STATUS_ITEM_MISSING, 404);
   return { updated: count };

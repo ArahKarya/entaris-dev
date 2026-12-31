@@ -25,6 +25,7 @@ describe('toProformaPrefill', () => {
       kind: 'quotation', document: { id: 'q-1', quotationNumber: 'QO-1', taxPct: '0', grandTotal: '1', items: [{ ...line, taxPct: '11', pphPct: '2' }, { ...line, taxPct: '0' }] },
     });
     expect(p.items).toMatchObject([{ taxPct: '11', pphPct: '2' }, { taxPct: '0' }]);
+    expect(toProformaPrefill({ kind: 'quotation', document: { id: 'q-1', date: '2026-01-02', items: [{ ...line, vatStatus: 'TAXABLE' }] } })).toMatchObject({ sourceDate: '2026-01-02', items: [{ vatStatus: 'TAXABLE' }] });
     expect(p).toMatchObject({ quotationId: 'q-1', salesOrderId: null, source: { number: 'QO-1' } });
   });
 });

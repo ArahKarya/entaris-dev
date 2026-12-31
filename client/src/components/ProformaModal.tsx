@@ -9,8 +9,8 @@ import { cents } from '@/components/sales-a/sales-order-share';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
-import { pickedVatPct, showsVat, vatHint } from '@/components/sales-a/sales-vat';
-import { useSalesVat } from '@/components/sales-a/useSalesVat';
+import { carriedVatPct, pickedVatPct, salesVatOn, showsVat, vatHint } from '@/components/sales-a/sales-vat';
+import { useSalesVat, useVatSettings } from '@/components/sales-a/useSalesVat';
 import { VatPctInput } from '@/components/sales-a/VatPctInput';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -64,9 +64,10 @@ type EditTarget = {
   quotationId?: string | null; salesOrderId?: string | null; customerRefNo?: string | null; requestedAmount?: number | string | null;
   notes?: string | null; terms?: string | null; potongan?: number | string; biayaLain?: number | string;
   labelPotongan?: string | null; labelBiaya?: string | null; date?: string; validUntil?: string;
-  items?: Array<Partial<ProformaItem> & { serviceItemId?: string | null }>;
-  /** Document a new proforma is made from. */
+  items?: Array<Partial<ProformaItem> & { serviceItemId?: string | null; vatStatus?: string | null }>;
+  /** Document a new proforma is made from, and its day. */
   source?: { kind: 'quotation' | 'salesOrder'; number: string; total: number };
+  sourceDate?: string;
 };
 
 interface Props {
@@ -123,6 +124,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
   });
 
   const isWapu = !!partyPicker.selectedParty?.isWapu;
+  const vatSettings = useVatSettings();
   const vat = useSalesVat(date, isWapu);
   // A stored document keeps its rates; on a new one a WAPU Customer is charged no PPN.
   useEffect(() => {
@@ -189,7 +191,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
               unit: it.unit ?? 'Kg',
               rate: Number(it.rate ?? 0),
               discount: Number(it.discount ?? 0),
-              taxPct: Number(it.taxPct ?? 0),
+              taxPct: carriedVatPct(it, pre.sourceDate, vatSettings, salesVatOn(vatSettings, today, false)),
               pphPct: Number(it.pphPct ?? 0),
             }))
           : [defaultItem()],

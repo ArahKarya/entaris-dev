@@ -3,7 +3,7 @@
 import type { CompanyTaxStatus, Prisma } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { mappedAccount } from '../systemAccounts';
-import { assertAccrualStartFree, assertRegimeChange } from './companyTaxChange';
+import { assertAccrualStartFree, assertRegimeChange, holdPostings } from './companyTaxChange';
 import type { VatSettings } from './regime';
 
 type Tx = Prisma.TransactionClient;
@@ -19,6 +19,8 @@ export const COMPANY_TAX_STATUS_REQUIRED = 'COMPANY_TAX_STATUS_REQUIRED';
 
 const DAY_FIELDS = ['pkpSince', 'pkpUntil', 'deliveryAccrualFrom', 'purchaseMonthDepreciationFrom'] as const;
 const PCT_FIELDS = ['defaultVatPct', 'sharedVatCreditPct'] as const;
+/** Fields checked against posted documents, closed years and each other. */
+const CHECKED_FIELDS = ['taxStatus', 'pkpSince', 'pkpUntil', 'deliveryAccrualFrom'] as const;
 const SUPER_ADMIN_FIELDS = ['deliveryAccrualFrom', 'purchaseMonthDepreciationFrom'] as const;
 
 type DayField = (typeof DAY_FIELDS)[number];
@@ -62,6 +64,7 @@ function assertDates({ taxStatus, pkpSince, pkpUntil }: Pick<VatSettings, 'taxSt
 
 /** The columns to write, after every rule. `isSuperAdmin`: the person who saves. */
 export async function companyTaxData(tx: Tx, input: CompanyTaxInput, isSuperAdmin: boolean): Promise<CompanyTaxData> {
+  if (CHECKED_FIELDS.some((f) => input[f] !== undefined)) await holdPostings(tx);
   const stored = await storedDays(tx);
   const next = withInput(stored, input);
   if (!isSuperAdmin && SUPER_ADMIN_FIELDS.some((f) => next[f] !== stored[f])) {

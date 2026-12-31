@@ -49,6 +49,8 @@ export interface OrderSource {
   lines: readonly OrderSourceLine[];
   /** The order's own rate, for lines from before step 12; only on an edit. */
   headerPct?: Num;
+  /** Day of that document. */
+  date?: Date;
 }
 
 const isFree = (line: { rate?: Num; discount?: Num }): boolean => lineAmount(1, String(line.rate ?? 0), String(line.discount ?? 0)).lte(0);
@@ -78,7 +80,8 @@ async function assertHeaderAllowed(tx: Tx, body: SalesOrderInput): Promise<void>
 /**
  * Lines and totals of a Sales Order; a line `amount` sent by the client is ignored. A line without a rate
  * takes that of its source, else the order's, else its item's. An order rate that differs from the stored
- * one is a new rate for all lines, as older callers mean it.
+ * one is a new rate for all lines, as older callers mean it. A stored 0 sent back is not a rate: it also
+ * stands for lines that differ (headerRate), so a new line follows its item.
  */
 export async function salesOrderLines(tx: Tx, body: SalesOrderInput, source: OrderSource, stored: readonly OrderSourceLine[] = []) {
   assertPriced(body.items, stored);
@@ -87,8 +90,9 @@ export async function salesOrderLines(tx: Tx, body: SalesOrderInput, source: Ord
   await assertHeaderAllowed(tx, body);
   const items = resolveLinePph(body.items, source.lines);
   const newHeader = body.taxPct !== undefined && (source.headerPct === undefined || !new Decimal(source.headerPct.toString()).eq(body.taxPct));
-  const sources = newHeader ? [] : sourcesByItem(items, source.lines, source.headerPct ?? null);
-  const rated = await withSalesVat(tx, { date: new Date(body.date), partyId: body.partyId, headerPct: body.taxPct }, items, sources);
+  const headerPct = newHeader || body.taxPct !== 0 ? body.taxPct : undefined;
+  const sources = newHeader ? [] : sourcesByItem(items, source.lines, { headerPct: source.headerPct, agreedOn: source.date });
+  const rated = await withSalesVat(tx, { date: new Date(body.date), partyId: body.partyId, headerPct }, items, sources);
   const lines = rated.map((i): StoredOrderLine => ({
     inventoryItemId: i.inventoryItemId ?? null,
     itemName: i.itemName,

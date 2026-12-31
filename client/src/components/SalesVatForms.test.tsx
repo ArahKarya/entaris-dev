@@ -129,6 +129,21 @@ describe('Sales Order', () => {
   });
 });
 
+describe('a document made from one of before the PKP start', () => {
+  const old = { quotationId: 'q-1', partyId: 'p-1', sourceDate: '2019-12-31T00:00:00.000Z', source: { kind: 'quotation', number: 'QO-1', total: 1000 }, items: [{ ...lineOf('i-tax', '0'), vatStatus: 'TAXABLE' }, { ...lineOf('i-ex', '0'), vatStatus: 'EXEMPT' }] };
+  it.each([
+    ['Sales Order', (target: object) => <SalesOrderModal isOpen onClose={vi.fn()} editTarget={target} />],
+    ['Proforma', (target: object) => <ProformaModal isOpen onClose={vi.fn()} editTarget={target} />],
+  ])('%s charges the taxable line, and keeps a 0 agreed while PKP', async (_name, form) => {
+    const rates = () => screen.getAllByRole('textbox', { name: /PPN/ }).map((el) => (el as HTMLInputElement).value || '0');
+    show(form(old));
+    await waitFor(() => expect(rates()).toEqual(['11', '0']));
+    cleanup();
+    show(form({ ...old, sourceDate: '2020-01-01' }));
+    await waitFor(() => expect(rates()).toEqual(['0', '0']));
+  });
+});
+
 describe('Invoice', () => {
   const noteOf = (id: string, date: string, lines: object[]) => ({ id, doNumber: `DO-${id}`, date, salesOrder: null, items: lines.map((l, i) => ({ id: `${id}-${i}`, deliveryOrderId: id, warehouseId: 'w', quantity: 1, unit: 'Kg', description: null, price: '1000', ...l })) });
   const invoice = () => show(<SalesInvoiceModal isOpen onClose={vi.fn()} prefillFromDO={{ doId: 'a', partyId: 'p-1' }} />);

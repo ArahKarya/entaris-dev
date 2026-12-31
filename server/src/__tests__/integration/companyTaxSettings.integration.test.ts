@@ -121,6 +121,29 @@ d('company tax settings', () => {
     expect((await put(editor, { taxStatus: 'NON_PKP' }, 400)).code).toBe('COMPANY_VAT_DOCUMENTS_EXIST');
     await put(editor, { taxStatus: 'NON_PKP', pkpUntil: `${Y}-05-20` });
   }));
+
+  it('days with credited input VAT cannot become Non PKP either: Purchase Invoices and assets are named', () => inSalesVatWorld(prisma, state, Y, async (tx, w) => {
+    const editor = await createCapUser(tx, [], { perms: { settings: 'edit' } });
+    await tx.companySettings.upsert({ where: { slug: 'default' }, update: { ...EMPTY, taxStatus: 'PKP', pkpSince: new Date(`${Y}-01-01`) }, create: { slug: 'default', companyName: 'IT' } });
+    const at = new Date(`${Y}-01-10`);
+    const base = { fiscalYearId: w.fyId, createdBy: w.userId };
+    const tag = Date.now();
+    const bought = (n: string, vatCredited: number, status: 'Submitted' | 'Cancelled' = 'Submitted') => tx.purchaseInvoice.create({ data: {
+      ...base, invoiceNumber: `PI-${tag}-${n}`, date: at, partyId: w.supplier.id, status, grandTotal: 11_100_000, outstanding: 0,
+      items: { create: [{ itemName: 'Jasa', quantity: 1, unit: 'Jasa', rate: 10_000_000, amount: 11_100_000, vatAmount: 1_100_000, vatTreatment: vatCredited > 0 ? 'CREDITABLE' : 'NON_CREDITABLE', vatCredited, accountId: w.accounts.cogs.id }] },
+    } });
+    const credited = await bought('A', 1_100_000);
+    await bought('B', 0);
+    await bought('C', 1_100_000, 'Cancelled');
+    const asset = await tx.fixedAsset.create({ data: {
+      ...base, assetNumber: `FA-${tag}`, name: 'Mesin', category: 'Mesin', acquisitionDate: at, acquisitionCost: 10_000_000, bookValue: 10_000_000, usefulLifeMonths: 48, depreciationMethod: 'none',
+      purchasePrice: 10_000_000, vatAmount: 1_100_000, vatCredited: 1_100_000, vatTreatment: 'CREDITABLE', assetAccountId: w.accounts.inventory.id,
+    } });
+    const refused = await put(editor, { pkpSince: `${Y}-02-01` }, 400);
+    expect(refused.code).toBe('COMPANY_VAT_DOCUMENTS_EXIST');
+    expect(refused.error).toContain(`Ada 2 dokumen dengan PPN keluaran atau PPN masukan yang dikreditkan pada hari yang akan menjadi Non PKP: ${credited.invoiceNumber}, ${asset.assetNumber}.`);
+    await put(editor, { pkpSince: `${Y}-01-10` });
+  }));
 });
 
 d('VAT status of items and services', () => {

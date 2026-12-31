@@ -131,11 +131,16 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
     setStep(COMPANY_STEP);
   };
 
+  /** The stored settings in the cache: the sales forms read the tax status from it as soon as the setup closes. */
+  const cacheSaved = (saved: Partial<OnboardingCompany>) =>
+    queryClient.setQueryData<OnboardingCompany>(COMPANY_KEY, (old) => (old ? { ...old, ...saved } : old));
+
   /** The tax status alone, for a setup that is skipped; the stored profile stays. */
   const saveTaxStatus = async (): Promise<boolean> => {
     if (JSON.stringify(taxForm) === JSON.stringify(savedTax)) return true;
     try {
-      await api.put('/settings/company', { ...companyUpdatePayload(company, storedProfile(company)), ...taxPayload(taxForm, company) });
+      const { data } = await api.put<OnboardingCompany>('/settings/company', { ...companyUpdatePayload(company, storedProfile(company)), ...taxPayload(taxForm, company) });
+      cacheSaved(data);
       setSavedTax(taxForm);
       return true;
     } catch (err) {

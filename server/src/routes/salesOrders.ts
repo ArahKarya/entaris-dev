@@ -14,7 +14,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { submitDeliveryOrderInTx } from '../services/deliveryOrderSubmit';
 import { recomputeDeliveredQtyInTx } from '../services/salesOrderDelivery';
 import { assertQuotationLinkable, resolveSalesOrderQuotationId } from '../services/salesDocumentLinks';
-import { quotationTaxLines } from '../services/salesOrderPph';
+import { quotationTaxSource } from '../services/salesOrderPph';
 import { salesOrderLines } from '../services/salesOrderLines';
 import { refreshDeliveryAccrualInTx } from '../services/revenueAccrual';
 import { businessDay } from '../utils/periodGuard';
@@ -159,7 +159,7 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, { lines: await quotationTaxLines(tx, body.quotationId) });
+      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, await quotationTaxSource(tx, body.quotationId));
       const date = new Date(body.date);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fy = await getOpenFiscalYear(tx, date, { ignoreLock: true });
@@ -206,7 +206,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (so.status !== 'Draft') {
         throw new BusinessError('Sales Order yang sudah dikonfirmasi tidak bisa diubah. Batalkan dulu bila perlu.');
       }
-      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, { lines: so.items, headerPct: so.taxPct }, so.items);
+      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, { lines: so.items, headerPct: so.taxPct, date: so.date }, so.items);
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: so.id } });
       const updated = await tx.salesOrder.update({

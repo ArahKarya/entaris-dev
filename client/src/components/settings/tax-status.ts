@@ -35,16 +35,10 @@ export const taxFormOf = (stored: CompanyTaxFields | null | undefined): TaxStatu
   purchaseMonthDepreciationFrom: dayOf(stored?.purchaseMonthDepreciationFrom),
 });
 
-/** The form after another status is chosen, with the proposals of a company that becomes PKP. */
-export function withStatus(form: TaxStatusForm, taxStatus: 'PKP' | 'NON_PKP', today: string, proposeAccrual: boolean): TaxStatusForm {
+/** The form after another status is chosen; a company that becomes PKP gets a proposed rate. */
+export function withStatus(form: TaxStatusForm, taxStatus: 'PKP' | 'NON_PKP'): TaxStatusForm {
   if (taxStatus === 'NON_PKP') return { ...form, taxStatus };
-  return {
-    ...form,
-    taxStatus,
-    pkpUntil: '',
-    defaultVatPct: form.defaultVatPct || PROPOSED_VAT_PCT,
-    deliveryAccrualFrom: form.deliveryAccrualFrom || (proposeAccrual ? `${today.slice(0, 7)}-01` : ''),
-  };
+  return { ...form, taxStatus, pkpUntil: '', defaultVatPct: form.defaultVatPct || PROPOSED_VAT_PCT };
 }
 
 const badPct = (value: string) => value.trim() !== '' && !(Number(value) >= 0 && Number(value) <= 100);
@@ -56,7 +50,7 @@ export function taxStatusErrors(form: TaxStatusForm, required: boolean): TaxStat
     ...(isPkp && !form.pkpSince && { pkpSince: 'sinceRequired' as const }),
     ...(isPkp && (form.defaultVatPct.trim() === '' || badPct(form.defaultVatPct)) && { defaultVatPct: 'rateInvalid' as const }),
     ...(badPct(form.sharedVatCreditPct) && { sharedVatCreditPct: 'sharedInvalid' as const }),
-    ...(form.pkpUntil && form.pkpUntil < form.pkpSince && { pkpUntil: 'untilBeforeSince' as const }),
+    ...(form.pkpUntil && (!form.pkpSince || form.pkpUntil < form.pkpSince) && { pkpUntil: 'untilBeforeSince' as const }),
     ...(form.deliveryAccrualFrom && !form.deliveryAccrualFrom.endsWith('-01') && { deliveryAccrualFrom: 'accrualFirstDay' as const }),
   };
 }

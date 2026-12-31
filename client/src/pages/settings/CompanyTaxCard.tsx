@@ -14,6 +14,11 @@ interface CompanyTaxCardProps {
   disabled: boolean;
 }
 
+/** A Non PKP company that was PKP before: its documents of those days keep that status. */
+const PKP_PERIOD = [
+  { key: 'pkpSince', label: 'company.since', hint: 'company.wasPkpHint' },
+  { key: 'pkpUntil', label: 'company.until', hint: 'company.untilHint' },
+] as const;
 const START_DATES = ['deliveryAccrualFrom', 'purchaseMonthDepreciationFrom'] as const;
 
 export function CompanyTaxCard({ form, onChange, errors, disabled }: CompanyTaxCardProps) {
@@ -23,12 +28,12 @@ export function CompanyTaxCard({ form, onChange, errors, disabled }: CompanyTaxC
   return (
     <SettingsCard title={t('company.title')} description={t('company.description')}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <TaxStatusFields form={form} onChange={onChange} errors={errors} disabled={disabled} proposeAccrual={superAdmin} />
-        {form.taxStatus === 'NON_PKP' && form.pkpSince && (
-          <Field label={t('company.until')} hint={t('company.untilHint')} error={error('pkpUntil')}>
-            {(control) => <DateInput {...control} disabled={disabled} value={form.pkpUntil} onChange={(pkpUntil) => onChange({ ...form, pkpUntil })} />}
+        <TaxStatusFields form={form} onChange={onChange} errors={errors} disabled={disabled} />
+        {form.taxStatus === 'NON_PKP' && PKP_PERIOD.map(({ key, label, hint }) => (
+          <Field key={key} label={t(label)} hint={t(hint)} error={error(key)}>
+            {(control) => <DateInput {...control} disabled={disabled} value={form[key]} onChange={(value) => onChange({ ...form, [key]: value })} />}
           </Field>
-        )}
+        ))}
         {form.taxStatus === 'PKP' && (
           <Field label={t('company.shared')} hint={t('company.sharedHint')} error={error('sharedVatCreditPct')}>
             <FormNumberInput min={0} max={100} step="0.01" value={form.sharedVatCreditPct} onChange={(e) => onChange({ ...form, sharedVatCreditPct: e.target.value })} />

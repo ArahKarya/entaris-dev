@@ -37,6 +37,21 @@ export function pickedVatPct(vatStatus: string | null | undefined, vat: SalesVat
   return itemVatPct(vatStatus, { ...vat, sharedPct: null }) ?? typed;
 }
 
+/**
+ * The rate a line takes over from its source document. The 0 of a day the company was Non PKP was forced,
+ * nobody agreed on it, so on a PKP day the line follows its item.
+ */
+export function carriedVatPct(
+  line: { taxPct?: number | string | null; vatStatus?: string | null },
+  sourceDay: string | null | undefined,
+  settings: CompanyVatSettings | null | undefined,
+  vat: SalesVat,
+): number {
+  const pct = Number(line.taxPct) || 0;
+  const forced = pct === 0 && vat.regime === 'PKP' && !!sourceDay && regimeOn(settings, sourceDay.slice(0, 10)) === 'NON_PKP';
+  return forced ? pickedVatPct(line.vatStatus, vat, 0) : pct;
+}
+
 /** Non PKP forms have no VAT column. A rate that is still on a line keeps it in view, so it can be cleared. */
 export const showsVat = (vat: SalesVat, lines: readonly Pick<SalesVatLine, 'taxPct'>[]): boolean =>
   vat.regime !== 'NON_PKP' || lines.some((l) => l.taxPct > 0);
@@ -70,9 +85,11 @@ export function notesWithVat(
     return {
       ...note,
       items: note.items.map((line) => {
-        const source = line.salesOrderItem?.taxPct ?? note.salesOrder?.taxPct ?? line.priceTaxPct;
-        const status = items?.find((i) => i.id === line.inventoryItemId)?.vatStatus;
-        return { ...line, billTaxPct: untaxed ? 0 : source != null ? Number(source) || 0 : pickedVatPct(status, vat, 0) };
+        const taxPct = line.salesOrderItem?.taxPct ?? note.salesOrder?.taxPct ?? line.priceTaxPct;
+        const vatStatus = items?.find((i) => i.id === line.inventoryItemId)?.vatStatus;
+        const orderDay = line.salesOrderItem?.salesOrder?.date;
+        const agreed = () => (taxPct == null ? pickedVatPct(vatStatus, vat, 0) : carriedVatPct({ taxPct, vatStatus }, orderDay, settings, vat));
+        return { ...line, billTaxPct: untaxed ? 0 : agreed() };
       }),
     };
   });

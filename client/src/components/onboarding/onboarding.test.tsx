@@ -44,8 +44,7 @@ function setUser(user: Record<string, unknown>) {
   localStorage.setItem('user', JSON.stringify({ id: 'u1', username: 'u', fullName: 'Uji', ...user }));
 }
 
-function wrap(ui: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrap(ui: ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{ui}</MemoryRouter>
@@ -196,6 +195,21 @@ describe('OnboardingWizard', () => {
     skip();
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
     expect(apiMock.put).toHaveBeenCalledWith('/settings/company', expect.objectContaining({ taxStatus: 'PKP', pkpSince: '2026-01-01', defaultVatPct: 11 }));
+  });
+
+  it('a status chosen on the way out is in the cached settings at once', async () => {
+    setUser(ADMIN);
+    const client = new QueryClient();
+    client.setQueryData(['company-settings'], { ...BASE_COMPANY, taxStatus: null });
+    apiMock.put.mockResolvedValue({ data: { ...BASE_COMPANY, taxStatus: 'NON_PKP' } });
+    const onComplete = vi.fn();
+    wrap(<OnboardingWizard onComplete={onComplete} />, client);
+    skip();
+    await screen.findByText(/Pilih status pajak perusahaan/);
+    await choose('Non PKP');
+    skip();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(client.getQueryData(['company-settings'])).toMatchObject({ taxStatus: 'NON_PKP', onboardedAt: '2026-10-03T10:00:00.000Z' });
   });
 
   it('stays open with the reason when the server refuses the status', async () => {

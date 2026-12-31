@@ -53,6 +53,11 @@ describe('quotationToSalesOrderPrefill', () => {
     expect(mixed.items.map((it) => it.taxPct)).toEqual([11, 0]);
   });
 
+  it('carries the day of the quotation and the VAT status of its lines', () => {
+    const p = quotationToSalesOrderPrefill({ ...quotation, date: '2026-01-02', items: [{ ...quotation.items[0]!, vatStatus: 'TAXABLE' }] });
+    expect(p).toMatchObject({ sourceDate: '2026-01-02', items: [{ vatStatus: 'TAXABLE' }] });
+  });
+
   it('carries the PPh of every line', () => {
     const [goods, freight] = quotation.items;
     const p = quotationToSalesOrderPrefill({ ...quotation, items: [{ ...goods!, pphPct: '0.25' }, { ...freight!, pphPct: '2' }] });

@@ -116,7 +116,7 @@ export async function submitSalesInvoiceInTx(
     vatStatus: VatStatus | null;
   }> = [];
 
-  const ratedItems = await withSalesVat(tx, { date: parsedDate, partyId: body.partyId }, body.items, await noteVatSources(tx, body.items));
+  const ratedItems = await ratedInvoiceItems(tx, body);
   for (const [index, item] of ratedItems.entries()) {
     const itemAmount = lineAmount(item.quantity, item.rate, item.discount).toNumber();
 
@@ -361,12 +361,17 @@ async function noteVatSources(tx: Tx, items: SubmitSalesInvoiceInput['items']): 
   const ids = items.flatMap((i) => i.deliveryOrderItemId || []);
   const lines = ids.length === 0 ? [] : await tx.deliveryOrderItem.findMany({
     where: { id: { in: ids } },
-    select: { id: true, priceTaxPct: true, vatStatus: true, deliveryOrder: { select: { date: true } }, salesOrderItem: { select: { taxPct: true, vatStatus: true, salesOrder: { select: { taxPct: true } } } } },
+    select: { id: true, priceTaxPct: true, vatStatus: true, deliveryOrder: { select: { date: true } }, salesOrderItem: { select: { taxPct: true, vatStatus: true, salesOrder: { select: { taxPct: true, date: true } } } } },
   });
   const sourceOf = new Map(lines.map(({ id, salesOrderItem: ordered, priceTaxPct, vatStatus, deliveryOrder: { date } }): [string, VatSource] => [
-    id, ordered ? { pct: ordered.taxPct, status: ordered.vatStatus, headerPct: ordered.salesOrder.taxPct, date } : { pct: priceTaxPct, status: vatStatus, date },
+    id, ordered ? { pct: ordered.taxPct, status: ordered.vatStatus, headerPct: ordered.salesOrder.taxPct, agreedOn: ordered.salesOrder.date, date } : { pct: priceTaxPct, status: vatStatus, date },
   ]));
   return items.map((i) => sourceOf.get(i.deliveryOrderItemId ?? '') ?? { pct: null, status: null });
+}
+
+/** The Invoice lines with the VAT rate they post with; also for what a person approves before the posting. */
+export async function ratedInvoiceItems(tx: Tx, { date, partyId, items }: Pick<SubmitSalesInvoiceInput, 'date' | 'partyId' | 'items'>) {
+  return withSalesVat(tx, { date: new Date(date), partyId }, items, await noteVatSources(tx, items));
 }
 
 /** Error code: the Invoice names a Surat Jalan that is not a consignment return of its Customer. */

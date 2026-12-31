@@ -94,6 +94,16 @@ d('PKP: the rate follows the item', () => {
     expect(vatOf(await order(w, [goods(w.item)]))).toEqual({ [w.item.name]: [0, 'TAXABLE'] });
   }));
 
+  it('a WAPU customer keeps a rate that was sent for the order or agreed before', inPkpWorld(async (tx, w) => {
+    const agreed = { [w.item.name]: [11, 'TAXABLE'] };
+    const so = await order(w, [goods(w.item)]);
+    await tx.party.update({ where: { id: w.customer.id }, data: { isWapu: true } });
+    expect(vatOf(await order(w, [goods(w.item)], { taxPct: 11 }))).toEqual(agreed);
+    const edited = await call(w, salesOrdersRouter, 'put', '/:id', doc(w, [goods(w.item)]), 200, so.id);
+    expect(vatOf(edited)).toEqual(agreed);
+    expect(Number((await billNote(w, await shipOrder(w, so.id, edited.items))).grandTotal)).toBe(111_000);
+  }));
+
   it('refuses a taxable line without a rate while the company has no default rate', inPkpWorld(async (tx, w) => {
     await tx.companySettings.update({ where: { slug: 'default' }, data: { defaultVatPct: null } });
     expect((await order(w, [goods(w.item)], {}, 400)).code).toBe('VAT_DEFAULT_NOT_SET');
@@ -115,6 +125,10 @@ d('PKP: the rate follows the item', () => {
     const so = await order(w, [goods(w.item), goods(w.other, { taxPct: 5 })]);
     const edit = (over: Record<string, unknown>) => call(w, salesOrdersRouter, 'put', '/:id', doc(w, [goods(w.item), goods(w.other)], over), 200, so.id);
     expect(vatOf(await edit({ taxPct: Number(so.taxPct) }))).toEqual({ [w.item.name]: [11, 'TAXABLE'], [w.other.name]: [5, null] });
+    const third = { itemName: 'Pakan baru', quantity: 10, unit: 'kg', rate: 10_000 };
+    const item = await tx.inventoryItem.create({ data: { code: `IT-SV3-${Date.now()}`, name: third.itemName, unit: 'kg', vatStatus: 'TAXABLE' } });
+    const longer = await call(w, salesOrdersRouter, 'put', '/:id', doc(w, [goods(w.item), goods(w.other), { ...third, inventoryItemId: item.id }], { taxPct: 0 }), 200, so.id);
+    expect(vatOf(longer)).toEqual({ [w.item.name]: [11, 'TAXABLE'], [w.other.name]: [5, null], [third.itemName]: [11, 'TAXABLE'] });
     expect(vatOf(await edit({ taxPct: 12 }))).toEqual({ [w.item.name]: [12, 'TAXABLE'], [w.other.name]: [12, null] });
   }));
 
@@ -126,6 +140,30 @@ d('PKP: the rate follows the item', () => {
     expect(vatOf(so)).toEqual(five);
     expect(vatOf(await call(w, proformaInvoicesRouter, 'post', '/', doc(w, [goods(w.item)], { quotationId: quotation.id }), 201))).toEqual(five);
     expect(vatOf(await call(w, proformaInvoicesRouter, 'post', '/', doc(w, [goods(w.item)], { salesOrderId: so.id }), 201))).toEqual(five);
+  }));
+
+  it('a 0 from before the PKP start is no agreed rate: what is ordered then and delivered after it is taxed', inPkpWorld(async (tx, w) => {
+    await tx.companySettings.update({ where: { slug: 'default' }, data: { pkpSince: new Date(w.day) } });
+    const before = { date: `${Y}-05-10`, validUntil: `${Y}-06-10` };
+    const taxed = { [w.item.name]: [11, 'TAXABLE'], [w.other.name]: [0, 'EXEMPT'] };
+    const lines = [goods(w.item), goods(w.other)];
+    const so = await order(w, lines, before);
+    expect([vatOf(so)[w.item.name], Number(so.grandTotal)]).toEqual([[0, 'TAXABLE'], 200_000]);
+    expect(vatOf(await call(w, proformaInvoicesRouter, 'post', '/', doc(w, lines, { salesOrderId: so.id }), 201))).toEqual(taxed);
+    const invoice = await billNote(w, await shipOrder(w, so.id, so.items));
+    expect([vatOf(invoice), Number(invoice.grandTotal)]).toEqual([taxed, 211_000]);
+    expect((await glBalance(tx, w.vatAccount)).abs().toNumber()).toBe(11_000);
+
+    const quotation = await call(w, quotationsRouter, 'post', '/', doc(w, lines, before), 201);
+    await tx.quotation.update({ where: { id: quotation.id }, data: { status: 'Accepted' } });
+    expect(vatOf(await order(w, lines, { quotationId: quotation.id }))).toEqual(taxed);
+    const moved = await order(w, lines, before);
+    expect(vatOf(await call(w, salesOrdersRouter, 'put', '/:id', doc(w, lines, { taxPct: 0 }), 200, moved.id))).toEqual(taxed);
+  }));
+
+  it('a 0 typed while the company was PKP stays 0 on the Invoice', inPkpWorld(async (_tx, w) => {
+    const so = await order(w, [goods(w.item, { taxPct: 0 })]);
+    expect(Number((await billNote(w, await shipOrder(w, so.id, so.items))).grandTotal)).toBe(100_000);
   }));
 
   it('goods delivered before PKP and billed after it carry no VAT', inPkpWorld(async (tx, w) => {
@@ -160,6 +198,28 @@ d('Non PKP and no status', () => {
     expect([Number(so.grandTotal), Number(so.taxPct)]).toEqual([111_000, 11]);
     const noteId = await shipOrder(w, so.id, so.items);
     expect(Number((await billNote(w, noteId, { taxPct: 11 })).grandTotal)).toBe(111_000);
+  }));
+
+  it('without a status an order rate counts for a WAPU customer too', inWorld(async (tx, w) => {
+    await setCompanyVat(tx, Y, { taxStatus: null });
+    await tx.party.update({ where: { id: w.customer.id }, data: { isWapu: true } });
+    const so = await order(w, [goods(w.item)], { taxPct: 11 });
+    expect([Number(so.grandTotal), Number(so.taxPct)]).toEqual([111_000, 11]);
+  }));
+
+  it('an order from before step 12 keeps its rate when the item becomes exempt, sent or left out', inWorld(async (tx, w) => {
+    const old = async () => {
+      const so = await order(w, [goods(w.item)], { taxPct: 11 });
+      await tx.salesOrderItem.updateMany({ where: { salesOrderId: so.id }, data: { taxPct: null, vatStatus: null } });
+      return so;
+    };
+    const [draft, sentRate, noRate] = [await old(), await old(), await old()];
+    await setCompanyVat(tx, Y, { taxStatus: 'PKP' });
+    await setItemVat(tx, w.item.id, 'EXEMPT');
+    const kept = { [w.item.name]: [11, null] };
+    expect(vatOf(await call(w, salesOrdersRouter, 'put', '/:id', doc(w, [goods(w.item, { quantity: 20, taxPct: 11 })]), 200, draft.id))).toEqual(kept);
+    expect(vatOf(await billNote(w, await shipOrder(w, sentRate.id, sentRate.items), { taxPct: 11 }))).toEqual(kept);
+    expect(vatOf(await billNote(w, await shipOrder(w, noRate.id, noRate.items)))).toEqual(kept);
   }));
 
   it('an order from before step 12 follows its own rate, also after the company became PKP', inWorld(async (tx, w) => {

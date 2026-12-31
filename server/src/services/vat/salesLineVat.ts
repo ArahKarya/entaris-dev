@@ -5,7 +5,7 @@ import Decimal from 'decimal.js';
 import { businessDay } from '../../utils/periodGuard';
 import { sameItem } from '../salesOrderPph';
 import { resolveLineVat } from './lineRate';
-import { loadVatSettings, regimeOf } from './regime';
+import { loadVatSettings, regimeOf, type VatRegime, type VatSettings } from './regime';
 
 type Tx = Prisma.TransactionClient;
 type Pct = Prisma.Decimal | number;
@@ -20,10 +20,12 @@ export interface SalesVatLine {
 
 /** The line this one comes from: of the quotation, the order or the note, or the stored line of an edit. */
 export interface VatSource {
-  /** Its own rate; null for a line from before step 12, which follows `headerPct`. */
+  /** Its own rate; null for a line from before step 12, whose rate is `headerPct`. */
   pct: Pct | null;
   status: VatStatus | null;
   headerPct?: Pct | null;
+  /** The day of the source document: on a Non PKP day its 0 was forced, nobody agreed on it. */
+  agreedOn?: Date;
   /** The day that decides about PKP instead of the document's: goods are taxed on the day of their Surat Jalan. */
   date?: Date;
 }
@@ -33,6 +35,12 @@ export interface SourceLine {
   itemName: string;
   taxPct?: Pct | null;
   vatStatus?: VatStatus | null;
+}
+
+/** What the source document gives to all its lines. */
+export interface SourceHeader {
+  headerPct?: Pct | null;
+  agreedOn?: Date;
 }
 
 export interface SalesVatDocument {
@@ -49,8 +57,8 @@ const decimalOf = (pct: Pct | null | undefined): Decimal | null => (pct === null
  * The source of each line: the line of the same item at the same place, else the only rate of that item.
  * An item the source has at two rates gives none, so the line follows its item.
  */
-export function sourcesByItem(lines: readonly SalesVatLine[], stored: readonly SourceLine[], headerPct: Pct | null = null): VatSource[] {
-  const sourceOf = (s: SourceLine): VatSource => ({ pct: s.taxPct ?? null, status: s.vatStatus ?? null, headerPct });
+export function sourcesByItem(lines: readonly SalesVatLine[], stored: readonly SourceLine[], header: SourceHeader = {}): VatSource[] {
+  const sourceOf = (s: SourceLine): VatSource => ({ pct: s.taxPct ?? null, status: s.vatStatus ?? null, ...header });
   return lines.map((line, i) => {
     const samePlace = stored[i];
     if (samePlace && sameItem(line, samePlace)) return sourceOf(samePlace);
@@ -69,10 +77,17 @@ async function itemStatuses(tx: Tx, lines: readonly SalesVatLine[]): Promise<Map
   return new Map([...items, ...services].map((i) => [i.id, i.vatStatus]));
 }
 
+/** The rate agreed on the source line. The 0 of a Non PKP day says nothing about a PKP day, so that line follows its item. */
+function agreedPct(source: VatSource, regime: VatRegime, settings: VatSettings): Decimal | null {
+  const pct = decimalOf(source.pct ?? source.headerPct);
+  const forced = regime === 'PKP' && !!pct?.isZero() && !!source.agreedOn && regimeOf(settings, businessDay(source.agreedOn)) === 'NON_PKP';
+  return forced ? null : pct;
+}
+
 /**
  * Every line with the rate and status it is stored with. A rate equal to that of its source counts as
- * taken over: the item may have changed since, and an open order keeps what was agreed. A customer that
- * collects the VAT itself (WAPU) is not charged a rate nobody sent.
+ * taken over: the item may have changed since, and an open order keeps what was agreed. At a PKP company a
+ * customer that collects the VAT itself (WAPU) is charged 0 when neither the request nor a source has a rate.
  */
 export async function withSalesVat<L extends SalesVatLine>(
   tx: Tx, doc: SalesVatDocument, lines: readonly L[], sources: readonly VatSource[] = [],
@@ -83,14 +98,15 @@ export async function withSalesVat<L extends SalesVatLine>(
   return lines.map((line, i) => {
     const source = sources[i] ?? EMPTY;
     const regime = regimeOf(settings, businessDay(source.date ?? doc.date));
-    const sent = line.taxPct ?? (party?.isWapu ? 0 : null);
-    const sourcePct = decimalOf(source.pct ?? null);
+    const sourcePct = agreedPct(source, regime, settings);
+    const wapuPct = regime === 'PKP' && party?.isWapu && sourcePct === null && (doc.headerPct ?? null) === null ? 0 : null;
+    const sent = line.taxPct ?? wapuPct;
     const takenOver = regime === 'PKP' && sent !== null && sourcePct !== null && sourcePct.eq(sent);
     const vat = resolveLineVat({
       sentPct: takenOver ? null : sent,
       sourcePct,
       sourceStatus: source.status,
-      headerPct: decimalOf(doc.headerPct ?? source.headerPct),
+      headerPct: doc.headerPct,
       itemStatus: statuses.get(line.inventoryItemId || line.serviceItemId || '') ?? null,
       regime,
       defaultPct: settings.defaultVatPct,

@@ -64,6 +64,7 @@
       "NON_PKP": "Non PKP"
     },
     "since": "PKP since",
+    "wasPkpHint": "Fill in if the company was PKP before. Leave empty if it never was.",
     "until": "PKP until",
     "untilHint": "The last day the company was PKP. Leave empty if it never was.",
     "rate": "VAT rate (%)",

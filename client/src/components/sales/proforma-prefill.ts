@@ -11,6 +11,7 @@ export function toProformaPrefill({ kind, document: src }: ProformaSource) {
     quotationId: fromOrder ? src.quotationId ?? null : src.id,
     salesOrderId: fromOrder ? src.id : null,
     source: { kind, number: (fromOrder ? src.soNumber : src.quotationNumber) as string, total: Number(src.grandTotal ?? 0) },
+    sourceDate: src.date as string | undefined,
     partyId: src.partyId,
     customerRefNo: src.customerRefNo ?? '',
     notes: src.notes ?? '',
@@ -23,7 +24,7 @@ export function toProformaPrefill({ kind, document: src }: ProformaSource) {
       itemName: it.itemName, itemType: it.itemType, inventoryItemId: it.inventoryItemId,
       serviceItemId: it.serviceItemId, accountId: it.accountId, description: it.description,
       quantity: it.quantity, unit: it.unit, rate: it.rate, discount: it.discount,
-      taxPct: it.taxPct ?? (fromOrder ? src.taxPct : undefined), pphPct: it.pphPct,
+      taxPct: it.taxPct ?? (fromOrder ? src.taxPct : undefined), vatStatus: it.vatStatus, pphPct: it.pphPct,
     })),
   };
 }
