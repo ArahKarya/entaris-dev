@@ -62,6 +62,7 @@ async function committedWorld() {
   const years = [await createFiscalYear(db, { year: Y }), await createFiscalYear(db, { year: Y + 1 })];
   const user = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } });
   const inventory = await prisma.account.create({ data: { id: `ffffffff-ffff-4fff-bfff-ffff${tag}`, name: `IT-AKR ${tag}`, accountNumber: `IT-AKR-${tag}`, accountType: 'ASSET', rootType: 'ASSET' } });
+  const revenue = await prisma.account.create({ data: { id: `ffffffff-fffe-4fff-bfff-ffff${tag}`, name: `IT-AKR-R ${tag}`, accountNumber: `IT-AKR-R-${tag}`, accountType: 'REVENUE', rootType: 'REVENUE' } });
   const warehouse = await prisma.warehouse.create({ data: { code: `IT-AKR-${tag}`, name: `Gudang ${tag}` } });
   const customer = await prisma.party.create({ data: { name: `IT-AKR ${tag}`, partyType: 'Customer', isActive: true } });
   const item = await prisma.inventoryItem.create({ data: { code: `IT-AKR-${tag}`, name: `beras ${tag}`, unit: 'kg', isActive: true, accountId: inventory.id, vatStatus: 'TAXABLE' } });
@@ -76,8 +77,8 @@ async function committedWorld() {
     setToday(`${Y + 1}-01-05`);
     return saved;
   };
-  const bill = (saved: Awaited<ReturnType<typeof note>>) => (tx: Tx) => submitSalesInvoiceInTx(tx, {
-    date: `${DEC}-31`, partyId: customer.id, items: saved.items.map((l) => ({ itemName: l.itemName, inventoryItemId: item.id, deliveryOrderItemId: l.id, quantity: 4, unit: 'kg', rate: 2_000, taxPct: 11 })),
+  const bill = (saved: Awaited<ReturnType<typeof note>>, accountId?: string) => (tx: Tx) => submitSalesInvoiceInTx(tx, {
+    date: `${DEC}-31`, partyId: customer.id, items: saved.items.map((l) => ({ itemName: l.itemName, inventoryItemId: item.id, deliveryOrderItemId: l.id, quantity: 4, unit: 'kg', rate: 2_000, taxPct: 11, accountId })),
   }, user.id);
   const edit = (id: string): Work => (tx) => editDeliveryOrderInTx(tx, id, { date: `${DEC}-20`, partyId: customer.id, items: [line(6)] }, user.id);
   /** 4 of the 10 back before billing, dated in the accrued month. */
@@ -128,13 +129,13 @@ async function committedWorld() {
     await prisma.warehouse.delete({ where: { id: warehouse.id } });
     await prisma.party.delete({ where: { id: customer.id } });
     await prisma.fiscalYear.deleteMany({ where: { id: { in: years.map((y) => y.id) } } });
-    await prisma.account.delete({ where: { id: inventory.id } });
+    await prisma.account.deleteMany({ where: { id: { in: [inventory.id, revenue.id] } } });
     await prisma.periodLockLog.deleteMany({ where: { newDate: new Date(`${DEC}-31`) } });
     await prisma.periodLock.updateMany({ data: { lockDate } });
     await prisma.companySettings.update({ where: { id: settings.id }, data: { taxStatus, pkpSince, pkpUntil, defaultVatPct, deliveryAccrualFrom } });
     for (const { id, balance } of balances) await prisma.account.updateMany({ where: { id, balance: { not: balance } }, data: { balance } });
   };
-  return { user, item, inventory, run, note, bill, giveBack, cancelReturn, edit, cancel, accrue, lock, close, reopen, expectPairsInLedger, cleanup };
+  return { user, item, inventory, revenue, run, note, bill, giveBack, cancelReturn, edit, cancel, accrue, lock, close, reopen, expectPairsInLedger, cleanup };
 }
 type World = Awaited<ReturnType<typeof committedWorld>>;
 
@@ -204,8 +205,8 @@ async function raceEverywhere(w: World, first: (noteId: string) => Work, second:
   }
 }
 
-/** Holds the accrual account and checks that `fn` waits for it without holding the inventory account, which sorts after it. */
-async function expectAccrualLockedInOrder<T>(w: World, fn: (tx: Tx) => Promise<T>): Promise<T> {
+/** Holds the accrual account and checks that `fn` waits for it without holding `laterAccountId`, which sorts after it. */
+async function expectAccrualLockedInOrder<T>(w: World, laterAccountId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   const [holder, probe] = [await pool.connect(), await pool.connect()];
   const { id } = await systemAccounts.getAccount('UNBILLED_RECEIVABLE');
   try {
@@ -218,7 +219,7 @@ async function expectAccrualLockedInOrder<T>(w: World, fn: (tx: Tx) => Promise<T
         const { rowCount } = await probe.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
         expect(rowCount).toBeGreaterThan(0);
       }, 5_000);
-      await probe.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE NOWAIT', [w.inventory.id]);
+      await probe.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE NOWAIT', [laterAccountId]);
     } finally {
       await holder.query('ROLLBACK');
       await settled;
@@ -270,9 +271,16 @@ d('accrual next to other transactions', () => {
   it('a return before billing and its cancel lock the accounts of the pair with their own', () => inWorld(async (w) => {
     const saved = await w.note();
     await w.accrue();
-    const ret = (await expectAccrualLockedInOrder(w, w.giveBack(saved))) as { id: string };
+    const ret = (await expectAccrualLockedInOrder(w, w.inventory.id, w.giveBack(saved))) as { id: string };
     await w.expectPairsInLedger();
-    await expectAccrualLockedInOrder(w, w.cancelReturn(ret.id));
+    await expectAccrualLockedInOrder(w, w.inventory.id, w.cancelReturn(ret.id));
+    expect(await w.run((tx) => checkMonthAccrual(tx, DEC))).toEqual([]);
+  }), 60_000);
+
+  it('an Invoice dated in an accrued month locks the accounts of the pair with its own', () => inWorld(async (w) => {
+    const saved = await w.note();
+    await w.accrue();
+    await expectAccrualLockedInOrder(w, w.revenue.id, w.bill(saved, w.revenue.id));
     expect(await w.run((tx) => checkMonthAccrual(tx, DEC))).toEqual([]);
   }), 60_000);
 

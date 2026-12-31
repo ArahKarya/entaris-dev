@@ -373,9 +373,14 @@ async function depositState(tx: Tx, creditId: string, journalId: string) {
   };
 }
 
+/** The rows of moved rests in any state: an undo has to see that one was taken back already. */
+const movedRows = (tx: Tx, ids: readonly string[]) => tx.paymentAllocation.findMany({
+  where: { id: { in: [...ids] }, OR: [{ isCancelled: false }, { isCancelled: true }] }, include: { payment: { select: { partyId: true } } },
+});
+
 async function moveState(tx: Tx, allocationId: string) {
-  const row = await tx.paymentAllocation.findUnique({ where: { id: allocationId } });
-  return row && { paymentId: row.paymentId, invoiceId: row.invoiceId, amount: row.allocatedAmount.toFixed(2), cancelled: row.isCancelled };
+  const [row] = await movedRows(tx, [allocationId]);
+  return row ? { paymentId: row.paymentId, invoiceId: row.invoiceId, amount: row.allocatedAmount.toFixed(2), cancelled: row.isCancelled } : null;
 }
 
 async function applyMove(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Promise<void> {
@@ -495,15 +500,15 @@ const undo: UndoHandlers = {
   },
   // The allocation row of a move: marked cancelled, its Invoice open again by the amount.
   'restore-columns': {
-    periods: async (tx, item) => (await tx.paymentAllocation.findMany({ where: { id: item.entityId } })).map((a) => ({ date: a.allocationDate })),
+    periods: async (tx, item) => (await movedRows(tx, [item.entityId])).map((a) => ({ date: a.allocationDate })),
     lock: async (tx, items) => {
-      const rows = await tx.paymentAllocation.findMany({ where: { id: { in: items.map((i) => i.entityId) } } });
+      const rows = await movedRows(tx, items.map((i) => i.entityId));
       const targets = rows.map((r) => ({ invoiceId: r.invoiceId, invoiceType: r.invoiceType as MoveTarget['invoiceType'] }));
       await lockPayments(tx, rows.map((r) => r.paymentId), [], targets.some((t) => t.invoiceType === 'SalesInvoice'), targets);
     },
     current: (tx, item) => moveState(tx, item.entityId),
     undo: async (tx, item, ctx) => {
-      const row = await tx.paymentAllocation.findUniqueOrThrow({ where: { id: item.entityId }, include: { payment: { select: { partyId: true } } } });
+      const row = await tx.paymentAllocation.findFirstOrThrow({ where: { id: item.entityId, isCancelled: false }, include: { payment: { select: { partyId: true } } } });
       await takeBackMovedRestInTx(tx, row, cancelTrail(ctx.operatorId, `Undo perbaikan data lama (${ctx.script}, ${ctx.approvalRef})`));
       await recalcPartyOutstanding(tx, row.payment.partyId);
       await tx.paymentRestDecision.updateMany({
