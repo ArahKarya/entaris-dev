@@ -499,6 +499,7 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 | `defaultRate` | body | `number` | tidak | Tarif bawaan per satuan. |
 | `accountId` | body | `uuid` | ya | Akun pendapatan (COA) tempat invoice jasa ini dikreditkan. |
 | `description` | body | `string` | tidak | Keterangan. |
+| `vatStatus` | body | enum: `TAXABLE`, `EXEMPT`, `NOT_TAXABLE` | tidak | Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak. |
 
 **Contoh pemanggilan**
 
@@ -647,8 +648,9 @@ Item jasa untuk baris Invoice Penjualan juga ada di toolset ini: `svc_create`, `
 | `accountId` | body | `uuid` | tidak | ID akun COA. |
 | `description` | body | `string` | tidak | Keterangan. |
 | `isActive` | body | `boolean` | tidak | false = nonaktif; true = aktifkan kembali. |
+| `vatStatus` | body | enum: `TAXABLE`, `EXEMPT`, `NOT_TAXABLE` | tidak | Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak. Tidak dikirim = tetap; null = belum diisi. |
 
-**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`
+**Bisa dikosongkan** (argumen `kosongkan`, mis. `["description"]`): `description`, `vatStatus`
 
 **Contoh pemanggilan**
 

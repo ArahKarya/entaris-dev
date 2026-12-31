@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan ubah manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-99 tool (read 43, write 36, critical 20)
+104 tool (read 45, write 39, critical 20)
 
 ## Tujuan
 
@@ -12,7 +12,7 @@ Toolset **penjualan** memungkinkan AIRA membaca dan mengoperasikan siklus penjua
 
 ### Alur bisnis
 
-Rantai dokumen (setiap langkah boleh dilewati; Invoice bisa dibuat langsung tanpa SO/DO):
+Rantai dokumen (setiap langkah boleh dilewati; Invoice jasa bisa dibuat langsung; Invoice barang selalu dari Surat Jalan):
 
 ```
 Inquiry (INQ) -> Penawaran (QO) -> [Sales Order (PSN)] -> Surat Jalan (DO) -> Invoice Penjualan (SI) -> Pembayaran (modul Bank & Kas)
@@ -25,7 +25,8 @@ Status per dokumen:
 - **Pertanyaan Customer**: `Baru`, `Diproses`, `Dikonversi` (terkunci, hanya lewat `inq_link`), `Hilang` (wajib alasan >= 5 karakter), `Ditutup`. Hanya pertanyaan Customer yang belum Dikonversi boleh dihapus.
 - **Penawaran**: `Draft` -> `Sent` (`quot_send`, butuh minimal 1 item dan `validUntil` belum lewat) -> `Accepted` (`quot_accept`) atau `Rejected` (`quot_reject`, alasan wajib). Penawaran `Sent` yang melewati `validUntil` otomatis menjadi `Expired` (job harian). `Cancelled` lewat `quot_cancel` (capability `doc.cancel`; tidak bisa bila sudah dikonversi ke invoice). Hanya `Draft` yang bisa diubah/dihapus. Konversi: `quot_convert_payload` (hanya Accepted) -> `si_create` -> `quot_link`. Catatan: konversi penawaran menuju INVOICE, bukan SO (SO hanya menyimpan `quotationId` sebagai rujukan).
 - **Sales Order**: `Draft` -> `Submitted` (`so_submit`) -> `PartiallyDelivered` -> `FullyDelivered` (dihitung otomatis dari baris DO yang tertaut) atau `Cancelled`. SO hanya boleh diubah saat Draft. Over-delivery (kirim melebihi sisa) diperbolehkan dan hanya dicatat log.
-- **Surat Jalan (DO)**: dibuat `Submitted` dan langsung memotong stok. "Belum ditagih" = `Submitted` dengan `invoiceId` kosong; "Invoiced" = `Submitted` dengan `invoiceId` terisi; `Cancelled`. Filter status `Invoiced` pada `do_list` hanyalah turunan, bukan nilai kolom.
+- **Surat Jalan (DO)**: dibuat `Submitted`, langsung memotong stok dan menjurnal HPP. Jenisnya (`noteType`): `SALES` penjualan, `SAMPLE` sampel, `DONATION` sumbangan, `REPLACEMENT` pengganti barang rusak, `CONSIGNMENT_RETURN` pengembalian barang titipan Customer. Hanya `SALES` yang ditagih. Bila pengguna tidak jelas menyebut barangnya dijual atau diberikan, tanyakan; jenisnya tidak bisa diganti sesudah dibuat. `billingStatus`: `Unbilled`, `Partial` (sebagian ditagih), `Billed`, `Closed` (sisanya ditutup), `NotBillable`. Filter `do_list`: `Submitted` = masih punya sisa yang bisa ditagih, `Invoiced` = ditagih penuh, `NotBillable` = tidak ditagih.
+- **Sisa Surat Jalan**: tiap baris = dikirim - ditagih - diretur sebelum ditagih - ditutup. Satu Surat Jalan boleh ditagih lewat beberapa Invoice.
 - **SJS**: `Open` (Terbuka) -> `Linked` (ditautkan ke DO resmi) atau `Cancelled`. Hanya dokumen kirim sementara; tidak menyentuh stok/jurnal/HPP rata-rata dan tidak bisa ditagih.
 - **Invoice Penjualan**: tidak ada draft pada alur API — `si_create` langsung memposting; status awal `Submitted` (`Paid` bila total Rp 0), lalu `PartiallyPaid`/`Paid`/`Overdue` mengikuti pembayaran, atau `Cancelled`.
 - **Retur**: `Submitted` atau `Cancelled` (Draft ada di enum tetapi tidak dipakai alur normal).
@@ -38,27 +39,34 @@ Hanya langkah berikut yang menyentuh stok/jurnal; semuanya dikerjakan dalam satu
 | Aksi | Stok | Jurnal Buku Besar |
 |---|---|---|
 | Pertanyaan Customer, Penawaran, SO (semua status), SJS | Tidak ada | Tidak ada |
-| `do_create`, `so_generate_do` | Keluar per item/gudang, unitCost = WAC saat kirim (dikunci) | Tidak ada (HPP menunggu invoice) |
-| `do_update` | Hanya selisih qty: baris yang tidak berubah tetap, qty turun kembali pada biaya asli, tambahan dan baris baru pada rata-rata saat ini (tambahan qty di baris yang sama ditolak bila sudah ada barang masuk sesudahnya: pakai baris baru) | Tidak ada; bila barang sudah keluar sesudah SJ, qty yang dikembalikan dikoreksi nilainya seperti `do_cancel` (DR/CR Persediaan lawan COGS) |
+| `do_create`, `so_generate_do` | Keluar per item/gudang, unitCost = WAC saat kirim (dikunci) | HPP langsung, bertanggal Surat Jalan: penjualan dan pengembalian titipan JV-COGS-<nomor SJ>, DR HPP / CR Persediaan; sampel, sumbangan, pengganti JV-<nomor SJ>, DR beban jenis itu / CR Persediaan, ditambah PPN Keluaran bila perusahaan PKP dan barangnya kena PPN |
+| `do_update` | Hanya selisih qty: baris yang tidak berubah tetap, qty turun kembali pada biaya asli, tambahan dan baris baru pada rata-rata saat ini (tambahan qty di baris yang sama ditolak bila sudah ada barang masuk sesudahnya: pakai baris baru) | Jurnal HPP SJ ikut disesuaikan; bila barang sudah keluar sesudah SJ, qty yang dikembalikan dikoreksi nilainya seperti `do_cancel` (DR/CR Persediaan lawan COGS) |
 | `do_patch` | Tidak ada (header saja: sopir, no. mobil, penerima, catatan) | Tidak ada |
-| `do_cancel` | Stok dikembalikan | Tidak ada |
-| `do_from_invoice` | Tidak ada (stok sudah dipotong invoice) | Tidak ada |
-| `si_create` | Keluar untuk baris persediaan (kecuali baris dari DO: HPP-nya seluruh nilai mutasi Keluar SJ) | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran; lalu JV-COGS: DR 5.1 HPP (fallback 5) / CR Persediaan |
-| `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
+| `do_cancel` | Stok dikembalikan | Jurnal HPP SJ dan akrual bulan yang masih terbuka dibatalkan |
+| `do_set_prices` | Tidak ada | Akrual bulan yang masih terbuka mengikuti harga baru |
+| `do_close_remainder` | Tidak ada | `SHORT` (kurang diterima): tidak ada. `NOT_CHARGED` (diterima, tidak ditagih): DR HPP / CR PPN Keluaran sebesar PPN sisanya |
+| `do_reopen_remainder` | Tidak ada | Jurnal penutupannya dibatalkan atau dibalik |
+| `do_from_invoice` | Tidak ada (hanya Invoice lama yang memotong stoknya sendiri) | Tidak ada |
+| `si_create` | Tidak ada: barangnya sudah keluar lewat Surat Jalan | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran. HPP tetap milik Surat Jalan; hanya Surat Jalan lama yang HPP-nya belum dijurnal mendapat JV-COGS-<nomor SJ> saat itu |
+| `si_cancel` | Tidak ada (Invoice lama yang memotong stok sendiri: stok dikembalikan) | Jurnal invoice dibalik; HPP tetap di Surat Jalan, yang terbuka lagi untuk ditagih |
 | `si_close_remainder` | Tidak ada | JV-ARJ: DR Pembulatan (peran `ROUNDING_ACCOUNT`) / CR Piutang (Customer) sebesar seluruh sisa tagihan; Invoice Paid |
 | `si_close_remainder_cancel` | Tidak ada | Jurnal JV-ARJ dibatalkan; sisa tagihan Invoice dibuka lagi |
-| `sret_create` | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Customer (kelebihan, jadi kredit Customer, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
+| `sret_create` atas Surat Jalan yang belum ditagih (`deliveryOrderId`) | Masuk lagi untuk baris `restock=true` | DR Persediaan / CR akun yang dipakai Surat Jalan itu, sebesar nilai keluarnya; tidak menyentuh Piutang, Pendapatan, atau 4.3. PPN Keluaran barang tanpa ditagih ikut dibalik |
+| `sret_create` atas Invoice (`salesInvoiceId`) | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Customer (kelebihan, jadi kredit Customer, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
 | `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Customer / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
 | `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: dokumen Pembayaran PAY (`CustomerDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR 2.1.2 / CR Kas/Bank (akun CASH); refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (bawaan Admin dan Accountant), offset saja tidak |
 | `cdep_cancel`, `cdep_apply_cancel` | Tidak ada | Jurnal asal dibalik (soft-cancel ledger, bukan jurnal pembalik) |
 | `cdep_refund_payment_cancel`, `cdep_refund_cancel` | Tidak ada | Dokumen refund (per ID dokumen) atau refund lama yang hanya berupa jurnal (per ID jurnal) dibatalkan, jurnal refund kas dibatalkan; `refundedAmount` turun dan saldo uang muka Customer pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
 
-Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty invoice-nya, juga untuk item nonaktif); baris lain: `unitCostLoaded` baris invoice -> `averageCost` item (HPP rata-rata). Pembayaran invoice ada di toolset kas-bank (`pay_record`: DR Kas/Bank / CR Piutang).
+**Akrual akhir bulan.** Bila tanggal mulainya diisi di Pengaturan > Perusahaan, mengunci bulan (`period_lock_set`) atau tutup buku memposting pendapatan dan PPN Keluaran Surat Jalan yang belum ditagih (Piutang Belum Ditagih), dan jurnal pembaliknya di hari pertama bulan berikutnya. Yang menghalangi: harga atau status PPN yang kosong. Lihat `do_unbilled` dan `period_lock_accruals`; harga baris tanpa Sales Order diisi dengan `do_set_prices`, harga baris Sales Order di Sales Order-nya. Jangan menebak harga.
+
+`unitCostLoaded` baris Invoice hanya menampilkan HPP Surat Jalan per satuan. Pembayaran invoice ada di toolset kas-bank (`pay_record`: DR Kas/Bank / CR Piutang).
 
 ### Persetujuan
 
 - **Retur Penjualan** (`sret_create`): bila peran pemanggil tidak punya capability `approval.bypass` (bawaan hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/peran bypass langsung memposting (201).
-- **Surat Jalan** (`do_create`): antrian persetujuan tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan persetujuan — keduanya menolak dengan 403 bila izin stok minus diminta tanpa capability.
+- **Surat Jalan** (`do_create`): antrian persetujuan tipe `DeliveryOrder` muncul untuk barang tanpa ditagih (`SAMPLE`, `DONATION`, `REPLACEMENT`) dari peran tanpa `approval.bypass`, dan untuk stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan persetujuan — keduanya menolak dengan 403 bila izin stok minus diminta tanpa capability.
+- **Tutup atau buka kembali sisa Surat Jalan** (`do_close_remainder`, `do_reopen_remainder`): peran tanpa `approval.bypass` hanya mengajukan (tipe `DeliveryOrderCloseRemainder`, HTTP 202).
 - **Pembatalan** memakai capability `doc.cancel` (bawaan Admin dan Accountant): `quot_cancel`, `proforma_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. `do_update` juga membutuhkannya. `so_cancel` tidak: cukup izin ubah modulnya.
 - Keputusan persetujuan dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
@@ -71,6 +79,16 @@ Proforma (`proforma_*`, nomor PRO, modul `proforma_invoice`) menagih uang muka a
 3. Uang masuk: `pay_record` jenis `CustomerDeposit` (toolset kas-bank). Status `Paid`, `PartiallyPaid`, dan `Expired` dihitung dari uang muka yang tertaut dan `validUntil`, bukan disimpan. Tautkan dengan `proformaInvoiceId` (Customer-nya harus sama). Tanpa itu uang mukanya tercatat, tetapi proformanya tetap tampil belum dibayar: jangan mencatatnya lagi.
 4. Barang ditagih: `proforma_convert_payload` (hanya Sent) memberi isi untuk `si_create`; baris barang tetap harus dari Surat Jalan. Sesudah Invoice jadi, `proforma_link` (`salesInvoiceId`) mengubahnya menjadi Converted. Uang mukanya **tidak** otomatis dipakai: `cdep_apply`.
 5. `proforma_cancel` ditolak bila sudah Converted atau masih ada uang muka aktif yang tertaut. Uang muka yang dicatat tanpa `proformaInvoiceId` tidak ikut diperiksa: lihat `cdep_list` dulu.
+
+### Menutup sisa Surat Jalan
+
+Untuk sisa yang tidak akan ditagih. Tanyakan dulu apa yang terjadi, jangan memilih sendiri:
+
+1. Barangnya kembali ke gudang -> bukan penutupan: `sret_create` dengan `deliveryOrderId`.
+2. Customer menerima kurang dari Surat Jalan (susut di jalan, salah timbang) -> `do_close_remainder` `kind=SHORT`. Tidak ada PPN terutang.
+3. Customer menerima barangnya tetapi tidak ditagih -> `kind=NOT_CHARGED`. PPN-nya tetap terutang dan menjadi biaya.
+
+Sebutkan nilai dan PPN sisanya (`do_get`, `rest`) sebelum menutup. `reason` (10 sampai 500 karakter) dari pengguna. Salah tutup: `do_reopen_remainder` dengan `closureId` dari `rest.closures`.
 
 ### Tool pencatatan lain
 
@@ -98,17 +116,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 ### Jebakan umum
 
 1. **`inq_convert_payload` bermutasi walau GET**: bila pertanyaan Customer berupa prospek tanpa Customer, endpoint membuat master Customer baru dan mengisi `partyId` pertanyaan Customer. Diklasifikasikan `write`. Sebaliknya `quot_convert_payload` murni baca.
-2. **Invoice tidak punya draft**: `si_create` = posting langsung (jurnal + stok + HPP). Jangan dipanggil untuk "simpan dulu". `si_update` hanya mengubah catatan/jatuh tempo/syarat; nilai tidak bisa diubah — koreksi = `si_cancel` lalu buat ulang.
-3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`), atau penyesuaian piutang aktif (`INVOICE_HAS_AR_ADJUSTMENT`; batalkan dulu dengan `si_close_remainder_cancel`); `do_cancel` ditolak bila DO sudah masuk invoice; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
+2. **Invoice tidak punya draft**: `si_create` = posting langsung (piutang, pendapatan, PPN). Jangan dipanggil untuk "simpan dulu". `si_update` hanya mengubah catatan/jatuh tempo/syarat; nilai tidak bisa diubah — koreksi = `si_cancel` lalu buat ulang.
+3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`), atau penyesuaian piutang aktif (`INVOICE_HAS_AR_ADJUSTMENT`; batalkan dulu dengan `si_close_remainder_cancel`); `do_cancel` dan `do_update` ditolak bila ada barisnya yang sudah ditagih, diretur, atau ditutup sisanya; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
 4. **Stok minus**: `allowNegativeStock` tidak otomatis diizinkan; butuh capability `inventory.negative_stock`. Pada `do_create` tanpa capability hasilnya 202 (antrian persetujuan), pada `so_generate_do`/`do_update`/invoice hasilnya error. Barang yang keluar melewati 0 dinilai rata-rata saat itu; item yang belum pernah punya harga (rata-rata 0) ditolak 400 `NEGATIVE_STOCK_NO_COST` walau punya capability (catat dulu barang masuk beserta harganya). Saat barang masuk lagi (STT, mutasi masuk, retur, opname, hasil produksi), bagian yang menutup stok minus dinilai ulang pada harga masuk: satu jurnal otomatis HPP lawan Persediaan bertanggal barang masuk dan satu baris Revaluation "Penyelesaian Stok Minus". Membatalkan SJ minus atau barang masuk penyelesai mengembalikan selisih itu lewat koreksi nilai (true-up).
 5. **Status invoice mengikuti sisa tagihan**: Paid bila sisa <= Rp 0,01, Submitted bila belum ada yang dilunasi, selain itu PartiallyPaid. Invoice yang diretur penuh berstatus Paid dan tidak menerima alokasi pembayaran. Status `Overdue` tidak pernah disimpan; jatuh tempo dibaca dari `dueDate`.
-6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit Customer (uang muka), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat mutasi stok item tidak menjelaskan stoknya, atau bila tanpa mutasi itu barang akan keluar melewati 0 pada rata-rata 0.
-7. **Baris invoice dari DO**: baris dengan `deliveryOrderItemId` tidak memotong stok lagi dan HPP-nya seluruh nilai mutasi Keluar SJ; DO yang sudah Cancelled atau sudah di invoice lain ditolak. `si_create`, `do_update` dan `do_cancel` atas DO yang sama berjalan berurutan: yang menunggu melihat hasil yang lain (dua invoice atas satu DO: yang kedua ditolak; DO yang sudah diubah: baris lamanya "tidak ditemukan", ambil ulang barisnya). `do_create`/`do_update` menjumlah baris item yang sama per gudang dan menjawab `STOCK_INSUFFICIENT`; `STOCK_BUSY` (409) berarti stok sedang diproses transaksi lain, ulangi sebentar lagi.
-8. **`do_list` status**: gunakan `Submitted` untuk "belum ditagih", `Invoiced` untuk "sudah ditagih". `do_pending` mewajibkan `partyId`.
+6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`), atau sisa Surat Jalan yang belum ditagih (`sret_eligible_delivery`). Satu retur punya satu sumber: barang yang sudah ditagih diretur dari Invoice-nya, yang belum ditagih dari Surat Jalannya. Barang yang sudah ditagih dan belum masuk Invoice dalam satu kiriman = dua retur. Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit Customer (uang muka), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat mutasi stok item tidak menjelaskan stoknya, atau bila tanpa mutasi itu barang akan keluar melewati 0 pada rata-rata 0.
+7. **Baris invoice dari DO**: satu baris per `deliveryOrderItemId`, paling banyak `openQty` di `do_pending`; lebih dari itu ditolak `DELIVERY_BILLING_OVER_REST`. Bila pengguna menyebut jumlah, tagih jumlah itu; bila tidak, seluruh sisanya. DO yang Cancelled, bukan penjualan, atau sudah habis ditagih ditolak. `si_create`, `do_update` dan `do_cancel` atas DO yang sama berjalan berurutan: yang menunggu melihat hasil yang lain (dua Invoice atas sisa yang sama: yang kedua ditolak; DO yang sudah diubah: baris lamanya "tidak ditemukan", ambil ulang barisnya). `do_create`/`do_update` menjumlah baris item yang sama per gudang dan menjawab `STOCK_INSUFFICIENT`; `STOCK_BUSY` (409) berarti stok sedang diproses transaksi lain, ulangi sebentar lagi.
+8. **`do_list` status**: gunakan `Submitted` untuk "belum atau baru sebagian ditagih", `Invoiced` untuk "ditagih penuh". `do_pending` mewajibkan `partyId`; untuk semua Customer beserta nilainya pakai `do_unbilled`.
 9. **Paging opsional**: `cdep_list` dan `svc_list` berperilaku berbeda dengan/tanpa `page` (tanpa page = semua baris `{data}` tanpa total).
 10. **Tahun fiskal**: pembuatan dokumen bernomor (QO, PSN, INQ, DO, SI, RN, JV) butuh tahun fiskal terbuka pada tanggal dokumen.
 11. **Tutup sisa kecil** (`si_close_remainder`): sisa tagihan yang tidak akan dibayar Customer (selisih transfer, pembulatan) ditutup dengan Penyesuaian Piutang ARJ seluruhnya, paling banyak batas perusahaan (`closeRemainderLimit` di `si_get`, bawaan Rp 10.000); di atas batas ditolak `AR_ADJUSTMENT_ABOVE_LIMIT`. Kirim `amount` = sisa yang dilihat pengguna agar pembayaran yang masuk bersamaan tidak ikut ditutup. Selama penyesuaian aktif, `si_cancel` dan `sret_create` atas Invoice itu ditolak; batalkan penyesuaiannya dulu.
-12. **Tarif pajak**: PPN (`taxPct`) bisa per baris dan per dokumen; PPh per baris (`pphPct`) ada di penawaran, SO, proforma, dan invoice, jadi bawa dari dokumen ke dokumen (dari SJ: `salesOrderItem.pphPct` di `do_pending`); di invoice didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
+12. **Tarif pajak**: PPN per baris (`taxPct`). Bila tidak dikirim, tarifnya mengikuti dokumen asalnya atau status PPN barang (`vatStatus`) dan tarif bawaan perusahaan; barang tanpa status ditolak di perusahaan PKP. Jangan mengisi 11 atau 12 sendiri: tanyakan bila pengguna meminta tarif lain; PPh per baris (`pphPct`) ada di penawaran, SO, proforma, dan invoice, jadi bawa dari dokumen ke dokumen (dari SJ: `salesOrderItem.pphPct` di `do_pending`); di invoice didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
 
 ### Peta istilah
 
@@ -122,7 +140,10 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Pertanyaan Customer, permintaan harga, prospek | `Inquiry`, `inquiryNumber` (INQ), `prospectName`, status `Baru/Diproses/Dikonversi/Hilang/Ditutup` |
 | Penawaran, Penawaran (QO) | `Quotation`, `quotationNumber`, `validUntil`, `Draft/Sent/Accepted/Rejected/Expired/Cancelled` |
 | Pesanan Penjualan, SO (PSN) | `SalesOrder`, `soNumber`, `deliveredQty`, `customerRefNo` (No. PO Customer) |
-| Surat Jalan, SJ, DO | `DeliveryOrder`, `doNumber`, `invoiceId` (terisi = sudah ditagih), `nomorMobil`, `driverName` |
+| Surat Jalan, SJ, DO | `DeliveryOrder`, `doNumber`, `noteType`, `billingStatus`, `nomorMobil`, `driverName` |
+| Sampel, sumbangan, pengganti barang rusak, titipan kembali | `noteType` `SAMPLE`, `DONATION`, `REPLACEMENT`, `CONSIGNMENT_RETURN` |
+| Sisa Surat Jalan, tutup sisa Surat Jalan | `rest` di `do_get`, `do_close_remainder` (`SHORT`, `NOT_CHARGED`) |
+| Pendapatan belum ditagih, akrual | Piutang Belum Ditagih, `do_unbilled`, `period_lock_accruals` |
 | Surat Jalan Sementara, SJS | `TemporaryDeliveryNote`, `Open/Linked/Cancelled` |
 | Invoice Penjualan, Invoice (SI) | `SalesInvoice`, `invoiceNumber`, `outstanding`, `grandTotal`, `Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
 | Retur Penjualan, RN | `SalesReturn`, `returnNumber`, `restock`, jurnal `JV-RN-...` |
@@ -130,7 +151,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Uang muka Customer, uang muka | Payment `paymentType=CustomerDeposit`, akun 2.1.2, `refundedAmount`, `CustomerDepositApplication` |
 | Piutang usaha | akun 1.2.1 (`AR`) |
 | Penjualan / Pendapatan jasa | akun 4.1 / 4.2 |
-| HPP, COGS | akun 5.1 (fallback 5); biaya dari HPP rata-rata/nilai mutasi SJ |
+| HPP, COGS | akun 5.1; dijurnal Surat Jalan sebesar nilai barang yang keluar |
 | Retur Penjualan (akun) | akun 4.3 |
 | PPN Keluaran / PPh dibayar dimuka | `TAX_OUTPUT` / akun 1.5.4 |
 | HPP rata-rata | rata-rata tertimbang biaya item (`averageCost`) |
@@ -169,12 +190,16 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`crm_settings_get`](#crm_settings_get) | read | - | `GET /api/crm/settings` |
 | [`crm_settings_update`](#crm_settings_update) | critical | tidak | `PUT /api/crm/settings` |
 | [`do_cancel`](#do_cancel) | critical | tidak | `POST /api/delivery-orders/:id/cancel` |
+| [`do_close_remainder`](#do_close_remainder) | write | tidak | `POST /api/delivery-orders/:id/close-remainder` |
 | [`do_create`](#do_create) | critical | tidak | `POST /api/delivery-orders` |
 | [`do_from_invoice`](#do_from_invoice) | write | tidak | `POST /api/delivery-orders/from-invoice/:invoiceId` |
 | [`do_get`](#do_get) | read | - | `GET /api/delivery-orders/:id` |
 | [`do_list`](#do_list) | read | - | `GET /api/delivery-orders` |
 | [`do_patch`](#do_patch) | write | tidak | `PATCH /api/delivery-orders/:id` |
 | [`do_pending`](#do_pending) | read | - | `GET /api/delivery-orders/pending` |
+| [`do_reopen_remainder`](#do_reopen_remainder) | write | tidak | `POST /api/delivery-orders/:id/reopen-remainder` |
+| [`do_set_prices`](#do_set_prices) | write | tidak | `PUT /api/delivery-orders/:id/prices` |
+| [`do_unbilled`](#do_unbilled) | read | - | `GET /api/delivery-orders/unbilled` |
 | [`do_update`](#do_update) | critical | tidak | `PUT /api/delivery-orders/:id` |
 | [`doc_pdf_get`](#doc_pdf_get) | read | - | `POST /api/attachments/pdf-link` |
 | [`inq_convert_payload`](#inq_convert_payload) | write | tidak | `GET /api/inquiries/:id/convert-payload` |
@@ -228,6 +253,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`sret_cancel`](#sret_cancel) | critical | tidak | `POST /api/sales-returns/:id/cancel` |
 | [`sret_create`](#sret_create) | critical | ya | `POST /api/sales-returns` |
 | [`sret_eligible`](#sret_eligible) | read | - | `GET /api/sales-returns/eligible/:invoiceId` |
+| [`sret_eligible_delivery`](#sret_eligible_delivery) | read | - | `GET /api/sales-returns/eligible-delivery/:deliveryOrderId` |
 | [`sret_get`](#sret_get) | read | - | `GET /api/sales-returns/:id` |
 | [`sret_invoices`](#sret_invoices) | read | - | `GET /api/sales-returns/invoices` |
 | [`sret_list`](#sret_list) | read | - | `GET /api/sales-returns` |
@@ -481,7 +507,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DEPOSIT_FROM_SALES_RETURN: uang muka berasal dari Retur Penjualan; batalkan retur tersebut, uang mukanya ikut dibatalkan
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
-- 400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas
+- 400 DEPOSIT_FROM_PAYMENT: uang muka ini berasal dari kelebihan bayar sebuah Receive/Pay. Bila dibuat lewat keputusan sisa pembayaran, batalkan keputusannya (pay_rest_decision_cancel, id dari pay_rests status=decided); selain itu batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas
+
+**Tool terkait:** [`pay_rests`](kas-bank.md#pay_rests)
 
 ### cdep_list
 
@@ -1594,7 +1622,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_cancel
 
-**Ringkasan:** Membatalkan Surat Jalan: stok dikembalikan (per gudang), mutasi stok ditandai batal, status Cancelled. Ditolak bila DO sudah masuk invoice.
+**Ringkasan:** Membatalkan Surat Jalan: stok dikembalikan (per gudang), jurnal HPP-nya dibatalkan, mutasi stok ditandai batal, status Cancelled. Ditolak bila ada barisnya yang sudah ditagih, diretur, atau ditutup sisanya.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -1626,15 +1654,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Surat Jalan <id>. Stok kembali"
+  "confirm": "Batalkan Surat Jalan <id>. Stok kembali dan jurnal HPP-nya dibatalkan"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Stok: mengembalikan stok & mutasi keluar dibatalkan (nilai persediaan kembali sebesar nilai keluarnya). Tidak ada jurnal buku besar dokumen. Bila barang item itu sudah keluar sesudah surat jalan ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Stok: mengembalikan stok & mutasi keluar dibatalkan (nilai persediaan kembali sebesar nilai keluarnya). Jurnal HPP SJ (JV-COGS-<nomor SJ>, atau JV-<nomor SJ> untuk barang tanpa ditagih, beserta PPN Keluarannya) dibatalkan; akrual pendapatan bulan yang masih terbuka ikut dicabut. Bila barang item itu sudah keluar sesudah surat jalan ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
-**Teks konfirmasi:** Batalkan Surat Jalan {id}. Stok kembali
+**Teks konfirmasi:** Batalkan Surat Jalan {id}. Stok kembali dan jurnal HPP-nya dibatalkan
 
 **Prasyarat**
 
@@ -1642,7 +1670,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Error umum**
 
-- 400: batalkan invoice terkait dulu.
+- 400 DO_IN_USE: ada baris yang sudah ditagih, diretur, atau ditutup sisanya; batalkan dulu Invoice, retur, atau penutupannya
 - 400: surat jalan sudah dibatalkan.
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -1652,12 +1680,82 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 409 TRUE_UP_UNEXPLAINED: riwayat mutasi stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa mutasi dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
 
+### do_close_remainder
+
+**Ringkasan:** Menutup sisa Surat Jalan penjualan yang tidak akan ditagih. kind wajib dari pengguna: tanyakan apakah Customer menerima barangnya. SHORT = kurang diterima (tidak ada PPN terutang); NOT_CHARGED = diterima tetapi tidak ditagih (PPN-nya tetap terutang). Sebelum menutup, sebutkan nilai dan PPN sisanya dari do_get rest. Tanpa lines seluruh sisa ditutup. Barang yang kembali ke gudang bukan penutupan: pakai sret_create. Peran tanpa approval.bypass hanya mengajukan: 202 pendingApproval (DeliveryOrderCloseRemainder).
+
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
+- **Handler:** `POST /api/delivery-orders/:id/close-remainder` (src/routes/deliveryOrders.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID Surat Jalan. |
+| `kind` | body | enum: `SHORT`, `NOT_CHARGED` | ya | SHORT = kurang diterima Customer; NOT_CHARGED = diterima, tidak ditagih. Tanyakan, jangan dipilih sendiri. |
+| `reason` | body | `string` | ya | Alasan dari pengguna, 10 sampai 500 karakter. |
+| `date` | body | `date` | tidak | Tanggal penutupan YYYY-MM-DD; bawaan hari ini, atau hari disetujui. |
+| `lines` | body | `array<object>` | tidak | Hanya bila sebagian sisa yang ditutup; kosong = seluruh sisa semua baris. |
+| `lines[].deliveryOrderItemId` | body | `uuid` | ya | ID baris Surat Jalan (do_get items[].id). |
+| `lines[].quantity` | body | `number` | ya | Jumlah yang ditutup, paling banyak sisa barisnya. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "do_close_remainder",
+  "args": {
+    "id": "<id>",
+    "kind": "SHORT",
+    "reason": "<reason>"
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Tutup sisa Surat Jalan <id>, jenis kurang diterima. Sisanya tidak ditagih lagi"
+}
+```
+
+**Isi hasil:** 201: { closureId, journalId (null bila tanpa jurnal), rest (seperti do_get) }. 202 (peran tanpa approval.bypass): { pendingApproval: true, request, message }.
+
+**Efek pembukuan/stok:** SHORT: tidak ada jurnal; sisanya tidak bisa ditagih lagi. NOT_CHARGED: DR HPP / CR PPN Keluaran sebesar PPN sisanya; HPP barangnya tetap. Akrual pendapatan bulan yang masih terbuka disesuaikan. Tidak ada efek stok.
+
+**Teks konfirmasi:** Tutup sisa Surat Jalan {id}, jenis {kind}. Sisanya tidak ditagih lagi
+
+**Prasyarat**
+
+- Surat Jalan penjualan yang sudah diposting dan masih punya sisa belum ditagih.
+
+**Error umum**
+
+- 400 DO_REST_REASON_REQUIRED: alasan kurang dari 10 karakter; tanyakan ke pengguna
+- 400 DO_REST_NOTHING_OPEN: tidak ada sisa yang terbuka, atau jumlahnya melebihi sisa
+- 400 DO_REST_DATE_RANGE: tanggal sebelum pengiriman, sebelum penutupan, atau sesudah hari ini
+- 400 DO_RELEASED / DELIVERY_BILLING_OLD_REST: Surat Jalan lama yang perlu Jurnal Peralihan dulu
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: tanggalnya di tahun buku tertutup atau bulan terkunci
+- 409: sudah ada pengajuan tutup atau buka sisa yang menunggu persetujuan untuk Surat Jalan ini (appr_pending)
+- 400 DO_REST_AMOUNT_CHANGED: PPN sisanya berubah sejak diajukan (saat menyetujui); ajukan ulang
+- 400 DO_PRICE_MISSING / DO_VAT_MISSING: NOT_CHARGED butuh harga dan status PPN; isi dulu lewat do_set_prices
+
+**Tool terkait:** [`do_get`](#do_get), [`do_reopen_remainder`](#do_reopen_remainder), [`sret_create`](#sret_create), [`si_create`](#si_create)
+
 ### do_create
 
-**Ringkasan:** Membuat Surat Jalan standalone: stok barang langsung keluar. Bila allowNegativeStock=true tanpa capability inventory.negative_stock, SJ tidak dibuat tetapi masuk antrian persetujuan (HTTP 202).
+**Ringkasan:** Membuat Surat Jalan tanpa Sales Order: stok barang langsung keluar dan HPP-nya langsung dijurnal. noteType menentukan jenisnya: SALES = penjualan (bawaan bila tidak dikirim), SAMPLE = sampel, DONATION = sumbangan, REPLACEMENT = pengganti barang rusak, CONSIGNMENT_RETURN = pengembalian barang titipan Customer. Bila pengguna tidak jelas menyebut barangnya dijual atau diberikan, tanyakan jenisnya; jangan memilih sendiri. Barang tanpa ditagih (SAMPLE, DONATION, REPLACEMENT) oleh peran tanpa approval.bypass juga menunggu persetujuan (HTTP 202). Bila allowNegativeStock=true tanpa capability inventory.negative_stock, SJ juga masuk antrian persetujuan (HTTP 202). Pindah barang antar gudang bukan Surat Jalan: pakai stf_create.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
-- **Persetujuan dokumen, juga di level Langsung:** hanya bila meminta stok minus (`allowNegativeStock`) tanpa hak `inventory.negative_stock`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`, hanya untuk barang tanpa ditagih (sampel, sumbangan, pengganti) atau stok minus (`allowNegativeStock`). Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
 - **Catatan akses:** Risiko direklasifikasi dari write (menggerakkan stok).
@@ -1668,13 +1766,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
+| `noteType` | body | enum: `SALES`, `SAMPLE`, `DONATION`, `REPLACEMENT`, `CONSIGNMENT_RETURN` | tidak | Jenis Surat Jalan: SALES = penjualan (bawaan bila tidak dikirim), SAMPLE = sampel, DONATION = sumbangan, REPLACEMENT = pengganti barang rusak, CONSIGNMENT_RETURN = pengembalian barang titipan Customer. Tanyakan bila tidak jelas. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `partyId` | body | `uuid` | ya | ID Customer/Supplier (Party). |
 | `nomorMobil` | body | `string` | tidak |  |
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `items` | body | `array<object>` | ya | Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description. salesOrderItemId tidak dipakai di sini (SJ dari Sales Order dibuat lewat so_generate_do). |
+| `items` | body | `array<object>` | ya | Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description, dan untuk penjualan price, priceDiscount, priceTaxPct. salesOrderItemId tidak dipakai di sini (SJ dari Sales Order dibuat lewat so_generate_do). |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].warehouseId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
@@ -1682,6 +1781,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].salesOrderItemId` | body | `uuid` | tidak |  |
+| `items[].price` | body | `number` | tidak | Harga satuan sebelum PPN, hanya untuk SALES tanpa Sales Order; tidak boleh Rp 0 untuk barang stok (DO_ZERO_PRICE). Dari pengguna, jangan ditebak. Dipakai untuk isian Invoice dan akrual pendapatan akhir bulan. |
+| `items[].priceDiscount` | body | `number` | tidak | Diskon % atas price. |
+| `items[].priceTaxPct` | body | `number` | tidak | PPN % atas price; kosong = menurut status PPN barang, 0 = tanpa PPN. |
 | `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus (diantrikan persetujuan bila tanpa capability). |
 | `negativeStockReason` | body | `string` | tidak | Alasan stok minus (ikut ke notifikasi persetujuan). |
 | `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara (Open) Customer yang ditautkan. |
@@ -1712,15 +1814,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan untuk 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026. Stok keluar"
+  "confirm": "Buat Surat Jalan untuk 00000000-0000-0000-0000-000000000000 tanggal 31 Jan 2026. Stok keluar dan HPP-nya dijurnal"
 }
 ```
 
-**Isi hasil:** 201: DeliveryOrder Submitted (items, stockMovement). 202: { pendingApproval, request } untuk cabang stok minus.
+**Isi hasil:** 201: DeliveryOrder Submitted (items, stockMovement). 202: { pendingApproval, request, message } untuk stok minus atau barang tanpa ditagih yang menunggu persetujuan.
 
-**Efek pembukuan/stok:** Stok: mutasi Keluar per item (stok turun, per gudang) dengan unitCost HPP rata-rata terkunci saat kirim. TIDAK ada jurnal buku besar (HPP diposting invoice). Cabang stok minus tanpa capability: hanya ApprovalRequest DeliveryOrder (belum ada efek stok sampai disetujui).
+**Efek pembukuan/stok:** Stok: mutasi Keluar per item (stok turun, per gudang) dengan unitCost HPP rata-rata terkunci saat kirim. Jurnal HPP langsung bertanggal Surat Jalan sebesar nilai barang yang keluar: SALES dan CONSIGNMENT_RETURN JV-COGS-<nomor SJ>, DR akun peran COGS / CR Persediaan; SAMPLE, DONATION, dan REPLACEMENT JV-<nomor SJ>, DR beban sampel, sumbangan, atau pengganti barang (peran SAMPLE_EXPENSE, DONATION_EXPENSE, REPLACEMENT_EXPENSE) / CR Persediaan, ditambah PPN Keluaran atas nilai barangnya bila perusahaan PKP dan barangnya kena PPN. Yang menunggu persetujuan: hanya ApprovalRequest DeliveryOrder, belum ada efek stok atau jurnal sampai disetujui.
 
-**Teks konfirmasi:** Buat Surat Jalan untuk {partyId}[ tanggal {date}]. Stok keluar
+**Teks konfirmasi:** Buat Surat Jalan[ jenis {noteType}] untuk {partyId}[ tanggal {date}]. Stok keluar dan HPP-nya dijurnal
 
 **Prasyarat**
 
@@ -1737,8 +1839,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 DO_ZERO_PRICE: harga barang stok Rp 0; barang gratis memakai jenis SAMPLE, DONATION, atau REPLACEMENT (tanyakan yang mana)
+- 400 DO_PRICE_NOT_ALLOWED: harga diisi di jenis selain SALES atau di baris Sales Order
+- 400 DO_NEGATIVE_STOCK_SALES_ONLY: stok minus hanya untuk SALES
+- 400 ITEM_CONSIGNED: CONSIGNMENT_RETURN hanya untuk barang titipan Customer itu; jenis lain tidak boleh memuat barang titipan
+- 400 ACCOUNT_MAPPING_MISSING: peran akun jenis Surat Jalan itu (COGS, SAMPLE_EXPENSE, DONATION_EXPENSE, REPLACEMENT_EXPENSE) belum dipetakan di Akun Sistem
 
-**Tool terkait:** [`do_pending`](#do_pending), [`si_create`](#si_create), [`tdn_linkable`](#tdn_linkable)
+**Tool terkait:** [`do_pending`](#do_pending), [`si_create`](#si_create), [`tdn_linkable`](#tdn_linkable), [`do_set_prices`](#do_set_prices), [`stf_create`](persediaan.md#stf_create)
 
 ### do_from_invoice
 
@@ -1786,7 +1893,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** DeliveryOrder yang dibuat (tertaut invoice).
 
-**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (stok & HPP sudah dipotong oleh invoice). Hanya membuat dokumen SJ Submitted tertaut invoice.
+**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata (stok dan HPP sudah dicatat Invoice lama itu). Hanya membuat dokumen SJ Submitted tertaut invoice.
 
 **Teks konfirmasi:** Buat Surat Jalan susulan dari Invoice[ {invoiceId}][ tanggal {date}]
 
@@ -1806,7 +1913,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_get
 
-**Ringkasan:** Detail satu Surat Jalan: baris, gudang, mutasi stok, Customer, dan invoice terkait.
+**Ringkasan:** Detail satu Surat Jalan: jenis (noteType), baris, gudang, mutasi stok, Customer, semua Invoice aktif yang menagihnya, dan sisa yang belum ditagih beserta nilainya, penutupan sisa, dan akrual akhir bulannya.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
@@ -1836,19 +1943,21 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<DeliveryOrder lengkap (items+inventoryItem+warehouse+stockMovement, customer, invoice).>"
+  "data": "<DeliveryOrder lengkap: noteType, billingStatus, items (inventoryItem, warehouse, stockMove>"
 }
 ```
 
-**Isi hasil:** DeliveryOrder lengkap (items+inventoryItem+warehouse+stockMovement, customer, invoice).
+**Isi hasil:** DeliveryOrder lengkap: noteType, billingStatus, items (inventoryItem, warehouse, stockMovement, quantity, qtyInvoiced, qtyReturnedUnbilled, qtyClosed, price, priceDiscount, priceTaxPct), customer, invoice (yang pertama), invoices[] {id, invoiceNumber, status, date}, rest {lines[] {deliveryOrderItemId, open, price, priceSource SALES_ORDER|NOTE, net, vatPct, vat, problem}, net, vat, closures[] {id, kind, reason, closedDay, vat, reopenedDay}, accruals[] {month, net, vat}}.
 
 **Error umum**
 
 - 404: surat jalan tidak ditemukan.
 
+**Tool terkait:** [`do_set_prices`](#do_set_prices), [`do_close_remainder`](#do_close_remainder), [`do_reopen_remainder`](#do_reopen_remainder)
+
 ### do_list
 
-**Ringkasan:** Daftar Surat Jalan (Delivery Order/pengiriman) dengan paging. Filter: status (Submitted=belum ditagih, Invoiced=sudah ditagih, Cancelled, Draft), Customer, rentang tanggal, pencarian nomor DO / nama Customer / no. mobil.
+**Ringkasan:** Daftar Surat Jalan (Delivery Order/pengiriman) dengan paging. Filter: status, Customer, rentang tanggal, pencarian nomor DO / nama Customer / no. mobil. status Submitted = terposting dan masih punya sisa yang bisa ditagih (belum atau baru sebagian ditagih), Invoiced = ditagih penuh, NotBillable = tidak ada yang ditagih (sampel, sumbangan, pengganti, pengembalian titipan, sisa yang sudah ditutup atau diretur).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
@@ -1861,7 +1970,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Nomor halaman. |
 | `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
-| `status` | query | enum: `Submitted`, `Invoiced`, `Cancelled`, `Draft` | tidak | Submitted = terbit & belum ditagih; Invoiced = sudah masuk invoice. |
+| `status` | query | enum: `Submitted`, `Invoiced`, `NotBillable`, `Cancelled`, `Draft` | tidak | Submitted = masih ada sisa yang bisa ditagih; Invoiced = ditagih penuh; NotBillable = tidak ada yang ditagih. |
 | `partyId` | query | `uuid` | tidak | ID Customer. |
 | `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |
@@ -1886,13 +1995,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: DeliveryOrder[], total, page, limit } — doNumber, Customer, tanggal, invoice terka>"
+  "data": "<{ data: DeliveryOrder[], total, page, limit }: doNumber, Customer, tanggal, noteType, bill>"
 }
 ```
 
-**Isi hasil:** { data: DeliveryOrder[], total, page, limit } — doNumber, Customer, tanggal, invoice terkait, jumlah item.
+**Isi hasil:** { data: DeliveryOrder[], total, page, limit }: doNumber, Customer, tanggal, noteType, billingStatus (Unbilled, Partial, Billed, NotBillable, Closed), Invoice pertama, jumlah item.
 
-**Tool terkait:** [`do_get`](#do_get), [`do_pending`](#do_pending)
+**Tool terkait:** [`do_get`](#do_get), [`do_pending`](#do_pending), [`do_unbilled`](#do_unbilled)
 
 ### do_patch
 
@@ -1956,7 +2065,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_pending
 
-**Ringkasan:** Daftar Surat Jalan Submitted milik satu Customer yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create. Teruskan billingShare: taxPct ke tiap baris (0 untuk Customer WAPU), potongan dan biayaLain ke header invoice. PPh per baris: teruskan salesOrderItem.pphPct ke pphPct baris invoice.
+**Ringkasan:** Daftar Surat Jalan penjualan milik satu Customer yang masih punya sisa yang bisa ditagih (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), dengan sisa per baris (openQty) dan harga: dasar untuk membuat invoice dari SJ. Satu Surat Jalan boleh ditagih sebagian dan lewat beberapa Invoice; qty per baris paling banyak openQty. Bila pengguna tidak menyebut qty, tagih seluruh sisanya. Teruskan billingShare: potongan dan biayaLain ke header invoice (dihitung untuk seluruh sisa; bila hanya sebagian yang ditagih, tanyakan bagiannya). PPN: biarkan taxPct kosong supaya mengikuti SO atau barangnya. PPh per baris: teruskan salesOrderItem.pphPct ke pphPct baris invoice.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
@@ -1986,21 +2095,191 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount,pphPct}, customer, s>"
+  "data": "<Array DeliveryOrder (items + openQty (yang masih bisa ditagih), price/priceDiscount/priceT>"
 }
 ```
 
-**Isi hasil:** Array DeliveryOrder (items+inventoryItem+salesOrderItem{rate,discount,pphPct}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai barang di SJ itu).
+**Isi hasil:** Array DeliveryOrder (items + openQty (yang masih bisa ditagih), price/priceDiscount/priceTaxPct (SJ tanpa SO), inventoryItem, salesOrderItem{rate,discount,pphPct,taxPct,vatStatus}, customer, salesOrder{id,soNumber,customerRefNo,subtotal,taxPct,potongan,biayaLain,grandTotal,billedAmount,billedPotongan,billedBiayaLain} atau null, billingShare{taxPct,potongan,biayaLain} = PPN SO serta bagian potongan dan biaya lain SO untuk nilai sisa SJ itu).
 
 **Error umum**
 
 - 400: partyId wajib diisi.
 
-**Tool terkait:** [`si_create`](#si_create)
+**Tool terkait:** [`si_create`](#si_create), [`do_unbilled`](#do_unbilled), [`do_close_remainder`](#do_close_remainder)
+
+### do_reopen_remainder
+
+**Ringkasan:** Membuka kembali sisa Surat Jalan yang pernah ditutup dengan do_close_remainder, supaya bisa ditagih lagi. Alasan dari pengguna. Peran tanpa approval.bypass hanya mengajukan: 202 pendingApproval (DeliveryOrderCloseRemainder).
+
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
+- **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
+- **Handler:** `POST /api/delivery-orders/:id/reopen-remainder` (src/routes/deliveryOrders.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID Surat Jalan. |
+| `closureId` | body | `uuid` | ya | ID penutupan (do_get rest.closures[].id). |
+| `reason` | body | `string` | ya | Alasan dari pengguna, 10 sampai 500 karakter. |
+| `date` | body | `date` | tidak | Tanggal buka kembali YYYY-MM-DD; bawaan hari ini, atau hari disetujui. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "do_reopen_remainder",
+  "args": {
+    "id": "<id>",
+    "closureId": "00000000-0000-0000-0000-000000000000",
+    "reason": "<reason>"
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Buka kembali sisa Surat Jalan <id> yang sudah ditutup. Sisanya bisa ditagih lagi"
+}
+```
+
+**Isi hasil:** 201: { closureId, journalId (null bila tanpa jurnal), rest (seperti do_get) }. 202 (peran tanpa approval.bypass): { pendingApproval: true, request, message }.
+
+**Efek pembukuan/stok:** Penutupan NOT_CHARGED: jurnal PPN-nya dibatalkan bila penutupan dan pembukaannya di bulan yang sama dan masih terbuka; selain itu jurnal kebalikannya bertanggal hari pembukaan. SHORT: tidak ada jurnal. Akrual pendapatan bulan yang masih terbuka disesuaikan. Tidak ada efek stok.
+
+**Teks konfirmasi:** Buka kembali sisa Surat Jalan {id} yang sudah ditutup. Sisanya bisa ditagih lagi
+
+**Error umum**
+
+- 400 DO_REST_REASON_REQUIRED: alasan kurang dari 10 karakter; tanyakan ke pengguna
+- 400 DO_REST_NOTHING_OPEN: tidak ada sisa yang terbuka, atau jumlahnya melebihi sisa
+- 400 DO_REST_DATE_RANGE: tanggal sebelum pengiriman, sebelum penutupan, atau sesudah hari ini
+- 400 DO_RELEASED / DELIVERY_BILLING_OLD_REST: Surat Jalan lama yang perlu Jurnal Peralihan dulu
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: tanggalnya di tahun buku tertutup atau bulan terkunci
+- 409: sudah ada pengajuan tutup atau buka sisa yang menunggu persetujuan untuk Surat Jalan ini (appr_pending)
+- 400 DO_REST_REOPENED: penutupan ini sudah dibuka kembali
+
+**Tool terkait:** [`do_get`](#do_get), [`do_close_remainder`](#do_close_remainder), [`si_create`](#si_create)
+
+### do_set_prices
+
+**Ringkasan:** Mengisi atau mengubah harga baris Surat Jalan penjualan yang tidak berasal dari Sales Order, supaya pendapatannya bisa diakrual di akhir bulan dan Invoice-nya terisi. Baris yang tidak dikirim tetap. Harga dari pengguna: jangan menebaknya atau mengambil harga lama tanpa ditegaskan. Baris Sales Order memakai harga SO-nya (so_update).
+
+- **Risk:** `write`, di level Standar menunggu persetujuan, di level Langsung tidak
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `delivery_order` / `edit`)
+- **Handler:** `PUT /api/delivery-orders/:id/prices` (src/routes/deliveryOrders.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID Surat Jalan. |
+| `items` | body | `array<object>` | ya | Baris yang diisi harganya. |
+| `items[].deliveryOrderItemId` | body | `uuid` | ya | ID baris Surat Jalan (do_get items[].id). |
+| `items[].price` | body | `number` | ya | Harga satuan sebelum PPN; null menghapus harga yang tersimpan. Rp 0 ditolak untuk barang stok. |
+| `items[].discountPct` | body | `number` | tidak | Diskon %, 0 sampai 100. |
+| `items[].taxPct` | body | `number` | tidak | PPN %; kosong = menurut status PPN barang, 0 = tanpa PPN. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "do_set_prices",
+  "args": {
+    "id": "<id>",
+    "items": [
+      {
+        "deliveryOrderItemId": "00000000-0000-0000-0000-000000000000",
+        "price": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil di level Standar (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Isi harga 1 baris Surat Jalan <id>"
+}
+```
+
+**Isi hasil:** { id, items[] {id, itemName, quantity, unit, price, priceDiscount, priceTaxPct, priceSetBy, priceSetAt} }.
+
+**Efek pembukuan/stok:** Tidak ada efek stok. Bila akhir bulan yang masih terbuka sudah diakrual, akrual pendapatan dan PPN Keluaran Surat Jalan ini disesuaikan dengan harga baru; bulan yang terkunci tidak berubah.
+
+**Teks konfirmasi:** Isi harga {items} baris Surat Jalan {id}
+
+**Prasyarat**
+
+- Surat Jalan penjualan yang sudah diposting, baris tanpa Sales Order.
+
+**Error umum**
+
+- 400 DO_PRICE_NOT_ALLOWED: bukan Surat Jalan penjualan, belum diposting, atau baris milik Sales Order (ubah harganya di SO)
+- 400 DO_ZERO_PRICE: harga bersih barang stok Rp 0; barang gratis memakai jenis Surat Jalan lain
+- 400 DO_PRICE_INVALID: harga negatif, diskon di luar 0 sampai 100, atau baris bukan milik Surat Jalan ini
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status pajak perusahaan atau barang; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
+
+**Tool terkait:** [`do_get`](#do_get), [`do_unbilled`](#do_unbilled), [`period_lock_accruals`](akuntansi.md#period_lock_accruals)
+
+### do_unbilled
+
+**Ringkasan:** Semua Surat Jalan penjualan yang masih punya sisa belum ditagih, dari pengiriman tertua, dengan nilai sisanya (sebelum PPN dan PPN-nya) seperti yang akan diakrual di akhir bulan. problem menyebut yang belum bisa diakrual: DO_PRICE_MISSING = harga belum diisi (do_set_prices, atau harga di Sales Order), DO_VAT_MISSING = status PPN barang belum diisi. Pakai do_pending untuk menyusun Invoice satu Customer.
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)
+- **Handler:** `GET /api/delivery-orders/unbilled` (src/routes/deliveryOrders.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `partyId` | query | `uuid` | tidak | Hanya Customer ini. Kosong = semua Customer. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "do_unbilled",
+  "args": {
+    "partyId": "00000000-0000-0000-0000-000000000000"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ data[] {id, doNumber, deliveryDay, customer{id,name}, billingStatus (Unbilled|Partial), >"
+}
+```
+
+**Isi hasil:** { data[] {id, doNumber, deliveryDay, customer{id,name}, billingStatus (Unbilled|Partial), net, vat, problem (DO_PRICE_MISSING|DO_VAT_MISSING|null)}, net, vat }; net dan vat di atas = jumlah semuanya.
+
+**Tool terkait:** [`do_pending`](#do_pending), [`do_set_prices`](#do_set_prices), [`do_close_remainder`](#do_close_remainder), [`period_lock_accruals`](akuntansi.md#period_lock_accruals)
 
 ### do_update
 
-**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai mutasi stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
+**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai mutasi stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum ada barisnya yang ditagih, diretur, atau ditutup sisanya. Jenisnya (noteType) tidak bisa diganti: batalkan lalu buat yang baru. Harga yang tidak dikirim tetap; untuk mengisi harga saja pakai do_set_prices. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -2028,9 +2307,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].salesOrderItemId` | body | `uuid` | tidak |  |
+| `items[].price` | body | `number` | tidak | Harga satuan sebelum PPN, hanya untuk SALES tanpa Sales Order; tidak boleh Rp 0 untuk barang stok (DO_ZERO_PRICE). Dari pengguna, jangan ditebak. Dipakai untuk isian Invoice dan akrual pendapatan akhir bulan. |
+| `items[].priceDiscount` | body | `number` | tidak | Diskon % atas price. |
+| `items[].priceTaxPct` | body | `number` | tidak | PPN % atas price; kosong = menurut status PPN barang, 0 = tanpa PPN. |
 | `allowNegativeStock` | body | `boolean` | tidak | ADMIN ONLY bypass — wajib isi negativeStockReason. Enforced di route handler. |
 | `negativeStockReason` | body | `string` | tidak |  |
 | `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara yang ditautkan ke DO resmi ini (opsional) |
+| `noteType` | body | enum: `SALES`, `SAMPLE`, `DONATION`, `REPLACEMENT`, `CONSIGNMENT_RETURN` | tidak | Jenis yang sudah tersimpan; tidak perlu dikirim. Jenis lain ditolak DO_TYPE_LOCKED. |
 
 **Contoh pemanggilan**
 
@@ -2065,7 +2348,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** DeliveryOrder setelah diubah.
 
-**Efek pembukuan/stok:** Stok: hanya selisih qty yang bergerak; mutasi baris yang qty-nya berubah (atau tanggalnya pindah dalam bulan yang sama) dibatalkan dan diganti satu mutasi baru bernilai biaya asli + tambahan pada rata-rata saat ini (nilai persediaan dan rata-rata hanya berubah sebesar selisih itu). Tidak ada jurnal buku besar dokumen; HPP saat ditagih = nilai mutasi baris SJ. Bila barang item itu sudah keluar sesudah SJ ini, qty yang dikembalikan (baris dihapus atau qty turun) dikoreksi nilainya seperti do_cancel (true-up): satu jurnal JV-YYYYMM-NNNN per baris, bertanggal hari perubahan, Persediaan lawan COGS, plus baris Revaluation di SJ ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Izin stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).
+**Efek pembukuan/stok:** Stok: hanya selisih qty yang bergerak; mutasi baris yang qty-nya berubah (atau tanggalnya pindah dalam bulan yang sama) dibatalkan dan diganti satu mutasi baru bernilai biaya asli + tambahan pada rata-rata saat ini (nilai persediaan dan rata-rata hanya berubah sebesar selisih itu). Jurnal HPP SJ ini (JV-COGS-<nomor SJ>, atau JV-<nomor SJ> untuk barang tanpa ditagih) ikut disesuaikan dengan nilai barangnya yang baru. Bila barang item itu sudah keluar sesudah SJ ini, qty yang dikembalikan (baris dihapus atau qty turun) dikoreksi nilainya seperti do_cancel (true-up): satu jurnal JV-YYYYMM-NNNN per baris, bertanggal hari perubahan, Persediaan lawan COGS, plus baris Revaluation di SJ ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Izin stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).
 
 **Teks konfirmasi:** Ubah isi Surat Jalan {id}. Stoknya ikut berubah
 
@@ -2077,7 +2360,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Error umum**
 
-- 400: SJ sudah masuk invoice — batalkan invoice dulu.
+- 400 DO_IN_USE: ada baris yang sudah ditagih, diretur, atau ditutup sisanya; batalkan dulu Invoice, retur, atau penutupannya, atau buat retur (sret_create)
 - 400: SJ sudah dibatalkan.
 - 403: izin stok minus butuh capability.
 - 400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup untuk tambahan qty dan baris baru, sesudah qty yang dikembalikan perubahan ini (dijumlah per item per gudang; pesan menghitung qty SJ ini di kedua sisi)
@@ -2095,8 +2378,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DO_SO_LINE_INVALID: salesOrderItemId bukan baris Sales Order SJ ini, barangnya beda, atau SJ tidak berasal dari Sales Order
 - 403: tanpa capability doc.cancel
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya; atau Sales Order asal SJ ini memakai satuan lain (pesan menyebut nomor SO): jangan ubah quantity, batalkan SJ (do_cancel), buat Sales Order baru dengan satuan stok, lalu kirim dari sana.
+- 400 DO_TYPE_LOCKED: jenis Surat Jalan tidak bisa diganti; batalkan lalu buat yang baru
+- 400 DO_RELEASED: barangnya sudah kembali ke stok saat Invoice lamanya dibatalkan; SJ ini hanya bisa dibatalkan
+- 400 DO_APPROVED: isi SJ barang tanpa ditagih sudah disetujui; peran tanpa approval.bypass membatalkannya lalu mengajukan yang baru
+- 400 DO_ZERO_PRICE: harga barang stok Rp 0; barang gratis memakai jenis SAMPLE, DONATION, atau REPLACEMENT (tanyakan yang mana)
+- 400 DO_PRICE_NOT_ALLOWED: harga diisi di jenis selain SALES atau di baris Sales Order
+- 400 DO_NEGATIVE_STOCK_SALES_ONLY: stok minus hanya untuk SALES
+- 400 ITEM_CONSIGNED: CONSIGNMENT_RETURN hanya untuk barang titipan Customer itu; jenis lain tidak boleh memuat barang titipan
 
-**Tool terkait:** [`do_patch`](#do_patch), [`do_cancel`](#do_cancel)
+**Tool terkait:** [`do_patch`](#do_patch), [`do_cancel`](#do_cancel), [`do_set_prices`](#do_set_prices)
 
 ### doc_pdf_get
 
@@ -2786,7 +3076,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `validUntil` | body | `string` | ya | Tanggal berlaku-sampai (YYYY-MM-DD); proforma Sent yang lewat tanggal ini tampil sebagai Expired. |
 | `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
-| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN ada di taxPct dokumen SO, isi ke tiap baris; pphPct dari tiap baris SO. |
+| `items` | body | `array<object>` | ya | Baris proforma: itemType product\|service, inventoryItemId/serviceItemId, itemName, quantity, unit, rate, discount, taxPct, pphPct. Dari Sales Order: PPN per baris SO terbawa bila taxPct dikosongkan; pphPct dari tiap baris SO. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -2797,7 +3087,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
-| `items[].taxPct` | body | `number` | tidak | PPN % per baris |
+| `items[].taxPct` | body | `number` | tidak | PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
@@ -2861,6 +3151,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400: requestedAmount melebihi total proforma, validUntil sebelum date, penawaran asal Rejected/Cancelled, atau Sales Order asal Cancelled
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 **Tool terkait:** [`proforma_send`](#proforma_send), [`proforma_update`](#proforma_update)
 
@@ -3137,7 +3428,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
-| `items[].taxPct` | body | `number` | tidak | PPN % per baris |
+| `items[].taxPct` | body | `number` | tidak | PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | Tidak dipakai di proforma (tanpa stok). |
@@ -3195,6 +3486,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: Customer proforma yang berasal dari penawaran atau Sales Order tidak bisa diganti.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 **Tool terkait:** [`proforma_get`](#proforma_get)
 
@@ -3371,7 +3663,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
-| `items[].taxPct` | body | `number` | tidak | PPN % per baris |
+| `items[].taxPct` | body | `number` | tidak | PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
@@ -3430,6 +3722,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 - 400 INQUIRY_NOT_CONVERTIBLE: pertanyaan Customer sudah dikonversi, Hilang atau Ditutup; muat ulang pertanyaan Customer itu.
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)
 
@@ -3845,7 +4138,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | tidak | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. Boleh kosong: diisi satuan stok item. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
-| `items[].taxPct` | body | `number` | tidak | PPN % per baris |
+| `items[].taxPct` | body | `number` | tidak | PPN % per baris; kosong = menurut sumbernya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
@@ -3900,12 +4193,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 404: tidak ditemukan.
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 **Tool terkait:** [`quot_get`](#quot_get)
 
 ### si_cancel
 
-**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, Surat Jalan terkait dilepas (bisa ditagih ulang), kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, alokasi uang muka aktif, atau penyesuaian piutang (tutup sisa) aktif.
+**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualannya dibalik dan Surat Jalannya terbuka untuk ditagih lagi. HPP tetap di Surat Jalan; stok tidak bergerak, kecuali Invoice penjualan langsung lama yang mengeluarkan stoknya sendiri, kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, alokasi uang muka aktif, atau penyesuaian piutang (tutup sisa) aktif.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -3938,15 +4232,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan Invoice Penjualan <id>. Jurnal dan stoknya dibalik"
+  "confirm": "Batalkan Invoice Penjualan <id>. Jurnalnya dibalik dan Surat Jalannya bisa ditagih lagi"
 }
 ```
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Membalik semua jurnal invoice (piutang/pendapatan/PPN/PPh dan HPP) dan stok keluar (stok & mutasi dikembalikan beserta nilainya; Bila barang item itu sudah keluar sesudah invoice ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama); outstanding=0, status Cancelled. Antrian COGS backfill terkait dibalik.
+**Efek pembukuan/stok:** Membalik jurnal invoice (piutang/pendapatan/PPN/PPh). HPP Surat Jalan tetap. Invoice lama yang memegang HPP-nya sendiri (JV-COGS-<nomor Invoice>): jurnal itu dibatalkan dan tiap Surat Jalan langsung mendapat jurnal HPP sendiri. Invoice penjualan langsung lama: stok keluarnya dibalik (stok & mutasi dikembalikan beserta nilainya; Bila barang item itu sudah keluar sesudah invoice ini, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama); outstanding=0, status Cancelled. Antrian COGS backfill terkait dibalik.
 
-**Teks konfirmasi:** Batalkan Invoice Penjualan {id}. Jurnal dan stoknya dibalik
+**Teks konfirmasi:** Batalkan Invoice Penjualan {id}. Jurnalnya dibalik dan Surat Jalannya bisa ditagih lagi
 
 **Prasyarat**
 
@@ -4097,12 +4391,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_create
 
-**Ringkasan:** Membuat dan LANGSUNG memposting Invoice Penjualan (nomor SI otomatis) dari Surat Jalan: jurnal piutang/pendapatan/PPN/PPh dan jurnal HPP dari nilai Surat Jalan. Baris barang wajib dari Surat Jalan, dan tiap Surat Jalan ditagih utuh. Tidak ada status draft.
+**Ringkasan:** Membuat dan LANGSUNG memposting Invoice Penjualan (nomor SI otomatis) dari Surat Jalan: jurnal piutang/pendapatan/PPN/PPh. HPP sudah dijurnal Surat Jalannya. Baris barang wajib dari Surat Jalan penjualan; satu Surat Jalan boleh ditagih sebagian dan lewat beberapa Invoice, paling banyak sisa tiap baris (openQty di do_pending). Tidak ada status draft.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
-- **Catatan akses:** Risiko direklasifikasi dari write: endpoint ini memposting buku besar, stok, dan HPP sekaligus.
+- **Catatan akses:** Risiko direklasifikasi dari write: endpoint ini langsung memposting buku besar.
 - **Handler:** `POST /api/sales/invoices` (src/routes/sales.ts)
 - **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
@@ -4112,7 +4406,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
 | `partyId` | body | `string` | ya | ID Customer/Supplier (Party). |
-| `items` | body | `array<object>` | ya | Baris invoice: itemType product\|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %), pphPct, deliveryOrderItemId (baris dari SJ: tidak memotong stok lagi), sourceMovementId (batch). Dari SJ ber-SO: pphPct = salesOrderItem.pphPct di do_pending. |
+| `items` | body | `array<object>` | ya | Baris invoice: itemType product\|service, inventoryItemId, serviceItemId, accountId (pendapatan kustom, aturan sales_line; akun tak dikenal ditolak, tidak diganti 4.1), warehouseId, quantity, unit, rate, discount %, taxPct (PPN %, kosong = menurut sumber atau barang), pphPct, deliveryOrderItemId (baris Surat Jalan; boleh sebagian dari sisanya), sourceMovementId (batch). Dari SJ ber-SO: pphPct = salesOrderItem.pphPct di do_pending. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -4123,15 +4417,16 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak | persen diskon per baris |
-| `items[].taxPct` | body | `number` | tidak | PPN % per baris |
+| `items[].taxPct` | body | `number` | tidak | PPN % baris; kosong = tarif sumbernya (SO atau Surat Jalan) atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris |
 | `items[].description` | body | `string` | tidak |  |
-| `items[].deliveryOrderItemId` | body | `uuid` | tidak | From-DO line: skip stock-out (DO already did); COGS is the value of the DO movement. |
+| `items[].deliveryOrderItemId` | body | `uuid` | tidak | Baris Surat Jalan yang ditagih (do_pending items[].id); qty paling banyak openQty. |
 | `items[].sourceMovementId` | body | `uuid` | tidak | the sales line for Phase 6 "loaded margin" reports. |
 | `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (YYYY-MM-DD); sebelum tanggal Invoice ditolak DATE_ORDER_INVALID. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `customerRefNo` | body | `string` | tidak | No. PO / Penawaran Customer |
-| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen. |
+| `consignmentReturnId` | body | `uuid` | tidak | Invoice jasa maklon: ID Surat Jalan Pengembalian Titipan Customer ini yang jasanya ditagih. |
+| `taxPct` | body | `number` | tidak | PPN % untuk semua baris tanpa tarif sendiri; biasanya dikosongkan. |
 | `potongan` | body | `number` | tidak | Potongan nominal dokumen. Dari SJ ber-SO: billingShare.potongan di do_pending. Beberapa SJ dari satu SO dalam satu invoice: jumlah bagiannya; bila SO habis ditagih, sisanya (salesOrder.potongan - billedPotongan). |
 | `biayaLain` | body | `number` | tidak | Biaya tambahan (boleh negatif = potongan). Dari SJ ber-SO: billingShare.biayaLain di do_pending, dengan aturan yang sama seperti potongan. |
 | `labelPotongan` | body | `string` | tidak |  |
@@ -4165,21 +4460,21 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Terbitkan Invoice Penjualan untuk <id> tanggal 31 Jan 2026. Jurnal dan stok langsung diposting"
+  "confirm": "Terbitkan Invoice Penjualan untuk <id> tanggal 31 Jan 2026. Jurnalnya langsung diposting"
 }
 ```
 
 **Isi hasil:** SalesInvoice yang dibuat (invoiceNumber, status, items, customer, grandTotal).
 
-**Efek pembukuan/stok:** Buku besar: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom; setiap akun baris, termasuk akun item jasa, dicek aturan sales_line saat invoice dibuat) + CR PPN Keluaran. HPP: DR akun terpetakan COGS / CR Persediaan sebesar nilai mutasi Keluar Surat Jalan per baris (juga untuk item nonaktif); unitCostLoaded baris = HPP / qty. Tidak ada stok keluar di invoice (barang keluar lewat Surat Jalan). Status Submitted (Paid bila grand total 0). Surat Jalan yang ditagih ditandai Invoiced.
+**Efek pembukuan/stok:** Buku besar: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom; setiap akun baris, termasuk akun item jasa, dicek aturan sales_line saat invoice dibuat) + CR PPN Keluaran. Tidak ada jurnal HPP dan tidak ada stok keluar di Invoice: keduanya sudah dicatat Surat Jalan; unitCostLoaded baris = HPP Surat Jalan / qty. Pengecualian: Surat Jalan lama yang HPP-nya belum dijurnal mendapat JV-COGS-<nomor SJ> saat itu, bertanggal hari kirimnya (atau hari terbuka pertama tahun itu). Status Submitted (Paid bila grand total 0). Surat Jalan yang habis ditagih ditandai Billed, yang bersisa Partial; akrual pendapatannya di bulan yang masih terbuka disesuaikan.
 
-**Teks konfirmasi:** Terbitkan Invoice Penjualan untuk {partyId}[ tanggal {date}]. Jurnal dan stok langsung diposting
+**Teks konfirmasi:** Terbitkan Invoice Penjualan untuk {partyId}[ tanggal {date}]. Jurnalnya langsung diposting
 
 **Prasyarat**
 
 - Tahun fiskal terbuka.
 - Customer aktif.
-- Setiap Surat Jalan yang ditagih dimuat utuh: semua barisnya (termasuk baris non-persediaan seperti karung, harga boleh 0) dengan barang, qty, gudang, dan satuan yang sama. Untuk menagih sebagian, ubah Surat Jalan dulu (do_update) selama belum ditagih.
+- Baris Surat Jalan memakai barang, gudang, dan satuan yang sama dengan Surat Jalannya, dan qty paling banyak openQty. Barang Surat Jalan tidak ditagih Rp 0.
 - Surat Jalan milik Customer invoice dan bertanggal <= tanggal invoice.
 
 **Error umum**
@@ -4187,19 +4482,26 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: Customer tidak ditemukan/tidak aktif.
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa
 - 400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan, atau layanan sudah dihapus/nonaktif (juga dari payload konversi Proforma/Penawaran); aktifkan lagi layanan atau ganti baris
-- 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti lewat perubahan SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
-- 400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu
-- 400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali
+- 400: Surat Jalan sudah dibatalkan, atau barisnya sudah diganti lewat perubahan SJ (dicek saat SJ dikunci)
+- 400 DELIVERY_BILLING_OVER_REST: qty melebihi sisa baris Surat Jalan yang belum ditagih (openQty)
+- 400 DELIVERY_BILLING_LINE_MISMATCH: barang, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali
 - 400 DELIVERY_BILLING_CUSTOMER_MISMATCH: Surat Jalan milik Customer lain
 - 400 DELIVERY_BILLING_DATE_BEFORE_NOTE: tanggal invoice sebelum tanggal Surat Jalan
 - 400 DELIVERY_BILLING_NO_MOVEMENT: baris persediaan Surat Jalan tanpa mutasi stok keluar aktif dari Surat Jalan itu (HPP tidak diketahui); hubungi akuntan
 - 409 STOCK_BUSY: surat jalan yang ditagih sedang dikunci transaksi lain (batal/ubah SJ atau invoice lain) dan terjadi deadlock; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem (juga untuk invoice tanpa HPP); akun 1.5.4 hilang bila pphPct>0 juga ditolak
+- 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan (hanya untuk Surat Jalan lama yang HPP-nya belum dijurnal), atau akun 1.5.4 hilang bila pphPct>0
 - 400 PARTY_TYPE_MISMATCH: mitra bertipe Supplier tidak punya sisi Piutang; Invoice penjualan hanya untuk Customer atau Both
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
+- 400 DELIVERY_BILLING_NOT_BILLABLE: Surat Jalan sampel, sumbangan, pengganti, atau pengembalian titipan tidak ditagih
+- 400 DELIVERY_BILLING_OLD_REST: sisa Surat Jalan yang ditagih sebagian sebelum pembaruan; Super Admin menjalankan Jurnal Peralihan dulu
+- 400 DO_COST_PENDING: Surat Jalan lama yang HPP-nya belum dijurnal dan tahunnya sudah tertutup atau terkunci; Super Admin menjalankan Jurnal Peralihan dulu
+- 400 DO_ZERO_PRICE: barang Surat Jalan ditagih Rp 0; barang gratis memakai jenis Surat Jalan sendiri
+- 400 VAT_NOT_PKP: perusahaan bukan PKP di tanggal itu; kosongkan taxPct
+- 400 VAT_ITEM_NOT_TAXABLE: barang atau jasanya tidak kena PPN; kosongkan taxPct
+- 400 VAT_DEFAULT_NOT_SET: tarif PPN bawaan belum diisi; orang mengisinya di Pengaturan > Perusahaan
 
-**Tool terkait:** [`do_pending`](#do_pending), [`quot_convert_payload`](#quot_convert_payload), [`pay_record`](kas-bank.md#pay_record)
+**Tool terkait:** [`do_pending`](#do_pending), [`quot_convert_payload`](#quot_convert_payload), [`pay_record`](kas-bank.md#pay_record), [`do_unbilled`](#do_unbilled), [`do_close_remainder`](#do_close_remainder)
 
 ### si_get
 
@@ -4470,13 +4772,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
+| `items[].taxPct` | body | `number` | tidak | PPN % baris; kosong = tarif penawaran asalnya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris, mengurangi total. Dari penawaran: bawa items[].pphPct penawaran; bila tidak dikirim, server memakai PPh baris penawaran (quotationId) dengan barang atau nama yang sama. |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak | Potongan nominal dokumen. Dari penawaran: bawa potongan penawaran. |
 | `biayaLain` | body | `number` | tidak | Biaya tambahan nominal dokumen. Dari penawaran: bawa biayaLain penawaran. |
-| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). PPN penawaran ada per baris (items[].taxPct): bila semua sama, pakai tarif itu; bila berbeda, tanyakan ke pengguna. |
+| `taxPct` | body | `number` | tidak | PPN % untuk baris yang tidak punya tarif sendiri. Kosong = tarif penawaran atau barangnya per baris; 0 = tanpa PPN. |
 
 **Contoh pemanggilan**
 
@@ -4525,12 +4828,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 - 400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.
+- 400 SO_ZERO_PRICE: harga barang stok Rp 0; barang gratis dikirim lewat Surat Jalan jenis sampel, sumbangan, atau pengganti (do_create noteType)
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 **Tool terkait:** [`so_submit`](#so_submit), [`so_update`](#so_update)
 
 ### so_generate_do
 
-**Ringkasan:** Membuat Surat Jalan (DO) dari Sales Order: stok barang langsung keluar (HPP rata-rata dikunci di mutasi stok), DO ditautkan ke SO, qty terkirim & status SO (PartiallyDelivered/FullyDelivered) dihitung ulang. Over-delivery diperbolehkan. Hanya SO Submitted/PartiallyDelivered.
+**Ringkasan:** Membuat Surat Jalan (DO) dari Sales Order: stok barang langsung keluar dan HPP-nya langsung dijurnal, DO ditautkan ke SO (jenisnya selalu penjualan), qty terkirim & status SO (PartiallyDelivered/FullyDelivered) dihitung ulang. Over-delivery diperbolehkan. Hanya SO Submitted/PartiallyDelivered.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -4583,15 +4888,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Surat Jalan dari Sales Order <id> tanggal 31 Jan 2026. Stok keluar"
+  "confirm": "Buat Surat Jalan dari Sales Order <id> tanggal 31 Jan 2026. Stok keluar dan HPP-nya dijurnal"
 }
 ```
 
 **Isi hasil:** DeliveryOrder (items, customer, salesOrder) — status Submitted.
 
-**Efek pembukuan/stok:** Stok: mutasi Keluar per item persediaan (stok turun, per gudang), unitCost = WAC saat kirim. TIDAK ada jurnal buku besar (HPP baru diposting saat invoice). SO.deliveredQty dan status diperbarui.
+**Efek pembukuan/stok:** Stok: mutasi Keluar per item persediaan (stok turun, per gudang), unitCost = WAC saat kirim. Jurnal HPP JV-COGS-<nomor SJ> bertanggal Surat Jalan: DR akun peran COGS / CR Persediaan sebesar nilai barang yang keluar. Pendapatan dan PPN Keluaran baru dijurnal saat Invoice, atau diakrual di akhir bulan bila belum ditagih. SO.deliveredQty dan status diperbarui.
 
-**Teks konfirmasi:** Buat Surat Jalan dari Sales Order {id}[ tanggal {date}]. Stok keluar
+**Teks konfirmasi:** Buat Surat Jalan dari Sales Order {id}[ tanggal {date}]. Stok keluar dan HPP-nya dijurnal
 
 **Prasyarat**
 
@@ -4605,6 +4910,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400: SO bukan Submitted/PartiallyDelivered.
 - 400 STOCK_UNIT_MISMATCH: SO lama memakai satuan lain dari satuan stok item. Buat SO baru dengan satuan stok, lalu kirim dari sana.
+- 400 ITEM_CONSIGNED: barang titipan Customer tidak dijual; kembalikan lewat do_create jenis CONSIGNMENT_RETURN
+- 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem
 
 **Tool terkait:** [`so_submit`](#so_submit), [`do_get`](#do_get), [`inv_items_list`](persediaan.md#inv_items_list)
 
@@ -4820,13 +5127,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya | Untuk barang stok (inventoryItemId terisi) harus satuan stok itemnya (unit di inv_items_list). Stok tidak dikonversi: hitung ulang quantity dan harga ke satuan itu. |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
+| `items[].taxPct` | body | `number` | tidak | PPN % baris; kosong = tarif penawaran asalnya atau status PPN barang, 0 = tanpa PPN. Lebih baik dikosongkan. |
 | `items[].pphPct` | body | `number` | tidak | PPh % per baris, mengurangi total. Tidak dikirim = tetap seperti di baris SO dengan barang atau nama yang sama; 0 = tanpa PPh. |
 | `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak |  |
 | `biayaLain` | body | `number` | tidak |  |
-| `taxPct` | body | `number` | tidak | PPN dalam persen. |
+| `taxPct` | body | `number` | tidak | PPN % untuk baris yang tidak punya tarif sendiri. Kosong = tarif penawaran atau barangnya per baris; 0 = tanpa PPN. |
 
 **Contoh pemanggilan**
 
@@ -4871,10 +5179,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 - 400 STOCK_UNIT_MISMATCH: satuan baris barang stok bukan satuan stok itemnya.
 - 400 SALES_ORDER_PPH_UNCLEAR: pphPct tidak dikirim dan tidak jelas PPh mana yang dipertahankan (barang yang sama punya tarif berbeda, atau baris ber-PPh diganti baris lain). Kirim pphPct tiap baris, 0 bila tanpa PPh.
+- 400 SO_ZERO_PRICE: harga barang stok Rp 0; barang gratis dikirim lewat Surat Jalan jenis sampel, sumbangan, atau pengganti (do_create noteType)
+- 400 VAT_NOT_PKP / VAT_ITEM_NOT_TAXABLE / VAT_DEFAULT_NOT_SET: PPN tidak sesuai status perusahaan atau barangnya, atau tarif umum belum diisi; kosongkan taxPct, atau orang mengisi Pengaturan > Perusahaan
 
 ### sret_cancel
 
-**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit Customer hasil retur dibalik. Ditolak bila kredit sudah dipakai di Invoice lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
+**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur (bila dari Invoice) dan jurnal nilai barangnya dibalik, stok masuk dibatalkan, kredit Customer hasil retur dibalik. Ditolak bila kredit sudah dipakai di Invoice lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak
 - **Draft-capable:** tidak (efek langsung)
@@ -4915,7 +5225,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Membalik JV-RN dan JV-COGS-RN (saldo akun dikembalikan, ledger dibatalkan), membatalkan mutasi stok masuk retur (stok turun, nilai persediaan turun persis sebesar nilai masuknya = debit Persediaan JV-COGS-RN), dan membatalkan uang muka kredit Customer terkait. Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Membalik JV-RN dan JV-COGS-RN (retur Surat Jalan yang belum ditagih: hanya jurnal nilai barangnya, dan sisa yang bisa ditagih terbuka lagi) (saldo akun dikembalikan, ledger dibatalkan), membatalkan mutasi stok masuk retur (stok turun, nilai persediaan turun persis sebesar nilai masuknya = debit Persediaan JV-COGS-RN), dan membatalkan uang muka kredit Customer terkait. Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay mutasi stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per mutasi yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
 **Teks konfirmasi:** Batalkan Retur Penjualan {id}. Jurnal dan stoknya dibalik
 
@@ -4941,7 +5251,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_create
 
-**Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Peran tanpa capability approval.bypass hanya mengajukan persetujuan (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; peran bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
+**Ringkasan:** Membuat Retur Penjualan (nomor RN otomatis) atas barang satu Invoice, atau atas barang satu Surat Jalan yang belum ditagih. Tepat satu sumber: salesInvoiceId (barang yang sudah ditagih) atau deliveryOrderId (barang Surat Jalan yang belum ditagih, semua jenis). Peran tanpa capability approval.bypass hanya mengajukan persetujuan (HTTP 202) dengan nilai sama dengan sret_preview; dokumen dibuat saat disetujui; peran bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
 
 - **Risk:** `critical`, di level Standar menunggu persetujuan, di level Langsung tidak, kecuali persetujuan dokumennya (baris berikut)
 - **Persetujuan dokumen, juga di level Langsung:** oleh peran tanpa `approval.bypass`. Jawabannya 202 `pendingApproval`, dan belum ada yang tercatat sampai disetujui.
@@ -4955,15 +5265,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `salesInvoiceId` | body | `string` | ya | ID Invoice Penjualan yang diretur. |
+| `salesInvoiceId` | body | `string` | tidak | ID Invoice Penjualan yang diretur. Jangan bersama deliveryOrderId. |
+| `deliveryOrderId` | body | `uuid` | tidak | ID Surat Jalan yang barangnya diretur sebelum ditagih (sret_invoices source=delivery). Jangan bersama salesInvoiceId. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
-| `items[].salesInvoiceItemId` | body | `string` | ya |  |
+| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId (Invoice) atau deliveryOrderItemId (Surat Jalan), quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
+| `items[].salesInvoiceItemId` | body | `string` | tidak | Baris Invoice; wajib bila sumbernya Invoice. |
+| `items[].deliveryOrderItemId` | body | `uuid` | tidak | Baris Surat Jalan (sret_eligible_delivery); wajib bila sumbernya Surat Jalan. |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].restock` | body | `boolean` | tidak |  |
 | `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; bawaan = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
 | `reason` | body | `string` | tidak | Alasan retur. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
+| `buyerNoteNumber` | body | `string` | tidak | Nomor nota retur dari Customer, bila ada (maks. 100 karakter). |
 
 **Contoh pemanggilan**
 
@@ -4971,11 +5284,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "tool": "sret_create",
   "args": {
-    "salesInvoiceId": "<id>",
     "date": "2026-01-31",
     "items": [
       {
-        "salesInvoiceItemId": "<id>",
         "quantity": 1
       }
     ]
@@ -4990,20 +5301,20 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "ok": true,
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Buat Retur Penjualan untuk Invoice <id> tanggal 31 Jan 2026"
+  "confirm": "Buat Retur Penjualan tanggal 31 Jan 2026"
 }
 ```
 
 **Isi hasil:** 201: SalesReturn terposting. 202: { pendingApproval, request } bila perlu persetujuan.
 
-**Efek pembukuan/stok:** Cabang langsung (peran bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Customer 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit Customer). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek jurnal/stok).
+**Efek pembukuan/stok:** Retur Surat Jalan yang belum ditagih: tidak menyentuh piutang atau 4.3; barang restock masuk lagi dengan nilai keluarnya, DR Persediaan / CR akun yang dipakai Surat Jalan itu (JV-COGS-<RN> untuk penjualan dan titipan, JV-<RN> untuk sampel, sumbangan, pengganti, yang PPN Keluarannya ikut dibalik), dan sisa yang bisa ditagih berkurang. Retur Invoice: Cabang langsung (peran bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Customer 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit Customer). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek jurnal/stok).
 
-**Teks konfirmasi:** Buat Retur Penjualan untuk Invoice {salesInvoiceId}[ tanggal {date}]
+**Teks konfirmasi:** Buat Retur Penjualan[ untuk Invoice {salesInvoiceId}][ untuk Surat Jalan {deliveryOrderId}][ tanggal {date}]
 
 **Prasyarat**
 
 - Invoice tidak Cancelled/Draft.
-- Qty retur <= sisa (cek sret_eligible).
+- Qty retur <= sisa (cek sret_eligible untuk Invoice, sret_eligible_delivery untuk Surat Jalan).
 - Akun 4.3 Retur Penjualan ada di COA.
 - Invoice tanpa penyesuaian piutang (tutup sisa) aktif.
 
@@ -5020,8 +5331,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400 SALES_RETURN_HAS_AR_ADJUSTMENT: Invoice punya penyesuaian piutang (tutup sisa, ARJ) aktif; sisa yang ditutup bukan uang diterima. Batalkan penyesuaiannya dulu (si_close_remainder_cancel), lalu ajukan retur
+- 400 SALES_RETURN_EXCEEDS_OPEN: qty melebihi barang Surat Jalan yang belum ditagih, diretur, atau ditutup (sret_eligible_delivery)
+- 400 SALES_RETURN_BEFORE_DELIVERY: tanggal retur sebelum barangnya keluar
+- 400 SALES_RETURN_NO_MOVEMENT: baris Surat Jalan tanpa mutasi stok keluar aktif; minta akuntan memeriksanya
+- 400 DO_RELEASED / DELIVERY_BILLING_OLD_REST / DO_COST_PENDING: Surat Jalan lama yang barangnya sudah kembali, atau yang perlu Jurnal Peralihan dulu; jelaskan, jangan diulang
 
-**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_preview`](#sret_preview), [`appr_requests_list`](persetujuan.md#appr_requests_list)
+**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_preview`](#sret_preview), [`appr_requests_list`](persetujuan.md#appr_requests_list), [`sret_eligible_delivery`](#sret_eligible_delivery)
 
 ### sret_eligible
 
@@ -5067,9 +5382,53 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Tool terkait:** [`sret_create`](#sret_create), [`sret_preview`](#sret_preview)
 
+### sret_eligible_delivery
+
+**Ringkasan:** Baris Surat Jalan yang barangnya masih bisa diretur sebelum ditagih: qty kirim, sudah ditagih, sudah diretur, sisa yang ditutup, dan sisanya. Yang sudah ditagih diretur dari Invoice-nya (sret_eligible).
+
+- **Risk:** `read`, dijalankan langsung
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
+- **Handler:** `GET /api/sales-returns/eligible-delivery/:deliveryOrderId` (src/routes/salesReturns.ts)
+- **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `deliveryOrderId` | path | `string` | ya | ID Surat Jalan. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "sret_eligible_delivery",
+  "args": {
+    "deliveryOrderId": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "data": "<{ deliveryOrder{id,doNumber,date,status,noteType,billingStatus,customer}, lines[{deliveryO>"
+}
+```
+
+**Isi hasil:** { deliveryOrder{id,doNumber,date,status,noteType,billingStatus,customer}, lines[{deliveryOrderItemId,itemName,unit,isInventory,warehouseId,warehouseName,quantity,billed,alreadyReturned,closed,remaining}] }.
+
+**Error umum**
+
+- 404: Surat Jalan tidak ditemukan.
+
+**Tool terkait:** [`sret_invoices`](#sret_invoices), [`sret_preview`](#sret_preview), [`sret_create`](#sret_create)
+
 ### sret_get
 
-**Ringkasan:** Detail satu Retur Penjualan beserta baris, invoice asal, dan jurnal JV-<nomor retur> (akun debit/kredit).
+**Ringkasan:** Detail satu Retur Penjualan beserta baris, Invoice atau Surat Jalan asal, nomor nota retur Customer, dan jurnalnya (akun debit/kredit). Retur Surat Jalan yang belum ditagih: salesInvoice null, totalReturn 0, jurnalnya hanya nilai barang (dan PPN barang tanpa ditagih).
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
@@ -5111,7 +5470,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_invoices
 
-**Ringkasan:** Invoice Penjualan yang bisa menjadi asal retur (bukan Draft atau Cancelled), terbaru dulu, dicari dengan nomor Invoice atau nama Customer. Cukup hak Retur Penjualan; tanpa nilai tagihan. Ambil id-nya untuk sret_eligible lalu sret_create.
+**Ringkasan:** Dokumen yang bisa menjadi asal retur, terbaru dulu, dicari dengan nomor atau nama Customer: Invoice Penjualan (bawaan, bukan Draft atau Cancelled), atau dengan source=delivery Surat Jalan yang barangnya belum ditagih. Cukup hak Retur Penjualan; tanpa nilai tagihan. Ambil id-nya untuk sret_eligible atau sret_eligible_delivery, lalu sret_create.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
@@ -5122,7 +5481,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `search` | query | `string` | tidak | Cari nomor Invoice / nama Customer. |
+| `source` | query | enum: `invoice`, `delivery` | tidak | invoice = Invoice Penjualan (bawaan); delivery = Surat Jalan yang belum ditagih. |
+| `search` | query | `string` | tidak | Cari nomor Invoice atau Surat Jalan / nama Customer. |
 | `page` | query | `number` | tidak | Halaman (bawaan 1). |
 | `limit` | query | `number` | tidak | Per halaman (bawaan 50, maksimum 200). |
 
@@ -5132,8 +5492,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "tool": "sret_invoices",
   "args": {
-    "search": "<search>",
-    "page": 1
+    "source": "invoice",
+    "search": "<search>"
   }
 }
 ```
@@ -5144,17 +5504,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "status": 200,
-  "data": "<{ data: [{id,number,date,status,party{id,name}}], total, page, limit }.>"
+  "data": "<{ data: [{id,number,date,status,party{id,name}}], total, page, limit }; source=delivery: n>"
 }
 ```
 
-**Isi hasil:** { data: [{id,number,date,status,party{id,name}}], total, page, limit }.
+**Isi hasil:** { data: [{id,number,date,status,party{id,name}}], total, page, limit }; source=delivery: noteType terisi dan status null.
 
-**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_create`](#sret_create)
+**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_create`](#sret_create), [`sret_eligible_delivery`](#sret_eligible_delivery)
 
 ### sret_list
 
-**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, Customer, invoice asal, rentang tanggal, pencarian nomor retur/Customer/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri.
+**Ringkasan:** Daftar Retur Penjualan dengan paging. Filter: status, Customer, invoice asal, rentang tanggal, pencarian nomor retur/Customer/invoice. status=PendingApproval: retur yang masih menunggu persetujuan (belum ada nomor, belum ada efek); id-nya ID pengajuan untuk appr_request_get, dan tanpa approval.view_all hanya pengajuan sendiri. Retur atas Surat Jalan yang belum ditagih membawa deliveryOrder {id, doNumber, noteType}; salesInvoice-nya null dan totalReturn 0 karena tidak ada tagihan yang dikurangi.
 
 - **Risk:** `read`, dijalankan langsung
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `view`)
@@ -5172,7 +5532,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `salesInvoiceId` | query | `uuid` | tidak | ID invoice asal retur. |
 | `startDate` | query | `date` | tidak | Tanggal awal. |
 | `endDate` | query | `date` | tidak | Tanggal akhir. |
-| `search` | query | `string` | tidak | Cari nomor retur / Customer / nomor invoice. |
+| `search` | query | `string` | tidak | Cari nomor retur / Customer / nomor Invoice / nomor Surat Jalan. |
 | `sort` | query | `string` | tidak | date \| returnNumber \| customer \| totalReturn; awalan '-' = menurun. |
 
 **Contoh pemanggilan**
@@ -5203,7 +5563,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_preview
 
-**Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan bawaan = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.
+**Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan bawaan = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan. Sumbernya Invoice atau Surat Jalan yang belum ditagih, seperti sret_create; untuk Surat Jalan yang dihitung adalah nilai barang yang masuk lagi dan PPN Keluaran yang dibalik, tanpa piutang.
 
 - **Risk:** `read`, dijalankan langsung (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
@@ -5215,15 +5575,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `salesInvoiceId` | body | `string` | ya | ID Invoice Penjualan yang diretur. |
+| `salesInvoiceId` | body | `string` | tidak | ID Invoice Penjualan yang diretur. Jangan bersama deliveryOrderId. |
+| `deliveryOrderId` | body | `uuid` | tidak | ID Surat Jalan yang barangnya diretur sebelum ditagih (sret_invoices source=delivery). Jangan bersama salesInvoiceId. |
 | `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
-| `items[].salesInvoiceItemId` | body | `string` | ya |  |
+| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId (Invoice) atau deliveryOrderItemId (Surat Jalan), quantity (<= sisa yang boleh diretur), restock (bawaan true; true = stok masuk lagi), warehouseId. |
+| `items[].salesInvoiceItemId` | body | `string` | tidak | Baris Invoice; wajib bila sumbernya Invoice. |
+| `items[].deliveryOrderItemId` | body | `uuid` | tidak | Baris Surat Jalan (sret_eligible_delivery); wajib bila sumbernya Surat Jalan. |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].restock` | body | `boolean` | tidak |  |
 | `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; bawaan = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
 | `reason` | body | `string` | tidak | Alasan retur (tidak mengubah angka). |
 | `notes` | body | `string` | tidak | Catatan bebas (tidak mengubah angka). |
+| `buyerNoteNumber` | body | `string` | tidak | Nomor nota retur dari Customer, bila ada (maks. 100 karakter). |
 
 **Contoh pemanggilan**
 
@@ -5231,11 +5594,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "tool": "sret_preview",
   "args": {
-    "salesInvoiceId": "<id>",
     "date": "2026-01-31",
     "items": [
       {
-        "salesInvoiceItemId": "<id>",
         "quantity": 1
       }
     ]
@@ -5253,7 +5614,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quantity,unit,restock,warehouseId,amount,adjustmentShare,netAmount,taxAmount,pphAmount,total}], grossAmount, adjustment, subtotal (DPP neto), taxAmount, pphAmount, totalReturn, outstanding, received, alreadyCredited, arReduce, credit, residual }; uang berupa string 2 desimal.
+**Isi hasil:** { invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quantity,unit,restock,warehouseId,amount,adjustmentShare,netAmount,taxAmount,pphAmount,total}], grossAmount, adjustment, subtotal (DPP neto), taxAmount, pphAmount, totalReturn, outstanding, received, alreadyCredited, arReduce, credit, residual }; uang berupa string 2 desimal. Untuk Surat Jalan: { deliveryOrder, freeGoods, lines, stockValue, taxAmount }, tanpa totalReturn.
 
 **Error umum**
 
@@ -5262,8 +5623,12 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items.
 - 400 SALES_RETURN_INVOICE_TOTAL_MISMATCH: grand total Invoice tidak sama dengan baris dan header-nya (data rusak); minta akuntan memeriksa Invoice.
 - 400: qty retur melebihi sisa yang bisa diretur, atau invoice Draft/Cancelled.
+- 400 SALES_RETURN_EXCEEDS_OPEN: qty melebihi barang Surat Jalan yang belum ditagih, diretur, atau ditutup (sret_eligible_delivery)
+- 400 SALES_RETURN_BEFORE_DELIVERY: tanggal retur sebelum barangnya keluar
+- 400 SALES_RETURN_NO_MOVEMENT: baris Surat Jalan tanpa mutasi stok keluar aktif; minta akuntan memeriksanya
+- 400 DO_RELEASED / DELIVERY_BILLING_OLD_REST / DO_COST_PENDING: Surat Jalan lama yang barangnya sudah kembali, atau yang perlu Jurnal Peralihan dulu; jelaskan, jangan diulang
 
-**Tool terkait:** [`sret_create`](#sret_create), [`sret_eligible`](#sret_eligible)
+**Tool terkait:** [`sret_create`](#sret_create), [`sret_eligible`](#sret_eligible), [`sret_eligible_delivery`](#sret_eligible_delivery)
 
 ### tdn_cancel
 
@@ -5372,7 +5737,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SJS yang dibuat (number, status Open, items).
 
-**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata/COGS. Hanya dokumen SJS Open; tidak bisa ditagih.
+**Efek pembukuan/stok:** Tidak ada efek jurnal, stok, atau HPP; semuanya dicatat Surat Jalan resminya (do_create, so_generate_do). Hanya dokumen SJS Open; tidak bisa ditagih.
 
 **Teks konfirmasi:** Buat Surat Jalan Sementara untuk {partyId}[ tanggal {date}]
 
@@ -5668,7 +6033,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SJS setelah diubah.
 
-**Efek pembukuan/stok:** Tidak ada efek jurnal/stok/HPP rata-rata.
+**Efek pembukuan/stok:** Tidak ada efek jurnal, stok, atau HPP; semuanya dicatat Surat Jalan resminya (do_create, so_generate_do).
 
 **Teks konfirmasi:** Ubah Surat Jalan Sementara[ ({id})]
 

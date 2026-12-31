@@ -26,7 +26,7 @@ Barang persediaan dibeli dari Supplier, diterima di gudang, ditagih, lalu dibaya
 1. `party_search` (`type` Supplier) memberi `partyId`; belum ada: `party_similar`, lalu `party_create`. `inv_items_list` memberi `inventoryItemId`, `wh_list` memberi `warehouseId`.
 2. `po_create`. ID PO dari jawabannya dipakai sebagai `purchaseOrderId`. Bila `approvalRequestId` terisi, PO menunggu persetujuan; lanjut sesudah `po_get` berstatus `Submitted`.
 3. Barang datang: `po_get` memberi `purchaseOrderItemId` (`items[].id`). `gr_create` dengan jumlah yang benar-benar diterima.
-4. Invoice Supplier datang: `gr_get` memberi `goodsReceiptItemId` (`items[].id`). Tanyakan `billingMode`: `partial` bila barang ini masih akan ditagih lagi, `final` bila ini tagihan terakhirnya. `pi_match_preview` menunjukkan selisih dengan PO dan STT, lalu `pi_create`.
+4. Invoice Supplier datang: `gr_get` memberi `goodsReceiptItemId` (`items[].id`). Tanyakan `billingMode`: `partial` bila barang ini masih akan ditagih lagi, `final` bila ini tagihan terakhirnya. `pi_match_preview` menunjukkan selisih dengan PO dan STT, lalu `pi_create`. Baris ber-PPN di perusahaan PKP: tanyakan `vatTreatment` per baris (dikreditkan, tidak dikreditkan, atau dipakai bersama); pilihan PO di `poTerms` hanya saran.
 5. Uangnya sudah ditransfer orang: `party_open_invoices` (`side` purchase) memberi `invoiceId` dan sisanya, `coa_flat` (`rule` payment_account) memberi `accountId`. `pay_record` dengan `paymentType` Pay dan `allocations`.
 6. Foto Invoice atau bukti transfer: `att_upload_link` ke `purchase_invoice` atau `payment`.
 
@@ -65,20 +65,21 @@ Customer memesan barang, barang dikirim, ditagih, lalu dibayar. Tanpa pesanan: m
 
 1. `party_search` (`type` Customer) memberi `partyId`; belum ada: `party_similar`, lalu `party_create`. `inv_items_list` memberi `inventoryItemId` dan stoknya.
 2. `so_create`, lalu `so_submit` bila isinya sudah disetujui pengguna.
-3. Customer membayar uang muka dulu (bila ada): `proforma_create` dengan `salesOrderId`, `requestedAmount`, dan baris dari `so_get` (`pphPct` ada di tiap baris, PPN di `taxPct` pesanan), lalu `proforma_send`. Kirim PDF-nya (langkah 7). Uangnya masuk: `pay_record` dengan `paymentType` CustomerDeposit, `salesOrderId`, dan `proformaInvoiceId` (ID proforma tadi). Tanpa `proformaInvoiceId` uang mukanya tercatat, tetapi proformanya tetap tampil belum dibayar: jangan menagih atau mencatatnya lagi.
-4. Barang dikirim: `so_get` memberi `salesOrderItemId` (`items[].id`). `so_generate_do` dengan jumlah yang benar-benar dikirim. Stok langsung berkurang.
-5. Menagih: `do_pending` (`partyId`) memberi `deliveryOrderItemId` (`items[].id`). Dari pesanan: `rate`, `discount`, dan `pphPct` di `items[].salesOrderItem`; `taxPct`, `potongan`, dan `biayaLain` di `billingShare`. `si_create` satu baris per baris Surat Jalan, utuh, dengan semua nilai itu: `pphPct` yang tidak dikirim dicatat 0. Tanpa pesanan: harga dan pajaknya dari pengguna.
+3. Customer membayar uang muka dulu (bila ada): `proforma_create` dengan `salesOrderId`, `requestedAmount`, dan baris dari `so_get` (`pphPct` ada di tiap baris, PPN di `taxPct` pesanan), lalu `proforma_send`. Kirim PDF-nya (langkah 8). Uangnya masuk: `pay_record` dengan `paymentType` CustomerDeposit, `salesOrderId`, dan `proformaInvoiceId` (ID proforma tadi). Tanpa `proformaInvoiceId` uang mukanya tercatat, tetapi proformanya tetap tampil belum dibayar: jangan menagih atau mencatatnya lagi.
+4. Barang dikirim: `so_get` memberi `salesOrderItemId` (`items[].id`). `so_generate_do` dengan jumlah yang benar-benar dikirim. Stok langsung berkurang dan HPP-nya dijurnal. Tanpa pesanan: tanyakan apakah barangnya dijual atau diberikan (sampel, sumbangan, pengganti), itu `noteType` `do_create`; hanya penjualan yang ditagih.
+5. Menagih: `do_pending` (`partyId`) memberi `deliveryOrderItemId` (`items[].id`). Dari pesanan: `rate`, `discount`, dan `pphPct` di `items[].salesOrderItem`; `taxPct`, `potongan`, dan `biayaLain` di `billingShare`. `si_create` satu baris per baris Surat Jalan, sebanyak `openQty` atau jumlah yang disebut pengguna, dengan semua nilai itu: `pphPct` yang tidak dikirim dicatat 0. Tanpa pesanan: harga dan pajaknya dari pengguna.
 6. Ada uang muka: `cdep_list` memberi `depositPaymentId`, lalu `cdep_apply`. Sisanya dibayar: `party_open_invoices` (`side` sales) memberi `invoiceId`, `coa_flat` (`rule` payment_account) memberi `accountId`, lalu `pay_record` dengan `paymentType` Receive dan `allocations`.
-7. `doc_pdf_get` memberi tautan PDF Invoice, Surat Jalan, atau proforma untuk diteruskan ke Customer.
+7. Sisa yang tidak akan ditagih: tanyakan apakah Customer menerima barangnya, lalu `do_close_remainder` (`kind` `SHORT` atau `NOT_CHARGED`, `reason` dari pengguna).
+8. `doc_pdf_get` memberi tautan PDF Invoice, Surat Jalan, atau proforma untuk diteruskan ke Customer.
 
 **Persetujuan**
 
 - Level Standar: `so_generate_do` (atau `do_create`), `si_create`, `pay_record`, dan `cdep_apply`, masing-masing satu persetujuan.
-- Level Langsung: tidak ada. Pengecualian: `do_create` dengan `allowNegativeStock` untuk peran tanpa hak stok minus menunggu persetujuan dokumen.
+- Level Langsung: tidak ada. Pengecualian, satu persetujuan dokumen: `do_create` barang yang diberikan dan `do_close_remainder` untuk peran tanpa `approval.bypass`, serta `do_create` dengan `allowNegativeStock` untuk peran tanpa hak stok minus.
 
 **Cara lanjut**
 
-- `so_get` memuat jumlah yang sudah dikirim dan Surat Jalannya; `do_pending` (`partyId`) Surat Jalan yang belum ditagih; `si_get` sisa tagihannya.
+- `so_get` memuat jumlah yang sudah dikirim dan Surat Jalannya; `do_pending` (`partyId`) Surat Jalan yang masih punya sisa, `do_unbilled` untuk semua Customer; `si_get` sisa tagihannya.
 - Stok kurang: jangan mengirim `allowNegativeStock` sendiri. Sampaikan kekurangannya.
 
 **Membatalkan**
@@ -103,7 +104,7 @@ Barang dikembalikan sesudah diterima atau ditagih, atau Supplier mengoreksi harg
 
 **Urutan**
 
-1. Retur dari Customer: `sret_invoices` (cari nomor Invoice atau nama Customer) memberi `salesInvoiceId`. `sret_eligible` memberi `salesInvoiceItemId` dan sisa yang bisa diretur (`remaining`). `sret_preview` memberi nilainya; tunjukkan kepada pengguna, lalu `sret_create` dengan isi yang sama.
+1. Retur dari Customer: `sret_invoices` (cari nomor Invoice atau nama Customer) memberi `salesInvoiceId`. `sret_eligible` memberi `salesInvoiceItemId` dan sisa yang bisa diretur (`remaining`). `sret_preview` memberi nilainya; tunjukkan kepada pengguna, lalu `sret_create` dengan isi yang sama. Barangnya belum ditagih: `sret_invoices` dengan `source` delivery memberi `deliveryOrderId`, `sret_eligible_delivery` memberi `deliveryOrderItemId` dan sisanya, lalu `sret_create` dengan `deliveryOrderId`; tidak ada piutang yang berubah.
 2. Retur ke Supplier: `pret_sources` dengan `kind` `invoice` (sudah ditagih) atau `receipt` (STT belum ditagih) memberi `sourceId` untuk `pret_eligible`. Dari sana `purchaseInvoiceItemId` atau `goodsReceiptItemId`, lalu `pret_create`.
 3. Kelebihan nilai menjadi kredit: `cdep_list` (Customer) atau `vdep_list` (Supplier) memberi `depositPaymentId`, dipakai di Invoice lain dengan `cdep_apply` atau `vdep_apply`.
 4. Koreksi harga Invoice Pembelian: `pi_get` memberi `itemId` (`items[].id`). `pi_revise_preview` memberi `totalDelta` dan `toCredit`; tunjukkan, lalu `pi_revise_price` dengan keduanya di `previewTotalDelta` dan `previewToCredit`.
@@ -142,7 +143,7 @@ Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai 
 
 1. `wh_list` memberi `warehouseId`; bahan dan hasil memakai gudang yang sama. `inv_items_list` dengan gudang itu memberi `itemId` dan stoknya.
 2. `prod_cost_list` memberi `standardId` untuk biaya konversi. Biaya mesin dan waktu untuk OEE: `mach_list` memberi `machineId`.
-3. `prod_draft_create`: `inputs`, `outputs`, dan `costs`. Produk samping (`isByProduct`) wajib `unitPrice`, yaitu nilai jual bersihnya; tanyakan. HPP hasil utama dihitung server: kosongkan `unitPrice`-nya. Sampaikan `warnings` dari jawabannya.
+3. `prod_draft_create`: `inputs`, `outputs`, dan `costs`. Produk samping (`isByProduct`) wajib `unitPrice`, yaitu nilai jual bersihnya; tanyakan. HPP hasil utama dihitung server: kosongkan `unitPrice`-nya. Bahan milik Customer: tanyakan Customer yang mana dan isi `consignmentOwnerId`; semua `unitPrice` kosong. Sampaikan `warnings` dari jawabannya.
 4. `prod_draft_get` untuk memeriksa ringkasannya bersama pengguna; perbaiki dengan `prod_draft_update`.
 5. `prod_draft_post`. Stok dan jurnal baru berubah di sini.
 6. `prod_run_get` memuat hasil, HPP, dan jurnalnya.
@@ -150,6 +151,7 @@ Bahan dipakai dan hasil produksi masuk gudang. Catatannya selalu dibuat sebagai 
 **Persetujuan**
 
 - `prod_draft_post` dan `prod_run_update`: masing-masing satu persetujuan dokumen untuk peran tanpa `approval.bypass`, di level Standar dan Langsung. Peran dengan bypass: satu persetujuan di level Standar, tidak ada di level Langsung.
+- Hasil utama yang dinilai di bawah HPP hitungan: satu persetujuan dokumen, juga untuk peran dengan bypass, kecuali ia sendiri penyetujunya.
 - Draft berjalan tanpa persetujuan.
 
 **Cara lanjut**
@@ -179,16 +181,16 @@ Mencocokkan stok satu gudang dengan hitungan fisik, atau memindahkan barang anta
 
 **Urutan**
 
-1. `wh_list` memberi `warehouseId`. Satu opname untuk satu gudang.
+1. `wh_list` memberi `warehouseId`. Satu opname untuk satu gudang dan satu pemilik: barang titipan dihitung terpisah per Customer (`ownerPartyId`).
 2. `opn_system_stock` dengan tanggal hitungnya memberi `itemId` dan `systemStock`. Minta hasil hitung fisik dari pengguna.
-3. Tunjukkan baris yang berbeda dan minta pengguna memastikan. `opn_create` hanya dengan baris yang berbeda: `actualStock` = hitungan fisik, `expectedSystemStock` = `systemStock` dari langkah 2. Stok dan jurnalnya langsung disesuaikan.
+3. Tunjukkan baris yang berbeda dan minta pengguna memastikan. `opn_create` hanya dengan baris yang berbeda: `actualStock` = hitungan fisik, `expectedSystemStock` = `systemStock` dari langkah 2. `opn_shrinkage` memberi batas susut wajar; baris yang melewatinya wajib `reason`: tanyakan sebabnya. Stok dan jurnalnya langsung disesuaikan.
 4. `opn_get` memuat selisih dan nilainya.
 5. Pindah gudang: `stf_create` dari `fromWarehouseId` ke `toWarehouseId`. Tidak ada jurnal, karena nilainya tidak berubah.
 
 **Persetujuan**
 
 - Level Standar: `opn_create`, `opn_draft_post`, dan `stf_create`, masing-masing satu persetujuan. Mengisi draft berjalan langsung.
-- Level Langsung: tidak ada.
+- Level Langsung: hanya opname dari peran tanpa `approval.bypass` (satu persetujuan dokumen); selain itu tidak ada.
 
 **Cara lanjut**
 
@@ -385,13 +387,13 @@ Membereskan satu bulan sebelum dikunci: draft, penyusutan, transaksi berulang, t
 2. Draft bulan itu: posting atau buang menurut prosedurnya masing-masing.
 3. Penyusutan: `fa_depreciate_bulk` dengan `month` dan `dryRun` true dulu; itu hanya menghitung. Tunjukkan `totalAmount`, asetnya (`items`), dan `skippedItems` beserta alasannya. Sesudah pengguna setuju: panggil lagi tanpa `dryRun` untuk memposting.
 4. Transaksi berulang: `rec_list` menunjukkan yang `overdueCount`-nya lebih dari 0. `rec_execute` memposting satu jatuh tempo satu template; tanyakan dulu yang mana.
-5. STT dan Surat Jalan yang belum ditagih: prosedur beli-barang langkah 4 dan jual-barang langkah 5. Kas dan bank: prosedur rekonsiliasi.
+5. STT dan Surat Jalan yang belum ditagih: prosedur beli-barang langkah 4 dan jual-barang langkah 5. Kas dan bank: prosedur rekonsiliasi. Sisa pembayaran tanpa tujuan: `pay_rests`, lalu `pay_rest_decide` menurut keputusan pengguna.
 6. `fy_month_check` sekali lagi. Lalu laporannya: `rpt_profit_loss`, `rpt_balance_sheet`, dan `rpt_aging`; PDF-nya lewat `doc_pdf_get`.
-7. Mengunci bulan itu hanya bila pengguna memintanya: `period_lock_set` dengan `lockDate` hari terakhir bulan itu.
+7. Mengunci bulan itu hanya bila pengguna memintanya. `period_lock_accruals` dulu: bila akrual aktif, sebutkan jumlah dan total Surat Jalan yang pendapatannya ikut diposting. Harga yang kosong diisi lewat `do_set_prices`, dari pengguna. Lalu `period_lock_set` dengan `lockDate` hari terakhir bulan itu.
 
 **Persetujuan**
 
-- Level Standar: `fa_depreciate_bulk` (hitungan `dryRun`-nya juga), `rec_execute`, dan `period_lock_set`, masing-masing satu persetujuan. Ceknya sendiri hanya membaca.
+- Level Standar: `fa_depreciate_bulk` (hitungan `dryRun`-nya juga), `rec_execute`, `pay_rest_decide`, `do_set_prices`, dan `period_lock_set`, masing-masing satu persetujuan. Ceknya sendiri hanya membaca.
 - Level Langsung: tidak ada. `period_lock_set` butuh hak `period.lock` (bawaannya hanya Admin).
 
 **Cara lanjut**
