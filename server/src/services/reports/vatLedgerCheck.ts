@@ -72,6 +72,7 @@ const signed = (side: VatSide, net: Decimal): Decimal => (side === 'output' ? ne
 
 /** Per month with a movement, oldest first. Ledger rows without a journal count in `firstMonth`, so the check still sees them. */
 export async function vatLedgerMonths(db: Db, side: VatSide, accounts: readonly VatAccount[], bounds: Bounds, firstMonth: string): Promise<VatLedgerMonth[]> {
+  if (accounts.length === 0) return [];
   const rows = await db.$queryRaw<{ month: string; manual: Decimal; total: Decimal }[]>`
     SELECT COALESCE(to_char(${sqlBusinessTs(Prisma.sql`je.date`)}, 'YYYY-MM'), ${firstMonth}) AS month,
            COALESCE(SUM(doc.net) FILTER (WHERE ${manualSql}), 0) AS manual, SUM(doc.net) AS total
@@ -83,6 +84,7 @@ export async function vatLedgerMonths(db: Db, side: VatSide, accounts: readonly 
 
 /** The manual journals behind `manual`, oldest first. */
 export async function vatManualJournals(db: Db, side: VatSide, accounts: readonly VatAccount[], bounds: Bounds): Promise<VatManualJournal[]> {
+  if (accounts.length === 0) return [];
   const rows = await db.$queryRaw<{ id: string; number: string; date: Date; narration: string | null; net: Decimal }[]>`
     SELECT je.id, je.entry_number AS number, je.date, je.narration, doc.net
       FROM (${netsOf(accounts, bounds)}) doc

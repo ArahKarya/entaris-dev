@@ -107,7 +107,7 @@ d('tax report access', () => {
     });
   });
 
-  it('a role with Reports view gets the report: output 11, input 22, net -11', async () => {
+  it('a role with Reports view gets the report: output 11, input 22 in the cost, net 11', async () => {
     await inRollback(async (tx) => {
       const viewer = await createCapUser(tx, [], { perms: { reports: 'view' } });
       await invoices(tx, viewer.userId);
@@ -115,10 +115,10 @@ d('tax report access', () => {
       const r = await report(viewer);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
       expect(r.body).toMatchObject({
-        months: [{ month: `${Y}-10`, ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 }],
-        totals: { ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 },
+        months: [{ month: `${Y}-10`, ppnKeluaran: 11, ppnMasukan: 0, ppnDiBiaya: 22, pph: null, net: 11 }],
+        totals: { ppnKeluaran: 11, ppnMasukan: 0, ppnDiBiaya: 22, pph: null, net: 11 },
         // 96: these invoices have no journal, so the PPN accounts hold nothing for the month.
-        glCheck: { output: { report: 11, gl: 0, difference: 11 }, input: { report: 22, gl: 0, difference: 22 } },
+        glCheck: { output: { report: 11, manual: 0, gl: 0, difference: 11 }, input: { report: 0, manual: 0, gl: 0, difference: 0 } },
       });
     });
   });
@@ -134,7 +134,7 @@ d('tax report access', () => {
       expect(asAdmin.status).toBe(200);
       expect(asViewer.status).toBe(200);
       expect(asViewer.body).toEqual(asAdmin.body);
-      expect(asAdmin.body.totals).toEqual({ ppnKeluaran: 11, ppnMasukan: 22, pph: null, net: -11 });
+      expect(asAdmin.body.totals).toMatchObject({ ppnKeluaran: 11, ppnMasukan: 0, ppnDiBiaya: 22, pph: null, net: 11 });
     });
   });
 
@@ -161,7 +161,7 @@ d('tax report access', () => {
       });
 
       const r = await callRoute(taxRouter, 'get', '/report', { query: { startDate: `${Y}-11-01`, endDate: `${Y}-11-30` }, ...viewer });
-      const row = { ppnKeluaran: 110_000, ppnMasukan: 528_000, pph: null, net: -418_000 };
+      const row = { ppnKeluaran: 110_000, ppnMasukan: 0, ppnDiBiaya: 528_000, pph: null, net: 110_000 };
       expect(r.body).toMatchObject({ months: [{ month: `${Y}-11`, ...row }], totals: row });
 
       const pi = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: purchase.id }, ...viewer });

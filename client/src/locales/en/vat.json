@@ -94,5 +94,81 @@
   "checklist": {
     "label": "Set the company tax status (PKP)",
     "hint": "Decides the VAT on sales and purchases."
+  },
+  "report": {
+    "description": "VAT per month by journal date: deliveries not invoiced yet, Invoices, returns and goods given away. PPh is not calculated in this report.",
+    "inputCredited": "Input VAT (credited)",
+    "inCost": "VAT in cost",
+    "manual": "Manual journals",
+    "openMonth": "View details of {{month}}",
+    "provisionalMonth": "{{month}} (provisional)",
+    "noStatus": "The tax status of the company is not set, so purchase VAT cannot be credited and goods given away carry no VAT yet.",
+    "openSettings": "Set it in Settings",
+    "inCostNote": "VAT in cost is purchase VAT that is part of the cost of goods or an expense, so it does not reduce the VAT to pay. Purchase VAT from before the treatment was chosen per line is in this column too, no longer in Input VAT.",
+    "provisional": {
+      "title": "The figures of {{month}} are provisional",
+      "pending_one": "VAT of {{amount}} from {{count}} Surat Jalan is still to be booked or adjusted at the month end; it is not in this report yet.",
+      "pending_other": "VAT of {{amount}} from {{count}} Surat Jalan is still to be booked or adjusted at the month end; it is not in this report yet.",
+      "unknown_one": "{{count}} Surat Jalan has no price or VAT yet, so its VAT is not known.",
+      "unknown_other": "{{count}} Surat Jalan have no price or VAT yet, so their VAT is not known."
+    },
+    "untaxed": {
+      "title": "Sales without VAT (tax base)",
+      "exempt": "Exempt",
+      "notTaxable": "Not subject to VAT"
+    },
+    "side": {
+      "output": "Output VAT",
+      "input": "Input VAT"
+    },
+    "kind": {
+      "INVOICE": "Sales Invoice",
+      "DELIVERY_ACCRUAL": "Surat Jalan not invoiced at month end",
+      "DELIVERY_ACCRUAL_BACK": "Reversal of Surat Jalan not invoiced",
+      "FREE_GOODS": "Goods given away",
+      "REST_NOT_CHARGED": "Rest closed, not charged",
+      "REST_REOPENED": "Rest of Surat Jalan reopened",
+      "SALES_RETURN": "Sales return",
+      "PURCHASE_INVOICE": "Purchase Invoice",
+      "PURCHASE_REVISION": "Price revision of Purchase Invoice",
+      "PURCHASE_RETURN": "Purchase return",
+      "ASSET": "Asset purchase"
+    },
+    "rows": {
+      "title": "VAT details {{month}}",
+      "subtitle": "Documents and journals behind the figures of this month",
+      "loading": "Loading VAT details...",
+      "failed": "VAT details failed to load",
+      "empty": "No documents with VAT in this month",
+      "date": "Date",
+      "document": "Document",
+      "journal": "Journal",
+      "account": "Account",
+      "party": "Customer / Supplier",
+      "base": "Tax base",
+      "vat": "VAT",
+      "source": "For {{number}}",
+      "buyerNote": "Buyer's return note {{number}}",
+      "exempt": "Exempt {{amount}}",
+      "notTaxable": "Not subject to VAT {{amount}}"
+    },
+    "check": {
+      "title": "Check against the VAT accounts",
+      "kind": "VAT type",
+      "report": "This report",
+      "ledger": "General Ledger",
+      "difference": "Difference",
+      "noAccount": "Account not mapped in System Accounts",
+      "agrees": "This report plus the manual journals equals the General Ledger in every month.",
+      "differs": "This report plus the manual journals does not equal the General Ledger. Check the journals on the VAT accounts.",
+      "months": "Months that differ: {{months}}.",
+      "manualNote": "Manual journals, such as a VAT payment or the VAT on an asset sale, are not added to this report."
+    },
+    "excel": {
+      "inputCredited": "Input VAT credited (Rp)",
+      "inCost": "VAT in cost (Rp)",
+      "manualOutput": "Manual journals output VAT (Rp)",
+      "manualInput": "Manual journals input VAT (Rp)"
+    }
   }
 }

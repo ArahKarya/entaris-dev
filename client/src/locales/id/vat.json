@@ -94,5 +94,81 @@
   "checklist": {
     "label": "Isi status PKP perusahaan",
     "hint": "Menentukan PPN di penjualan dan pembelian."
+  },
+  "report": {
+    "description": "PPN per bulan menurut tanggal jurnal: Surat Jalan yang belum ditagih, Invoice, retur, dan barang gratis. PPh belum dihitung di laporan ini.",
+    "inputCredited": "PPN Masukan (dikreditkan)",
+    "inCost": "PPN di biaya",
+    "manual": "Jurnal manual",
+    "openMonth": "Lihat rincian {{month}}",
+    "provisionalMonth": "{{month}} (sementara)",
+    "noStatus": "Status pajak perusahaan belum diisi, jadi PPN pembelian belum bisa dikreditkan dan barang gratis belum dihitung PPN-nya.",
+    "openSettings": "Isi di Pengaturan",
+    "inCostNote": "PPN di biaya adalah PPN pembelian yang masuk harga barang atau biaya, jadi tidak mengurangi PPN yang disetor. PPN pembelian dari sebelum perlakuan PPN dipilih per baris juga ada di kolom ini, bukan lagi di PPN Masukan.",
+    "provisional": {
+      "title": "Angka {{month}} masih sementara",
+      "pending_one": "PPN {{amount}} dari {{count}} Surat Jalan belum dicatat atau disesuaikan di akhir bulan; belum termasuk di laporan ini.",
+      "pending_other": "PPN {{amount}} dari {{count}} Surat Jalan belum dicatat atau disesuaikan di akhir bulan; belum termasuk di laporan ini.",
+      "unknown_one": "{{count}} Surat Jalan belum punya harga atau PPN, jadi PPN-nya belum diketahui.",
+      "unknown_other": "{{count}} Surat Jalan belum punya harga atau PPN, jadi PPN-nya belum diketahui."
+    },
+    "untaxed": {
+      "title": "Penjualan tanpa PPN (DPP)",
+      "exempt": "Dibebaskan",
+      "notTaxable": "Tidak kena PPN"
+    },
+    "side": {
+      "output": "PPN Keluaran",
+      "input": "PPN Masukan"
+    },
+    "kind": {
+      "INVOICE": "Invoice Penjualan",
+      "DELIVERY_ACCRUAL": "Surat Jalan belum ditagih di akhir bulan",
+      "DELIVERY_ACCRUAL_BACK": "Pembalikan Surat Jalan belum ditagih",
+      "FREE_GOODS": "Barang gratis",
+      "REST_NOT_CHARGED": "Sisa ditutup, tidak ditagih",
+      "REST_REOPENED": "Sisa Surat Jalan dibuka lagi",
+      "SALES_RETURN": "Retur penjualan",
+      "PURCHASE_INVOICE": "Invoice Pembelian",
+      "PURCHASE_REVISION": "Revisi harga Invoice Pembelian",
+      "PURCHASE_RETURN": "Retur pembelian",
+      "ASSET": "Pembelian aset"
+    },
+    "rows": {
+      "title": "Rincian PPN {{month}}",
+      "subtitle": "Dokumen dan jurnal di balik angka bulan ini",
+      "loading": "Memuat rincian PPN...",
+      "failed": "Rincian PPN gagal dimuat",
+      "empty": "Tidak ada dokumen ber-PPN di bulan ini",
+      "date": "Tanggal",
+      "document": "Dokumen",
+      "journal": "Jurnal",
+      "account": "Akun",
+      "party": "Customer / Supplier",
+      "base": "DPP",
+      "vat": "PPN",
+      "source": "Atas {{number}}",
+      "buyerNote": "Nota retur pembeli {{number}}",
+      "exempt": "Dibebaskan {{amount}}",
+      "notTaxable": "Tidak kena PPN {{amount}}"
+    },
+    "check": {
+      "title": "Cek terhadap akun PPN",
+      "kind": "Jenis PPN",
+      "report": "Laporan ini",
+      "ledger": "Buku Besar",
+      "difference": "Selisih",
+      "noAccount": "Akun belum dipetakan di Akun Sistem",
+      "agrees": "Laporan ini ditambah jurnal manual sama dengan Buku Besar di setiap bulan.",
+      "differs": "Laporan ini ditambah jurnal manual tidak sama dengan Buku Besar. Periksa jurnal di akun PPN.",
+      "months": "Bulan yang berbeda: {{months}}.",
+      "manualNote": "Jurnal manual, misalnya setoran PPN atau PPN penjualan aset, tidak ikut dijumlah di laporan ini."
+    },
+    "excel": {
+      "inputCredited": "PPN Masukan dikreditkan (Rp)",
+      "inCost": "PPN di biaya (Rp)",
+      "manualOutput": "Jurnal manual PPN Keluaran (Rp)",
+      "manualInput": "Jurnal manual PPN Masukan (Rp)"
+    }
   }
 }
