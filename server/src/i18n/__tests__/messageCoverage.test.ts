@@ -125,6 +125,7 @@ const IGNORED = new Set<string>([
   'The queue cannot be settled: {0}',
   'The cost of {0} cannot be posted: {1}: {2}',
   'Invoice {0} has no cost journal after the transition year',
+  'Fiscal year {0}, the transition year of an earlier run of {1}, no longer exists',
   'company_settings has no default row',
   'The decisions CSV needs the columns key and decision.',
   'The decisions CSV decides a row twice: {0}',
