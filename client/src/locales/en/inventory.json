@@ -215,7 +215,7 @@
       "cancelled": "The movement is already cancelled.",
       "doc": {
         "GoodsReceipt": "goods receipt",
-        "DeliveryOrder": "delivery order",
+        "DeliveryOrder": "Delivery Order",
         "SalesReturn": "sales return",
         "ProductionRun": "production run",
         "StockOpname": "stock count",
@@ -514,7 +514,7 @@
     },
     "empty": {
       "action": "Record movement",
-      "description": "Movements from goods receipts, delivery orders, production, stock counts, and manual entries appear here.",
+      "description": "Movements from goods receipts, Delivery Orders, production, stock counts, and manual entries appear here.",
       "title": "No stock movements yet"
     },
     "filters": {

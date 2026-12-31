@@ -24,7 +24,7 @@
     "inquiries": "Customer inquiries",
     "quotations": "Quotations",
     "salesOrders": "Sales orders",
-    "deliveryOrders": "Delivery orders",
+    "deliveryOrders": "Delivery Orders",
     "salesInvoices": "Sales invoices",
     "salesReturns": "Sales returns",
     "customerDeposits": "Customer deposits",
@@ -122,7 +122,7 @@
       "account": "Account",
       "item": "Item",
       "salesOrder": "Sales order",
-      "deliveryOrder": "Delivery order",
+      "deliveryOrder": "Delivery Order",
       "quotation": "Quotation",
       "salesReturn": "Sales return",
       "purchaseOrder": "Purchase order",
@@ -577,7 +577,7 @@
       },
       "company": {
         "title": "Company profile",
-        "description": "This appears on invoice letterheads, delivery orders, and reports."
+        "description": "This appears on invoice letterheads, Delivery Orders, and reports."
       },
       "fiscal": {
         "title": "Fiscal year",
@@ -611,7 +611,7 @@
       "name": "Company name",
       "nameHint": "Legal name, e.g. PT Maju Bersama.",
       "address": "Address",
-      "addressHint": "Printed on invoice and delivery order letterheads.",
+      "addressHint": "Printed on invoice and Delivery Order letterheads.",
       "phone": "Phone",
       "email": "Email",
       "taxId": "Tax ID (NPWP)",

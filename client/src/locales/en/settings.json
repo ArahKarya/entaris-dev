@@ -568,7 +568,7 @@
         },
         "do-uninvoiced": {
           "title": "Uninvoiced Delivery Orders",
-          "hint": "Sales delivery orders up to the end of this period still have a rest that is not invoiced or closed."
+          "hint": "Sales Delivery Orders up to the end of this period still have a rest that is not invoiced or closed."
         },
         "consignment-fee-unbilled": {
           "title": "Returned consigned goods without a fee Invoice",
@@ -604,7 +604,7 @@
         },
         "inventory-vs-gl": {
           "title": "Inventory matches the General Ledger",
-          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery orders whose cost is not posted yet at year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
+          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (Delivery Orders whose cost is not posted yet at year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
         },
         "inventory-vs-gl-notes": {
           "title": "Inventory vs General Ledger: notes",
@@ -655,24 +655,24 @@
           "hint": "Close this fiscal year before its last day. After that day a closed year cannot be reopened, and corrections go to Retained Earnings."
         },
         "delivery-accrual": {
-          "title": "Unbilled delivery orders are accrued",
-          "hint": "The revenue of these delivery orders is not accrued yet, or changed afterwards. Lock the month to post the accrual; also check their cost and the next fiscal year."
+          "title": "Unbilled Delivery Orders are accrued",
+          "hint": "The revenue of these Delivery Orders is not accrued yet, or changed afterwards. Lock the month to post the accrual; also check their cost and the next fiscal year."
         },
         "delivery-price-missing": {
-          "title": "Unbilled delivery orders have a price and a VAT status",
-          "hint": "Enter the price on the delivery order or the sales order, and the VAT status on the item."
+          "title": "Unbilled Delivery Orders have a price and a VAT status",
+          "hint": "Enter the price on the Delivery Order or the sales order, and the VAT status on the item."
         },
         "delivery-accrual-changed": {
-          "title": "Delivery orders changed after their month was locked",
-          "hint": "The price or the rest of these delivery orders changed after their accrual was locked. The accrual of that month stays; the difference falls in the next month."
+          "title": "Delivery Orders changed after their month was locked",
+          "hint": "The price or the rest of these Delivery Orders changed after their accrual was locked. The accrual of that month stays; the difference falls in the next month."
         },
         "delivery-accrual-on-close": {
-          "title": "Delivery orders accrued when the fiscal year closes",
-          "hint": "These delivery orders were recorded in the reopened fiscal year and are not accrued yet. Their accrual is posted automatically when you close this fiscal year."
+          "title": "Delivery Orders accrued when the fiscal year closes",
+          "hint": "These Delivery Orders were recorded in the reopened fiscal year and are not accrued yet. Their accrual is posted automatically when you close this fiscal year."
         },
         "delivery-accrual-no-admin": {
           "title": "The daily accrual needs an active Admin",
-          "hint": "There is no active Admin user, so the daily accrual of delivery orders does not run. Activate an Admin, or lock the month to post the accrual."
+          "hint": "There is no active Admin user, so the daily accrual of Delivery Orders does not run. Activate an Admin, or lock the month to post the accrual."
         },
         "vat-status-unset": {
           "title": "Company tax status is set",
@@ -709,7 +709,7 @@
     },
     "lock": {
       "title": "Period Lock",
-      "description": "The date up to which the books are locked. Documents dated on or before it cannot be posted, changed or cancelled, except quotations, sales orders, purchase orders, proformas, inquiries and temporary delivery orders.",
+      "description": "The date up to which the books are locked. Documents dated on or before it cannot be posted, changed or cancelled, except quotations, sales orders, purchase orders, proformas, inquiries and temporary Delivery Orders.",
       "loading": "Loading the period lock…",
       "loadFailed": "Failed to load the period lock.",
       "retry": "Try again",

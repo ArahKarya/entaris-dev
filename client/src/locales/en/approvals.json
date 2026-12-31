@@ -401,7 +401,7 @@
       "Uang muka": "Deposit",
       "Jurnal": "Journal",
       "Aset tetap": "Fixed asset",
-      "Surat Jalan Sementara": "Temporary delivery order",
+      "Surat Jalan Sementara": "Temporary Delivery Order",
       "Uang jaminan": "Project guarantee",
       "Jaminan tanpa jurnal": "Guarantee without a journal",
       "Akun": "Account",
@@ -489,7 +489,7 @@
       "splits": "Split to other accounts",
       "taxId": "Tax ID",
       "taxPct": "VAT (%)",
-      "temporaryNoteIds": "Temporary delivery orders",
+      "temporaryNoteIds": "Temporary Delivery Orders",
       "terms": "Payment terms",
       "type": "Type",
       "unit": "Unit"

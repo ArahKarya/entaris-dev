@@ -52,8 +52,8 @@
     "negative_one": "{{count}} item with negative stock",
     "negative_other": "{{count}} items with negative stock",
     "negativeDetail": "Enter production or receipts to bring stock back above zero",
-    "pendingDo_one": "{{count}} delivery order not yet invoiced",
-    "pendingDo_other": "{{count}} delivery orders not yet invoiced",
+    "pendingDo_one": "{{count}} Delivery Order not yet invoiced",
+    "pendingDo_other": "{{count}} Delivery Orders not yet invoiced",
     "pendingDoOld_one": "{{count}} is 5 days or older",
     "pendingDoOld_other": "{{count}} are 5 days or older",
     "pendingDoFresh": "None older than 5 days yet",
@@ -215,16 +215,16 @@
   },
   "pendingDo": {
     "title": "Delivery Orders Not Yet Invoiced",
-    "deliveryOrders": "Delivery orders",
-    "count_one": "{{count}} delivery order",
-    "count_other": "{{count}} delivery orders",
+    "deliveryOrders": "Delivery Orders",
+    "count_one": "{{count}} Delivery Order",
+    "count_other": "{{count}} Delivery Orders",
     "left": "{{quantity}} {{unit}} left",
-    "empty": "All delivery orders are invoiced",
-    "notice_one": "<b>{{count}} delivery order</b> has gone {{days}} days or more without an invoice. Bill the customer soon.",
-    "notice_other": "<b>{{count}} delivery orders</b> have gone {{days}} days or more without an invoice. Bill the customers soon.",
-    "listLabel": "Delivery orders not yet invoiced",
-    "more_one": "+ {{count}} more delivery order",
-    "more_other": "+ {{count}} more delivery orders"
+    "empty": "All Delivery Orders are invoiced",
+    "notice_one": "<b>{{count}} Delivery Order</b> has gone {{days}} days or more without an invoice. Bill the customer soon.",
+    "notice_other": "<b>{{count}} Delivery Orders</b> have gone {{days}} days or more without an invoice. Bill the customers soon.",
+    "listLabel": "Delivery Orders not yet invoiced",
+    "more_one": "+ {{count}} more Delivery Order",
+    "more_other": "+ {{count}} more Delivery Orders"
   },
   "productionDeepDive": {
     "topEmpty": "No data for this period. Change the date range above.",
@@ -393,7 +393,7 @@
   "widgetCatalog": {
     "attentionList": {
       "name": "Needs Attention",
-      "description": "Overdue invoices, critical stock, pending delivery orders, and approvals waiting"
+      "description": "Overdue invoices, critical stock, pending Delivery Orders, and approvals waiting"
     },
     "revenueChart": {
       "name": "Revenue Chart",
