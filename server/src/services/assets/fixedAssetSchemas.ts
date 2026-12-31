@@ -129,11 +129,22 @@ export const DisposalPreviewQuerySchema = z.object({
   proceedsAccountId: z.string().uuid('proceedsAccountId harus UUID valid.').optional(),
 });
 
+/** Rows of one import. Its totals are compared per account, so a file cannot be split within one account. */
+export const MAX_IMPORT_ROWS = 2000;
+
 // Import of a file: the acquisition source and its accounts or journal for all rows, the rest per row.
 export const ImportFixedAssetsSchema = FixedAssetFields.pick({
   acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true,
 }).extend({
+  // From the accountant's balance sheet, per account of the file; only for opening balances the ledger does not hold yet.
+  controlTotals: z.array(z.object({
+    accountId: z.string().uuid('accountId harus UUID valid.'),
+    amount: z.number({ error: 'Total kontrol harus berupa angka.' }).min(0, 'Total kontrol tidak boleh negatif.'),
+  })).max(200).optional(),
   assets: z.array(FixedAssetFields.omit({
     acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
-  }).superRefine(refineCost).transform(withCost)).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
+  }).extend({
+    // Not stored: checked against cost less opening accumulated depreciation.
+    bookValue: z.number().min(0, 'Nilai buku tidak boleh negatif.').nullable().optional(),
+  }).superRefine(refineCost).transform(withCost)).min(1, 'Berkas impor tidak berisi aset.').max(MAX_IMPORT_ROWS, 'Paling banyak 2.000 aset per impor.'),
 });

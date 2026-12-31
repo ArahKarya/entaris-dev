@@ -97,5 +97,32 @@
     "errors": {
       "treatment": "Choose the VAT treatment of this asset."
     }
+  },
+  "import": {
+    "check": "Check",
+    "checkFailed": "Failed to check the file.",
+    "result": "Check result",
+    "equal": "The total of every account equals the balance sheet. The file is ready to import.",
+    "ready": "The file is ready to import.",
+    "differs": "The totals of the file do not equal the balance sheet yet. Correct the asset list or the balance sheet, then check again.",
+    "caption": "Ledger balance on {{day}}",
+    "captionTyped": "Control totals for the opening balance on {{day}}",
+    "columns": {
+      "account": "Account",
+      "ledger": "Ledger (Rp)",
+      "registered": "Already registered (Rp)",
+      "control": "Control total (Rp)",
+      "inFile": "In the file (Rp)",
+      "difference": "Difference (Rp)"
+    },
+    "notInFile": "Other asset accounts with a balance that has no registered assets and is not in this file:",
+    "derivedMonths_one": "Months left of {{count, number}} asset worked out from its accumulated depreciation",
+    "derivedMonths_other": "Months left of {{count, number}} assets worked out from their accumulated depreciation",
+    "derivedMonth_one": "{{name}}: {{count, number}} month",
+    "derivedMonth_other": "{{name}}: {{count, number}} months",
+    "control": {
+      "title": "Control totals from the balance sheet",
+      "hint": "Enter the balance of each account from the accountant's balance sheet. The import can only be stored when the totals of the file are exactly equal."
+    }
   }
 }

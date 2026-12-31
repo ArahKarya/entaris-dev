@@ -29,7 +29,7 @@ describe('CSV template', () => {
 
   it('builds the import template from real account ids', () => {
     const tpl = importTemplateCsv(roles);
-    expect(tpl).toContain(',a-16,a-6,a-17,straight_line,,,');
+    expect(tpl).toContain(',a-16,a-6,a-17,straight_line,,,,');
     expect(importTemplateCsv({ asset: [], accumulated: [], expense: [] })).toContain('<uuid-akun-aset>');
   });
 });
@@ -81,6 +81,18 @@ describe('CSV import', () => {
       name: 'Kavling', category: 'Tanah', description: null, acquisitionDate: '2026-01-15', acquisitionCost: 1000, depreciationMethod: 'none', assetAccountId: 'a-16',
     });
     expect(res.rows[2].error).toBe('Baris 4: opening_accumulated tidak valid; remaining_months tidak valid; closed_months tidak valid');
+  });
+
+  it('reads the book value for the check, and refuses one that is no number', () => {
+    const file = (value: string) => parseFixedAssetImport(`${header},book_value\nHilux,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17,${value}`, roles);
+    const read = (value: string) => {
+      const res = file(value);
+      if (!res.ok) throw new Error(res.error);
+      return res.rows;
+    };
+    expect(toImportPayload(read('600')).assets[0]).toMatchObject({ bookValue: 600 });
+    expect(toImportPayload(read('')).assets[0]).not.toHaveProperty('bookValue');
+    expect(read('6.000')[0].error).toBe('Baris 2: book_value tidak valid');
   });
 
   it('refuses an amount with thousands separators instead of reading 500.000 as 500', () => {

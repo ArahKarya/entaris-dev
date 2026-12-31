@@ -431,6 +431,68 @@ export async function registerFixedAssetInTx(
   return asset;
 }
 
+/** What a caller with several assets adds; `beforeClaims` is for the totals of a file. */
+export interface RegisterOptions {
+  now?: Date;
+  inRow?: RowScope;
+  /** Runs once the accounts are locked and checked, before what the inputs claim is compared with the ledger. */
+  beforeClaims?: (ctx: RegistrationTotals) => Promise<void>;
+}
+
+export interface RegistrationTotals {
+  /** The inputs with their derived cost. */
+  inputs: readonly RegisterFixedAssetInput[];
+  /** The one opening day of the OPENING inputs; null without any. */
+  openingDay: string | null;
+}
+
+interface Registrations {
+  inputs: readonly RegisterFixedAssetInput[];
+  plans: readonly RegistrationPlan[];
+}
+
+const totalsOf = ({ inputs, plans }: Registrations): RegistrationTotals => ({ inputs, openingDay: plans.find((p) => p.openingDay)?.openingDay ?? null });
+
+/** Decides every input before a number or an account is locked. */
+async function planRegistrations(tx: Tx, requested: readonly RegisterFixedAssetInput[], { now, inRow }: { now: Date; inRow: RowScope }): Promise<Registrations> {
+  const { inputs, purchases } = await resolvePurchases(tx, requested, inRow);
+  const startOf = await loadDepreciationStart(tx);
+  const plans: RegistrationPlan[] = [];
+  for (const [index, input] of inputs.entries()) {
+    plans.push(await inRow(index, () => planRegistration(tx, input, {
+      now, start: startOf(input.acquisitionDay), purchase: purchases[index], earlier: inputs.slice(0, index),
+    })));
+  }
+  return { inputs, plans };
+}
+
+/** What the inputs say about the ledger, as one sum per account. */
+async function assertLedgerClaims(tx: Tx, { inputs, plans }: Registrations, inRow: RowScope): Promise<void> {
+  await assertClaimsInLedger(tx, plans.flatMap((p, row) => (p.claims ?? []).map((c) => ({ ...c, row }))), inRow);
+  await assertNotInLedger(tx, inputs.flatMap((input, row) => (plans[row].refuseDuplicate
+    ? [{ row, name: input.name, accountId: input.assetAccountId, cost: assetFigures(input).cost }]
+    : [])), inRow);
+}
+
+/**
+ * Every refusal registerFixedAssetsInTx would give, without storing anything: no number is reserved and no
+ * cut-over date is kept. `compareTotals` answers whether the totals agree; when not, the claims are not
+ * checked, because they would only repeat the difference.
+ */
+export async function previewFixedAssetsInTx(
+  tx: Tx,
+  requested: readonly RegisterFixedAssetInput[],
+  { now = new Date(), inRow = plainScope, compareTotals }: { now?: Date; inRow?: RowScope; compareTotals: (ctx: RegistrationTotals) => Promise<boolean> },
+): Promise<RegisterFixedAssetInput[]> {
+  const planned = await planRegistrations(tx, requested, { now, inRow });
+  await assertRegistrationAccounts(tx, planned.inputs, inRow);
+  if (await compareTotals(totalsOf(planned))) {
+    await assertLedgerClaims(tx, planned, inRow);
+    for (const index of planned.inputs.keys()) await assertLinkedSum(tx, planned.inputs, planned.plans, index, inRow);
+  }
+  return [...planned.inputs];
+}
+
 /**
  * registerFixedAssetInTx for several assets, in order. Every input is planned before a number or an account
  * is locked, so the lock order above holds for all of them together, and what they claim to be in the
@@ -440,16 +502,10 @@ export async function registerFixedAssetsInTx(
   tx: Tx,
   requested: readonly RegisterFixedAssetInput[],
   actorId: string,
-  { now = new Date(), inRow = plainScope }: { now?: Date; inRow?: RowScope } = {},
+  { now = new Date(), inRow = plainScope, beforeClaims }: RegisterOptions = {},
 ): Promise<RegisteredAsset[]> {
-  const { inputs, purchases } = await resolvePurchases(tx, requested, inRow);
-  const startOf = await loadDepreciationStart(tx);
-  const plans: RegistrationPlan[] = [];
-  for (const [index, input] of inputs.entries()) {
-    plans.push(await inRow(index, () => planRegistration(tx, input, {
-      now, start: startOf(input.acquisitionDay), purchase: purchases[index], earlier: inputs.slice(0, index),
-    })));
-  }
+  const planned = await planRegistrations(tx, requested, { now, inRow });
+  const { inputs, plans } = planned;
 
   // The arrears take their DEP numbers again when they post; asking here takes those series before the accounts.
   const [assetNumbers, ...entryNumbers] = await reserveDocumentNumbers(tx, [
@@ -465,10 +521,8 @@ export async function registerFixedAssetsInTx(
   ]));
   await assertRegistrationAccounts(tx, inputs, inRow);
   for (const day of new Set(plans.flatMap((p) => p.openingDay ?? []))) await settleOpeningDay(tx, day, actorId);
-  await assertClaimsInLedger(tx, plans.flatMap((p, row) => (p.claims ?? []).map((c) => ({ ...c, row }))), inRow);
-  await assertNotInLedger(tx, inputs.flatMap((input, row) => (plans[row].refuseDuplicate
-    ? [{ row, name: input.name, accountId: input.assetAccountId, cost: assetFigures(input).cost }]
-    : [])), inRow);
+  await beforeClaims?.(totalsOf(planned));
+  await assertLedgerClaims(tx, planned, inRow);
 
   const registered: RegisteredAsset[] = [];
   for (const [index, input] of inputs.entries()) {

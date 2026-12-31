@@ -3,7 +3,8 @@
  * - Every row under the rules of POST /fixed-assets, with one acquisition source for the file; the register
  *   equals the GL afterwards.
  * - One bad row: nothing is stored, and the error names it.
- * - alreadyInGl: the sum of the file per account is limited to the unregistered balance.
+ * - alreadyInGl: the sum of the file per account equals the unregistered balance; not in the ledger yet: it equals
+ *   the control totals. The preview answers the same and stores nothing (step 12, number 35).
  * - One linked journal for several assets; closed months are decided per row, only a super-admin imports (UI/UX 30).
  * - 200 rows within the time limit of a request.
  */
@@ -22,6 +23,8 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { ACCOUNT_ROLE_REQUIRED } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { ACQUISITION_EXCEEDS_JOURNAL } from '../../services/assets/fixedAssetAcquisition';
+import { IMPORT_BOOK_VALUE_MISMATCH, IMPORT_REMAINING_MONTHS_REQUIRED } from '../../services/assets/fixedAssetImport';
+import { IMPORT_CONTROL_TOTALS_INVALID, IMPORT_CONTROL_TOTALS_REQUIRED, IMPORT_TOTAL_MISMATCH } from '../../services/assets/fixedAssetImportCheck';
 import { OPENING_ACCUMULATED_TOO_HIGH } from '../../services/assets/fixedAssetCreate';
 import {
   CLOSED_MONTHS_UNDECIDED, OPENING_AFTER_CUTOVER, OPENING_EXCEEDS_LEDGER, OPENING_MAY_DUPLICATE,
@@ -104,8 +107,20 @@ const machine = (w: World, name: string, over: Row = {}): Row => ({
 const bought = (w: World, name: string, day: string, over: Row = {}): Row =>
   machine(w, name, { acquisitionDate: day, openingAccumulated: undefined, remainingMonths: undefined, ...over });
 
-const importFile = (w: World, file: Row, assets: Row[], actor = w.actor): Promise<RouteResult> =>
-  callRoute(fixedAssetsRouter, 'post', '/import', { ...actor, body: { ...file, assets } });
+/** The control totals an accountant would type for exactly these rows. */
+function controlTotalsOf(assets: Row[]): Array<{ accountId: string; amount: number }> {
+  const parts = assets.flatMap((a) => [
+    [String(a.assetAccountId), Number(a.acquisitionCost)] as const,
+    ...(a.accumulatedDepAccountId ? [[String(a.accumulatedDepAccountId), Number(a.openingAccumulated ?? 0)] as const] : []),
+  ]);
+  return [...new Set(parts.map(([id]) => id))].map((accountId) => ({ accountId, amount: parts.reduce((sum, [id, n]) => sum + (id === accountId ? n : 0), 0) }));
+}
+const send = (path: string) => (w: World, file: Row, assets: Row[], actor = w.actor): Promise<RouteResult> => callRoute(fixedAssetsRouter, 'post', path, {
+  ...actor,
+  body: { ...(file.acquisitionSource === 'OPENING' && !file.alreadyInGl ? { controlTotals: controlTotalsOf(assets) } : {}), ...file, assets },
+});
+const importFile = send('/import');
+const checkFile = send('/import/check');
 const OPENING = { acquisitionSource: 'OPENING' };
 const IN_GL = { ...OPENING, alreadyInGl: true };
 
@@ -245,7 +260,7 @@ d('a file of opening balances', () => {
 });
 
 d('a file already in the ledger', () => {
-  it('is refused when the sum per account exceeds the unregistered balance, by 1 rupiah too; posts nothing', async () => {
+  it('is stored only when the sum per account equals the unregistered balance, to the rupiah on both sides; posts nothing', async () => {
     await inWorld(async (tx, w) => {
       await imported(tx, w, 120 * JT, 48 * JT);
       const held = await journals(tx, w);
@@ -255,20 +270,31 @@ d('a file already in the ledger', () => {
         return `${a.accountNumber} ${a.name}`;
       };
 
-      const cost = await importFile(w, IN_GL, [machine(w, 'A'), machine(w, 'B', { acquisitionCost: 60 * JT + 1 })]);
-      expect(cost).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
-      expect(cost.body.error).toBe(`Jumlah 2 aset di akun ${await nameOf(fixedAsset.id)}: Saldo akun aset di buku besar yang belum terdaftar tinggal Rp 120.000.000, kurang dari harga perolehan Rp 120.000.001.`);
-      expect(translateMessage(cost.body.error, 'en')).toMatch(/^Total of 2 assets on account .*: Only Rp 120\.000\.000 on the asset account/);
-      const charged = await importFile(w, IN_GL, [machine(w, 'A'), machine(w, 'B', { openingAccumulated: 24 * JT + 1 })]);
-      expect(charged).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
-      expect(charged.body.error).toMatch(`Jumlah 2 aset di akun ${await nameOf(accumulated.id)}: Saldo akumulasi`);
-      // One asset alone is named by its row.
-      expect((await importFile(w, IN_GL, [machine(w, 'A', { acquisitionCost: 121 * JT })])).body.error).toMatch(/^Aset ke-1 \(A\): Saldo akun aset/);
-      expect(await stored(tx)).toEqual([]);
+      const counts = async () => [await tx.fixedAsset.count(), await tx.depreciationEntry.count(), await tx.journalEntry.count(), await tx.accountingLedgerEntry.count()];
+      const before = await counts();
+      const cases: Array<[Row, string, string]> = [
+        [{ acquisitionCost: 60 * JT + 1 }, fixedAsset.id, 'Rp 120.000.000 / Rp 120.000.001 / Rp -1'],
+        [{ acquisitionCost: 60 * JT - 1 }, fixedAsset.id, 'Rp 120.000.000 / Rp 119.999.999 / Rp 1'],
+        [{ openingAccumulated: 24 * JT + 1 }, accumulated.id, 'Rp 48.000.000 / Rp 48.000.001 / Rp -1'],
+        [{ openingAccumulated: 24 * JT - 1 }, accumulated.id, 'Rp 48.000.000 / Rp 47.999.999 / Rp 1'],
+      ];
+      for (const [over, accountId, figures] of cases) {
+        const rows = [machine(w, 'A'), machine(w, 'B', over)];
+        const r = await importFile(w, IN_GL, rows);
+        expect(r, figures).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
+        expect(r.body.error).toContain(`selisih): ${await nameOf(accountId)} (${figures}). Perbaiki`);
+        expect(translateMessage(r.body.error, 'en')).toContain(`difference): ${await nameOf(accountId)} (${figures}).`);
+        const { body } = await checkFile(w, IN_GL, rows);
+        expect(body).toMatchObject({ ready: false, openingDay: CUTOVER });
+        expect(body.accounts.filter((x: { difference: number }) => x.difference !== 0)).toEqual([expect.objectContaining({ accountId, difference: Number(figures.split('Rp ').at(-1)) })]);
+      }
+      // One asset too few is a difference too.
+      expect(await importFile(w, IN_GL, [machine(w, 'A')])).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
+      expect(await counts()).toEqual(before);
 
       const { body } = expectImported(await importFile(w, IN_GL, [machine(w, 'A'), machine(w, 'B')]), 2);
       expect(body.created.map((a: { journalEntryId: string | null }) => a.journalEntryId)).toEqual([null, null]);
-      expect(await importFile(w, IN_GL, [machine(w, 'C', { acquisitionCost: 1, openingAccumulated: 0 })])).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
+      expect(await importFile(w, IN_GL, [machine(w, 'C', { acquisitionCost: 1, openingAccumulated: 0 })])).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
       expect(await journals(tx, w)).toBe(held);
     });
   });
@@ -278,10 +304,111 @@ d('a file already in the ledger', () => {
       await imported(tx, w, 60 * JT, 48 * JT);
       const may = await purchase(tx, w, `${Y}-05-10`, 60 * JT);
       const r = await importFile(w, IN_GL, [machine(w, 'A'), machine(w, 'B')]);
-      expect(r).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
-      expect(r.body.error).toContain(`Pada ${CUTOVER}, saldo akun aset`);
+      expect(r).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
       expectImported(await importFile(w, IN_GL, [machine(w, 'A', { openingAccumulated: 48 * JT })]), 1);
       expectImported(await importFile(w, { acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: may.id }, [bought(w, 'Mei', `${Y}-05-10`)]), 1);
+    });
+  });
+});
+
+d('the totals and the preview (step 12, number 35)', () => {
+  /** J6: bought 10 August 2 years before the cut-over, 240 jt over 96 months, 2.5 jt a month. */
+  const truck = (w: World, accumulated: number, over: Row = {}): Row => machine(w, 'Truk', {
+    acquisitionDate: `${Y - 2}-08-10`, acquisitionCost: 240 * JT, usefulLifeMonths: 96, openingAccumulated: accumulated, remainingMonths: undefined, ...over,
+  });
+
+  it('J6: the months left follow from the accumulated depreciation, whichever month the old books started in', async () => {
+    await inWorld(async (tx, w) => {
+      for (const [accumulated, months] of [[40 * JT, 80], [42.5 * JT, 79]]) {
+        await tx.$executeRaw`SAVEPOINT truck`;
+        const { body } = await checkFile(w, OPENING, [truck(w, accumulated)]);
+        expect(body).toMatchObject({ ready: true, count: 1, derivedMonths: [{ row: 1, name: 'Truk', remainingMonths: months }] });
+        expectImported(await importFile(w, OPENING, [truck(w, accumulated)]), 1);
+        const [asset] = await stored(tx);
+        expect([asset.depreciationEntries.length, Number(asset.depreciationEntries[0].amount), asset.depreciationEntries[0].periodDate.toISOString().slice(0, 7)]).toEqual([months, 2.5 * JT, `${Y}-01`]);
+        expect([await glOf(tx, w.registers.fixedAsset.id), await glOf(tx, w.registers.accumulated.id), await glOf(tx, w.equity)]).toEqual([240 * JT, -accumulated, 240 * JT - accumulated]);
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT truck`;
+      }
+      const odd = await importFile(w, OPENING, [truck(w, 41 * JT)]);
+      expect(odd).toMatchObject(refused(IMPORT_REMAINING_MONTHS_REQUIRED));
+      expect(odd.body.error).toMatch(/^Aset ke-1 \(Truk\): .*remaining_months/);
+      expect((await checkFile(w, OPENING, [truck(w, 41 * JT, { remainingMonths: 80 })])).body).toMatchObject({ ready: true, derivedMonths: [] });
+      expect(await importFile(w, OPENING, [truck(w, 40 * JT, { bookValue: 200 * JT + 1 })])).toMatchObject(refused(IMPORT_BOOK_VALUE_MISMATCH));
+      expect((await checkFile(w, OPENING, [truck(w, 40 * JT, { bookValue: 200 * JT })])).body.ready).toBe(true);
+    });
+  });
+
+  it('not in the ledger yet: the control totals are required and equal the file on every account', async () => {
+    await inWorld(async (tx, w) => {
+      const rows = [truck(w, 40 * JT)];
+      const { fixedAsset, accumulated } = w.registers;
+      const totals = (cost: number, charged?: number) => ({
+        ...OPENING, controlTotals: [{ accountId: fixedAsset.id, amount: cost }, ...(charged === undefined ? [] : [{ accountId: accumulated.id, amount: charged }])],
+      });
+      expect(await importFile(w, totals(240 * JT), rows)).toMatchObject(refused(IMPORT_CONTROL_TOTALS_REQUIRED));
+      expect((await checkFile(w, totals(240 * JT), rows)).body.accounts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ accountId: fixedAsset.id, difference: 0 }), expect.objectContaining({ accountId: accumulated.id, controlTotal: null, difference: null }),
+      ]));
+      for (const [cost, charged] of [[240 * JT + 1, 40 * JT], [240 * JT - 1, 40 * JT], [240 * JT, 40 * JT + 1], [240 * JT, 40 * JT - 1]]) {
+        expect(await importFile(w, totals(cost, charged), rows)).toMatchObject(refused(IMPORT_TOTAL_MISMATCH));
+      }
+      expect(await importFile(w, { ...totals(240 * JT, 40 * JT), alreadyInGl: true }, rows)).toMatchObject(refused(IMPORT_CONTROL_TOTALS_INVALID));
+      expect(await importFile(w, { ...OPENING, controlTotals: [{ accountId: w.accounts.cash.id, amount: 1 }] }, rows)).toMatchObject(refused(IMPORT_CONTROL_TOTALS_INVALID));
+      expect(await stored(tx)).toEqual([]);
+      expectImported(await importFile(w, totals(240 * JT, 40 * JT), rows), 1);
+    });
+  });
+
+  it('the preview stores nothing, names other accounts and look-alikes, and refuses a bad row; only a super-admin sees it', async () => {
+    await inWorld(async (tx, w) => {
+      const vehicles = await leaf(tx, 'KENDARAAN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      await tx.systemAccountMapping.create({ data: { role: 'FIXED_ASSET', accountId: vehicles.id, sortOrder: 901 } });
+      systemAccounts.invalidateCache();
+      await imported(tx, w, 180 * JT, 72 * JT);
+      await postReportJournal(tx, w, { at: CUTOVER, lines: [{ accountId: vehicles.id, debit: 7 * JT }, { accountId: w.accounts.capital.id, credit: 7 * JT }] });
+      const single = (over: Row) => callRoute(fixedAssetsRouter, 'post', '/', { ...w.actor, body: { ...IN_GL, ...machine(w, 'Sudah', over) } });
+      const first = await single({});
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const old = await tx.fixedAsset.update({ where: { id: (await single({ acquisitionDate: `${Y - 3}-02-02` })).body.id }, data: { acquisitionSource: 'LEGACY', openingAsOf: null } });
+
+      const counts = async () => [
+        await tx.fixedAsset.count(), await tx.depreciationEntry.count(), await tx.journalEntry.count(), await tx.accountingLedgerEntry.count(),
+        JSON.stringify(await tx.companySettings.findMany()),
+      ];
+      const before = await counts();
+      const rows = [machine(w, 'Baru'), machine(w, 'Lama', { acquisitionDate: `${Y - 3}-02-02` })];
+      const { status, body } = await checkFile(w, IN_GL, rows);
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect(body.ready).toBe(false);
+      expect(body.accounts.find((a: { accountId: string }) => a.accountId === w.registers.fixedAsset.id)).toMatchObject({ kind: 'COST', ledger: 180 * JT, registered: 120 * JT, disposedWithoutJournal: 0, inFile: 120 * JT, difference: -60 * JT });
+      expect(body.notInFile).toEqual(expect.arrayContaining([expect.objectContaining({ accountId: vehicles.id, ledger: 7 * JT, inFile: 0 })]));
+      expect(body.warnings).toEqual([
+        expect.objectContaining({ row: 1, assetNumber: first.body.assetNumber, isLegacy: false }), expect.objectContaining({ row: 2, assetNumber: old.assetNumber, isLegacy: true }),
+      ]);
+      expect(translateMessage(body.warnings[1].message, 'en')).toMatch(/Confirm old asset/);
+      expect(await checkFile(w, IN_GL, [machine(w, 'Baru', { acquisitionDate: CUTOVER })])).toMatchObject(refused(OPENING_AFTER_CUTOVER));
+      const clerk = await createCapUser(tx, ['journal.control'], { perms: { fixed_assets: 'edit' } });
+      expect(await checkFile(w, IN_GL, rows, clerk)).toMatchObject(refused('IMPORT_SUPER_ADMIN_ONLY', 403));
+      expect((await checkFile(w, { acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id }, [bought(w, 'Juni', `${Y}-06-10`)])).body).toMatchObject({ ready: true, openingDay: null, accounts: [] });
+      expect(await counts()).toEqual(before);
+      // The ledger holds more than the register here, so the closing check does not apply.
+      throw new RollbackSentinel();
+    });
+  });
+
+  it('counts an asset disposed of without a journal, and leaves out other journals of the opening day', async () => {
+    await inWorld(async (tx, w) => {
+      await imported(tx, w, 120 * JT, 48 * JT);
+      const old = (await callRoute(fixedAssetsRouter, 'post', '/', { ...w.actor, body: { ...IN_GL, ...machine(w, 'Terjual') } })).body;
+      await tx.fixedAsset.update({ where: { id: old.id }, data: { status: 'Disposed', disposalDate: new Date(`${Y - 1}-06-01`), category: 'IT-A4D-OLD' } });
+      // January's depreciation, charged by hand on the opening day itself, and a purchase of that day.
+      await postReportJournal(tx, w, { at: CUTOVER, lines: [{ accountId: w.registers.depreciationExpense.id, debit: JT }, { accountId: w.registers.accumulated.id, credit: JT }] });
+      await purchase(tx, w, CUTOVER, 5 * JT);
+      const { body } = await checkFile(w, IN_GL, [machine(w, 'A')]);
+      expect(body.ready, JSON.stringify(body.accounts)).toBe(true);
+      expect(body.accounts.map((a: { disposedWithoutJournal: number }) => a.disposedWithoutJournal).sort()).toEqual([24 * JT, 60 * JT]);
+      // The register is off the ledger by the asset without a disposal journal, so the closing check does not apply.
+      throw new RollbackSentinel();
     });
   });
 });
@@ -311,7 +438,8 @@ d('a file with its purchase journals', () => {
       expect(over.body.error).toMatch(/^Aset ke-3 \(C\): .*tinggal Rp 0, kurang/);
       // An alreadyInGl asset took half of the debit: the file no longer fits, one row of it does.
       await tx.$executeRaw`SAVEPOINT taken`;
-      expectImported(await importFile(w, IN_GL, [machine(w, 'Awal', { openingAccumulated: 0 })]), 1);
+      const { usefulLifeMonths: life, ...awal } = machine(w, 'Awal', { openingAccumulated: 0 });
+      expect((await callRoute(fixedAssetsRouter, 'post', '/', { ...w.actor, body: { ...IN_GL, ...awal, usefulLifeMonths: life } })).status).toBe(201);
       const taken = await importFile(w, file, two);
       expect(taken).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
       expect(taken.body.error).toMatch(/^Jumlah 2 aset di akun .*tinggal Rp 60\.000\.000/);

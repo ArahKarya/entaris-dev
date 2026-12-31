@@ -28,7 +28,7 @@ import {
 import { cancelDepreciationEntryInTx, FIXED_ASSET_NOT_ACTIVE } from '../services/fixedAssetDepreciationCancel';
 import { acquisitionDayOf } from '../services/assets/fixedAssetCreate';
 import { acquisitionInputOf, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
-import { importFixedAssetsInTx, importIssueMessage } from '../services/assets/fixedAssetImport';
+import { checkFixedAssetImport, importFixedAssetsInTx, importIssueMessage } from '../services/assets/fixedAssetImport';
 import {
   BulkDepreciateSchema, CreateFixedAssetSchema, DepreciateSchema, DepreciationArrearsSchema, DisposalPreviewQuerySchema, DisposeSchema, FixedAssetFields, GaAssetIdField, ImportFixedAssetsSchema,
 } from '../services/assets/fixedAssetSchemas';
@@ -57,6 +57,9 @@ import { loadDisposalTaxWarnings } from '../services/assets/disposalWarnings';
 import { sendExcel } from '../services/exports/excelFile';
 import { fixedAssetExport } from '../services/exports/listExports';
 import type { PostingDay } from '../services/ledger/postingDay';
+
+/** 2,000 rows with an opening journal each take over a minute on a slow machine. */
+const IMPORT_TIMEOUT_MS = 300_000;
 
 const router = Router();
 
@@ -488,15 +491,16 @@ router.put('/:id', async (req: AuthRequest, res) => {
 });
 
 // POST /import: register the assets of a file, all or none, each under the rules of POST /. The
-// acquisition source holds for the whole file; with alreadyInGl the ledger must hold the sum of the file per
-// account. Errors name the row. Only a super-admin imports, who also holds journal.control for ARREARS rows.
+// acquisition source holds for the whole file. A file of opening balances is stored only when its totals equal
+// the ledger (alreadyInGl) or controlTotals on every account: IMPORT_TOTAL_MISMATCH, without a way around it.
+// Errors name the row. Only a super-admin imports, who also holds journal.control for ARREARS rows.
 // See services/assets/fixedAssetImport.ts.
 router.post('/import', requireImportRight, async (req: AuthRequest, res) => {
   const body = validateBody(ImportFixedAssetsSchema, req.body, res, (issue) => importIssueMessage(issue, req.body));
   if (!body) return;
   try {
     const userId = req.user!.userId;
-    const registered = await prisma.$transaction((tx) => importFixedAssetsInTx(tx, body, userId), { timeout: 120_000 });
+    const registered = await prisma.$transaction((tx) => importFixedAssetsInTx(tx, body, userId), { timeout: IMPORT_TIMEOUT_MS });
     const scheduleEntries = registered.reduce((sum, a) => sum + a.scheduleEntries, 0);
     logger.info({ count: registered.length, scheduleEntries, acquisitionSource: body.acquisitionSource, userId }, 'Fixed assets imported');
     return res.json({
@@ -507,6 +511,20 @@ router.post('/import', requireImportRight, async (req: AuthRequest, res) => {
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal mengimpor aset.');
+  }
+});
+
+// POST /import/check: the preview of POST /import with the same body and right. Stores nothing. Answers the
+// totals per account (ledger on the opening day, registered, in the file, difference), the other asset accounts
+// with an unregistered balance, the months left it worked out and the rows that look registered already.
+// `ready` = the import would be stored. A row the import refuses is refused here too, naming the row.
+router.post('/import/check', requireImportRight, async (req: AuthRequest, res) => {
+  const body = validateBody(ImportFixedAssetsSchema, req.body, res, (issue) => importIssueMessage(issue, req.body));
+  if (!body) return;
+  try {
+    return res.json(await prisma.$transaction((tx) => checkFixedAssetImport(tx, body), { timeout: IMPORT_TIMEOUT_MS }));
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fixed-assets/import/check error', 'Gagal memeriksa berkas impor aset.');
   }
 });
 

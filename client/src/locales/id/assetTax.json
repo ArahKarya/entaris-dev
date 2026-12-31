@@ -97,5 +97,32 @@
     "errors": {
       "treatment": "Pilih perlakuan PPN aset ini."
     }
+  },
+  "import": {
+    "check": "Periksa",
+    "checkFailed": "Gagal memeriksa berkas.",
+    "result": "Hasil pemeriksaan",
+    "equal": "Total setiap akun sama dengan neraca. Berkas siap diimpor.",
+    "ready": "Berkas siap diimpor.",
+    "differs": "Total berkas belum sama dengan neraca. Perbaiki daftar aset atau neracanya, lalu periksa lagi.",
+    "caption": "Saldo buku besar pada {{day}}",
+    "captionTyped": "Total kontrol untuk saldo awal {{day}}",
+    "columns": {
+      "account": "Akun",
+      "ledger": "Buku besar (Rp)",
+      "registered": "Sudah terdaftar (Rp)",
+      "control": "Total kontrol (Rp)",
+      "inFile": "Di berkas (Rp)",
+      "difference": "Selisih (Rp)"
+    },
+    "notInFile": "Akun aset lain yang saldonya belum punya daftar aset dan tidak ada di berkas ini:",
+    "derivedMonths_one": "Sisa umur {{count, number}} aset dihitung dari akumulasi penyusutannya",
+    "derivedMonths_other": "Sisa umur {{count, number}} aset dihitung dari akumulasi penyusutannya",
+    "derivedMonth_one": "{{name}}: {{count, number}} bulan",
+    "derivedMonth_other": "{{name}}: {{count, number}} bulan",
+    "control": {
+      "title": "Total kontrol dari neraca",
+      "hint": "Isi saldo tiap akun dari neraca akuntan. Impor hanya bisa disimpan bila total berkas sama persis."
+    }
   }
 }

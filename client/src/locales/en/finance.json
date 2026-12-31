@@ -927,7 +927,7 @@
       "accountUuid": "(account UUID)",
       "optional": "Optional: <code>description</code>, <code>salvage_value</code>, <code>depreciation_method</code> (straight_line, or none for land)",
       "download": "Download template",
-      "opening": "Opening balance: <code>opening_accumulated</code> is required, <code>remaining_months</code> while something is left to depreciate. Months in a closed fiscal year: <code>closed_months</code> is IN_OPENING (already charged) or ARREARS (catch up). Amounts without thousands separators."
+      "opening": "Opening balance: <code>opening_accumulated</code> is required, <code>remaining_months</code> is worked out when the accumulated depreciation is a whole number of monthly amounts, <code>book_value</code> is optional and only compared. Months in a closed fiscal year: <code>closed_months</code> is IN_OPENING (already charged) or ARREARS (catch up). Amounts without thousands separators."
     },
     "choose": "Choose CSV file",
     "chooseAnother": "Choose another file",
