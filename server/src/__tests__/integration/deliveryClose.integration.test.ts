@@ -2,8 +2,9 @@
  * Closing the rest of a Surat Jalan and reopening it (step 12, lane L6; plan section 1.3 point 4 and its
  * examples). Rollback transaction, fiscal years 2698 and 2699, 40 bags at 90.000 delivered in November:
  * - NOT_CHARGED keeps the VAT due, SHORT gives it back the month after; earlier months never change;
- * - reopened while the day of the closing is open: its VAT journal is voided; locked: the opposite on the
- *   reopening day; a rest closed in December and reopened in February is not accrued in between;
+ * - the same while the company has not answered its tax status; no VAT for a WAPU Customer;
+ * - reopened in the open month of the closing: its VAT journal is voided; in a later month or locked: the
+ *   opposite on the reopening day, so no ended month changes; a rest closed in December and reopened in February is not accrued in between;
  * - days, quantities and reasons that are refused; the approval queue closes exactly what it showed.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -19,6 +20,7 @@ import approvalsRouter from '../../routes/approvals';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import { closeDeliveryRestInTx, reopenDeliveryRestInTx, type CloseRestInput } from '../../services/deliveryClose';
 import { decideApproval } from '../../services/approvalDecision';
+import { setNotePricesInTx } from '../../services/deliveryPrices';
 import { runMonthAccrual } from '../../services/revenueAccrual';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -70,6 +72,21 @@ d('closing the rest of a Surat Jalan', () => {
     await expectNothingUnbilled(tx, w);
   }));
 
+  it('not charged with an empty tax status: the VAT of the accrual stays due too, and needs a price', () => inWorld(async (tx, w, note) => {
+    expect(await refusal(tx, (t) => close(t, w, note))).toBe('DO_PRICE_MISSING');
+    await setNotePricesInTx(tx, note.id, [{ deliveryOrderItemId: note.items[0].id, price: 90_000, taxPct: 11 }], w.userId);
+    expect((await close(tx, w, note)).journalId).not.toBeNull();
+    await goTo(tx, w, `${Y + 1}-01-05`);
+    expect(await vat(tx, w)).toEqual([396_000, 0, 0, 0]);
+  }, { taxStatus: null, price: null }));
+
+  it('not charged to a WAPU Customer: no VAT was accrued and none stays due', () => inWorld(async (tx, w, note) => {
+    await tx.party.update({ where: { id: w.customer.id }, data: { isWapu: true } });
+    expect((await close(tx, w, note)).journalId).toBeNull();
+    await goTo(tx, w, `${Y + 1}-01-05`);
+    expect(await vat(tx, w)).toEqual([0, 0, 0, 0]);
+  }));
+
   it('short: no journal, December −396.000', () => inWorld(async (tx, w, note) => {
     expect((await close(tx, w, note, { kind: 'SHORT' })).journalId).toBeNull();
     await goTo(tx, w, `${Y + 1}-01-05`);
@@ -93,7 +110,7 @@ d('closing the rest of a Surat Jalan', () => {
     expect(await vat(tx, w)).toEqual([396_000, 0, 0, 0]);
   }));
 
-  it('reopened with the month of the closing open: the VAT journal is voided', () => inWorld(async (tx, w, note) => {
+  it('reopened in the month of the closing, still open: the VAT journal is voided', () => inWorld(async (tx, w, note) => {
     const { closureId, journalId } = await close(tx, w, note);
     setToday(`${DEC}-20`);
     expect(await reopenDeliveryRestInTx(tx, { closureId, reason: REASON, day: `${DEC}-20` }, w.userId)).toEqual({ closureId, journalId: null });
@@ -123,6 +140,19 @@ d('closing the rest of a Surat Jalan', () => {
     expect(await revenue(tx, w)).toEqual([3_600_000, -3_600_000, 0, 3_600_000]);
     expect(await activePairs(tx, note.id)).toEqual([`${NOV} #1 3600000 396000`, `${FEB} #1 3600000 396000`]);
   }));
+
+  it.each([[`${JAN}-05`, [3_600_000, -3_600_000, 3_600_000, 0]], [`${FEB}-05`, [3_600_000, -3_600_000, 0, 3_600_000]]] as const)(
+    'reopened on %s with December still open: all VAT stays in November', (day, revenues) => inWorld(async (tx, w, note) => {
+      const { closureId, journalId } = await close(tx, w, note);
+      await goTo(tx, w, day);
+      expect((await reopenDeliveryRestInTx(tx, { closureId, reason: REASON, day }, w.userId)).journalId).not.toBeNull();
+      expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: journalId! } })).status).toBe('Submitted');
+      await goTo(tx, w, `${Y + 1}-03-02`);
+      expect(await vat(tx, w)).toEqual([396_000, 0, 0, 0]);
+      expect(await revenue(tx, w)).toEqual(revenues);
+      expect(await activePairs(tx, note.id)).toContain(`${FEB} #1 3600000 396000`);
+    }),
+  );
 
   it('a company without VAT needs no price and posts nothing', () => inWorld(async (tx, w, note) => {
     expect((await close(tx, w, note)).journalId).toBeNull();

@@ -5,6 +5,7 @@
  * - a note without price, VAT answer or cost refuses it with the code and the list, and the lock stays;
  * - inside the lock's own transaction nothing is posted: a pair that is missing by then answers ACCRUAL_STALE;
  * - GET /period-lock/accruals shows amounts and refusals beforehand; the checks of month end and year close;
+ * - a year reopened after the lock closes again: a changed pair warns, a missing one is posted by the close;
  * - the daily job: once a pair, without an Admin nothing, and the notice about a past year still open.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ import { callRoute, inSavepoint, txPrismaProxy, type Tx } from '../helpers/route
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import fiscalYearsRouter from '../../routes/fiscalYears';
 import periodLockRouter from '../../routes/periodLock';
 import { setNotePricesInTx } from '../../services/deliveryPrices';
 import { closeChecks, runCloseCheck } from '../../services/fiscalYearClose';
@@ -26,7 +28,7 @@ import { setPeriodLockInTx } from '../../services/periodLock';
 import { runRevenueAccrualJob } from '../../services/revenueAccrualJob';
 import { fiscalYearRange } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
-import { activePairs, inAccrualWorld, pricedNote, setToday, type AccrualWorld } from '../helpers/accrualWorld';
+import { activePairs, inAccrualWorld, monthFigures, pricedNote, setToday, type AccrualWorld } from '../helpers/accrualWorld';
 
 const d = process.env.DATABASE_URL ? describe : describe.skip;
 const Y = 2694;
@@ -89,6 +91,16 @@ d('month lock and accrual', () => {
     expect(await lockDate(tx)).toBeNull();
   }));
 
+  it('gives the reasons in the language of the request', () => inWorld(async (tx, w) => {
+    const bare = await earlyNote(tx, w, null);
+    const messages = async (language: string) => {
+      const { body } = await callRoute(periodLockRouter, 'get', '/accruals', { userId: w.userId, query: { lockDate: `${NOV}-30` }, headers: { 'X-Entaris-Lang': language } });
+      return (body as { months: { refusals: { message: string }[] }[] }).months.flatMap((m) => m.refusals.map((r) => r.message));
+    };
+    expect(await messages('en')).toEqual([`Delivery Order ${bare.doNumber} has no price yet.`]);
+    expect(await messages('id')).toEqual([`Harga Surat Jalan ${bare.doNumber} belum diisi.`]);
+  }));
+
   it('posts nothing inside its own transaction', () => inWorld(async (tx, w) => {
     const note = await earlyNote(tx, w);
     await expect(inSavepoint(tx, (t) => setPeriodLockInTx(t, { lockDate: `${NOV}-30`, userId: w.userId }))).rejects.toMatchObject({ code: 'ACCRUAL_STALE' });
@@ -120,6 +132,63 @@ d('month lock and accrual', () => {
     const { checks } = await runMonthEndCheck(tx, { month: NOV, today: `${NOV}-25` });
     expect(checks.filter((c) => c.status !== 'ok' && c.id.startsWith('delivery-')).map((c) => c.id)).toEqual(['delivery-price-missing']);
   }, { today: `${NOV}-25` }));
+});
+
+d('closing a reopened year again', () => {
+  const FEB = `${Y + 1}-02`;
+  /** Locked to the end of January, then December opened for corrections. */
+  const reopen = async (tx: Tx, w: AccrualWorld, from = `${DEC}-01`, until = `${DEC}-31`) => {
+    setToday(`${FEB}-05`);
+    await tx.fiscalYear.updateMany({ where: { endDate: { lt: new Date(`${Y}-01-01`) } }, data: { isClosed: true } });
+    expect((await lock(tx, `${Y + 1}-01-31`)).status).toBe(200);
+    await tx.fiscalYear.update({
+      where: { id: w.fyId }, data: { reopenedFrom: new Date(from), reopenedUntilDay: new Date(until), reopenDeadline: new Date(`${Y + 1}-04-30`) },
+    });
+  };
+  const yearChecks = async (tx: Tx, w: AccrualWorld) => {
+    const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } });
+    const results = await Promise.all(closeChecks().filter((c) => c.id.startsWith('delivery-')).map((c) => runCloseCheck(tx, c, { ...fy, ...fiscalYearRange(fy) })));
+    return results.filter((r) => r.status !== 'ok').map((r) => [r.id, r.severity, r.count]);
+  };
+  /** The status and the checks that hold the close. */
+  const closeYear = async (tx: Tx, w: AccrualWorld) => {
+    const { status, body } = await callRoute(fiscalYearsRouter, 'post', '/:id/close', { ...(await createCapUser(tx, ['doc.cancel'])), params: { id: w.fyId } });
+    const checks = (body as { checklist?: { checks: { id: string; severity: string; status: string; items: unknown[] }[] } }).checklist?.checks ?? [];
+    return { status, blocked: checks.filter((c) => c.severity === 'block' && c.status === 'fail').map((c) => [c.id, c.items]) };
+  };
+
+  it('a price changed after the lock warns before and after the reopening, and the pair stays', () => inWorld(async (tx, w) => {
+    const note = await earlyNote(tx, w);
+    await reopen(tx, w);
+    const pairs = await activePairs(tx, note.id);
+    await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: note.id }, data: { price: 95_000 } });
+    expect(await yearChecks(tx, w)).toEqual([['delivery-accrual-changed', 'warn', 1]]);
+    expect(await closeYear(tx, w)).toEqual({ status: 200, blocked: [] });
+    expect(await activePairs(tx, note.id)).toEqual(pairs);
+  }));
+
+  it('a note of the window without a pair is accrued by the close, reversed on the first open day', () => inWorld(async (tx, w) => {
+    await reopen(tx, w);
+    const note = await pricedNote(tx, w, `${DEC}-21`, 40, null);
+    expect(await yearChecks(tx, w)).toEqual([['delivery-price-missing', 'block', 1]]);
+    // Priced where no document posts for the note, as a price that comes from its Sales Order.
+    await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: note.id }, data: { price: 90_000 } });
+    expect(await runRevenueAccrualJob(txPrismaProxy(state))).toMatchObject({ posted: 0 });
+    expect(await yearChecks(tx, w)).toEqual([['delivery-accrual-on-close', 'warn', 1]]);
+    expect(await closeYear(tx, w)).toEqual({ status: 200, blocked: [] });
+    expect(await activePairs(tx, note.id)).toEqual([`${DEC} #1 3600000 396000`]);
+    expect(await monthFigures(tx, w, DEC)).toMatchObject({ revenue: 3_600_000, vat: 396_000, cogs: 2_400_000 });
+    expect(await monthFigures(tx, w, FEB)).toMatchObject({ revenue: -3_600_000, unbilled: 0 });
+  }));
+
+  it('a note of an opened November is carried over the year end by its November pair', () => inWorld(async (tx, w) => {
+    await reopen(tx, w, `${NOV}-01`, `${NOV}-30`);
+    const note = await pricedNote(tx, w, `${NOV}-21`, 40);
+    expect(await activePairs(tx, note.id)).toEqual([`${NOV} #1 3600000 396000`]);
+    expect((await monthFigures(tx, w, DEC)).unbilled).toBe(3_996_000);
+    expect(await yearChecks(tx, w)).toEqual([['delivery-accrual-changed', 'warn', 1]]);
+    expect(await closeYear(tx, w)).toEqual({ status: 200, blocked: [] });
+  }));
 });
 
 d('daily accrual job', () => {

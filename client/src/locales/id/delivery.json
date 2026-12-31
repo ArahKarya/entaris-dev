@@ -101,7 +101,7 @@
       "title": "Buka lagi sisa Surat Jalan",
       "description": "Sisa {{rest}} yang ditutup {{date}} bisa ditagih lagi. Bulan sebelum tanggal ini tidak berubah.",
       "confirm": "Buka lagi",
-      "vat": "Jurnal PPN {{vat}} dibatalkan. Kalau bulannya sudah dikunci, jurnal kebalikannya dicatat pada tanggal ini."
+      "vat": "PPN {{vat}} ditarik kembali: jurnal penutupannya dibatalkan bila sisa ini dibuka di bulan yang sama dan bulan itu masih terbuka, selain itu jurnal kebalikannya dicatat pada tanggal ini."
     },
     "toast": {
       "queued": "Permintaan menunggu persetujuan manajer.",

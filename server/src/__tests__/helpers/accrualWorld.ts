@@ -35,7 +35,7 @@ export const setToday = (day: string): void => { vi.useFakeTimers({ toFake: ['Da
 /** Runs `fn` on `day` of a world with 1.000 kg at 60.000 on hand and always puts the clock back. */
 export async function inAccrualWorld(
   prisma: PrismaClient, state: { tx: Tx | null }, year: number, fn: (tx: Tx, w: AccrualWorld) => Promise<void>,
-  opts: { today?: string; from?: string; taxStatus?: 'PKP' | 'NON_PKP'; nextYear?: boolean } = {},
+  opts: { today?: string; from?: string; taxStatus?: 'PKP' | 'NON_PKP' | null; nextYear?: boolean } = {},
 ): Promise<void> {
   setToday(opts.today ?? `${year}-12-05`);
   try {
@@ -44,7 +44,7 @@ export async function inAccrualWorld(
       await tx.periodLock.updateMany({ data: { lockDate: null } });
       await tx.companySettings.updateMany({
         data: {
-          deliveryAccrualFrom: new Date(opts.from ?? `${year}-11-01`), taxStatus: opts.taxStatus ?? 'PKP', pkpSince: new Date('2020-01-01'), pkpUntil: null, defaultVatPct: 11,
+          deliveryAccrualFrom: new Date(opts.from ?? `${year}-11-01`), taxStatus: opts.taxStatus === undefined ? 'PKP' : opts.taxStatus, pkpSince: new Date('2020-01-01'), pkpUntil: null, defaultVatPct: 11,
         },
       });
       await tx.inventoryItem.update({ where: { id: base.item.id }, data: { vatStatus: 'TAXABLE' } });

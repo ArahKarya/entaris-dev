@@ -101,7 +101,7 @@
       "title": "Reopen the rest of the Delivery Order",
       "description": "The rest of {{rest}} closed on {{date}} can be billed again. Months before this date do not change.",
       "confirm": "Reopen",
-      "vat": "The VAT journal of {{vat}} is cancelled. If its month is locked, the opposite journal is posted on this date."
+      "vat": "The VAT of {{vat}} is taken back: the closing journal is cancelled if the rest is reopened in the same month and that month is still open; otherwise the opposite journal is posted on this date."
     },
     "toast": {
       "queued": "The request waits for a manager's approval.",

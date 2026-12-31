@@ -2,27 +2,28 @@
 // daily job, the refresh of a document and the step before the month lock are what posts.
 import type { Prisma } from '@prisma/client';
 import { accrualScope, dayIsOpen, monthEnd, monthOf } from '../accrual/accrualMonths';
+import { notesWithPair } from '../accrual/accrualPlan';
 import type { CloseCheck, CloseCheckItem, CloseCheckOutcome } from '../fiscalYearCloseTypes';
 import { checkMonthAccrual, runningMonthProblems, type AccrualRefusal, type AccrualRefusalCode } from '../revenueAccrual';
 import type { LaneChecks } from './types';
 
 type Tx = Prisma.TransactionClient;
-type Group = 'accrual' | 'price' | 'changed';
+type Group = 'accrual' | 'price' | 'changed' | 'onClose';
 
 const PRICE_CODES: readonly AccrualRefusalCode[] = ['DO_PRICE_MISSING', 'DO_VAT_MISSING'];
 
 /**
- * Once the month is locked its pairs stay as they are, so a note that has one and changed since only warns: the
- * close could otherwise never pass. A note without a pair still blocks.
+ * Once the month is locked its pairs stay as they are, also when the year is reopened, so a note that has one and
+ * changed since only warns: the close could otherwise never pass. A note without a pair still blocks, except on a
+ * day of a reopened year that the close itself accrues (services/yearCloseAccrual.ts).
  */
 async function groupOf(tx: Tx, month: string): Promise<(refusal: AccrualRefusal) => Group> {
-  const locked = !(await dayIsOpen(tx, monthEnd(month), true));
-  const pairs = locked ? await tx.deliveryAccrual.findMany({
-    where: { month: new Date(`${month}-01T00:00:00.000Z`), status: 'Active' }, select: { deliveryOrderId: true },
-  }) : [];
-  const accrued = new Set(pairs.map((p) => p.deliveryOrderId));
+  const locked = !(await dayIsOpen(tx, monthEnd(month), false));
+  const accrued = locked ? await notesWithPair(tx, month) : new Set<string>();
+  const closeAccrues = locked && await dayIsOpen(tx, monthEnd(month), true);
   return ({ code, deliveryOrderId }) => {
     if (deliveryOrderId !== null && code !== 'DO_COST_PENDING' && accrued.has(deliveryOrderId)) return 'changed';
+    if (code === 'ACCRUAL_STALE' && closeAccrues) return 'onClose';
     return PRICE_CODES.includes(code) ? 'price' : 'accrual';
   };
 }
@@ -64,6 +65,7 @@ export const deliveryAccrualChecks: LaneChecks = {
     accrualCheck('delivery-accrual', 'block', 'accrual'),
     accrualCheck('delivery-price-missing', 'block', 'price'),
     accrualCheck('delivery-accrual-changed', 'warn', 'changed'),
+    accrualCheck('delivery-accrual-on-close', 'warn', 'onClose'),
   ],
   monthEnd: [noAccrualAdmin],
 };

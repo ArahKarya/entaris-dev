@@ -8,7 +8,7 @@ import { BusinessError } from '../utils/errors';
 import { voidJournalByIdInTx } from '../utils/journalCancel';
 import type { JournalLineInput } from '../utils/journalLineRules';
 import { accrualLockIds } from './accrual/accrualLocks';
-import { dayIsOpen } from './accrual/accrualMonths';
+import { dayIsOpen, monthOf } from './accrual/accrualMonths';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { noteCostRoleAccount } from './deliveryCost';
 import { planRestClose, planRestReopen, type RestClosePlan, type RestReopenPlan } from './deliveryRestRules';
@@ -102,7 +102,10 @@ export async function closeDeliveryRestInTx(tx: Tx, input: CloseRestInput, actor
   return { closureId: closure.id, journalId: closure.vatJournalId };
 }
 
-/** Takes the VAT back: by voiding its journal while the day of the closing is open, else by the opposite on the reopening day. */
+/**
+ * Takes the VAT back by voiding its journal within the open month of the closing, else by the opposite on the
+ * reopening day: the closing still counts at the ends of the months in between, so nothing would replace it there.
+ */
 async function takeVatBack(tx: Tx, { note, closure, day }: RestReopenPlan, voidIt: boolean, actorId: string): Promise<string | null> {
   const posted = closure.vatJournal;
   if (!posted || posted.status === 'Cancelled') return null;
@@ -126,8 +129,9 @@ export async function reopenDeliveryRestInTx(tx: Tx, input: ReopenRestInput, act
   const { note, closure, day, reason } = plan;
   await lockPostingAccounts(tx, { accountIds: [...(closure.vatJournal?.items ?? []).map((l) => l.accountId), ...(await accrualLockIds(tx, [note.id], day))] });
 
-  const closedDayOpen = await dayIsOpen(tx, closure.closedDay.toISOString().slice(0, 10), true);
-  const reopenVatJournalId = await takeVatBack(tx, plan, closedDayOpen, actorId);
+  const closedDay = closure.closedDay.toISOString().slice(0, 10);
+  const voidIt = monthOf(closedDay) === monthOf(day) && await dayIsOpen(tx, closedDay, true);
+  const reopenVatJournalId = await takeVatBack(tx, plan, voidIt, actorId);
   await tx.deliveryRestClosure.update({
     where: { id: closure.id }, data: { reopenedDay: dateColumn(day), reopenedBy: actorId, reopenReason: reason, reopenVatJournalId },
   });

@@ -100,9 +100,12 @@ const PRICE_MESSAGES = {
   DO_VAT_MISSING: (n: string) => `Tarif PPN Surat Jalan ${n} belum jelas. Isi status PPN barangnya atau tarif di Surat Jalan itu.`,
 } as const;
 
-/** VAT of the rest, which stays due when it was received and is not charged. A company without VAT needs no price. */
+/**
+ * VAT of the rest, which stays due when it was received and is not charged: what the accrual booked, also while the
+ * tax status is not answered yet. A company without VAT needs no price.
+ */
 async function restVat(tx: Tx, note: RestNote, kind: RestCloseKind, lines: readonly RestLine[], deliveryDay: string): Promise<Decimal> {
-  if (kind === 'SHORT' || regimeOf(await loadVatSettings(tx), deliveryDay) !== 'PKP') return ZERO;
+  if (kind === 'SHORT' || regimeOf(await loadVatSettings(tx), deliveryDay) === 'NON_PKP') return ZERO;
   const problem = lines.find((l) => l.problem)?.problem;
   if (problem) throw new BusinessError(PRICE_MESSAGES[problem](note.doNumber), problem);
   return lines.reduce((sum, l) => sum.plus(l.vatAmount), ZERO);

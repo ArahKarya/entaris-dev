@@ -16,6 +16,7 @@ import { BASELINE_REASON_MESSAGE, acceptBaselineInTx, yearBaseline } from '../se
 import { ratchetBaselineInTx } from '../services/closeBaselineRatchet';
 import { BASELINE_REASON_MIN, CloseChecklistFailedError, assertCloseChecklistPasses, runCloseChecklist } from '../services/fiscalYearClose';
 import { lastReopenDay, profitBeforeReopen, reopenFiscalYearInTx } from '../services/fiscalYearReopen';
+import { accrueForYearClose, assertYearAccrued } from '../services/yearCloseAccrual';
 import { isSuperAdminRole } from '../services/permissionService';
 import { requireSuperAdmin } from '../services/superAdminGuard';
 import { runMonthEndCheck } from '../services/monthEndCheck';
@@ -222,7 +223,8 @@ router.post('/', async (req, res) => {
 });
 
 // POST /api/fiscal-years/:id/close: requires settings edit permission and the doc.cancel capability.
-// Refused with CLOSE_CHECKLIST_FAILED (and the checklist) while a blocking check fails.
+// Refused with CLOSE_CHECKLIST_FAILED (and the checklist) while a blocking check fails. A year reopened for
+// corrections first gets the delivery accruals it misses, in transactions of their own (yearCloseAccrual.ts).
 // An account's stored balance is the sum of its active ledger rows over every year
 // (services/ledger/storedBalances.ts); the close does not change it. The year's profit moves to
 // retained earnings through the CLOSE journal only, and the profit and loss accounts keep their rows.
@@ -231,6 +233,7 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
   const userId = req.user!.userId;
 
   try {
+    await accrueForYearClose(prisma, { fiscalYearId: id, userId });
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       // Waits for postings and cancels that passed assertPeriodOpen (FOR SHARE; new postings reach it
       // through getOpenFiscalYear) to commit, and makes later ones wait for this close, so the sums
@@ -244,6 +247,7 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
       const currentProfitAccountId = await mappedAccountId('CURRENT_PROFIT');
       // After FOR UPDATE, so nothing the checklist counts can change before this close commits.
       await assertCloseChecklistPasses(tx, year);
+      await assertYearAccrued(tx, id);
       // What the checklist accepted goes down to what is left; it rolls back with a failed close.
       await ratchetBaselineInTx(tx, { endDay: fiscalYearRange(year).endDay, trigger: 'CLOSE', userId });
 

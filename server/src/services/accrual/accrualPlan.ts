@@ -72,7 +72,7 @@ export async function planNotes(tx: Tx, scope: AccrualScope, month: string, note
   });
   const open = (await openDeliveryQuantities(tx, await deliveredIn(tx, candidates, scope, month), monthEnd(month))).filter((l) => l.open.gt(0));
   const noteOf = new Map(open.map((l) => [l.deliveryOrderItemId, l.deliveryOrderId]));
-  const priced = await priceDeliveryLines(tx, open.map((l) => ({ deliveryOrderItemId: l.deliveryOrderItemId, quantity: l.open })));
+  const priced = await priceDeliveryLines(tx, open.map((l) => ({ deliveryOrderItemId: l.deliveryOrderItemId, quantity: l.open })), { upTo: monthEnd(month) });
   const notes = await tx.deliveryOrder.findMany({
     where: { id: { in: [...new Set([...noteOf.values(), ...pairs.map((p) => p.deliveryOrderId)])] } }, select: NOTE_SELECT, orderBy: { id: 'asc' },
   });
@@ -84,6 +84,18 @@ export async function planNotes(tx: Tx, scope: AccrualScope, month: string, note
       expected: problem ? [] : accrualLines(note, lines), active: pairs.filter((p) => p.deliveryOrderId === note.id),
     };
   });
+}
+
+/**
+ * The notes with a pair in force at the end of `month`: its own, or one of an earlier month whose reversal had to
+ * move past it because the days in between are locked.
+ */
+export async function notesWithPair(tx: Tx, month: string): Promise<Set<string>> {
+  const after = startOfBusinessDay(addDays(monthEnd(month), 1));
+  const pairs = await tx.deliveryAccrual.findMany({
+    where: { status: 'Active', accrualJournal: { date: { lt: after } }, reversalJournal: { date: { gte: after } } }, select: { deliveryOrderId: true },
+  });
+  return new Set(pairs.map((p) => p.deliveryOrderId));
 }
 
 /**

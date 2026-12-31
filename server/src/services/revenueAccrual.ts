@@ -78,12 +78,22 @@ export async function refreshDeliveryAccrualInTx(
 
 const chunks = <T>(rows: readonly T[], size: number): T[][] => Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
 
+interface MonthRun {
+  actorId: string;
+  /** A person's action: it may post into the correction window of a reopened year. */
+  byPerson?: boolean;
+  /** Only notes without a pair in the month; a pair that no longer fits stays. */
+  missingOnly?: boolean;
+}
+
+const toPost = (notes: readonly NoteAccrual[], missingOnly: boolean): NoteAccrual[] => notes.filter((n) => needsPosting(n) && !(missingOnly && n.active.length > 0));
+
 /** One batch: the notes are taken in id order and planned again, so an Invoice or an edit in between counts. */
-async function accrueBatch(tx: Tx, noteIds: readonly string[], month: string, actorId: string, byPerson: boolean): Promise<number> {
+async function accrueBatch(tx: Tx, noteIds: readonly string[], month: string, { actorId, byPerson = false, missingOnly = false }: MonthRun): Promise<number> {
   await tx.$queryRaw`SELECT id FROM delivery_orders WHERE id = ANY(${[...noteIds]}::text[]) ORDER BY id FOR UPDATE`;
   const scope = await accrualScope(tx);
   if (!scope) return 0;
-  return applyAccruals(tx, await planNotes(tx, scope, month, noteIds), { month, actorId, byPerson });
+  return applyAccruals(tx, toPost(await planNotes(tx, scope, month, noteIds), missingOnly), { month, actorId, byPerson });
 }
 
 /**
@@ -91,20 +101,19 @@ async function accrueBatch(tx: Tx, noteIds: readonly string[], month: string, ac
  * notes whose pair was posted, replaced or taken back. A month whose cost is not complete is not accrued at all;
  * a note without a price or VAT answer is left out and listed, and the others are accrued.
  */
-export async function runMonthAccrual(
-  prisma: PrismaClient, month: string, { actorId, byPerson = false }: { actorId: string; byPerson?: boolean },
-): Promise<{ posted: number; refused: AccrualRefusal[] }> {
+export async function runMonthAccrual(prisma: PrismaClient, month: string, run: MonthRun): Promise<{ posted: number; refused: AccrualRefusal[] }> {
+  const { byPerson = false, missingOnly = false } = run;
   const plan = await prisma.$transaction(async (tx) => {
     const scope = await accrualScope(tx);
     if (!scope || !endedMonths(scope, `${month}-01`).includes(month) || !(await dayIsOpen(tx, monthEnd(month), byPerson))) return null;
     const notes = await planNotes(tx, scope, month);
     const refused = await monthRefusals(tx, scope, month, byPerson, notes);
-    return refused.length > 0 ? { refused, noteIds: [] } : { refused: problemsOf(notes), noteIds: notes.filter(needsPosting).map((n) => n.deliveryOrderId) };
+    return refused.length > 0 ? { refused, noteIds: [] } : { refused: problemsOf(notes), noteIds: toPost(notes, missingOnly).map((n) => n.deliveryOrderId) };
   }, BATCH_TX);
   if (!plan) return { posted: 0, refused: [] };
   let posted = 0;
   for (const ids of chunks(plan.noteIds, ACCRUAL_BATCH)) {
-    posted += await prisma.$transaction((tx) => accrueBatch(tx, ids, month, actorId, byPerson), BATCH_TX);
+    posted += await prisma.$transaction((tx) => accrueBatch(tx, ids, month, run), BATCH_TX);
   }
   return { posted, refused: plan.refused };
 }

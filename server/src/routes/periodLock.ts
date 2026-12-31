@@ -7,11 +7,14 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { translateMessage } from '../i18n/translateMessage';
+import { DEFAULT_LANGUAGE, type Language } from '../utils/language';
 import { validateBody } from '../utils/validate';
 import { SetPeriodLockSchema } from '../utils/schemas';
 import { handleRouteError } from '../utils/errors';
 import { getPeriodLock, setPeriodLockInTx } from '../services/periodLock';
-import { AccrualRefusedError, accrueForLock, previewLock } from '../services/periodLockAccrual';
+import { AccrualRefusedError, accrueForLock, previewLock, type LockPreview } from '../services/periodLockAccrual';
 
 const router = Router();
 
@@ -29,13 +32,19 @@ const PreviewQuery = z.object({
     .refine((d) => !isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'Tanggal kunci tidak valid.'),
 });
 
+/** responseLanguage does not look inside `months`, so the reasons are translated here. */
+const inLanguage = (preview: LockPreview, lang: Language): LockPreview => ({
+  ...preview,
+  months: preview.months.map((m) => ({ ...m, refusals: m.refusals.map((r) => ({ ...r, message: translateMessage(r.message, lang) })) })),
+});
+
 // GET /api/period-lock/accruals?lockDate=YYYY-MM-DD — per month that lock date would close: the deliveries
 // without an Invoice it accrues, and the notes that would refuse it.
 router.get('/accruals', async (req, res) => {
   const query = validateBody(PreviewQuery, req.query, res);
   if (!query) return;
   try {
-    return res.json(await previewLock(prisma, query.lockDate));
+    return res.json(inLanguage(await previewLock(prisma, query.lockDate), requestLanguage(req) ?? DEFAULT_LANGUAGE));
   } catch (error) {
     return handleRouteError(res, error, 'GET /period-lock/accruals', 'Gagal memeriksa akrual Surat Jalan.');
   }

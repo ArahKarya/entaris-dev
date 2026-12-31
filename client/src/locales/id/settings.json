@@ -658,6 +658,10 @@
           "title": "Surat Jalan berubah setelah bulannya dikunci",
           "hint": "Harga atau sisa Surat Jalan ini berubah setelah akrualnya dikunci. Akrual bulan itu tidak diubah; selisihnya masuk ke bulan berikutnya."
         },
+        "delivery-accrual-on-close": {
+          "title": "Surat Jalan yang diakrual saat tahun buku ditutup",
+          "hint": "Surat Jalan ini masuk ke tahun buku yang dibuka kembali dan belum diakrual. Akrualnya diposting otomatis saat Anda menutup tahun buku ini."
+        },
         "delivery-accrual-no-admin": {
           "title": "Akrual harian perlu Admin aktif",
           "hint": "Tidak ada pengguna Admin yang aktif, jadi akrual harian Surat Jalan tidak berjalan. Aktifkan satu Admin, atau kunci bulannya untuk memposting akrual."

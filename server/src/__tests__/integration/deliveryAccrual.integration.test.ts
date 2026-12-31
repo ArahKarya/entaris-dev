@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
+import Decimal from 'decimal.js';
 import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
@@ -21,6 +22,7 @@ import { cancelDeliveryOrderInTx } from '../../services/deliveryOrderCancel';
 import { editDeliveryOrderInTx } from '../../services/deliveryOrderEdit';
 import { priceDeliveryLines, setNotePricesInTx } from '../../services/deliveryPrices';
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
+import { billingShareOf, loadOrderBilling } from '../../services/salesOrderBilling';
 import { checkMonthAccrual, runMonthAccrual } from '../../services/revenueAccrual';
 import { activePairs, expectNothingUnbilled, inAccrualWorld, monthFigures, pairsOf, pricedNote, setToday, type AccrualWorld } from '../helpers/accrualWorld';
 import { businessDay } from '../../utils/periodGuard';
@@ -80,6 +82,24 @@ d('delivery line prices', () => {
     expect(missing).toMatchObject({ priceSource: null, problem: 'DO_PRICE_MISSING', price: null });
   }));
 
+  it('takes the header share left by earlier Invoices, as the Invoice prefill does; an Invoice of a later month does not count yet', () => inWorld(async (tx, w) => {
+    const note = await orderedNote(tx, w, { potongan: 900_000, qty: 100 });
+    const { salesOrderId } = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } });
+    const rest = [{ deliveryOrderItemId: note.items[0].id, quantity: new Decimal(40) }];
+    // The first Invoice of 60 takes the whole header discount, so the last 40 have none.
+    await invoiceDelivery(tx, w, `${DEC}-02`, note as never, { rate: 90_000, taxPct: 11, qty: 60, potongan: 900_000 });
+    const order = (await loadOrderBilling(tx, [salesOrderId])).get(salesOrderId!)!;
+    const line = await tx.deliveryOrderItem.findUniqueOrThrow({ where: { id: note.items[0].id }, include: { salesOrderItem: true } });
+    const prefill = billingShareOf(order, [{ quantity: 40, salesOrderItem: line.salesOrderItem }]);
+    const [now] = await priceDeliveryLines(tx, rest);
+    expect(Number(now.netAmount)).toBe(3_600_000);
+    expect(prefill.potongan).toBe(0);
+    const [november] = await priceDeliveryLines(tx, rest, { upTo: `${NOV}-30` });
+    expect(Number(november.netAmount)).toBe(3_240_000);
+    expect(await accrue(w, NOV)).toMatchObject({ refused: [] });
+    expect((await activePairs(tx, note.id))[0]).toMatch(/ 8100000 990000$/);
+  }));
+
   it('asks for the VAT answer at a PKP company; 0 on the line is an answer, 0 on the order is not', () => inWorld(async (tx, w) => {
     await tx.inventoryItem.update({ where: { id: w.item.id }, data: { vatStatus: null } });
     const problem = async (order: Parameters<typeof orderedNote>[2]) => (await priced(tx, await orderedNote(tx, w, order)))[0].problem;
@@ -88,8 +108,32 @@ d('delivery line prices', () => {
     expect(await problem({ taxPct: 0, line: { taxPct: 0 } })).toBeNull();
     expect(await problem({ taxPct: 0, line: { vatStatus: 'EXEMPT' } })).toBeNull();
     await tx.inventoryItem.update({ where: { id: w.item.id }, data: { vatStatus: 'TAXABLE' } });
+    // The answer is the item's: 40 x 90.000 at the company's 11%, not the 0 of the order.
+    const [answered] = await priced(tx, await orderedNote(tx, w, { taxPct: 0 }));
+    expect([answered.problem, Number(answered.vatPct), Number(answered.vatAmount)]).toEqual([null, 11, 396_000]);
     await tx.companySettings.updateMany({ data: { defaultVatPct: null } });
     expect((await priced(tx, await pricedNote(tx, w, `${NOV}-20`, 1)))[0].problem).toBe('DO_VAT_MISSING');
+  }));
+});
+
+d('VAT of a note line, as on its Invoice', () => {
+  const vatOn = async (tx: Tx, note: Parameters<typeof priced>[1]) => (await priced(tx, note)).map((l) => [l.problem, Number(l.vatPct), Number(l.vatAmount)])[0];
+
+  it('a WAPU Customer is accrued without VAT unless the order or the note names a rate', () => inWorld(async (tx, w) => {
+    await tx.party.update({ where: { id: w.customer.id }, data: { isWapu: true } });
+    const note = await pricedNote(tx, w, `${NOV}-20`, 40);
+    expect(await activePairs(tx, note.id)).toEqual([`${NOV} #1 3600000 0`]);
+    expect(await vatOn(tx, await orderedNote(tx, w, { taxPct: 0 }))).toEqual([null, 0, 0]);
+    expect(await vatOn(tx, await orderedNote(tx, w, { taxPct: 11 }))).toEqual([null, 11, 396_000]);
+    await setNotePricesInTx(tx, note.id, [{ deliveryOrderItemId: note.items[0].id, price: 90_000, taxPct: 11 }], w.userId);
+    expect(await vatOn(tx, note)).toEqual([null, 11, 396_000]);
+  }));
+
+  it('the 0 of an order made while the company was not PKP is no rate', () => inWorld(async (tx, w) => {
+    const note = await orderedNote(tx, w, { taxPct: 0, line: { taxPct: 0 } });
+    expect(await vatOn(tx, note)).toEqual([null, 0, 0]);
+    await tx.companySettings.updateMany({ data: { pkpSince: new Date(`${NOV}-10`) } });
+    expect(await vatOn(tx, note)).toEqual([null, 11, 396_000]);
   }));
 });
 

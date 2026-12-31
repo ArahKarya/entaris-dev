@@ -658,6 +658,10 @@
           "title": "Delivery orders changed after their month was locked",
           "hint": "The price or the rest of these delivery orders changed after their accrual was locked. The accrual of that month stays; the difference falls in the next month."
         },
+        "delivery-accrual-on-close": {
+          "title": "Delivery orders accrued when the fiscal year closes",
+          "hint": "These delivery orders were recorded in the reopened fiscal year and are not accrued yet. Their accrual is posted automatically when you close this fiscal year."
+        },
         "delivery-accrual-no-admin": {
           "title": "The daily accrual needs an active Admin",
           "hint": "There is no active Admin user, so the daily accrual of delivery orders does not run. Activate an Admin, or lock the month to post the accrual."
