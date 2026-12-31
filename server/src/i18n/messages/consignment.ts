@@ -13,4 +13,7 @@ export const CONSIGNMENT_MESSAGES: MessageDictionary = {
   "Produksi untuk Customer {0} harus memakai minimal satu bahan titipan Customer itu.": "A production run for Customer {0} must use at least one material consigned by that Customer.",
   "Hasil produksi barang titipan tidak boleh diberi harga: nilainya hanya bahan milik sendiri dan biaya konversi, dan produk samping bernilai Rp 0.": "The output of consigned goods cannot be priced: its value is only your own materials and the conversion cost, and by-products are worth Rp 0.",
   "Barang titipan Customer hanya bisa diproduksi untuk pemiliknya: {0}. Pilih Customer pemiliknya di data produksi.": "A Customer's consigned goods can only be processed for their owner: {0}. Choose the owning Customer on the production run.",
+  "Alasan wajib diisi (minimal {0} karakter) untuk setiap selisih barang titipan: {1}.": "Give a reason (at least {0} characters) for every difference of consigned goods: {1}.",
+  "Barang titipan Customer dihitung di stok opname tersendiri: {0}. Pilih Customer pemiliknya di stok opname itu.": "Customers' consigned goods are counted in a stock count of their own: {0}. Choose the owning Customer on that count.",
+  "'{0}' barang milik sendiri. Stok opname titipan {1} hanya berisi barang titipannya.": "'{0}' is your own item. A stock count of goods consigned by {1} holds only those goods.",
 };

@@ -570,6 +570,10 @@
           "title": "Uninvoiced delivery orders",
           "hint": "Delivery orders up to this year end have no invoice yet."
         },
+        "consignment-fee-unbilled": {
+          "title": "Returned consigned goods without a fee Invoice",
+          "hint": "Processed consigned goods went back to the Customer, but no Invoice for the processing fee names their Delivery Order. Make the fee Invoice, or ignore this if no fee is charged."
+        },
         "counts-awaiting-approval": {
           "title": "Stock counts awaiting approval",
           "hint": "Counts dated in this period are not approved yet, so their differences are not posted. Approve or reject them before closing."

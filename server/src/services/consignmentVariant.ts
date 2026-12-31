@@ -15,15 +15,21 @@ export interface ConsignmentItem {
   consignmentOwnerId: string | null;
 }
 
-/** The Customer whose goods are received, processed or counted. */
-export async function assertConsignmentOwner(db: Pick<Tx, 'party'>, ownerId: string): Promise<{ id: string; name: string }> {
+/** The Customer whose goods are counted, also one who is no longer active: the stock is still here. */
+export async function consignmentOwner(db: Pick<Tx, 'party'>, ownerId: string): Promise<{ id: string; name: string; isActive: boolean }> {
   const party = await db.party.findUnique({ where: { id: ownerId }, select: { id: true, name: true, partyType: true, isActive: true } });
   if (!party) throw new BusinessError('Customer pemilik titipan tidak ditemukan.', CONSIGNMENT_OWNER_INVALID);
   if (party.partyType !== 'Customer' && party.partyType !== 'Both') {
     throw new BusinessError(`'${party.name}' bukan Customer. Barang titipan hanya bisa milik Customer.`, CONSIGNMENT_OWNER_INVALID);
   }
-  if (!party.isActive) throw new BusinessError(`Customer '${party.name}' tidak aktif.`, CONSIGNMENT_OWNER_INVALID);
-  return { id: party.id, name: party.name };
+  return { id: party.id, name: party.name, isActive: party.isActive };
+}
+
+/** The Customer whose goods are received or processed. */
+export async function assertConsignmentOwner(db: Pick<Tx, 'party'>, ownerId: string): Promise<{ id: string; name: string }> {
+  const { isActive, ...owner } = await consignmentOwner(db, ownerId);
+  if (!isActive) throw new BusinessError(`Customer '${owner.name}' tidak aktif.`, CONSIGNMENT_OWNER_INVALID);
+  return owner;
 }
 
 export const consignedToOther = (itemName: string, ownerName: string): BusinessError =>

@@ -106,6 +106,7 @@ async function refuseVersion(tx: Tx, id: string, versi: number): Promise<never> 
 export const opnameBodyOf = (draft: DraftWithLines): Parameters<typeof submitOpnameInTx>[1] => ({
   date: businessDayOf(draft.date),
   warehouseId: draft.warehouseId,
+  ownerPartyId: draft.ownerPartyId,
   notes: draft.notes,
   items: draft.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock.toNumber(), expectedSystemStock: l.expectedSystemStock.toNumber(), notes: l.notes, reason: l.reason })),
 });

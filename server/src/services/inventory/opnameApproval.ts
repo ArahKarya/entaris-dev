@@ -32,17 +32,18 @@ function previewOf({ lines, items }: CheckedOpname) {
 
 async function queue(tx: Tx, body: OpnameBody, checked: CheckedOpname, session: RequestSession, draft?: DraftRequestFields & { draftNumber: string }) {
   const warehouse = await tx.warehouse.findUniqueOrThrow({ where: { id: body.warehouseId }, select: { name: true } });
+  const owner = body.ownerPartyId ? await tx.party.findUniqueOrThrow({ where: { id: body.ownerPartyId }, select: { name: true } }) : null;
   const amount = checked.lines.reduce((sum, l) => sum.plus(l.totalValue), new Decimal(0));
   return queueApproval(tx, {
     documentType: OPNAME_REQUEST_TYPE,
     payload: {
       ...body, ...(draft && { draftId: draft.draftId, versi: draft.versi }),
-      _preview: { warehouseName: warehouse.name, countedLines: checked.lines.length, lines: previewOf(checked) },
+      _preview: { warehouseName: warehouse.name, ...(owner && { ownerName: owner.name }), countedLines: checked.lines.length, lines: previewOf(checked) },
     },
     amount: amount.toNumber(),
     requestedBy: session.userId,
     session,
-    label: `(menunggu approval) Stok Opname ${draft ? `${draft.draftNumber} ` : ''}${warehouse.name} ${body.date}`,
+    label: `(menunggu approval) Stok Opname ${draft ? `${draft.draftNumber} ` : ''}${warehouse.name}${owner ? ` titipan ${owner.name}` : ''} ${body.date}`,
   });
 }
 

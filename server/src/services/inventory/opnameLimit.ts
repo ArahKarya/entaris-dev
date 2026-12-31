@@ -62,10 +62,13 @@ export interface ReasonMissing {
 }
 
 export class OpnameReasonRequiredError extends BusinessError {
-  constructor(readonly items: ReasonMissing[]) {
+  /** `consigned`: goods of a Customer, where the size of the difference does not matter. */
+  constructor(readonly items: ReasonMissing[], consigned = false) {
     const named = items.slice(0, NAMED_LINES).map((i) => `${i.itemName} (selisih ${i.difference}, batas ${i.limitQty} ${i.unit})`).join(', ');
     const more = items.length > NAMED_LINES ? `, dan ${items.length - NAMED_LINES} lainnya` : '';
-    super(`Alasan wajib diisi (minimal ${OPNAME_REASON_MIN} karakter) untuk selisih di atas batas wajar: ${named}${more}.`, OPNAME_REASON_REQUIRED, 400);
+    super(consigned
+      ? `Alasan wajib diisi (minimal ${OPNAME_REASON_MIN} karakter) untuk setiap selisih barang titipan: ${named}${more}.`
+      : `Alasan wajib diisi (minimal ${OPNAME_REASON_MIN} karakter) untuk selisih di atas batas wajar: ${named}${more}.`, OPNAME_REASON_REQUIRED, 400);
     this.name = 'OpnameReasonRequiredError';
   }
 }
