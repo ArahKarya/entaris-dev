@@ -310,9 +310,7 @@
   },
   "taxReport": {
     "title": "Laporan Pajak",
-    "description": "Ringkasan PPN berdasarkan transaksi Invoice. PPh belum dihitung di laporan ini.",
     "outputVat": "PPN Keluaran",
-    "inputVat": "PPN Masukan",
     "vatDiff": "Selisih PPN",
     "pph": "PPh",
     "pphNotCalculated": "PPh belum dihitung",
@@ -322,21 +320,8 @@
     "caption": "Laporan pajak per bulan, {{period}}",
     "excel": {
       "outputVat": "PPN Keluaran (Rp)",
-      "inputVat": "PPN Masukan (Rp)",
       "vatDiff": "Selisih PPN (Rp)",
       "pph": "PPh (Rp)"
-    },
-    "openSales": "Lihat Invoice Penjualan {{month}}",
-    "openPurchases": "Lihat Invoice Pembelian {{month}}",
-    "check": {
-      "title": "Cek terhadap akun PPN",
-      "kind": "Jenis PPN",
-      "report": "Laporan ini",
-      "ledger": "Buku Besar",
-      "difference": "Selisih",
-      "noAccount": "Akun belum dipetakan di Akun Sistem",
-      "inputNote": "PPN Masukan di laporan ini dihitung dari Invoice Pembelian. Saat ini PPN pembelian masuk ke biaya atau nilai persediaan, bukan ke akun PPN Masukan, jadi selisih di baris itu wajar. Tanyakan ke akuntan sebelum mengkreditkannya.",
-      "outputNote": "Selisih PPN Keluaran biasanya berasal dari retur penjualan atau jurnal manual di akun PPN; laporan ini hanya menghitung Invoice Penjualan."
     }
   },
   "trialBalance": {

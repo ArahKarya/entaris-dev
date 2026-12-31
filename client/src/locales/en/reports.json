@@ -310,9 +310,7 @@
   },
   "taxReport": {
     "title": "Tax Report",
-    "description": "VAT summary from invoice transactions. Withholding tax (PPh) is not calculated in this report.",
     "outputVat": "Output VAT",
-    "inputVat": "Input VAT",
     "vatDiff": "VAT Difference",
     "pph": "PPh",
     "pphNotCalculated": "PPh not calculated",
@@ -322,21 +320,8 @@
     "caption": "Monthly tax report, {{period}}",
     "excel": {
       "outputVat": "Output VAT (Rp)",
-      "inputVat": "Input VAT (Rp)",
       "vatDiff": "VAT Difference (Rp)",
       "pph": "PPh (Rp)"
-    },
-    "openSales": "View Sales Invoices {{month}}",
-    "openPurchases": "View Purchase Invoices {{month}}",
-    "check": {
-      "title": "Check against the VAT accounts",
-      "kind": "VAT type",
-      "report": "This report",
-      "ledger": "General Ledger",
-      "difference": "Difference",
-      "noAccount": "No account mapped in System Accounts",
-      "inputNote": "Input VAT in this report is computed from the Purchase Invoices. Purchase VAT is currently booked into cost or stock value, not into the Input VAT account, so a difference on that line is expected. Ask the accountant before crediting it.",
-      "outputNote": "An output VAT difference usually comes from sales returns or manual journals on the VAT account; this report counts Sales Invoices only."
     }
   },
   "trialBalance": {
