@@ -214,6 +214,16 @@ d('approval of a stock count (step 12, rule 25)', () => {
     expect(await movementsOf(w)).toHaveLength(0);
   }), TIMEOUT);
 
+  it('a draft shows why the approval of its version was refused', inWorld(10_000, 500, async (w) => {
+    await sixPercent(w);
+    const draft = await callRoute(draftsRouter, 'post', '/', { ...staff(w), body: { date: COUNT_DAY, warehouseId: w.warehouseA.id, items: [{ itemId: w.item.id, actualStock: 9_500, expectedSystemStock: 10_000 }] } });
+    const queued = await callRoute(draftsRouter, 'post', '/:id/post', { ...staff(w), params: { id: draft.body.id }, body: { versi: 1 } });
+    await receiveStock(w.tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 500, day: `${Y}-10-10` });
+    const decided = await decideApproval({ requestId: queued.body.request.id, action: 'approve', actorUserId: w.userId });
+    expect(decided).toMatchObject({ ok: false, error: expect.stringContaining('10000 menjadi 10100') });
+    expect(await w.tx.stockOpnameDraft.findUniqueOrThrow({ where: { id: draft.body.id } })).toMatchObject({ status: 'Draft', version: 1, lastError: decided.error });
+  }), TIMEOUT);
+
   it('a draft stays open while its version waits; a newer version takes its place and is the one posted', inWorld(10_000, 500, async (w) => {
     await sixPercent(w);
     const draftCall = (method: 'post' | 'patch' | 'get', path: string, id: string | null, body?: unknown) =>

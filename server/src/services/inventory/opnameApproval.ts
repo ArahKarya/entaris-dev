@@ -10,7 +10,7 @@ import { CreateStockOpnameSchema } from '../../utils/schemas';
 import { approvalsLink, queueApproval } from '../approvalGate';
 import { notifyApprovers } from '../approvalNotice';
 import { viaAiraNote, type RequestSession } from '../approvalOrigin';
-import { checkedDraft, postOpnameDraft } from './opnameDraftPost';
+import { checkedDraft, notePostingRefused, postOpnameDraft } from './opnameDraftPost';
 import { closeDraftRequests, lockDraftRequests, OPNAME_REQUEST_TYPE, waitingRequest, type DraftRequestFields } from './opnameRequests';
 import { checkOpnameInTx, submitOpnameInTx, type CheckedOpname } from './opnameSubmit';
 
@@ -71,6 +71,12 @@ export async function opnameQueued(db: Pick<Tx, 'user'>, request: ApprovalReques
     message: `Stok opname dengan nilai selisih Rp ${Number(request.amount).toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(session)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
   });
   return { pendingApproval: true, request, message: 'Stok opname menunggu persetujuan sebelum diposting.' };
+}
+
+/** Keeps on the draft of a request why its approval was refused; a count typed in one go has none. */
+export async function noteOpnameRefused(db: Tx, request: ApprovalRequest, reason: string): Promise<void> {
+  const { draftId, versi } = request.payload as unknown as Partial<DraftRequestFields>;
+  if (draftId && versi) await notePostingRefused(db, draftId, versi, reason);
 }
 
 /** Posts the count of an approved request under its requester. */

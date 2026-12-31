@@ -24,6 +24,8 @@ import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseI
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, recordDraftError, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, previewedInputVat, splitStoredPayload } from './approvalEditRequests';
 import { comesBackAfterRevision } from './approvalResubmit';
+import { noteOpnameRefused } from './inventory/opnameApproval';
+import { OPNAME_REQUEST_TYPE } from './inventory/opnameRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -207,12 +209,13 @@ async function approveInTx(request: ApprovalRequest, actorUserId: string, note: 
   }, { timeout: DECISION_TX_TIMEOUT_MS });
 }
 
-// The reason a production run could not be approved, on the linked draft its maker sees; the request
-// keeps waiting. The transaction above has rolled back, so this is a write of its own.
+// The reason a production run or a stock count could not be approved, on the draft its maker sees; the
+// request keeps waiting. The transaction above has rolled back, so this is a write of its own.
 async function keepDraftError(request: ApprovalRequest, error: unknown): Promise<void> {
-  if (request.documentType !== 'ProductionRun' || !(error instanceof BusinessError) || error.code === STALE_STATUS) return;
-  await recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
-    .catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the production draft'));
+  if (!(error instanceof BusinessError) || error.code === STALE_STATUS) return;
+  const keep = request.documentType === 'ProductionRun' ? recordDraftError(prisma, { approvalRequestId: request.id }, error.message)
+    : request.documentType === OPNAME_REQUEST_TYPE ? noteOpnameRefused(prisma, request, error.message) : null;
+  await keep?.catch((err) => logger.error({ err, requestId: request.id }, 'decideApproval: reason not stored on the draft'));
 }
 
 // The same reason for the person whose agent asked for the document: nobody watches an agent's screen.
