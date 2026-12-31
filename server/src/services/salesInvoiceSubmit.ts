@@ -10,6 +10,7 @@ import { systemAccounts } from './systemAccounts';
 import { businessDay } from '../utils/periodGuard';
 import { noteCostAccountIds, postWaitingCostsInTx } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { accrualLockIds } from './accrual/accrualLocks';
 import { lockPostingAccounts } from './ledger/postingLocks';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
@@ -246,6 +247,7 @@ export async function submitSalesInvoiceInTx(
     accountIds: [
       arAccount.id, ...resolvedItems.map((l) => l.accountId), ...revenueByAccount.keys(), ...(adjustmentAccountId ? [adjustmentAccountId] : []),
       ...(taxOutputAccount ? [taxOutputAccount.id] : []), ...(pphAccount ? [pphAccount.id] : []), ...costAccountIds,
+      ...await accrualLockIds(tx, noteIds, businessDay(parsedDate)),
     ],
   });
 
@@ -356,7 +358,10 @@ export async function submitSalesInvoiceInTx(
   return invoice;
 }
 
-/** What each billed line brings along: the rate of its Sales Order line, else the one typed on the Surat Jalan, and the day of delivery. */
+/**
+ * What each billed line brings along: the rate of its Sales Order line, else the one typed on the Surat Jalan, and
+ * the day of delivery. An order rate of 0 is no answer, as in the accrual (deliveryLinePricing.ts).
+ */
 async function noteVatSources(tx: Tx, items: SubmitSalesInvoiceInput['items']): Promise<VatSource[]> {
   const ids = items.flatMap((i) => i.deliveryOrderItemId || []);
   const lines = ids.length === 0 ? [] : await tx.deliveryOrderItem.findMany({
@@ -364,7 +369,7 @@ async function noteVatSources(tx: Tx, items: SubmitSalesInvoiceInput['items']): 
     select: { id: true, priceTaxPct: true, vatStatus: true, deliveryOrder: { select: { date: true } }, salesOrderItem: { select: { taxPct: true, vatStatus: true, salesOrder: { select: { taxPct: true, date: true } } } } },
   });
   const sourceOf = new Map(lines.map(({ id, salesOrderItem: ordered, priceTaxPct, vatStatus, deliveryOrder: { date } }): [string, VatSource] => [
-    id, ordered ? { pct: ordered.taxPct, status: ordered.vatStatus, headerPct: ordered.salesOrder.taxPct, agreedOn: ordered.salesOrder.date, date } : { pct: priceTaxPct, status: vatStatus, date },
+    id, ordered ? { pct: ordered.taxPct, status: ordered.vatStatus, headerPct: Number(ordered.salesOrder.taxPct) || null, agreedOn: ordered.salesOrder.date, date } : { pct: priceTaxPct, status: vatStatus, date },
   ]));
   return items.map((i) => sourceOf.get(i.deliveryOrderItemId ?? '') ?? { pct: null, status: null });
 }

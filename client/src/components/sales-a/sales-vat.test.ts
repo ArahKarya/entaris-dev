@@ -45,6 +45,7 @@ describe('notesWithVat', () => {
   it('takes the rate of the order line, else of the order, else of the note, else of the item', () => {
     expect(pct({ salesOrder: { taxPct: 0 }, items: [line({ salesOrderItem: { taxPct: '11' } }), line({ salesOrderItem: { taxPct: '0' } })] })).toEqual([11, 0]);
     expect(pct({ salesOrder: { taxPct: 5 }, items: [line({ salesOrderItem: { taxPct: null } })] })).toEqual([5]);
+    expect(pct({ salesOrder: { taxPct: 0 }, items: [line({ salesOrderItem: { taxPct: null } })] })).toEqual([11]);
     expect(pct({ items: [line({ priceTaxPct: '7' }), line({}), line({ inventoryItemId: 'exempt' })] })).toEqual([7, 11, 0]);
   });
   it('follows the item where the 0 of the order dates from before PKP, and keeps a 0 agreed later', () => {

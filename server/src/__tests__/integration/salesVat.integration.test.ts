@@ -232,6 +232,14 @@ d('Non PKP and no status', () => {
     expect(vatOf(await billNote(w, await shipOrder(w, noRate.id, noRate.items)))).toEqual(kept);
   }));
 
+  it('an order from before step 12 with rate 0 gave no answer: its Invoice follows the item, as the accrual does', inWorld(async (tx, w) => {
+    const so = await order(w, [goods(w.item)], { taxPct: 0 });
+    await tx.salesOrderItem.updateMany({ where: { salesOrderId: so.id }, data: { taxPct: null, vatStatus: null } });
+    await setCompanyVat(tx, Y, { taxStatus: 'PKP' });
+    await setItemVat(tx, w.item.id, 'TAXABLE');
+    expect(vatOf(await billNote(w, await shipOrder(w, so.id, so.items)))).toEqual({ [w.item.name]: [11, 'TAXABLE'] });
+  }));
+
   it('an order from before step 12 follows its own rate, also after the company became PKP', inWorld(async (tx, w) => {
     const so = await order(w, [goods(w.item)], { taxPct: 11 });
     await tx.salesOrderItem.updateMany({ where: { salesOrderId: so.id }, data: { taxPct: null, vatStatus: null } });

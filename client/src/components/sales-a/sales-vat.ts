@@ -70,8 +70,8 @@ export function vatHint(line: SalesVatLine, items: readonly VatItem[] | undefine
 }
 
 /**
- * The notes with the VAT rate each line is billed at: its order line's, the order's, the one typed on the
- * note, else its item's. Nothing is charged on a note of a day the company was not PKP, or to a WAPU Customer.
+ * The notes with the VAT rate each line is billed at: its order line's, the order's (0 there is no answer), the
+ * one typed on the note, else its item's. Nothing is charged on a note of a day the company was not PKP, or to a WAPU Customer.
  */
 export function notesWithVat(
   notes: readonly PendingDO[],
@@ -85,7 +85,7 @@ export function notesWithVat(
     return {
       ...note,
       items: note.items.map((line) => {
-        const taxPct = line.salesOrderItem?.taxPct ?? note.salesOrder?.taxPct ?? line.priceTaxPct;
+        const taxPct = line.salesOrderItem?.taxPct ?? (Number(note.salesOrder?.taxPct) || null) ?? line.priceTaxPct;
         const vatStatus = items?.find((i) => i.id === line.inventoryItemId)?.vatStatus;
         const orderDay = line.salesOrderItem?.salesOrder?.date;
         const agreed = () => (taxPct == null ? pickedVatPct(vatStatus, vat, 0) : carriedVatPct({ taxPct, vatStatus }, orderDay, settings, vat));
