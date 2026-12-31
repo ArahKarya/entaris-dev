@@ -1,11 +1,23 @@
 import { Suspense, useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import i18n from '@/i18n';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Notes that the content is still loading. */
+/**
+ * Notes that the content is still loading. Until the content's own title arrives the overlay has a hidden one, so it
+ * is named for screen readers and Radix does not warn that it has none (screen check L8). The common texts are
+ * always loaded, so this part never waits itself.
+ */
 function Loading({ loadingRef }: { loadingRef: MutableRefObject<boolean> }) {
   useLayoutEffect(() => { loadingRef.current = true; }, [loadingRef]);
-  return null;
+  const text = i18n.t('common:states.loading');
+  return (
+    <>
+      <DialogPrimitive.Title className="sr-only">{text}</DialogPrimitive.Title>
+      <DialogPrimitive.Description className="sr-only">{text}</DialogPrimitive.Description>
+    </>
+  );
 }
 
 /** The overlay whose close button has the focus, or the top one when nothing has it. */

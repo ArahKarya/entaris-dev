@@ -440,6 +440,6 @@
   },
   "approver": {
     "role": "the {{role}} role",
-    "any": "someone who may approve"
+    "any": "an approver"
   }
 }
