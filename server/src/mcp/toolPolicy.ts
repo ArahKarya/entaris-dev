@@ -71,10 +71,10 @@ const LIGHT_STEPS: ReadonlySet<string> = new Set(names(`
  * Tools whose route asks for approval of the document itself from a role without approval.bypass
  * (services/approvalGate.needsApproval), whatever the arguments, on the screen too. toolPolicy.test.ts
  * looks for every place that makes such a request; do_create is not here because it only asks below
- * zero stock.
+ * zero stock and for goods given away.
  */
 export const DOCUMENT_APPROVAL_TOOLS: ReadonlySet<string> = new Set(names(`
-  pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
+  do_close_remainder do_reopen_remainder pi_create pi_revise_price pret_create prod_draft_post prod_run_update si_close_remainder sret_create
 `));
 
 /** The person's own request, taken back before anybody approved it. Waiting for approval of that would be absurd, in a group chat too. */

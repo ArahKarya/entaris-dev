@@ -36330,7 +36330,7 @@
           "in": "body",
           "type": "array<uuid>",
           "required": true,
-          "description": "ID barang yang diubah."
+          "description": "ID barang yang diubah, paling banyak 200 sekali panggil."
         },
         {
           "name": "vatStatus",
@@ -36342,11 +36342,12 @@
             "EXEMPT",
             "NOT_TAXABLE"
           ],
-          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak."
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Dikosongkan = belum diisi. Tanyakan ke pengguna, jangan ditebak.",
+          "nullable": true
         }
       ],
       "output": {},
-      "outputSummary": "Jumlah barang yang diubah.",
+      "outputSummary": "{ updated } = jumlah barang yang diubah.",
       "handler": "PUT /api/inventory/items/vat-status",
       "permAction": "edit",
       "enabled": true,

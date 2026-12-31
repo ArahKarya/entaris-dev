@@ -10,6 +10,7 @@ import { CANCEL_FAMILIES } from './requestCancels';
 import { DECISION_FAMILIES } from './requestDecisions';
 import { DAILY_FAMILIES, DAILY_READERS, money, type ContentReader, type Family, type FamilyInput, type FamilySummary, type ReaderInput } from './requestFamilies';
 import { FINANCE_FAMILIES } from './requestFinance';
+import { REST_FAMILIES } from './requestRests';
 import { STOCK_FAMILIES } from './requestStock';
 
 export interface BoundSummary extends FamilySummary {
@@ -27,7 +28,7 @@ export interface BoundFamily {
   rounded?: true;
 }
 
-const BOUND: Readonly<Record<string, BoundFamily>> = { ...STOCK_FAMILIES, ...FINANCE_FAMILIES, ...CANCEL_FAMILIES, ...DECISION_FAMILIES };
+const BOUND: Readonly<Record<string, BoundFamily>> = { ...STOCK_FAMILIES, ...FINANCE_FAMILIES, ...CANCEL_FAMILIES, ...DECISION_FAMILIES, ...REST_FAMILIES };
 
 interface Figures { rest: unknown; values: (string | null)[] }
 interface BoundContent { summary: FamilySummary; figures: Figures; slack: Decimal[]; refused: boolean }

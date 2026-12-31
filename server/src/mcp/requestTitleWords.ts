@@ -34,6 +34,12 @@ export const CHOICES: Readonly<Record<string, Words>> = {
   daily: w('harian', 'daily'), weekly: w('mingguan', 'weekly'), monthly: w('bulanan', 'monthly'), quarterly: w('tiga bulanan', 'quarterly'), yearly: w('tahunan', 'yearly'),
   sales: w('penjualan', 'sales'), purchase: w('pembelian', 'purchases'), withholding: w('pemotongan', 'withholding'),
   inquiry: w('pertanyaan Customer', 'customer inquiry'), party: w('Customer', 'customer'),
+  SALES: w('penjualan', 'sale'), SAMPLE: w('sampel', 'sample'), DONATION: w('sumbangan', 'donation'), REPLACEMENT: w('pengganti barang rusak', 'replacement of damaged goods'),
+  CONSIGNMENT_RETURN: w('pengembalian barang titipan', 'return of consigned goods'),
+  SHORT: w('kurang diterima', 'less received'), NOT_CHARGED: w('diterima, tidak ditagih', 'received, not charged'),
+  TAXABLE: w('kena PPN', 'subject to VAT'), EXEMPT: w('dibebaskan dari PPN', 'VAT exempt'), NOT_TAXABLE: w('tidak kena PPN', 'not subject to VAT'),
+  deposit: w('jadi uang muka', 'kept as a deposit'), refund: w('uang dikembalikan', 'money refunded'), move: w('dipindah ke Invoice lain', 'moved to another invoice'),
+  correct: w('nominal pembayaran diperbaiki', 'payment amount corrected'), leave: w('dibiarkan', 'left as it is'),
   PREVENTIVE: w('pencegahan', 'preventive'), CORRECTIVE: w('perbaikan', 'corrective'),
 };
 
@@ -50,4 +56,7 @@ export const CLEARED_LABELS_EN: Readonly<Record<string, string>> = {
   rangeTested: 'tested range', recipientName: 'recipient name', reorderCycleDays: 'order cycle', reorderSnoozedUntil: 'reorder reminder pause', reportGroup: 'report group',
   salesOwnerId: 'sales owner', serialNumber: 'serial number', size: 'size', sourceNote: 'source note', statementDate: 'statement date', statementDesc: 'statement description', taxId: 'tax ID', terms: 'payment terms',
   vendorName: 'supplier name', warehouseId: 'warehouse', workOrderId: 'work order',
+  consignmentOwnerId: 'owner of consigned goods', defaultVatPct: 'default VAT rate', deliveryAccrualFrom: 'start of the revenue accrual', isLandOrBuilding: 'land or building mark',
+  pkpSince: 'VAT registered since', pkpUntil: 'VAT registered until', purchaseMonthDepreciationFrom: 'start of depreciation from the month of purchase', sharedVatCreditPct: 'creditable share of input VAT',
+  vatStatus: 'VAT status',
 };
