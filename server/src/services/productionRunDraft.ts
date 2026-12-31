@@ -11,6 +11,8 @@ import { CreateProductionRunSchema } from '../utils/schemas';
 import { sumKg } from '../utils/massUnits';
 import { assertCostBasesHaveMass } from './production/productionCosting';
 import { assertManualHppAllowed, resolveRunConversionCosts } from './production/productionCostContext';
+import { hppRule, withHppQuote } from './production/hppApproval';
+import { quoteHpp } from './production/hppPosting';
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
@@ -202,7 +204,10 @@ export async function postDraftDirect(tx: Tx, id: string, userId: string) {
   return run;
 }
 
-/** Role non-bypass: klaim + antrikan approval (efek dokumen terjadi saat approve). */
+/**
+ * Klaim + antrikan approval (efek dokumen terjadi saat approve): a role without the bypass, and any poster of
+ * a run valued below the calculated cost who is not its approver. Such a request follows the HPP rules.
+ */
 export async function postDraftForApproval(tx: Tx, id: string, userId: string, session?: RequestSession) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
@@ -223,16 +228,18 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string, s
     costs: resolved.costs,
   });
   const amount = sumKg(body.inputs.map((it) => ({ unit: unitOf(it.itemId), quantity: it.quantity ?? 0 }))).toNumber();
+  const lowered = await quoteHpp(tx, body);
   const request = await queueApproval(tx, {
     documentType: 'ProductionRun',
-    payload: draft.payload,
+    payload: withHppQuote(draft.payload as object, lowered),
+    rule: hppRule(lowered ?? 0),
     amount,
     requestedBy: draft.createdById,
     session,
     label: `Data Produksi ${draft.draftNumber}`,
   });
   await tx.productionRunDraft.update({ where: { id }, data: { approvalRequestId: request.id } });
-  return { request, amount };
+  return { request, amount, lowered };
 }
 
 /**

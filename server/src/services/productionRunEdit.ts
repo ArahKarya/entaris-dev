@@ -6,6 +6,7 @@ import { resolveWarehouseId } from '../utils/warehouseStock';
 import type { ProductionPostingActor, SubmitProductionRunInput } from './productionRunSubmit';
 import { dropBackfilledOutputPrices, keepsHppReason, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
 import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { passHppApproval } from './production/hppPosting';
 import {
   clearProductionRunDetails,
   clearProductionRunHeaderDetails,
@@ -193,6 +194,9 @@ export async function editProductionRunInTx(
     revision: true,
   });
 
+  await passHppApproval(tx, {
+    run: { id: runId, runNumber: oldRun.runNumber }, edits: true, variance: costing.loweredValue, reason: body.hppOverrideReason, userId, actor,
+  });
   await persistProductionRunDetails(tx, runId, { body, warehouseId: productionWarehouseId, costedInputs, costing });
   await recordAdhocCostAudit(tx, { run: { id: runId, runNumber: oldRun.runNumber }, actingUserId, lines: conversion.adhoc });
 

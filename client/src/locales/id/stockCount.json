@@ -1,1 +1,54 @@
-{}
+{
+  "limit": {
+    "basis": {
+      "ITEM": "Batas wajar {{rate}}% dari {{months}} bulan produksi ({{count}} proses): {{limit}} {{unit}}.",
+      "COMPANY": "Batas wajar {{rate}}%, rata-rata seluruh produksi {{months}} bulan ({{count}} proses): {{limit}} {{unit}}."
+    },
+    "taken": "Opname lain bulan ini sudah memakai {{taken}} {{unit}}.",
+    "shortageWithin": "Selisih {{difference}} {{unit}} masuk HPP.",
+    "shortageAbove": "Selisih {{difference}} {{unit}}, {{above}} {{unit}} di atas batas masuk Kehilangan Persediaan.",
+    "shortageNoHistory": "Belum ada data susut produksi untuk barang ini, jadi seluruh kekurangan masuk Kehilangan Persediaan.",
+    "surplusWithin": "Kelebihan {{difference}} {{unit}} mengurangi HPP.",
+    "surplusAbove": "Kelebihan {{difference}} {{unit}}, {{above}} {{unit}} di atas batas masuk Selisih Persediaan.",
+    "surplusNoHistory": "Belum ada data susut produksi untuk barang ini, jadi seluruh kelebihan masuk Selisih Persediaan.",
+    "reasonAria": "Alasan selisih {{name}}",
+    "reasonPlaceholder": "contoh: Karung rusak karena atap bocor",
+    "reasonNeeded": "Alasan wajib diisi untuk selisih di atas batas wajar (minimal {{min}} karakter).",
+    "reasonGiven": "Alasan: {{reason}}"
+  },
+  "post": {
+    "above": "{{above}} {{unit}} di atas batas wajar",
+    "waits": "Hitungan ini dikirim untuk persetujuan. Stok dan jurnal baru berubah setelah disetujui.",
+    "submit": "Ya, ajukan",
+    "reasonMissing": "Isi alasan selisih di atas batas wajar: {{names}}.",
+    "queued": "Stok opname menunggu persetujuan. Stok belum berubah."
+  },
+  "request": {
+    "waiting": "Menunggu persetujuan sejak {{date}}.",
+    "waitingOlder": "Versi {{versi}} menunggu persetujuan sejak {{date}}. Posting lagi menggantikan pengajuan itu.",
+    "rejected": "Pengajuan ditolak: {{reason}}"
+  },
+  "detail": {
+    "normal": "Dalam batas wajar {{qty}} {{unit}} ({{value}}): HPP",
+    "aboveShortage": "Di atas batas {{qty}} {{unit}} ({{value}}): Kehilangan Persediaan",
+    "aboveSurplus": "Di atas batas {{qty}} {{unit}} ({{value}}): Selisih Persediaan"
+  },
+  "byWarehouse": {
+    "title": "Selisih per Gudang",
+    "description": "Selisih stok, termasuk barang yang hilang, dicatat lewat opname satu gudang.",
+    "lastCount": "Opname terakhir {{date}}:",
+    "noCount": "Belum pernah diopname.",
+    "neverCounted_one": "{{count}} barang berstok belum pernah dihitung.",
+    "neverCounted_other": "{{count}} barang berstok belum pernah dihitung.",
+    "start": "Mulai opname",
+    "startAria": "Mulai opname {{name}}",
+    "continue": "Lanjutkan draft",
+    "continueAria": "Lanjutkan draft {{name}}",
+    "loadFailed": "Data opname per gudang gagal dimuat"
+  },
+  "approval": {
+    "counted": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
+    "limit": "Batas wajar {{rate}}%: {{limit}} {{unit}}. Di atas batas: {{above}} {{unit}}.",
+    "recheck": "Nilai dihitung saat diajukan. Bila stok sistem berubah sejak itu, persetujuan ditolak dan barang dihitung lagi."
+  }
+}

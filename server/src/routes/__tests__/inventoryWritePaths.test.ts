@@ -20,6 +20,9 @@ vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), err
 vi.mock('../../middleware/auth', () => ({
   requireCap: (cap: string) => Object.assign((_req: unknown, _res: unknown, next: () => void) => next(), { cap }),
 }));
+vi.mock('../../services/approvalGate', async (importActual) => ({
+  ...(await importActual<typeof import('../../services/approvalGate')>()), needsApproval: vi.fn(async () => false),
+}));
 vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`) }));
 vi.mock('../../utils/accountBalance', () => {
   const updateAccountBalance = vi.fn(async () => undefined);
@@ -210,6 +213,9 @@ describe('stock opname header warehouse', () => {
         ? (where.OR as { itemId: string; warehouseId: string }[]).map((p) => ({ id: `st-${p.warehouseId}`, ...p, currentStock: systemStock }))
         : [{ itemId: ITEM_ID, warehouseId: WH, currentStock: systemStock }]),
       'stockOpname.create': ({ data }: any) => ({ id: 'so-1', ...data }),
+      // No production history and no earlier count: the normal limit is 0.
+      'productionRun.findMany': () => [],
+      'stockOpnameItem.findMany': () => [],
     });
 
   it('stores the warehouse on the header and lines even when nothing differs', async () => {

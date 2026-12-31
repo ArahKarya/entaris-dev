@@ -246,7 +246,7 @@ export const DENY_RULES: DenyRule[] = [
       'GET /api/delivery-orders/unbilled', 'PUT /api/delivery-orders/:id/prices',
       'POST /api/delivery-orders/:id/close-remainder', 'POST /api/delivery-orders/:id/reopen-remainder',
       'GET /api/period-lock/accruals',
-      'GET /api/stock-opname/shrinkage',
+      'GET /api/stock-opname/shrinkage', 'GET /api/stock-opname/by-warehouse',
       'PUT /api/inventory/items/vat-status',
       'GET /api/fixed-assets/disposals', 'GET /api/fixed-assets/disposals/export', 'POST /api/fixed-assets/import/check',
       'GET /api/audit-logs/repair-runs/approvals', 'GET /api/audit-logs/repair-runs/approvals/:id',

@@ -8,6 +8,9 @@ import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { sumKg } from '../utils/massUnits';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { assertCostBasesHaveMass, hasManualValuation } from './production/productionCosting';
+import { HPP_QUOTE_KEY, hppRule, withHppQuote } from './production/hppApproval';
+import { previewEditHpp } from './production/hppEditPreview';
+import type { SubmitProductionRunInput } from './productionRunSubmit';
 import { assertManualHppAllowed, resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
 import {
   dropBackfilledOutputPrices,
@@ -473,7 +476,7 @@ export async function queueEditApproval(
   };
 }
 
-async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userId: string) {
+async function prepareProductionEdit(db: typeof import('../lib/prisma').prisma, runId: string, rawBody: Body, userId: string) {
   const body = rawBody as ProdBody;
   const run = await db.productionRun.findUnique({
     where: { id: runId },
@@ -517,7 +520,7 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
     costs: resolved.costs,
   });
-  await assertEditManualHpp(db, {
+  const recosted = await assertEditManualHpp(db, {
     date: run.date, lines: run.items, costs: run.runCosts, hppOverridden: run.hppOverridden,
     computedHpp: run.computedHpp, hppOverrideReason: run.hppOverrideReason,
   }, rawBody, { userId, costs: resolved.costs });
@@ -530,7 +533,12 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     }, { ...(rawBody as DetailSource), warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, rawBody.warehouseId as string | null | undefined), costs: resolved.costs, hppOverride: manual }),
   };
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
-  return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };
+  const lowered = recosted && await previewEditHpp(db, runId, recosted, userId);
+  const below = lowered && lowered.gt(0) ? `, HPP di bawah hitungan sistem Rp ${lowered.toNumber().toLocaleString('id-ID')}` : '';
+  return {
+    number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru${below}`,
+    stored: { [HPP_QUOTE_KEY]: undefined, ...withHppQuote({}, lowered) }, rule: hppRule(lowered ?? 0),
+  };
 }
 
 const parsedHppOverride = (body: Body): number | null => (body.hppOverride == null || body.hppOverride === '' ? null : num(body.hppOverride));
@@ -542,28 +550,30 @@ type StoredRunValuation = Pick<RunValueSnapshot, 'date' | 'lines' | 'costs' | 'h
 // The sender's reason and production.hpp_override for a manual HPP or typed main price (E6-R7), as
 // the edit itself checks them: back-filled prices sent back are dropped first, and only a run whose
 // value is kept as stored (runValueUnchanged), sent with its stored reason or none, needs no new
-// check. The approval checks the approver's right again.
+// check. The approval checks the approver's right again. Returns the edit when it values the run by
+// hand anew, else null.
 async function assertEditManualHpp(
   db: Db,
   run: StoredRunValuation,
   rawBody: Body,
   sent: { userId: string; costs: NonNullable<RunValueSubmission['costs']> },
-) {
+): Promise<SubmitProductionRunInput | null> {
   const parsed = UpdateProductionRunSchema.safeParse(rawBody);
-  if (!parsed.success) return;
+  if (!parsed.success) return null;
   const lines = run.lines.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) }));
   const body = {
     ...parsed.data,
     outputs: dropBackfilledOutputPrices(parsed.data.outputs, lines, run.computedHpp == null ? null : Number(run.computedHpp)),
   };
-  if (!hasManualValuation(body)) return;
+  if (!hasManualValuation(body)) return null;
   const warehouseId = await resolveWarehouseId(db as Prisma.TransactionClient, body.warehouseId);
   const date = new Date(body.date);
   const valueKept = warehouseId != null && !isNaN(date.getTime()) && runValueUnchanged(run, {
     date, warehouseId, inputs: body.inputs, outputs: body.outputs, costs: sent.costs, hppOverride: body.hppOverride,
   });
-  if (valueKept && keepsHppReason(body.hppOverrideReason, run.hppOverrideReason)) return;
+  if (valueKept && keepsHppReason(body.hppOverrideReason, run.hppOverrideReason)) return null;
   await assertManualHppAllowed(db, body, sent.userId);
+  return parsed.data;
 }
 
 /**

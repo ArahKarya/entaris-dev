@@ -24,6 +24,8 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitStockTransferInTx } from '../../services/stockTransfer';
 import { averageAfter } from '../../services/inventory/inventoryValueMath';
@@ -76,6 +78,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       state.tx = tx;
       state.today = day('09-15');
       try {
+        await ensureAdminRole(tx);
         const base = await createSalesFlowWorld(tx, YEAR);
         // Leaf mapped to INVENTORY_VARIANCE inside the transaction (a database may share it with rounding).
         const variance = await tx.account.create({
@@ -83,6 +86,8 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
         });
         await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
         await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: variance.id } });
+        await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_LOSS' } });
+        await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_LOSS', accountId: variance.id } });
         systemAccounts.invalidateCache();
         const bran = await tx.inventoryItem.create({
           data: { code: `SS-BKT-${Date.now().toString(36)}`, name: 'Bekatul SS', unit: 'kg', isActive: true, accountId: base.accounts.inventory.id },
@@ -112,8 +117,8 @@ async function postSurplusAndDeficit(tx: Tx, w: World) {
       date: day('03-31'),
       warehouseId: w.warehouseA.id,
       items: [
-        { itemId: w.item.id, actualStock: 1100, expectedSystemStock: 1000 },
-        { itemId: w.bran.id, actualStock: 750, expectedSystemStock: 1000 },
+        { itemId: w.item.id, actualStock: 1100, expectedSystemStock: 1000, reason: COUNT_REASON },
+        { itemId: w.bran.id, actualStock: 750, expectedSystemStock: 1000, reason: COUNT_REASON },
       ],
     },
   });

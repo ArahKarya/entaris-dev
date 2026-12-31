@@ -20,7 +20,10 @@ import { todayLocal } from '@/lib/date';
 import { subKey } from '@/lib/idempotency';
 import { discardChangesThen, useUnsavedChanges } from '@/lib/unsavedChanges';
 import { OpnameCountSheet } from './OpnameCountSheet';
+import { OpnameLimitNote } from './OpnameLimitNote';
+import { missingReasons } from './opnameLimit';
 import { OpnamePostDialog } from './OpnamePostDialog';
+import { useOpnameLimits } from './useOpnameLimits';
 import {
   buildDraftLines,
   buildSubmitLines,
@@ -49,18 +52,24 @@ interface Props {
   breadcrumb: React.ReactNode;
   /** Without it the count can only be saved as a draft. */
   canPost: boolean;
+  /** A posted count waits for approval (no approval.bypass). */
+  waits?: boolean;
+  /** The warehouse to start with, instead of the default one. */
+  startWarehouseId?: string;
   onBack: () => void;
   onSuccess: () => void;
   /** Opens a saved draft. */
   onDraft: (id: string) => void;
 }
 
-export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, onDraft }: Props) {
+export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, startWarehouseId = '', onBack, onSuccess, onDraft }: Props) {
   const { t } = useTranslation('inventory');
+  const { t: tc } = useTranslation('stockCount');
   const [date, setDate] = useState(todayLocal());
-  const [warehouseId, setWarehouseId] = useState('');
+  const [warehouseId, setWarehouseId] = useState(startWarehouseId);
   const [notes, setNotes] = useState('');
   const [actualStocks, setActualStocks] = useState<Record<string, string>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const { unreadable, report, clear: clearUnreadable } = useUnreadableRows();
   // Lines whose system stock moved since the user saw it (reload before submit, or a 409).
   const [staleLines, setStaleLines] = useState<Record<string, StaleLine>>({});
@@ -80,6 +89,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
     enabled: Boolean(warehouseId) && validDate,
   });
   const rows = useMemo(() => data?.items ?? [], [data]);
+  const { limits, refetch: refetchLimits } = useOpnameLimits(warehouseId, date, validDate);
 
   // A warehouse has at most one open draft: point to it before the count is typed a second time.
   const { data: openDraft } = useQuery({
@@ -124,7 +134,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
     setBusy('draft');
     try {
       const { data: draft } = await api.post<{ id: string }>('/stock-opname/drafts', {
-        date, warehouseId, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines),
+        date, warehouseId, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines, reasons),
       }, { idempotencyKey: subKey(idempotencyKey, 'draft') });
       toast.success(t('opnameDraft.toast.saved'));
       onDraft(draft.id);
@@ -139,6 +149,11 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
   /** Reads the stock again and, when no line moved, asks before anything is posted. */
   const handleSubmit = async () => {
     if (!isReady()) return;
+    const missing = missingReasons(rows, actualStocks, limits, (itemId) => reasons[itemId] ?? '');
+    if (missing.length > 0) {
+      toast.error(tc('post.reasonMissing', { names: missing.map((r) => r.name).join(', ') }));
+      return;
+    }
 
     setBusy('submit');
     try {
@@ -164,13 +179,13 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
   const handlePost = async () => {
     setBusy('submit');
     try {
-      await api.post('/stock-opname', {
+      const { data: posted } = await api.post<{ pendingApproval?: boolean } | undefined>('/stock-opname', {
         date,
         warehouseId,
         notes: notes || null,
-        items: buildSubmitLines(rows, actualStocks),
+        items: buildSubmitLines(rows, actualStocks, reasons),
       }, { idempotencyKey });
-      toast.success(t('stockOpnameCountForm.toast.saved'));
+      toast.success(posted?.pendingApproval ? tc('post.queued') : t('stockOpnameCountForm.toast.saved'));
       onSuccess();
     } catch (err: unknown) {
       const body = (err as { response?: { status?: number; data?: OpnameErrorBody } }).response?.data;
@@ -178,6 +193,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
         handleStockChanged(body);
         return;
       }
+      if (body?.code === 'OPNAME_REASON_REQUIRED') void refetchLimits();
       toast.error(body?.error || t('stockOpnameCountForm.toast.saveFailed'));
     } finally {
       setBusy(null);
@@ -186,6 +202,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
 
   const resetCounts = () => {
     setActualStocks({});
+    setReasons({});
     setStaleLines({});
     clearUnreadable();
   };
@@ -224,7 +241,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
               resetCounts();
             });
           }}
-          autoDefault
+          autoDefault={!startWarehouseId}
           placeholder={t('stockOpnameCountForm.fields.warehousePlaceholder')}
         />
         <Field label={t('stockOpnameCountForm.fields.notes')}>
@@ -262,13 +279,24 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
           unreadable={unreadable}
           onUnreadable={report}
           isMarked={(itemId) => itemId in staleLines}
-          note={({ itemId }) => staleLines[itemId] && (
-            <p role="alert" className="text-xs text-warning-text">
-              {t('stockOpnameCountForm.table.stockChanged', {
-                from: qty(staleLines[itemId].expectedSystemStock),
-                to: qty(staleLines[itemId].systemStock),
-              })}
-            </p>
+          note={(row) => (
+            <>
+              {staleLines[row.itemId] && (
+                <p role="alert" className="text-xs text-warning-text">
+                  {t('stockOpnameCountForm.table.stockChanged', {
+                    from: qty(staleLines[row.itemId].expectedSystemStock),
+                    to: qty(staleLines[row.itemId].systemStock),
+                  })}
+                </p>
+              )}
+              <OpnameLimitNote
+                row={row}
+                count={actualStocks[row.itemId]}
+                limits={limits}
+                reason={reasons[row.itemId] ?? ''}
+                onReason={(reason) => setReasons((prev) => ({ ...prev, [row.itemId]: reason }))}
+              />
+            </>
           )}
         />
       )}
@@ -288,7 +316,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, onBack, onSuccess, o
           </Button>
         )}
       </div>
-      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={actualStocks} onConfirm={handlePost} />
+      <OpnamePostDialog open={confirming} onOpenChange={setConfirming} rows={rows} counts={actualStocks} limits={limits} waits={waits} onConfirm={handlePost} />
     </div>
   );
 }

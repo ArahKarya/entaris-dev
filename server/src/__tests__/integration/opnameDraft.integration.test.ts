@@ -30,6 +30,8 @@ import { airaAccountant, airaAdmin, inRollback, McpHarness, mcpToken } from '../
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -47,6 +49,7 @@ interface World extends SalesFlowWorld { others: { id: string; name: string }[] 
 
 /** Two warehouses, 1.000 of the item in A and 200 in B, and three items without stock. */
 const inWorld = (fn: (tx: Tx, w: World) => Promise<void>) => inRollback(state, async (tx) => {
+  await ensureAdminRole(tx);
   const base = await createSalesFlowWorld(tx, Y);
   const variance = await tx.account.create({ data: { name: 'IT-13B3a Selisih', accountNumber: `IT-13B3A-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
   await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
@@ -63,8 +66,8 @@ const inWorld = (fn: (tx: Tx, w: World) => Promise<void>) => inRollback(state, a
   await assertReportsAgree(tx, { day: day('12-31'), fyStart: day('01-01') });
 });
 
-interface Line { itemId: string; actualStock: unknown; expectedSystemStock: unknown; notes?: string | null }
-const line = (itemId: string, actualStock: unknown, expectedSystemStock: unknown = 0, notes?: string): Line => ({ itemId, actualStock, expectedSystemStock, ...(notes && { notes }) });
+interface Line { itemId: string; actualStock: unknown; expectedSystemStock: unknown; notes?: string | null; reason?: string }
+const line = (itemId: string, actualStock: unknown, expectedSystemStock: unknown = 0, notes?: string): Line => ({ itemId, actualStock, expectedSystemStock, reason: COUNT_REASON, ...(notes && { notes }) });
 type Who = { userId: string; role?: string };
 const save = (w: Who, warehouseId: string, items: Line[], on = day('03-31')) => callRoute(draftsRouter, 'post', '/', { ...pick(w), body: { date: on, warehouseId, items } });
 const edit = (w: Who, id: string, body: unknown) => callRoute(draftsRouter, 'patch', '/:id', { ...pick(w), params: { id }, body });
@@ -200,6 +203,20 @@ d('a count draft', () => {
       expect(quantities((await read(draft.id)).body)).toEqual(whole);
       expect((await edit(w, draft.id, { versi: 8, kembalikanVersi: 1 })).body.jumlahBaris).toBe(2);
       expect(await tx.stockOpnameDraftItem.count({ where: { draftId: draft.id } })).toBe(2);
+    });
+  }, TIMEOUT);
+
+  it('a line that gets another count back loses the reason of the count it had, one with the same count keeps it', async () => {
+    await inWorld(async (tx, w) => {
+      const [a] = w.others;
+      const because = (reason: string, l: Line): Line => ({ ...l, reason });
+      const { body: draft } = await save(w, w.warehouseA.id, [because('Karung rusak karena bocor atap', line(w.item.id, 910, 1_000)), because('Belum dicatat', line(a.id, 7))]);
+      const change = { versi: 1, items: [because('Penerimaan belum dicatat', line(w.item.id, 1_080, 1_000)), because('Penerimaan belum dicatat', line(a.id, 7))] };
+      expect((await edit(w, draft.id, change)).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 2, kembalikanVersi: 1 })).status).toBe(200);
+      const { items } = (await read(draft.id)).body;
+      expect(new Map(items.map((i: { itemId: string; actualStock: number; reason: string | null }) => [i.itemId, [i.actualStock, i.reason]])))
+        .toEqual(new Map([[w.item.id, [910, null]], [a.id, [7, 'Penerimaan belum dicatat']]]));
     });
   }, TIMEOUT);
 

@@ -570,6 +570,10 @@
           "title": "Surat jalan belum ditagih",
           "hint": "Surat jalan sampai akhir tahun ini belum dibuatkan Invoice."
         },
+        "counts-awaiting-approval": {
+          "title": "Stok opname menunggu persetujuan",
+          "hint": "Hitungan bertanggal di periode ini belum disetujui, jadi selisihnya belum diposting. Setujui atau tolak sebelum tutup buku."
+        },
         "do-cost-pending": {
           "title": "HPP Surat Jalan sudah dijurnal",
           "hint": "Surat Jalan lama yang HPP-nya belum dijurnal. Jalankan Jurnal Peralihan."

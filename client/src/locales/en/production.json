@@ -491,6 +491,10 @@
     "statusFilter": "Run status",
     "tableLabel": "Production runs"
   },
+  "loweredHpp": {
+    "title": "COGS below the system's calculation: {{variance}} goes to Production Variance.",
+    "reason": "Reason: {{reason}}"
+  },
   "runCostSections": {
     "addCost": "Add cost",
     "adminOverride": "Admin permission:",
@@ -509,7 +513,7 @@
     "descriptionPlaceholder": "Description…",
     "hppLoadedAria": "Full COGS",
     "hppLoadedHeading": "Full COGS (auto-calculated)",
-    "hppManualHint": "A manual COGS and typed main output prices may be at most the computed cost; the difference is posted as a production variance.",
+    "hppManualHint": "A manual COGS and typed main output prices can be at most the system's calculation. A lower value is recorded as production variance and waits for approval by the Super Admin, or the role in the approval rules.",
     "hppOverrideNoRight": "Changing the production COGS needs a dedicated right (Admin).",
     "hppPerKgMain": "COGS per kg of main output ({{qty}} kg):",
     "hppReason": "Manual COGS reason (min. 10 characters)",

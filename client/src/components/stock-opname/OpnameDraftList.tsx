@@ -14,6 +14,7 @@ import {
   ComboboxFilter, ConfirmDialog, DataTable, DocumentLink, RowActions, StatusBadge, listTableProps, type Paginated,
 } from '@/components/shared';
 import type { OpnameDraft } from './opnameDraftCount';
+import { OpnameRequestNotice } from './OpnameRequestNotice';
 import { ViaAiraLabel } from './ViaAiraLabel';
 
 type DraftRow = Omit<OpnameDraft, 'items'> & { jumlahBaris: number };
@@ -98,7 +99,12 @@ export function OpnameDraftList({ canEdit, warehouses, onOpen, onChanged }: Prop
     {
       id: 'status',
       header: t('opnameDraft.columns.status'),
-      cell: ({ row }) => <StatusBadge status={row.original.status} docType="stock_opname_draft" />,
+      cell: ({ row }) => (
+        <div className="max-w-56 space-y-0.5">
+          <StatusBadge status={row.original.status} docType="stock_opname_draft" />
+          <OpnameRequestNotice draft={row.original} />
+        </div>
+      ),
     },
     {
       id: 'actions',

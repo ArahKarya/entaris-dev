@@ -491,6 +491,10 @@
     "statusFilter": "Status proses",
     "tableLabel": "Daftar proses produksi"
   },
+  "loweredHpp": {
+    "title": "HPP di bawah hitungan sistem: {{variance}} masuk Varians Produksi.",
+    "reason": "Alasan: {{reason}}"
+  },
   "runCostSections": {
     "addCost": "Tambah Biaya",
     "adminOverride": "Izin Admin:",
@@ -509,7 +513,7 @@
     "descriptionPlaceholder": "Keterangan…",
     "hppLoadedAria": "HPP lengkap",
     "hppLoadedHeading": "HPP Lengkap (dihitung otomatis)",
-    "hppManualHint": "HPP manual dan harga hasil utama yang diketik paling tinggi sebesar hitungan sistem; selisihnya dicatat sebagai varians produksi.",
+    "hppManualHint": "HPP manual dan harga hasil utama yang diketik paling tinggi sebesar hitungan sistem. Nilai di bawahnya dicatat sebagai varians produksi dan menunggu persetujuan Super Admin, atau peran di aturan persetujuan.",
     "hppOverrideNoRight": "Ubah HPP produksi butuh hak khusus (Admin).",
     "hppPerKgMain": "HPP per Kg main output ({{qty}} Kg):",
     "hppReason": "Alasan HPP manual (min 10 karakter)",

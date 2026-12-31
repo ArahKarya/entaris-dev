@@ -28,6 +28,8 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { bookOf, createSalesFlowWorld, deliver, glBalance, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { systemAccounts } from '../../services/systemAccounts';
 import { sourceKeys } from '../../services/ledger/journalSource';
@@ -78,12 +80,15 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       state.tx = tx;
       state.today = day('09-15');
       try {
+        await ensureAdminRole(tx);
         const base = await createSalesFlowWorld(tx, YEAR);
         const variance = await tx.account.create({
           data: { name: 'IT-OA Selisih Persediaan', accountNumber: `IT-OA-VAR-${Date.now().toString(36)}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
         });
         await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
         await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: variance.id } });
+        await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_LOSS' } });
+        await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_LOSS', accountId: variance.id } });
         systemAccounts.invalidateCache();
         const bran = await tx.inventoryItem.create({
           data: { code: `OA-BKT-${Date.now().toString(36)}`, name: 'Bekatul OA', unit: 'kg', isActive: true, accountId: base.accounts.inventory.id },
@@ -118,7 +123,7 @@ interface CountLine { itemId: string; actualStock: number; expectedSystemStock?:
 
 function postCount(w: World, on: string, items: CountLine[], opts: { noWarehouse?: boolean; warehouseId?: string } = {}) {
   const warehouseId = opts.noWarehouse ? undefined : opts.warehouseId ?? w.warehouseA.id;
-  return callRoute(stockOpnameRouter, 'post', '/', { userId: w.userId, body: { date: on, warehouseId, items } });
+  return callRoute(stockOpnameRouter, 'post', '/', { userId: w.userId, body: { date: on, warehouseId, items: items.map((i) => ({ reason: COUNT_REASON, ...i })) } });
 }
 
 async function systemStock(w: World, on: string) {

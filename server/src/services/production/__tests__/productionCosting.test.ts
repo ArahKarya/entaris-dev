@@ -24,6 +24,13 @@ function r1(overrides: Partial<ProductionCostingInput> = {}): ProductionCostingI
 }
 
 describe('computeProductionCosting', () => {
+  it('counts a value as lowered only below what rounding to cents leaves', () => {
+    const lowered = (hppOverride: number | null) => computeProductionCosting(r1({ hppOverride })).loweredValue.toNumber();
+    // Cost 6.100.000 over 600 kg = 10.166,666667: a price in cents may lie 600 x 0,005 = Rp 3 below it.
+    expect([lowered(null), lowered(10_166.67), lowered(10_166.666667), lowered(10_166.665)]).toEqual([0, 0, 0, 0]);
+    expect([lowered(10_166.65), lowered(10_000)]).toEqual([10, 100_000]);
+  });
+
   it('computes the PRD R1 numbers, back-fills the main price and plans the journal', () => {
     const c = computeProductionCosting(r1());
     expect(c.totalMaterialCost.toNumber()).toBe(6_000_000);

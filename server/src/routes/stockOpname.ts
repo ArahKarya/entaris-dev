@@ -30,7 +30,11 @@ import {
 } from '../services/stockOpnameList';
 import { OpnameStockChangedError, submitOpnameInTx } from '../services/inventory/opnameSubmit';
 import { opnameRevaluations, opnameSummary } from '../services/inventory/opnameSummary';
+import { opnameQueued, queueOpnameInTx } from '../services/inventory/opnameApproval';
+import { OpnameReasonRequiredError } from '../services/inventory/opnameLimit';
+import { needsApproval } from '../services/approvalGate';
 import stockOpnameDraftsRouter from './stockOpnameDrafts';
+import stockOpnameLimitsRouter from './stockOpnameLimits';
 
 export { OPNAME_LATER_COUNT_EXISTS, OPNAME_STOCK_CHANGED } from '../services/inventory/opnameSubmit';
 
@@ -69,6 +73,7 @@ const router = Router();
 
 // Count drafts, before '/:id' so the path is not taken as an id.
 router.use('/drafts', stockOpnameDraftsRouter);
+router.use(stockOpnameLimitsRouter);
 
 // GET /api/stock-opname — List sessions
 // Query: page, limit (default 20, ≤100), status, warehouseId, startDate,
@@ -207,21 +212,30 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/stock-opname — Create and submit in one step (E3-R11)
-// Body: { date, warehouseId, notes?, items: [{ itemId, actualStock, expectedSystemStock, notes? }] }:
+// Body: { date, warehouseId, notes?, items: [{ itemId, actualStock, expectedSystemStock, notes?, reason? }] }:
 // only the lines the user changed. systemStock is the warehouse stock as of the count date
 // (stockAsOf); a line whose stock differs from expectedSystemStock refuses the count (409
 // OPNAME_STOCK_CHANGED + items). Differences post on the count date.
+// A line whose difference is above the normal limit needs `reason` (400 OPNAME_REASON_REQUIRED + items).
+// Without approval.bypass the count is queued: 202 { pendingApproval, request, message }.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateStockOpnameSchema, req.body, res);
   if (!body) return;
 
   try {
+    if (await needsApproval(req.user!.role)) {
+      const request = await prisma.$transaction((tx) => queueOpnameInTx(tx, body, req.user!), { timeout: 30000 });
+      return res.status(202).json(await opnameQueued(prisma, request, req.user!));
+    }
     const result = await prisma.$transaction((tx) => submitOpnameInTx(tx, body, req.user!.userId), { timeout: 30000 });
 
     return res.status(201).json(result);
   } catch (error: any) {
     if (error instanceof OpnameStockChangedError) {
       return res.status(409).json({ error: error.message, code: error.code, items: error.items });
+    }
+    if (error instanceof OpnameReasonRequiredError) {
+      return res.status(error.status).json({ error: error.message, code: error.code, items: error.items });
     }
     return handleRouteError(res, error, 'POST /stock-opname', 'Gagal membuat stok opname.');
   }

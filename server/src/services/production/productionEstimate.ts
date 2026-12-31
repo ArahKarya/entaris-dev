@@ -20,6 +20,20 @@ export interface ProductionEstimate {
   total: Decimal;
 }
 
+/** The costing of `body` with the inputs at what the stock ledger would take out now, and how far rounding may move each. */
+export async function estimateCosting(db: Tx, body: SubmitProductionRunInput, costs: CostingCostLine[]): Promise<Pick<ProductionEstimate, 'costing' | 'slack'>> {
+  const consumed = await estimateStockOut(db, body.inputs);
+  const items = await db.inventoryItem.findMany({ where: { id: { in: [...body.inputs, ...body.outputs].map((l) => l.itemId) } }, select: { id: true, unit: true } });
+  const units = new Map(items.map((i) => [i.id, i.unit]));
+  const costing = computeProductionCosting({
+    inputs: body.inputs.map((line, i) => ({ quantity: line.quantity, unit: units.get(line.itemId) ?? null, value: consumed[i].value })),
+    outputs: body.outputs.map((line) => ({ ...line, unit: units.get(line.itemId) ?? null })),
+    costs,
+    hppOverride: body.hppOverride,
+  });
+  return { costing, slack: consumed.map((c) => c.slack) };
+}
+
 /**
  * What submitProductionRunInTx would post now, without posting or locking: the same checks and costing,
  * with the inputs at what the stock ledger would take out. Throws the same BusinessError as it.
@@ -27,17 +41,10 @@ export interface ProductionEstimate {
 export async function estimateProductionRun(db: Tx, body: SubmitProductionRunInput, actingUserId: string): Promise<ProductionEstimate> {
   const warehouseId = await resolveWarehouseId(db, body.warehouseId);
   if (!warehouseId) throw new BusinessError('Gudang produksi wajib dipilih. Pilih gudang di form atau jadikan salah satu gudang sebagai bawaan.');
-  const { itemMap } = await loadProductionCostContext(db, body, { warehouseId, context: 'productionRun.estimate', userId: actingUserId });
+  await loadProductionCostContext(db, body, { warehouseId, context: 'productionRun.estimate', userId: actingUserId });
   const conversion = await resolveRunConversionCosts(db, { ...body, warehouseId }, { actingUserId });
   await assertManualHppAllowed(db, body, actingUserId);
-  const consumed = await estimateStockOut(db, body.inputs);
-  const unitOf = (line: { itemId: string }) => itemMap.get(line.itemId)?.unit ?? null;
-  const costing = computeProductionCosting({
-    inputs: body.inputs.map((line, i) => ({ quantity: line.quantity, unit: unitOf(line), value: consumed[i].value })),
-    outputs: body.outputs.map((line) => ({ ...line, unit: unitOf(line) })),
-    costs: conversion.costs,
-    hppOverride: body.hppOverride,
-  });
+  const { costing, slack } = await estimateCosting(db, body, conversion.costs);
   const { inputCredits, toConversion, toCogs } = costing.journalPlan;
-  return { warehouseId, costing, costs: conversion.costs, slack: consumed.map((c) => c.slack), total: inputCredits.reduce((sum, l) => sum.plus(l.amount), new Decimal(toConversion).plus(toCogs)) };
+  return { warehouseId, costing, costs: conversion.costs, slack, total: inputCredits.reduce((sum, l) => sum.plus(l.amount), new Decimal(toConversion).plus(toCogs)) };
 }

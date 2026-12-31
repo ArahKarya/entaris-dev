@@ -1,5 +1,5 @@
-import { pendingLane } from '../step12Pending';
+import { postApprovedOpname } from '../inventory/opnameApproval';
 import type { ApprovalHandler } from './types';
 
-/** Posts the count in `request.payload`. Lane L4. */
-export const approveStockOpname: ApprovalHandler = async () => pendingLane('approveStockOpname', 'L4');
+/** Posts the count in `request.payload`, or the draft version it names. */
+export const approveStockOpname: ApprovalHandler = (tx, request) => postApprovedOpname(tx, request);

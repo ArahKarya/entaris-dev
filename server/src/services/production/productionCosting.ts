@@ -151,6 +151,8 @@ export interface ProductionCosting {
   hppOverridden: boolean;
   /** An override or a typed main output price set the main outputs' value (production_runs.hpp_manual_override). */
   manualValuation: boolean;
+  /** The variance when it is a lowered value: 0 up to what rounding a price typed at the computed HPP leaves. */
+  loweredValue: Decimal;
   journalPlan: ProductionJournalPlan;
 }
 
@@ -293,14 +295,16 @@ function mainOutputVariance(
   lines: ReadonlyArray<CostedOutputLine>,
   formulaHpp: Decimal | null,
   overridden: boolean,
-): Decimal {
+): { variance: Decimal; lowered: Decimal } {
   const main = outputs.map((o, i) => ({ o, line: lines[i]! })).filter(({ o }) => !o.isByProduct);
-  if (!formulaHpp || main.length === 0) return ZERO;
+  const none = { variance: ZERO, lowered: ZERO };
+  if (!formulaHpp || main.length === 0) return none;
   const typed = main.some(({ o }) => isTyped(o));
-  if (!typed && !overridden) return ZERO;
+  if (!typed && !overridden) return none;
   const atCost = sum(main.map(({ o }) => new Decimal(lineValue(o.quantity, formulaHpp.toNumber()))));
   const actual = sum(main.map(({ line }) => new Decimal(line.totalValue)));
   const manualQty = sum(main.filter(({ o }) => overridden || isTyped(o)).map(({ o }) => new Decimal(o.quantity)));
+  const rounding = manualQty.mul(MANUAL_PRICE_TOLERANCE).toDecimalPlaces(2, Decimal.ROUND_UP);
   const allowed = atCost.plus(manualQty.mul(MANUAL_PRICE_TOLERANCE)).toDecimalPlaces(2);
   if (typed && actual.gt(allowed)) {
     throw new BusinessError(
@@ -308,8 +312,8 @@ function mainOutputVariance(
       PRODUCTION_PRICE_ABOVE_COST,
     );
   }
-  const variance = atCost.minus(actual).toDecimalPlaces(2);
-  return variance.gt(0) ? variance : ZERO;
+  const variance = Decimal.max(atCost.minus(actual).toDecimalPlaces(2), 0);
+  return { variance, lowered: variance.gt(rounding) ? variance : ZERO };
 }
 
 /** A main output line's kg over the input kg, in percent; null when either side has no kg or above the stored range. */
@@ -391,7 +395,7 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
   const hppOverridden = input.hppOverride != null && input.hppOverride >= 0;
   const computedHpp = loadedHpp(input.hppOverride, formulaHpp);
   const outputLines = input.outputs.map((o) => costOutput(o, computedHpp, basisInputKg));
-  const variance = mainOutputVariance(input.outputs, outputLines, formulaHpp, hppOverridden);
+  const { variance, lowered } = mainOutputVariance(input.outputs, outputLines, formulaHpp, hppOverridden);
 
   return {
     inputLines,
@@ -410,6 +414,7 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
     computedHpp,
     hppOverridden,
     manualValuation: hasManualValuation(input),
+    loweredValue: lowered,
     journalPlan: journalPlanOf(inputLines, outputLines, totalCostInputSide.plus(totalCostOutputSide), variance),
   };
 }

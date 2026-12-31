@@ -16,6 +16,9 @@ import { businessDayOf } from '../../utils/businessDate';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
 import type { CreateOpnameDraftSchema, UpdateOpnameDraftSchema } from '../../utils/schemas';
+import { splitCountDifference } from './countSplit';
+import { countLimits } from './opnameLimit';
+import { closeDraftRequests, latestRequests, lockDraftRequests } from './opnameRequests';
 import { opnameStockChanged } from './opnameSubmit';
 import { qtyAsOf } from './stockAsOf';
 
@@ -78,7 +81,7 @@ export async function createOpnameDraft(tx: Tx, body: z.infer<typeof CreateOpnam
       warehouseId: body.warehouseId,
       notes: body.notes || null,
       createdById: userId,
-      items: { create: body.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock, expectedSystemStock: l.expectedSystemStock, notes: l.notes || null, changedById: userId })) },
+      items: { create: body.items.map((l) => ({ itemId: l.itemId, actualStock: l.actualStock, expectedSystemStock: l.expectedSystemStock, notes: l.notes || null, reason: l.reason || null, changedById: userId })) },
     },
   });
   return opnameDraftView(tx, draft.id);
@@ -111,6 +114,8 @@ interface StoredLine {
   expectedSystemStock: Quantity;
   recheckedAt?: Date | null;
   notes?: string | null;
+  /** Why the difference is above the normal limit; left out keeps what the line has. */
+  reason?: string | null;
   /** Whose count it is, when not that of the person making the change. */
   changedById?: string;
 }
@@ -122,21 +127,29 @@ const NO_LINES: LineCounts = { linesAdded: 0, linesChanged: 0, linesRemoved: 0 }
 /** Equal once stored: quantities keep 3 decimals. */
 const sameQuantity = (a: Quantity, b: Quantity) => new Decimal(a.toString()).toDecimalPlaces(3).equals(new Decimal(b.toString()).toDecimalPlaces(3));
 
+const sameCount = (a: StoredLine, b: StoredLine): boolean => sameQuantity(a.actualStock, b.actualStock) && sameQuantity(a.expectedSystemStock, b.expectedSystemStock);
+
 const sameLine = (a: StoredLine | undefined, b: StoredLine | undefined): boolean => a === b || (!!a && !!b
-  && sameQuantity(a.actualStock, b.actualStock) && sameQuantity(a.expectedSystemStock, b.expectedSystemStock)
-  && a.recheckedAt?.getTime() === b.recheckedAt?.getTime() && a.notes === b.notes);
+  && sameCount(a, b)
+  && a.recheckedAt?.getTime() === b.recheckedAt?.getTime() && a.notes === b.notes && a.reason === b.reason);
 
 /**
  * Puts `next` in place of the lines of `itemIds`; the other lines stay, and so does a line that is sent
  * as it already is. What was there is kept in the draft's own history in the same transaction: it may be
  * hours of counting, and an agent changes a draft without approval. An item that had no line is kept
- * without quantities, so bringing back that version takes the line away again.
+ * without quantities, so bringing back that version takes the line away again. A line sent with the count it
+ * has, only with another reason or note, is not counted again: who counted it and its confirmation stay.
  */
 export async function replaceLines(
   tx: Tx, { draftId, draftNumber, versi, userId }: DraftChange, itemIds: readonly string[], next: readonly StoredLine[], maxHistory = OPNAME_DRAFT_MAX_HISTORY,
 ): Promise<LineCounts> {
   const old = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId, itemId: { in: [...itemIds] } } })).map((l) => [l.itemId, l]));
-  const wanted = new Map(next.map((l) => [l.itemId, { ...l, notes: l.notes === undefined ? old.get(l.itemId)?.notes ?? null : l.notes || null }]));
+  const kept = (itemId: string, field: 'notes' | 'reason', sent: string | null | undefined) => (sent === undefined ? old.get(itemId)?.[field] ?? null : sent || null);
+  const countOf = (l: StoredLine): Pick<StoredLine, 'recheckedAt' | 'changedById'> => {
+    const line = old.get(l.itemId);
+    return line && l.recheckedAt === undefined && sameCount(line, l) ? { recheckedAt: line.recheckedAt, changedById: line.changedById } : {};
+  };
+  const wanted = new Map(next.map((l) => [l.itemId, { ...l, ...countOf(l), notes: kept(l.itemId, 'notes', l.notes), reason: kept(l.itemId, 'reason', l.reason) }]));
   const touched = [...new Set([...old.keys(), ...wanted.keys()])].filter((id) => !sameLine(old.get(id), wanted.get(id)));
   if (touched.length === 0) return NO_LINES;
   if (await tx.stockOpnameDraftItemHistory.count({ where: { draftId } }) + touched.length > maxHistory) {
@@ -173,11 +186,19 @@ export async function linesAt(tx: Tx, draftId: string, target: number, now: numb
   });
 }
 
-/** Puts every line changed since `target` back as it was then. */
+/**
+ * Puts every line changed since `target` back as it was then. The history has no reasons, and the reason of
+ * now explains the count of now: a line that gets another count back loses it, so posting asks for one.
+ */
 async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<LineCounts> {
   const past = await linesAt(tx, change.draftId, target, change.versi);
-  const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }) =>
-    (actualStock && expectedSystemStock ? [{ itemId, actualStock, expectedSystemStock, recheckedAt, notes }] : []));
+  const now = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId: change.draftId, itemId: { in: past.map((l) => l.itemId) } } })).map((l) => [l.itemId, l]));
+  const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }): StoredLine[] => {
+    if (!actualStock || !expectedSystemStock) return [];
+    const line = { itemId, actualStock, expectedSystemStock, recheckedAt, notes };
+    const current = now.get(itemId);
+    return [current && sameCount(current, line) ? line : { ...line, reason: null }];
+  });
   return replaceLines(tx, change, past.map((l) => l.itemId), lines, 2 * OPNAME_DRAFT_MAX_HISTORY);
 }
 
@@ -204,7 +225,7 @@ export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof
     counts = await restoreLines(tx, change, body.kembalikanVersi);
   } else if (lines.length || body.hapusItemIds?.length) {
     await assertItemsExist(tx, lines);
-    counts = await replaceLines(tx, change, [...(body.hapusItemIds ?? []), ...sent], lines.map(({ itemId, actualStock, expectedSystemStock, notes }) => ({ itemId, actualStock, expectedSystemStock, notes })));
+    counts = await replaceLines(tx, change, [...(body.hapusItemIds ?? []), ...sent], lines.map(({ itemId, actualStock, expectedSystemStock, notes, reason }) => ({ itemId, actualStock, expectedSystemStock, notes, reason })));
   }
   const previousDate = body.date !== undefined && new Date(body.date).getTime() !== before.date.getTime() ? before.date : null;
   if (previousDate || Object.values(counts).some((n) => n > 0)) {
@@ -215,11 +236,13 @@ export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof
 
 /** Only the status changes: the lines may be hours of counting, and an agent discards without approval. */
 export async function discardOpnameDraft(tx: Tx, id: string, versi: number, userId: string) {
+  await lockDraftRequests(tx, id);
   const { count } = await tx.stockOpnameDraft.updateMany({
     where: { id, version: versi, status: 'Draft' },
     data: { status: 'Discarded', version: { increment: 1 }, updatedById: userId },
   });
   if (count === 0) return refuseChange(tx, id, ['Draft']);
+  await closeDraftRequests(tx, id, { userId, note: 'Draft opname ini dibuang.' });
   return tx.stockOpnameDraft.findUniqueOrThrow({ where: { id }, select: { id: true, draftNumber: true, status: true, version: true } });
 }
 
@@ -257,12 +280,13 @@ export async function listOpnameDrafts(db: Tx, q: { status?: OpnameDraftStatus; 
     }),
     db.stockOpnameDraft.count({ where }),
   ]);
-  const [names, throughAira] = await Promise.all([
-    userNames(db, rows.flatMap((r) => [r.createdById, r.updatedById])), filledThroughAira(db, rows.map((r) => r.id)),
+  const ids = rows.map((r) => r.id);
+  const [names, throughAira, requests] = await Promise.all([
+    userNames(db, rows.flatMap((r) => [r.createdById, r.updatedById])), filledThroughAira(db, ids), latestRequests(db, ids),
   ]);
   const data = rows.map(({ version, _count, ...r }) => ({
     ...r, versi: version, jumlahBaris: _count.items,
-    createdBy: names.get(r.createdById) ?? null, updatedBy: names.get(r.updatedById ?? '') ?? null, lewatAira: throughAira.has(r.id),
+    createdBy: names.get(r.createdById) ?? null, updatedBy: names.get(r.updatedById ?? '') ?? null, lewatAira: throughAira.has(r.id), pengajuan: requests.get(r.id) ?? null,
   }));
   return { data, total };
 }
@@ -273,21 +297,26 @@ type LineRow = Prisma.StockOpnameDraftItemGetPayload<typeof DRAFT_LINE>;
 /**
  * Lines with the system stock as of the draft's date worked out again. A line is `berubah` when that
  * stock is no longer the one it was counted against (expectedSystemStock, the old value; systemStock is
- * the new one). A posted draft is not compared: its own adjustment is in the stock.
+ * the new one). A posted draft is not compared: its own adjustment is in the stock. `limitQty` is the
+ * normal shrinkage and `aboveQty` what the difference to the stock of now has above it, which needs a reason.
  */
 async function checkedLines(db: Tx, draft: { warehouseId: string; date: Date; status: string }, lines: readonly LineRow[]) {
   const stock = draft.status === 'Posted'
     ? new Map<string, Decimal>()
     : await qtyAsOf(db, { warehouseId: draft.warehouseId, itemIds: lines.map((l) => l.itemId), day: businessDayOf(draft.date) });
+  const limits = await countLimits(db, { warehouseId: draft.warehouseId, day: businessDayOf(draft.date), systemStock: stock });
   const names = await userNames(db, lines.map((l) => l.changedById));
   return lines.map((l) => {
     const system = stock.get(l.itemId);
+    const limitQty = limits.get(l.itemId)?.limitQty;
+    const split = system && limitQty && splitCountDifference({ difference: new Decimal(l.actualStock.toString()).minus(system), value: 0, limitQty });
     return {
       itemId: l.itemId, ...l.item,
       actualStock: l.actualStock.toNumber(),
       expectedSystemStock: l.expectedSystemStock.toNumber(),
       systemStock: system?.toNumber() ?? null,
       berubah: system !== undefined && opnameStockChanged(system, l.expectedSystemStock.toString()),
+      limitQty: limitQty?.toNumber() ?? null, aboveQty: split?.aboveQty.toNumber() ?? null, reason: l.reason,
       recheckedAt: l.recheckedAt, notes: l.notes, diubahOleh: names.get(l.changedById) ?? null,
     };
   });
@@ -336,13 +365,15 @@ export async function opnameDraftView(db: Tx, id: string, page?: { page: number;
   const draft = await db.stockOpnameDraft.findUnique({ where: { id }, include: { warehouse: DRAFT_WAREHOUSE, items: DRAFT_LINE } });
   if (!draft) throw notFound();
   const { version, items: lines, ...header } = draft;
-  const [names, throughAira] = await Promise.all([userNames(db, [draft.createdById, draft.updatedById]), filledThroughAira(db, [id])]);
+  const [names, throughAira, requests] = await Promise.all([
+    userNames(db, [draft.createdById, draft.updatedById]), filledThroughAira(db, [id]), latestRequests(db, [id]),
+  ]);
   const rows = await checkedLines(db, draft, lines);
   const changed = rows.filter((r) => r.berubah);
   const sorted = [...changed, ...rows.filter((r) => !r.berubah)];
   return {
     ...header, versi: version,
-    createdBy: names.get(draft.createdById) ?? null, updatedBy: names.get(draft.updatedById ?? '') ?? null, lewatAira: throughAira.has(id),
+    createdBy: names.get(draft.createdById) ?? null, updatedBy: names.get(draft.updatedById ?? '') ?? null, lewatAira: throughAira.has(id), pengajuan: requests.get(id) ?? null,
     jumlahBaris: rows.length, jumlahBerubah: changed.length,
     ...(page && { page: page.page, limit: page.limit, total: rows.length }),
     items: page ? sorted.slice(page.skip, page.skip + page.limit) : sorted,

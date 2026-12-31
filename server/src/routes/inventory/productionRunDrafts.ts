@@ -11,6 +11,7 @@ import { validateBody } from '../../utils/validate';
 import { CreateProductionRunSchema } from '../../utils/schemas';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { firstString, localDayRange, parseDateParam, parseListPaging } from '../../utils/listQuery';
+import { HppApprovalRequiredError } from '../../services/production/hppApproval';
 import { needsApproval, approvalsLink } from '../../services/approvalGate';
 import { assertSameScheduleMaker, SCHEDULE_OTHER_MAKER, viaAiraNote } from '../../services/approvalOrigin';
 import { notifyApprovers } from '../../services/approvalNotice';
@@ -20,6 +21,12 @@ import {
 } from '../../services/productionRunDraft';
 
 const router = Router();
+
+/** The posting rolled back because the HPP is lowered and the poster is not its approver: null, so that it is queued. */
+const whenHppWaits = (error: unknown): null => {
+  if (error instanceof HppApprovalRequiredError) return null;
+  throw error;
+};
 
 const NEG_STOCK_FORBIDDEN = 'Anda tidak berwenang mengizinkan stok minus.';
 
@@ -124,7 +131,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
 });
 
 // POST /:id/post — posting draft. Bypass: langsung jadi Data Produksi (201).
-// Non-bypass: antrian approval (202), efek terjadi setelah disetujui.
+// Non-bypass, atau HPP di bawah hitungan sistem oleh yang bukan pemutusnya: antrian approval (202), efek setelah disetujui.
 router.post('/:id/post', async (req: AuthRequest, res) => {
   const id = req.params.id as string;
   try {
@@ -136,19 +143,26 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
       return res.status(403).json({ error: NEG_STOCK_FORBIDDEN });
     }
 
+    let waits = false;
     if (await needsApproval(req.user!.role)) {
-      const { request, amount } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId, req.user));
-      const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
-      const link = approvalsLink(request.id);
-      await notifyApprovers(request, {
-        title: '🔔 Persetujuan: Data Produksi',
-        message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
-      });
-      return res.status(202).json({ pendingApproval: true, request, message: 'Data produksi menunggu persetujuan manajer sebelum diproses.' });
+      waits = true;
     }
+    const run = waits ? null : await prisma.$transaction((tx) => postDraftDirect(tx, id, req.user!.userId), { timeout: 30000 }).catch(whenHppWaits);
+    if (run) return res.status(201).json(run);
 
-    const run = await prisma.$transaction((tx) => postDraftDirect(tx, id, req.user!.userId), { timeout: 30000 });
-    return res.status(201).json(run);
+    // Everybody else waits, and so does whoever may post but not value the run below the calculated cost.
+    const { request, amount, lowered } = await prisma.$transaction((tx) => postDraftForApproval(tx, id, req.user!.userId, req.user));
+    const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
+    const link = approvalsLink(request.id);
+    const below = lowered?.gt(0) ? `, HPP di bawah hitungan sistem Rp ${lowered.toNumber().toLocaleString('id-ID')}` : '';
+    await notifyApprovers(request, {
+      title: '🔔 Persetujuan: Data Produksi',
+      message: `Data Produksi (${amount.toLocaleString('id-ID')} kg input${below}) dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    });
+    return res.status(202).json({
+      pendingApproval: true, request,
+      message: below ? 'HPP di bawah hitungan sistem, jadi data produksi ini menunggu persetujuan sebelum diproses.' : 'Data produksi menunggu persetujuan manajer sebelum diproses.',
+    });
   } catch (error) {
     if (error instanceof BusinessError && error.code !== SCHEDULE_OTHER_MAKER) {
       // Posting gagal (mis. stok kurang): draft tetap Draft, simpan alasannya.

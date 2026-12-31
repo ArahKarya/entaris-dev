@@ -32,6 +32,7 @@ import {
 } from '@/components/shared';
 import { StockOpnameDetailView } from '@/components/stock-opname/StockOpnameDetailView';
 import { StockOpnameCountForm } from '@/components/stock-opname/StockOpnameCountForm';
+import { OpnameByWarehouse } from '@/components/stock-opname/OpnameByWarehouse';
 import { OpnameDraftForm } from '@/components/stock-opname/OpnameDraftForm';
 import { OpnameDraftList } from '@/components/stock-opname/OpnameDraftList';
 
@@ -66,6 +67,7 @@ const NEW_VALUE = 'new';
 const DRAFT_PARAM = 'draft';
 const TAB_PARAM = 'tab';
 const DRAFTS_TAB = 'drafts';
+const WAREHOUSE_PARAM = 'warehouse';
 const FILTER_KEYS = ['status', 'warehouseId', 'startDate', 'endDate'] as const;
 /** Params of the active tab's list, cleared on a tab switch. */
 const LIST_KEYS = [...Object.values(LIST_PARAM), ...FILTER_KEYS];
@@ -92,6 +94,7 @@ export function StockOpnamePage() {
   // A role that only fills in drafts sees neither the posted counts nor a way to post.
   const canViewCounts = can('stock_opname', 'view');
   const canDraft = canEdit || can('stock_opname_draft', 'edit');
+  const waits = !cap('approval.bypass');
   const canCancel = canEdit && cap('doc.cancel');
 
   const detailParam = searchParams.get(DETAIL_PARAM);
@@ -107,9 +110,12 @@ export function StockOpnamePage() {
       const next = new URLSearchParams(prev);
       if (value) next.set(key, value);
       else next.delete(key);
+      next.delete(WAREHOUSE_PARAM);
       return next;
     });
   const setDetail = (value: string | null) => setParam(DETAIL_PARAM, value);
+  /** "Mulai opname" of a warehouse; its card is on the list only. */
+  const startCount = (warehouse: string) => setSearchParams({ [DETAIL_PARAM]: NEW_VALUE, [WAREHOUSE_PARAM]: warehouse });
   const changeTab = (next: string) =>
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
@@ -124,6 +130,7 @@ export function StockOpnamePage() {
     const next = new URLSearchParams(searchParams);
     next.delete(DETAIL_PARAM);
     next.delete(DRAFT_PARAM);
+    next.delete(WAREHOUSE_PARAM);
     const qs = next.toString();
     return qs ? `/stock-opname?${qs}` : '/stock-opname';
   }, [searchParams]);
@@ -300,6 +307,8 @@ export function StockOpnamePage() {
       <StockOpnameCountForm
         breadcrumb={breadcrumb}
         canPost={canEdit}
+        waits={waits}
+        startWarehouseId={searchParams.get(WAREHOUSE_PARAM) ?? undefined}
         onBack={() => setDetail(null)}
         onSuccess={() => {
           setDetail(null);
@@ -321,6 +330,7 @@ export function StockOpnamePage() {
         breadcrumb={breadcrumb}
         canEdit={canDraft}
         canPost={canEdit}
+        waits={waits}
         canViewCounts={canViewCounts}
         onBack={() => setParam(DRAFT_PARAM, null)}
         onChanged={invalidateAfterChange}
@@ -374,6 +384,7 @@ export function StockOpnamePage() {
       </TabsContent>
 
       <TabsContent value="counts" className="mt-0 space-y-3">
+        <OpnameByWarehouse canCount={canDraft} onStart={startCount} onOpenDraft={openDraft} onOpenCount={setDetail} />
         <FilterBar
           list={list}
           searchLabel={t('stockOpnamePage.filters.searchLabel')}

@@ -36,11 +36,12 @@ export function unreadableItems(rows: SystemStockRow[], unreadable: Readonly<Rec
   return rows.filter((r) => r.itemId in unreadable).map((r) => r.name).join(', ') || null;
 }
 
-/** Only the lines the user filled in, each with the system stock the form showed (expectedSystemStock). */
-export function buildSubmitLines(rows: SystemStockRow[], counts: Record<string, string>) {
+/** Only the lines the user filled in, each with the system stock the form showed (expectedSystemStock) and the reason given. */
+export function buildSubmitLines(rows: SystemStockRow[], counts: Record<string, string>, reasons: Record<string, string> = {}) {
   return rows.flatMap((row) => {
     const actualStock = parseCount(counts[row.itemId]);
-    return actualStock === null ? [] : [{ itemId: row.itemId, actualStock, expectedSystemStock: row.systemStock }];
+    const reason = reasons[row.itemId]?.trim();
+    return actualStock === null ? [] : [{ itemId: row.itemId, actualStock, expectedSystemStock: row.systemStock, ...(reason && { reason }) }];
   });
 }
 
@@ -91,6 +92,6 @@ export function countDifferences(rows: SystemStockRow[], counts: Record<string, 
  * Lines of a new draft. A line whose stock moved while the form was open keeps the stock it was counted
  * against, so the draft still marks it.
  */
-export function buildDraftLines(rows: SystemStockRow[], counts: Record<string, string>, stale: Record<string, StaleLine>) {
-  return buildSubmitLines(rows, counts).map((l) => ({ ...l, expectedSystemStock: stale[l.itemId]?.expectedSystemStock ?? l.expectedSystemStock }));
+export function buildDraftLines(rows: SystemStockRow[], counts: Record<string, string>, stale: Record<string, StaleLine>, reasons: Record<string, string> = {}) {
+  return buildSubmitLines(rows, counts, reasons).map((l) => ({ ...l, expectedSystemStock: stale[l.itemId]?.expectedSystemStock ?? l.expectedSystemStock }));
 }

@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 692
+    "routes": 694
   },
   "toolsets": [
     {
@@ -47510,6 +47510,7 @@
         "POST /api/delivery-orders/:id/reopen-remainder",
         "GET /api/period-lock/accruals",
         "GET /api/stock-opname/shrinkage",
+        "GET /api/stock-opname/by-warehouse",
         "PUT /api/inventory/items/vat-status",
         "GET /api/fixed-assets/disposals",
         "GET /api/fixed-assets/disposals/export",

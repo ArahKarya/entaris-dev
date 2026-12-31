@@ -207,7 +207,7 @@ export async function createCostStandard(tx: Tx, spec: CostStandardSpec): Promis
  * Pass it as submit/edit's fourth argument; such a body also needs hppOverrideReason.
  */
 export async function hppOverrideActor(tx: Tx): Promise<{ actingUserId: string }> {
-  const { userId } = await createCapUser(tx, ['production.hpp_override']);
+  const { userId } = await createCapUser(tx, ['production.hpp_override'], { superAdmin: true });
   return { actingUserId: userId };
 }
 

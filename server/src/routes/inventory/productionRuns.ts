@@ -11,6 +11,7 @@ import { cancelProductionRunInTx } from '../../services/productionRunCancel';
 import { createDraft } from '../../services/productionRunDraft';
 import { editProductionRunInTx } from '../../services/productionRunEdit';
 import { needsApproval } from '../../services/approvalGate';
+import { HppApprovalRequiredError } from '../../services/production/hppApproval';
 import { queueEditApproval } from '../../services/approvalEditRequests';
 import { logger } from '../../lib/logger';
 import { productionRunCost } from '../../services/reports/productionCostSummary';
@@ -228,15 +229,21 @@ router.put('/:id', async (req: AuthRequest, res) => {
 
   try {
     // Approval gate: edit mengubah stok/GL/WAC → non-bypass hanya mengantrekan.
+    let waits = false;
     if (await needsApproval(req.user!.role)) {
-      const q = await queueEditApproval(prisma, { documentType: 'ProductionRunEdit', targetId: id, body, rawBody: req.body, userId: req.user!.userId, session: req.user });
-      return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
+      waits = true;
     }
-    const result = await prisma.$transaction(
+    const result = waits ? null : await prisma.$transaction(
       (tx) => editProductionRunInTx(tx, id, body, req.user!.userId),
       { timeout: 30000 },
-    );
-    return res.json(result);
+    ).catch((error: unknown) => {
+      // A value below the calculated cost waits for its approver, also with the bypass.
+      if (error instanceof HppApprovalRequiredError) return null;
+      throw error;
+    });
+    if (result) return res.json(result);
+    const q = await queueEditApproval(prisma, { documentType: 'ProductionRunEdit', targetId: id, body, rawBody: req.body, userId: req.user!.userId, session: req.user });
+    return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
   } catch (error: any) {
     return handleRouteError(res, error, 'PUT /inventory/production-runs/:id', 'Gagal mengedit proses produksi.');
   }

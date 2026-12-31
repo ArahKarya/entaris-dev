@@ -20,8 +20,12 @@ vi.mock('../../lib/prisma', async () => {
 import stockOpnameRouter from '../../routes/stockOpname';
 import draftsRouter from '../../routes/stockOpnameDrafts';
 import { OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_NOT_EDITABLE } from '../../services/inventory/opnameDraft';
+import { decideApproval } from '../../services/approvalDecision';
+import { queueOpnameDraftInTx } from '../../services/inventory/opnameApproval';
 import { OPNAME_DRAFT_RECHECK_REQUIRED, recheckOpnameDraft } from '../../services/inventory/opnameDraftPost';
 import { OPNAME_LATER_COUNT_EXISTS } from '../../services/inventory/opnameSubmit';
+import { STALE_STATUS } from '../../utils/cancelClaim';
+import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -29,6 +33,8 @@ import { airaAccountant, airaAdmin, inRollback, McpHarness, mcpToken, type McpTo
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { ensureAdminRole } from '../helpers/adminRole';
+import { COUNT_REASON } from '../helpers/shrinkageFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -50,10 +56,13 @@ interface DraftLine { itemId: string; itemName: string; actualStock: string; exp
 
 /** 1.000 of the item in warehouse A at 6.000, and three items without stock; ends with the ledger and the reports in agreement. */
 const inWorld = (fn: (w: World) => Promise<void>) => () => inRollback(state, async (tx) => {
+  await ensureAdminRole(tx);
   const base = await createSalesFlowWorld(tx, Y);
   const variance = await tx.account.create({ data: { name: 'IT-13B3b Selisih', accountNumber: `IT-13B3B-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
   await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
   await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: variance.id } });
+  await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_LOSS' } });
+  await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_LOSS', accountId: variance.id } });
   systemAccounts.invalidateCache();
   const others = [];
   for (const code of ['X1', 'X2', 'X3']) {
@@ -67,7 +76,7 @@ const inWorld = (fn: (w: World) => Promise<void>) => () => inRollback(state, asy
 });
 const receive = (w: World, qty: number, avg: number, on: string) => receiveStock(w.tx, w, { warehouseId: w.warehouseA.id, qty, avg, day: on });
 
-const line = (itemId: string, actualStock: number, expectedSystemStock = 0, notes?: string) => ({ itemId, actualStock, expectedSystemStock, ...(notes && { notes }) });
+const line = (itemId: string, actualStock: number, expectedSystemStock = 0, notes?: string) => ({ itemId, actualStock, expectedSystemStock, reason: COUNT_REASON, ...(notes && { notes }) });
 const call = (w: Who, method: 'post' | 'patch' | 'get' | 'delete', path: string, opts: Args = {}) => callRoute(draftsRouter, method, path, { userId: w.userId, role: w.role, ...opts });
 const save = async (w: Who, warehouseId: string, items: unknown[]) => {
   const { status, body } = await call(w, 'post', '/', { body: { date: COUNT_DAY, warehouseId, items, notes: 'hitungan Maret' } });
@@ -198,6 +207,21 @@ d('posting a count draft', () => {
     expect(await read(w, draft.id)).toMatchObject({ jumlahBerubah: 1, items: [{ itemId: w.item.id, actualStock: 990, expectedSystemStock: 1_000, recheckedAt: null }, {}] });
   }), TIMEOUT);
 
+  it('only another reason or note is no new count: who counted the line and its confirmation stay', inWorld(async (w) => {
+    const draft = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
+    await receive(w, 50, 6_000, day('03-15'));
+    expect((await recheck(w, draft.id, 1, [{ itemId: w.item.id, systemStock: 1_050 }])).status).toBe(200);
+    const [counted] = (await read(w, draft.id)).items;
+    expect(counted.recheckedAt).toEqual(expect.any(Date));
+
+    const other = await airaAdmin(w.tx, 'direct');
+    const reasoned = await edit(other, draft.id, { versi: 2, items: [{ itemId: w.item.id, actualStock: 990, expectedSystemStock: 1_050, reason: 'Karung rusak karena bocor atap' }] });
+    expect(reasoned.body.items[0]).toMatchObject({ reason: 'Karung rusak karena bocor atap', recheckedAt: counted.recheckedAt, diubahOleh: counted.diubahOleh });
+    const again = (await edit(other, draft.id, { versi: 3, items: [line(w.item.id, 980, 1_050)] })).body.items[0];
+    expect(again.recheckedAt).toBeNull();
+    expect(again.diubahOleh).not.toBe(counted.diubahOleh);
+  }), TIMEOUT);
+
   it('refuses an empty or discarded draft, a missing version, a closed period and a later count, and changes nothing', inWorld(async (w) => {
     const [a] = w.others;
     const draft = await save(w, w.warehouseA.id, [line(w.item.id, 990, 1_000)]);
@@ -237,7 +261,7 @@ d('agents over /mcp', () => {
 
   it('level Langsung posts at once; an old version is refused with what changed since', inWorld(async (w) => {
     const [a, b, c] = w.others;
-    const people = [await airaAccountant(w.tx, 'direct'), await airaAccountant(w.tx, 'standard')];
+    const people = [await airaAdmin(w.tx, 'direct'), await airaAccountant(w.tx, 'standard')];
     const { fullName: budi } = await w.tx.user.update({ where: { id: people[1].userId }, data: { fullName: 'Budi Uji' } });
     const [token, other] = [await mcpToken(people[0]), await mcpToken(people[1])];
     const id = await create(w, token, [line(w.item.id, 990, 1_000), line(a.id, 2), line(c.id, 0)]);
@@ -265,7 +289,7 @@ d('agents over /mcp', () => {
   }), TIMEOUT);
 
   it('level Langsung: a changed line stops it, and the agent goes on by itself', inWorld(async (w) => {
-    const person = await airaAccountant(w.tx, 'direct');
+    const person = await airaAdmin(w.tx, 'direct');
     const token = await mcpToken(person);
     const id = await create(w, token, [line(w.item.id, 990, 1_000)]);
     await receive(w, 50, 6_000, day('03-15'));
@@ -281,7 +305,7 @@ d('agents over /mcp', () => {
 
   it('level Standar waits with the value that is posted; a version that changed meanwhile is not carried out and is replaced', inWorld(async (w) => {
     const [a] = w.others;
-    const person = await airaAccountant(w.tx, 'standard');
+    const person = await airaAdmin(w.tx, 'standard');
     const [token, approver] = [await mcpToken(person), await airaAdmin(w.tx, 'read')];
     const approve = (requestId: string) => mcp.api(approver, 'POST', `/approvals/requests/${requestId}/approve`, {});
     const id = await create(w, token, [line(w.item.id, 1_000, 1_000), line(a.id, 0)]);
@@ -311,12 +335,14 @@ d('agents over /mcp', () => {
     expect(await effects(w)).toBe(before);
 
     expect((await mcp.call(token, 'opn_draft_update', { id, versi: 4, kembalikanVersi: 3 })).body).toMatchObject({ ok: true, data: { versi: 5 } });
-    const again = await mcp.call(token, 'opn_draft_post', { id, versi: 5, menggantikan: request.id });
+    // The count of version 3 is back without a reason: that of version 4 was given for another count.
+    expect((await mcp.call(token, 'opn_draft_update', { id, versi: 5, items: [line(w.item.id, 990, 1_000)] })).body).toMatchObject({ ok: true, data: { versi: 6 } });
+    const again = await mcp.call(token, 'opn_draft_post', { id, versi: 6, menggantikan: request.id });
     expect(again.body, again.text).toMatchObject({ ok: true, status: 'pending_approval', menggantikan: request.id });
     expect(await w.tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'Withdrawn' });
     expect((await approve(again.body.approvalId)).body).toMatchObject({ ok: true, status: 'Approved' });
     const draft = await w.tx.stockOpnameDraft.findUniqueOrThrow({ where: { id } });
-    expect(draft).toMatchObject({ status: 'Posted', version: 6 });
+    expect(draft).toMatchObject({ status: 'Posted', version: 7 });
     const result = await posted(w, draft.postedOpnameId!);
     expect([result.opname.at(-1), result.journal[1].reduce((sum: number, i: string[]) => sum + Number(i[1]), 0)]).toEqual([person.userId, 60_000]);
   }), TIMEOUT);
@@ -410,16 +436,21 @@ d('races (committed rows, separate connections)', () => {
     const year = await createFiscalYear(db as unknown as Tx, { year: Y });
     const warehouse = await db.warehouse.create({ data: { code, name: code } });
     const item = await db.inventoryItem.create({ data: { code, name: code, unit: 'kg' } });
-    const who = { userId: user.id };
+    const role = await db.role.create({ data: { key: `it-${code}`, name: code, isSuperAdmin: true } });
+    invalidatePermissionCache();
+    const who = { userId: user.id, role: role.key };
     try {
       const draft = await save(who, warehouse.id, [line(item.id, 0)]);
       await run({ db, who, draftId: draft.id, itemId: item.id, warehouseId: warehouse.id });
     } finally {
+      await db.approvalRequest.deleteMany({ where: { documentType: 'StockOpname', payload: { path: ['warehouseId'], equals: warehouse.id } } });
       await db.stockOpname.deleteMany({ where: { fiscalYearId: year.id } });
       await db.stockOpnameDraft.deleteMany({ where: { warehouseId: warehouse.id } });
       await db.inventoryItem.delete({ where: { id: item.id } });
       await db.warehouse.delete({ where: { id: warehouse.id } });
       await db.fiscalYear.delete({ where: { id: year.id } });
+      await db.role.delete({ where: { id: role.id } });
+      invalidatePermissionCache();
     }
   }
 
@@ -454,5 +485,51 @@ d('races (committed rows, separate connections)', () => {
     const counts = await db.stockOpname.findMany({ where: { warehouseId }, include: { items: true } });
     if (posting.status === 201) expect([draft.status, counts.map((c) => c.items.map((i) => i.notes)), change.body.code]).toEqual(['Posted', [[null]], OPNAME_DRAFT_NOT_EDITABLE]);
     else expect([draft.status, counts, posting.body.code]).toEqual(['Draft', [], OPNAME_DRAFT_CHANGED]);
+  }), TIMEOUT);
+
+  const queue = (db: PrismaClient, { userId }: Who, draftId: string, versi: number) => db.$transaction((tx) => queueOpnameDraftInTx(tx, draftId, versi, { userId }));
+  /** Sessions of this database that wait for a row or transaction lock. */
+  const waiting = async (db: PrismaClient, n: number) => vi.waitFor(async () => {
+    const [found] = await db.$queryRaw<[{ n: number }]>`SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    expect(found.n).toBe(n);
+  }, { timeout: 15_000, interval: 50 });
+
+  it('posted while its waiting request is approved: the one that comes first takes effect, without a deadlock', () => committed(async ({ db, who, draftId, itemId, warehouseId }) => {
+    const request = await queue(db, who, draftId, 1);
+    const approver = await db.user.create({ data: { username: `it-13b3b-${tag()}`, fullName: 'Atasan Uji', email: `${tag()}@example.test`, passwordHash: 'x', role: who.role!, isActive: true } });
+    let results: Promise<[Awaited<ReturnType<typeof post>>, Awaited<ReturnType<typeof decideApproval>>]> | undefined;
+    await db.$transaction(async (tx) => {
+      // The posting stops at the item, with the draft in hand, until the approval has started.
+      await tx.$queryRaw`SELECT id FROM inventory_items WHERE id = ${itemId} FOR UPDATE`;
+      const posting = post(who, draftId, 1);
+      await waiting(db, 1);
+      const approval = decideApproval({ requestId: request.id, action: 'approve', actorUserId: approver.id });
+      results = Promise.all([posting, approval]);
+      await waiting(db, 2);
+    }, { timeout: 40_000 });
+    const [posting, approval] = await results!;
+    await db.user.delete({ where: { id: approver.id } });
+    expect(posting.status, JSON.stringify(posting.body)).toBe(201);
+    expect(approval).toMatchObject({ ok: false, code: STALE_STATUS });
+    expect((await db.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Withdrawn');
+    expect(await db.stockOpname.count({ where: { warehouseId } })).toBe(1);
+  }), TIMEOUT);
+
+  it('a discard or a newer version waits for a request being decided before it takes the draft', () => committed(async ({ db, who, draftId }) => {
+    const request = await queue(db, who, draftId, 1);
+    const whileDecided = async <T>(start: () => Promise<T>): Promise<T> => {
+      let result: Promise<T> | undefined;
+      await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM approval_requests WHERE id = ${request.id} FOR UPDATE`;
+        result = start();
+        await waiting(db, 1);
+        await tx.$queryRaw`SELECT id FROM stock_opname_drafts WHERE id = ${draftId} FOR UPDATE NOWAIT`;
+      }, { timeout: 30_000 });
+      return result!;
+    };
+    expect((await whileDecided(() => call(who, 'delete', '/:id', { params: { id: draftId }, query: { versi: '9' } }))).status).toBe(409);
+    expect((await edit(who, draftId, { versi: 1, notes: 'hitungan kedua' })).status).toBe(200);
+    await whileDecided(() => queue(db, who, draftId, 2));
+    expect((await db.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Withdrawn');
   }), TIMEOUT);
 });
