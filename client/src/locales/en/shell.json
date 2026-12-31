@@ -74,6 +74,7 @@
     "reportProfitabilitySku": "Profitability by SKU",
     "reportProductionCost": "Production cost by period",
     "reportOee": "OEE report",
+    "reportInventoryVsLedger": "Inventory vs General Ledger",
     "reportPayableSchedule": "Payables schedule",
     "reportReceivableSchedule": "Receivables schedule",
     "reportPoOutstanding": "Outstanding POs",

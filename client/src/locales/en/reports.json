@@ -34,6 +34,7 @@
       "payableSchedule": "Payables by due date, status, and payment priority.",
       "poOutstanding": "Purchase Order quantities not yet received per item, remaining value, and late POs.",
       "supplierPerformance": "On-time delivery, lead time, fill rate, and invoice vs PO price variance per supplier.",
+      "inventoryVsLedger": "General ledger and stock value per inventory account, Delivery Orders without a journal, and unbilled Delivery Orders.",
       "hpp": "Posted COGS, net revenue (DPP), and gross margin per product, net of returns.",
       "productionCostSummary": "Raw material cost per kg (from purchase prices) against ledger COGS per kg, per output type and warehouse, with yield and by-products.",
       "oee": "Overall Equipment Effectiveness: availability, performance, and quality per machine and shift, daily trend, and downtime Pareto."

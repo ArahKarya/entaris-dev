@@ -28,6 +28,7 @@ import { DEFAULT_LANGUAGE } from '../utils/language';
 import { firstString } from '../utils/listQuery';
 import { sendExcel } from '../services/exports/excelFile';
 import { ledgerBookExport } from '../services/exports/ledgerBookExport';
+import inventoryLedgerRouter from './reports/inventoryLedger';
 import operationalRouter from './reports/operational';
 import purchasingReportRouter from './reports/purchasing';
 
@@ -37,6 +38,7 @@ const router = Router();
 // reports/operational.ts to keep this file scannable.
 router.use(operationalRouter);
 router.use(purchasingReportRouter);
+router.use(inventoryLedgerRouter);
 
 // GET /api/reports/trial-balance
 router.get('/trial-balance', async (req, res) => {

@@ -34,6 +34,7 @@
       "payableSchedule": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
       "poOutstanding": "Sisa Purchase Order yang belum diterima per item, nilai sisa, dan PO terlambat.",
       "supplierPerformance": "Ketepatan kirim, waktu tunggu, pemenuhan pesanan, dan selisih harga Invoice terhadap PO per Supplier.",
+      "inventoryVsLedger": "Buku besar dan nilai stok per akun persediaan, Surat Jalan belum dijurnal, dan Surat Jalan yang belum ditagih.",
       "hpp": "HPP diposting, pendapatan DPP neto, dan margin kotor per produk, neto retur.",
       "productionCostSummary": "Biaya bahan baku per kg (dari harga beli) dibanding HPP buku besar per kg, per jenis output dan gudang, lengkap dengan yield dan produk samping.",
       "oee": "Overall Equipment Effectiveness: Availability, Performance, Quality per mesin & shift, tren harian, dan Pareto downtime."

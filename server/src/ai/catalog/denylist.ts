@@ -257,6 +257,7 @@ export const DENY_RULES: DenyRule[] = [
       'GET /api/payments/rests', 'POST /api/payments/:id/rest-decisions', 'POST /api/payments/rest-decisions/:id/cancel',
       'GET /api/sales-returns/eligible-delivery/:deliveryOrderId',
       'GET /api/reports/stock-ledger', 'GET /api/reports/stock-ledger/export',
+      'GET /api/reports/inventory-vs-ledger', 'GET /api/reports/unbilled-deliveries',
     ],
     reason: 'Rute langkah 12 yang tool-nya belum dibuat.',
   },

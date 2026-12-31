@@ -113,5 +113,58 @@
   },
   "return": {
     "action": "Retur"
+  },
+  "inventoryVsLedger": {
+    "title": "Persediaan vs Buku Besar",
+    "description": "Saldo buku besar setiap akun persediaan dibandingkan dengan nilai stoknya, dan penyebab selisihnya.",
+    "asOf": "Per {{date}}",
+    "caption": "Persediaan vs Buku Besar per akun",
+    "empty": "Belum ada akun persediaan.",
+    "total": "Total",
+    "leftOut": "termasuk {{amount}} sisa dari Invoice lama",
+    "columns": {
+      "account": "Akun",
+      "gl": "Buku besar",
+      "bookValue": "Nilai stok",
+      "notJournaled": "Surat Jalan belum dijurnal",
+      "other": "Selisih lain"
+    },
+    "summary": {
+      "gap": "Buku besar dikurangi nilai stok"
+    },
+    "unbilled": {
+      "title": "Surat Jalan Belum Ditagih",
+      "description": "Barang yang sudah dikirim dan belum masuk Invoice. Daftar ini informasi, bukan selisih.",
+      "empty": "Semua Surat Jalan sudah ditagih.",
+      "total": "Total",
+      "days_one": "{{count}} hari",
+      "days_other": "{{count}} hari",
+      "columns": {
+        "note": "Surat Jalan",
+        "date": "Tanggal kirim",
+        "customer": "Customer",
+        "rest": "Sisa",
+        "net": "Nilai sebelum PPN",
+        "cost": "HPP",
+        "age": "Umur",
+        "accrual": "Akrual"
+      },
+      "priceSource": {
+        "SALES_ORDER": "Harga dari Sales Order",
+        "NOTE": "Harga dari Surat Jalan",
+        "NONE": "Harga belum ada"
+      },
+      "accrual": {
+        "ACCRUED": "Sudah diakru, bulan {{month}}",
+        "WAITING": "Diakru di akhir bulan",
+        "OFF": "Akrual belum aktif",
+        "BEFORE_START": "Sebelum akrual dimulai",
+        "PROBLEM": "Belum bisa diakru"
+      },
+      "problem": {
+        "DO_PRICE_MISSING": "Harga belum diisi",
+        "DO_VAT_MISSING": "Tarif PPN belum jelas"
+      }
+    }
   }
 }

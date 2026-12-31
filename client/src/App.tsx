@@ -62,6 +62,7 @@ const CustomerDeposits = lazyPage(() => import('./pages/CustomerDeposits').then(
 const FixedAssetsPage = lazyPage(() => import('./pages/FixedAssetsPage'));
 const ApprovalsPage = lazyPage(() => import('./pages/ApprovalsPage'));
 const DailyReport = lazyPage(() => import('./pages/reports/DailyReport'));
+const InventoryVsLedger = lazyPage(() => import('./pages/reports/InventoryVsLedger'));
 const OeeReport = lazyPage(() => import('./pages/reports/OeeReport'));
 const LedgerBook = lazyPage(() => import('./pages/reports/LedgerBook'));
 const HealthCheckPage = lazyPage(() => import('./pages/HealthCheckPage'));
@@ -141,6 +142,7 @@ const ROUTE_PRELOAD: Record<string, () => void> = {
   '/reports/hpp': HppReport.preload,
   '/reports/profitability-per-sku': ProfitabilityPerSku.preload,
   '/reports/production-cost-summary': ProductionCostSummary.preload,
+  '/reports/inventory-vs-ledger': InventoryVsLedger.preload,
   '/reports/oee': OeeReport.preload,
   '/reports/payable-schedule': PayableSchedule.preload,
   '/reports/receivable-schedule': ReceivableSchedule.preload,
@@ -278,6 +280,7 @@ function App() {
             <Route path="/reports/hpp" element={<PermRoute module="reports"><HppReport /></PermRoute>} />
             <Route path="/reports/profitability-per-sku" element={<PermRoute module="reports"><ProfitabilityPerSku /></PermRoute>} />
             <Route path="/reports/production-cost-summary" element={<PermRoute module="reports"><ProductionCostSummary /></PermRoute>} />
+            <Route path="/reports/inventory-vs-ledger" element={<PermRoute module="reports"><InventoryVsLedger /></PermRoute>} />
             <Route path="/reports/oee" element={<PermRoute module="reports"><OeeReport /></PermRoute>} />
             <Route path="/reports/payable-schedule" element={<PermRoute module="reports"><PayableSchedule /></PermRoute>} />
             <Route path="/reports/receivable-schedule" element={<PermRoute module="reports"><ReceivableSchedule /></PermRoute>} />
