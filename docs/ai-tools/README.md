@@ -2,7 +2,7 @@
 
 > File ini dibangkitkan dari `docs/ai-tools/_guides/_README.md` oleh `npm run ai-tools:docs` — ubah sumbernya, bukan hasilnya.
 
-Katalog ini mendokumentasikan **semua fungsi Entaris** yang dapat dipanggil agen (AIRA) sebagai *tool*. Saat ini: **555** tool dalam **14** toolset (read 256, write 174, critical 125); 708 route API terinventaris. Seluruh tool **aktif** secara bawaan dan disajikan lewat satu endpoint MCP `/mcp` (lihat ARSITEKTUR-MCP.md); level AIRA pengguna dan kelas tool-nya menentukan apakah panggilan langsung dieksekusi atau menunggu persetujuan manusia, dan owner dapat menonaktifkan/menetapkan tier per tool.
+Katalog ini mendokumentasikan **semua fungsi Entaris** yang dapat dipanggil agen (AIRA) sebagai *tool*. Saat ini: **555** tool dalam **14** toolset (read 256, write 174, critical 125); 709 route API terinventaris. Seluruh tool **aktif** secara bawaan dan disajikan lewat satu endpoint MCP `/mcp` (lihat ARSITEKTUR-MCP.md); level AIRA pengguna dan kelas tool-nya menentukan apakah panggilan langsung dieksekusi atau menunggu persetujuan manusia, dan owner dapat menonaktifkan/menetapkan tier per tool.
 
 Arsitektur MCP (identitas per-user, tier, antrian persetujuan, spesifikasi token + actor assertion): [ARSITEKTUR-MCP.md](ARSITEKTUR-MCP.md). Panduan klien MCP + implementasi referensi penanda tangan: [PANDUAN-KLIEN-MCP.md](PANDUAN-KLIEN-MCP.md). Panel chat (sesi disimpan Entaris, kontrak ke engine, blok identitas): [PANEL-CHAT.md](PANEL-CHAT.md).
 

@@ -27,7 +27,7 @@ describe('close check plug-ins', () => {
   it('registers the checks of step 12: only the cost, the price and the accrual of deliveries hold the year close', () => {
     expect(STEP12_CLOSE_CHECKS.map((c) => [c.id, c.severity])).toEqual([['do-cost-pending', 'block'], ['purchase-vat-vs-ledger', 'warn'], ['repairs-unconfirmed', 'warn'], ['counts-awaiting-approval', 'warn'],
       ['delivery-accrual', 'block'], ['delivery-price-missing', 'block'], ['delivery-accrual-changed', 'warn'], ['delivery-accrual-on-close', 'warn'],
-      ['vat-status-unset', 'warn'], ['vat-item-status-missing', 'warn'], ['vat-taxable-zero', 'warn']]);
+      ['vat-status-unset', 'warn'], ['vat-item-status-missing', 'warn'], ['vat-taxable-zero', 'warn'], ['vat-report-vs-ledger', 'warn']]);
     expect(STEP12_MONTH_CHECKS.map((c) => [c.id, c.severity])).toEqual([['past-year-open', 'warn'], ['delivery-accrual-no-admin', 'warn'], ['consignment-fee-unbilled', 'warn']]);
     expect(closeChecks()).toEqual(expect.arrayContaining([...STEP12_CLOSE_CHECKS]));
     expect(MONTH_ONLY_CHECKS).toEqual(expect.arrayContaining([...STEP12_MONTH_CHECKS]));

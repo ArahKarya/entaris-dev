@@ -1,12 +1,12 @@
 import { Router } from 'express';
-import Decimal from 'decimal.js';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { requireCap, requirePerm } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CreateTaxConfigSchema, UpdateTaxConfigSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { invoiceTaxSummary } from '../services/invoiceTaxSummary';
-import { vatLedgerCheck } from '../services/reports/vatLedgerCheck';
+import { reportRange } from '../utils/businessDate';
+import { vatReport, vatReportRows, type ReportDays } from '../services/vat/vatReport';
 
 const router = Router();
 
@@ -84,66 +84,47 @@ router.delete('/config/:id', requireCap('doc.cancel'), async (req, res) => {
 
 // Tax Report
 
-// GET /api/tax/report — tax summary grouped by month. Needs the Reports view right: the mount only
-// gates writes, which left the report open to every signed-in user.
+const RANGE_REQUIRED = 'Parameter startDate dan endDate wajib diisi.';
+const RANGE_REVERSED = 'Tanggal awal laporan pajak sesudah tanggal akhirnya.';
+const ROWS_ONE_MONTH = 'Rincian laporan pajak diambil per bulan. Pilih tanggal awal dan akhir di bulan yang sama.';
+
+type DaysResult = { ok: true; days: ReportDays } | { ok: false; error: string };
+
+/** The days of the report; both are required, YYYY-MM-DD. */
+function reportDays(query: Record<string, unknown>): DaysResult {
+  const parsed = reportRange(query, {});
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const { startDay, endDay, range: { gte, lt } } = parsed;
+  if (!startDay || !endDay || !gte || !lt) return { ok: false, error: RANGE_REQUIRED };
+  return startDay > endDay ? { ok: false, error: RANGE_REVERSED } : { ok: true, days: { startDay, endDay, range: { gte, lt } } };
+}
+
+/** One view of the documents and the ledger, so a posting in between is no difference. */
+const readOnce = <T>(read: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
+  prisma.$transaction(read, { isolationLevel: 'RepeatableRead', timeout: 60_000, maxWait: 10_000 });
+
+// GET /api/tax/report: PPN per month from the documents (rule 7), beside the PPN accounts. Needs the Reports view
+// right: the mount only gates writes, which left the report open to every signed-in user.
 router.get('/report', requirePerm('reports'), async (req, res) => {
   try {
-    const startDate = req.query.startDate as string | undefined;
-    const endDate = req.query.endDate as string | undefined;
-    if (!startDate || !endDate) {
-      return res.status(400).json({ error: 'Parameter startDate dan endDate wajib diisi.' });
-    }
-
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-
-    const counted = {
-      where: {
-        date: { gte: start, lte: end },
-        status: { in: ['Submitted' as const, 'Paid' as const, 'PartiallyPaid' as const, 'Overdue' as const] },
-      },
-    };
-    const lineSelect = { quantity: true, rate: true, discount: true, amount: true, taxPct: true, pphPct: true } as const;
-    const salesInvoices = await prisma.salesInvoice.findMany({
-      ...counted,
-      select: { date: true, grandTotal: true, taxPct: true, items: { select: lineSelect } },
-    });
-    const purchaseInvoices = await prisma.purchaseInvoice.findMany({
-      ...counted,
-      select: { date: true, grandTotal: true, taxPct: true, items: { select: { ...lineSelect, potonganItem: true } } },
-    });
-
-    const NO_VAT = { output: new Decimal(0), input: new Decimal(0) };
-    const monthMap = new Map<string, { output: Decimal; input: Decimal }>();
-    const add = (side: 'output' | 'input', date: Date, ppn: Decimal) => {
-      if (ppn.lte(0)) return;
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const month = monthMap.get(key) ?? NO_VAT;
-      monthMap.set(key, { ...month, [side]: month[side].plus(ppn) });
-    };
-    for (const inv of salesInvoices) add('output', inv.date, invoiceTaxSummary('sales', inv).ppn);
-    for (const inv of purchaseInvoices) add('input', inv.date, invoiceTaxSummary('purchase', inv).ppn);
-
-    // PPh is not calculated yet (it waits for the tax decisions): null, never 0, which would read as
-    // "nothing to deposit".
-    const row = ({ output, input }: { output: Decimal; input: Decimal }) => ({
-      ppnKeluaran: output.toNumber(),
-      ppnMasukan: input.toNumber(),
-      pph: null,
-      net: output.minus(input).toNumber(),
-    });
-    const months = [...monthMap.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, vat]) => ({ month, ...row(vat) }));
-    const totals = row([...monthMap.values()].reduce(
-      (s, vat) => ({ output: s.output.plus(vat.output), input: s.input.plus(vat.input) }), NO_VAT,
-    ));
-
-    const glCheck = await vatLedgerCheck(prisma, { start: startDate, end: endDate }, { output: totals.ppnKeluaran, input: totals.ppnMasukan });
-    return res.json({ months, totals, glCheck });
+    const parsed = reportDays(req.query);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    return res.json(await readOnce((tx) => vatReport(tx, parsed.days)));
   } catch (error) {
     return handleRouteError(res, error, 'GET /tax/report', 'Gagal mengambil laporan pajak.');
+  }
+});
+
+// GET /api/tax/report/rows: the documents behind the figures, for days within one month.
+router.get('/report/rows', requirePerm('reports'), async (req, res) => {
+  try {
+    const parsed = reportDays(req.query);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const { startDay, endDay, range } = parsed.days;
+    if (startDay.slice(0, 7) !== endDay.slice(0, 7)) return res.status(400).json({ error: ROWS_ONE_MONTH });
+    return res.json(await readOnce((tx) => vatReportRows(tx, range)));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /tax/report/rows', 'Gagal mengambil rincian laporan pajak.');
   }
 });
 

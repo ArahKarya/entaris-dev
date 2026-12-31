@@ -1,35 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Prisma } from '@prisma/client';
 
-const { accountMovements } = vi.hoisted(() => ({ accountMovements: vi.fn() }));
-vi.mock('../../ledger/ledgerQueries', () => ({ accountMovements }));
+const { loadFormerRoleMoves } = vi.hoisted(() => ({ loadFormerRoleMoves: vi.fn() }));
+vi.mock('../../ledger/partyRules', () => ({ loadFormerRoleMoves }));
 
-import { vatLedgerCheck } from '../vatLedgerCheck';
+import { vatAccounts, vatLedgerMonths, vatManualJournals } from '../vatLedgerCheck';
 
-const D = (v: number) => new Prisma.Decimal(v);
-const account = (accountNumber: string, name: string) => ({ accountNumber, name });
-const mapped = [
-  { role: 'TAX_INPUT', accountId: 'in', account: account('1.5.3', 'PPN Masukan') },
-  { role: 'TAX_OUTPUT', accountId: 'out', account: account('2.2.1', 'PPN Keluaran') },
-];
-const db = (rows: unknown[]) => ({ systemAccountMapping: { findMany: async () => rows } }) as never;
-const range = { start: '2026-11-01', end: '2026-11-30' };
+const account = (id: string) => ({ id, accountNumber: id, name: `Akun ${id}` });
+const db = (mappings: { role: string; accountId: string }[]) => ({
+  systemAccountMapping: { findMany: async () => mappings },
+  account: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(account) },
+}) as never;
+const mappings = [{ role: 'TAX_INPUT', accountId: '1.5.3' }, { role: 'TAX_OUTPUT', accountId: '2.2.1' }, { role: 'AR', accountId: '1.2.1' }];
 
-describe('vatLedgerCheck (96)', () => {
-  beforeEach(() => accountMovements.mockReset());
+describe('vatAccounts', () => {
+  beforeEach(() => loadFormerRoleMoves.mockReset());
 
-  it('sets the report beside each PPN account, output on credit and input on debit', async () => {
-    accountMovements.mockResolvedValue(new Map([['out', { debit: D(10), credit: D(110) }]]));
-    expect(await vatLedgerCheck(db(mapped), range, { output: 110, input: 528 })).toEqual({
-      output: { accounts: [account('2.2.1', 'PPN Keluaran')], report: 110, gl: 100, difference: 10 },
-      input: { accounts: [account('1.5.3', 'PPN Masukan')], report: 528, gl: 0, difference: 528 },
-    });
+  it('reads the mapped account and those the role was moved away from, but none that has another role now', async () => {
+    loadFormerRoleMoves.mockResolvedValue([
+      { role: 'TAX_OUTPUT', accountId: '2.2.9' }, { role: 'TAX_OUTPUT', accountId: '1.2.1' }, { role: 'TAX_INPUT', accountId: '1.5.9' },
+    ]);
+    const { mapped, all } = await vatAccounts(db(mappings), 'output');
+    expect(mapped.map((a) => a.id)).toEqual(['2.2.1']);
+    expect(all.map((a) => a.id)).toEqual(['2.2.1', '2.2.9']);
   });
 
-  it('works without a mapping and leaves out ranges it cannot compare', async () => {
-    accountMovements.mockResolvedValue(new Map());
-    expect(await vatLedgerCheck(db([]), range, { output: 1, input: 0 })).toMatchObject({ output: { accounts: [], gl: 0, difference: 1 } });
-    expect(await vatLedgerCheck(db(mapped), { start: '2026-11-30', end: '2026-11-01' }, { output: 1, input: 0 })).toBeNull();
-    expect(await vatLedgerCheck(db(mapped), { start: '2026-11-01T00:00:00Z', end: '2026-11-30' }, { output: 1, input: 0 })).toBeNull();
+  it('without a mapping there is nothing to read, and no query that would read every account', async () => {
+    loadFormerRoleMoves.mockResolvedValue([]);
+    expect(await vatAccounts(db([]), 'output')).toEqual({ mapped: [], all: [] });
+    const bounds = { gte: new Date('2026-11-01'), lt: new Date('2026-12-01') };
+    const $queryRaw = vi.fn();
+    expect(await vatLedgerMonths({ $queryRaw } as never, 'output', [], bounds, '2026-11')).toEqual([]);
+    expect(await vatManualJournals({ $queryRaw } as never, 'output', [], bounds)).toEqual([]);
+    expect($queryRaw).not.toHaveBeenCalled();
   });
 });

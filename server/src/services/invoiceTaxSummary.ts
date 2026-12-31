@@ -30,6 +30,8 @@ export interface TaxedInvoice {
 export interface InvoiceTaxSummary {
   /** Lines before PPN, PPh and deductions, after the line discount. */
   subtotal: Decimal;
+  /** The part of the subtotal that carries PPN (DPP). */
+  taxBase: Decimal;
   ppn: Decimal;
   pph: Decimal;
   /** The PPN rate is on the lines; false = header rate, or no PPN. */
@@ -87,12 +89,13 @@ export function invoiceTaxSummary(side: 'sales' | 'purchase', invoice: TaxedInvo
   if (lines.length === 0) {
     const gross = D(invoice.grandTotal);
     const ppn = headerPct.gt(0) ? cents(gross.mul(headerPct).div(headerPct.plus(100))) : new Decimal(0);
-    return { subtotal: gross.minus(ppn), ppn, pph: new Decimal(0), perLine: false };
+    return { subtotal: gross.minus(ppn), taxBase: ppn.isZero() ? new Decimal(0) : gross.minus(ppn), ppn, pph: new Decimal(0), perLine: false };
   }
   const subtotal = sum(lines.map((l) => l.base));
   const perLine = invoice.items.some((l) => D(l.taxPct).gt(0));
   const ppn = perLine ? sum(lines.map((l) => l.ppn)) : headerPct.gt(0) ? share(subtotal, headerPct) : new Decimal(0);
-  return { subtotal: cents(subtotal), ppn: cents(ppn), pph: cents(sum(lines.map((l) => l.pph))), perLine };
+  const taxed = perLine ? sum(lines.filter((_, i) => D(invoice.items[i].taxPct).gt(0)).map((l) => l.base)) : headerPct.gt(0) ? subtotal : new Decimal(0);
+  return { subtotal: cents(subtotal), taxBase: cents(taxed), ppn: cents(ppn), pph: cents(sum(lines.map((l) => l.pph))), perLine };
 }
 
 /** The summary as plain numbers, for the invoice detail responses. */

@@ -8,6 +8,7 @@ import { paymentRestChecks } from './paymentRestChecks';
 import { purchaseVatChecks } from './purchaseVatChecks';
 import { salesVatChecks } from './salesVatChecks';
 import { stockCountChecks } from './stockCountChecks';
+import { taxReportChecks } from './taxReportChecks';
 import { yearCorrectionChecks } from './yearCorrectionChecks';
 import type { LaneChecks } from './types';
 
@@ -22,6 +23,7 @@ const LANES: readonly LaneChecks[] = [
   assetVatChecks,
   consignmentChecks,
   paymentRestChecks,
+  taxReportChecks,
 ];
 
 export const STEP12_CLOSE_CHECKS = LANES.flatMap((l) => l.yearClose);

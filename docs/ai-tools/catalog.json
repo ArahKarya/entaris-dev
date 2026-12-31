@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 708
+    "routes": 709
   },
   "toolsets": [
     {
@@ -47530,6 +47530,7 @@
         "GET /api/sales-returns/eligible-delivery/:deliveryOrderId",
         "GET /api/reports/stock-ledger",
         "GET /api/reports/stock-ledger/export",
+        "GET /api/tax/report/rows",
         "GET /api/reports/inventory-vs-ledger",
         "GET /api/reports/unbilled-deliveries"
       ],

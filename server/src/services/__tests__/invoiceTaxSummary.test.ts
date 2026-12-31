@@ -31,6 +31,14 @@ describe('invoiceTaxSummary (S14 #7)', () => {
     expect(s.subtotal.plus(s.ppn).minus(potongan).toNumber()).toBe(total);
   });
 
+  it('taxBase is the part of the subtotal that carries PPN: taxed lines, the whole at a header rate, nothing without PPN', () => {
+    const base = (taxPct: number, items: ReturnType<typeof purchaseLine>[]) => invoiceTaxSummary('purchase', { taxPct, grandTotal: 0, items }).taxBase.toNumber();
+    const mixed = [purchaseLine({ quantity: 10, rate: 1_000, taxPct: 11 }), purchaseLine({ quantity: 3, rate: 1_000 })];
+    expect(base(0, mixed)).toBe(10_000);
+    expect(base(11, [purchaseLine({ quantity: 10, rate: 1_000 })])).toBe(10_000);
+    expect(base(0, [purchaseLine({ quantity: 10, rate: 1_000 })])).toBe(0);
+  });
+
   it('purchase: rounds per line, as the posted line does', () => {
     const lines = [1, 2, 3].map(() => purchaseLine({ quantity: 1, rate: 0.05, taxPct: 11 }));
     expect(invoiceTaxSummary('purchase', { taxPct: 0, grandTotal: 0, items: lines }).ppn.toNumber()).toBe(0.03);
