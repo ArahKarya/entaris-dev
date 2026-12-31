@@ -24,5 +24,12 @@
     "ownerHint": "Materials: this Customer's consigned goods and your own materials. Everything made, by-products included, belongs to the Customer and is only worth your own materials and the conversion cost.",
     "mainOutput": "The Customer's, valued from your own materials and the conversion cost.",
     "byProduct": "The Customer's, worth Rp 0."
+  },
+  "fee": {
+    "label": "Processing fee for a consignment return",
+    "hint": "Choose the delivery order that returned the consigned goods whose processing fee this Invoice bills. Without it the month-end check keeps reporting the fee as not billed.",
+    "none": "Not a processing fee",
+    "search": "Search delivery order number",
+    "billed": "already on {{numbers}}"
   }
 }

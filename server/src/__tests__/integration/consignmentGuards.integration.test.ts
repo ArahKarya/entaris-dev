@@ -12,6 +12,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import itemsRouter from '../../routes/inventory/items';
 import productionRunsRouter from '../../routes/inventory/productionRuns';
 import salesOrdersRouter from '../../routes/salesOrders';
@@ -172,6 +173,9 @@ d('month-end check: return notes without a fee Invoice', () => {
       date: w.day('04-02'), partyId: w.customer.id, consignmentReturnId: note.id, items: [{ itemName: 'Jasa giling', itemType: 'service', quantity: 1, rate: 500_000 }],
     }, w.userId);
     expect(await feeCheck(w, '03')).toMatchObject({ status: 'ok', count: 0 });
+    // The Invoice form offers the note with the Invoices that name it.
+    const listed = await callRoute(deliveryOrdersRouter, 'get', '/', { query: { partyId: w.customer.id, status: 'NotBillable' } });
+    expect(listed.body.data.find((n: { id: string }) => n.id === note.id)).toMatchObject({ noteType: 'CONSIGNMENT_RETURN', consignmentFeeInvoices: [{ invoiceNumber: fee.invoiceNumber }] });
     for (const status of ['Draft', 'Cancelled'] as const) {
       await w.tx.salesInvoice.update({ where: { id: fee.id }, data: { status } });
       expect((await feeCheck(w, '03')).count).toBe(1);

@@ -24,5 +24,12 @@
     "ownerHint": "Bahan: barang titipan Customer ini dan bahan milik sendiri. Semua hasil, termasuk produk samping, menjadi milik Customer dan hanya bernilai bahan milik sendiri dan biaya konversi.",
     "mainOutput": "Milik Customer, dinilai otomatis dari bahan milik sendiri dan biaya konversi.",
     "byProduct": "Milik Customer, bernilai Rp 0."
+  },
+  "fee": {
+    "label": "Jasa maklon untuk Surat Jalan titipan",
+    "hint": "Pilih Surat Jalan pengembalian titipan yang ongkos olahnya ditagih di Invoice ini. Tanpa pilihan ini, pemeriksaan akhir bulan tetap mengingatkan bahwa jasanya belum ditagih.",
+    "none": "Bukan tagihan jasa maklon",
+    "search": "Cari nomor Surat Jalan",
+    "billed": "sudah di {{numbers}}"
   }
 }

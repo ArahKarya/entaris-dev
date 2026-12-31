@@ -75,6 +75,8 @@ router.get('/', async (req, res) => {
           invoice: { select: { id: true, invoiceNumber: true } },
           // Pesanan asal → No. PO pelanggan (customerRefNo) & No. SO tampil di daftar Surat Jalan.
           salesOrder: { select: { id: true, soNumber: true, customerRefNo: true } },
+          // A return of consigned goods: the Invoices that bill its processing fee.
+          consignmentFeeInvoices: { where: { status: { notIn: ['Draft', 'Cancelled'] } }, select: { invoiceNumber: true }, orderBy: { invoiceNumber: 'asc' } },
           _count: { select: { items: true } },
         },
         // Default: tanggal terbaru lalu DO number terbesar dalam tanggal yang sama.

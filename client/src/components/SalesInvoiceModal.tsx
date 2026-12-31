@@ -30,6 +30,7 @@ import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest, rowsWithoutPr
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { notesWithVat, pickedVatPct, showsVat, taxInvoiceMonths, vatHint } from '@/components/sales-a/sales-vat';
 import { useSalesVat, useVatSettings } from '@/components/sales-a/useSalesVat';
+import { ConsignmentReturnField } from '@/components/consignment/ConsignmentReturnField';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { termForDueDate } from '@/lib/payment-terms';
@@ -38,7 +39,6 @@ import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { cardsBelowXl as cards } from './sales-a/line-cards';
-
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -64,6 +64,7 @@ const SalesInvoiceModal: React.FC<{
   const [notes, setNotes] = useState('');
   const [terms, setTerms] = useState('Net 30');
   const [customerRefNo, setCustomerRefNo] = useState(''); // No. PO / Penawaran pelanggan
+  const [consignmentReturnId, setConsignmentReturnId] = useState('');
 
   const calcDueDate = (baseDate: string, term: string): string => {
     const days = term === 'Cash' ? 0 : parseInt(term.replace('Net ', ''), 10) || 30;
@@ -201,6 +202,7 @@ const SalesInvoiceModal: React.FC<{
       setNotes('');
       setTerms('Net 30');
       setCustomerRefNo('');
+      setConsignmentReturnId('');
       setPotongan(0);
       setBiayaLain(0);
       setLabelPotongan(t('salesInvoiceModal.defaultDeductionLabel'));
@@ -396,6 +398,7 @@ const SalesInvoiceModal: React.FC<{
     mutation.mutate({
       date: invoiceDate, dueDate, partyId, notes, terms,
       customerRefNo: customerRefNo || null,
+      consignmentReturnId: consignmentReturnId || null,
       potongan, biayaLain, labelPotongan, labelBiaya,
       allowNegativeStock,
       items: items.map(i => ({
@@ -443,6 +446,7 @@ const SalesInvoiceModal: React.FC<{
                       value={partyId}
                       onChange={(v) => {
                         setPartyId(v);
+                        setConsignmentReturnId('');
                         // Switching customer → reset any DO selections (DOs are scoped to a party).
                         if (selectedDOIds.length > 0 || items.some((i) => i.deliveryOrderItemId)) {
                           changeNoteRows([]);
@@ -512,6 +516,7 @@ const SalesInvoiceModal: React.FC<{
                     autoComplete="off"
                   />
                 </Field>
+                <ConsignmentReturnField customerId={partyId} value={consignmentReturnId} onChange={setConsignmentReturnId} className="sm:col-span-2" />
               </div>
             </div>
 
