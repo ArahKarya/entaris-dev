@@ -13,7 +13,7 @@ import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { ApproveConfirmDialog } from './approvals/ApproveConfirmDialog';
 import { AiRequestValue } from './approvals/AiRequestValue';
-import type { AmountState } from './approvals/ai-request-summary';
+import { exactRupiah, type AmountState } from './approvals/ai-request-summary';
 import {
   SETTLE_MS, fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isForwardedRequest, pendingDocumentNote,
 } from './approvals/approval-utils';
@@ -387,7 +387,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                         ? req.payload?.confirm || req.payload?.tool || req.documentType
                         : req.amount == null ? '-' : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
                           ? t('panel.amountKgInput', { value: fmtNum(Number(req.amount ?? 0)) })
-                          : `Rp ${fmtNum(Number(req.amount ?? 0))}`}
+                          : exactRupiah(String(req.amount))}
                     </span>
                     {req.approver && (
                       <span className="ml-2 inline-flex items-center gap-1 text-success-text">

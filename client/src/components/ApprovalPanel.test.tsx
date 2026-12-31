@@ -175,6 +175,8 @@ describe('ApprovalPanel decision buttons', () => {
   it('asks first, with the kind, the party and the amount', async () => {
     stubUser(decider);
     renderPanel([{ ...pending('po-1', 'u-staff'), documentNumber: 'PO-2026-001', amount: 1_250_000.5 }], { partyName: 'CV Sekam Jaya' });
+    // Screen check L1: the card shows the amount as the question does, with 2 decimals.
+    expect(await screen.findByText('Rp 1.250.000,50')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText('CV Sekam Jaya')).toBeInTheDocument();

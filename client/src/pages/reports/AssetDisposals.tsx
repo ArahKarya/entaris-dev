@@ -31,7 +31,8 @@ import {
 const ENDPOINT = '/fixed-assets/disposals';
 const NUM = 'whitespace-nowrap';
 const NUM_CELL = 'num whitespace-nowrap px-4 py-2.5 text-right max-sm:px-3';
-const money = (n: number) => formatRupiah(n, { symbol: false });
+/** Accounting style, as every report (report-kit): a negative amount in parentheses. */
+const money = (n: number) => formatRupiah(n, { symbol: false, negative: 'parens' });
 const moneyOrDash = (n: number) => (n > 0 ? money(n) : '—');
 const day = (d: string | null) => (d ? formatDate(d) : '—');
 
@@ -108,7 +109,7 @@ function LedgerCheck({ report }: { report: DisposalReport }) {
         {lines.map(([label, value]) => (
           <div key={label} className="flex items-baseline justify-between gap-4 last:border-t last:border-border last:pt-1.5 last:font-semibold">
             <dt>{label}</dt>
-            <dd className="num whitespace-nowrap">{formatRupiah(value)}</dd>
+            <dd className="num whitespace-nowrap">{formatRupiah(value, { negative: 'parens' })}</dd>
           </div>
         ))}
       </dl>
