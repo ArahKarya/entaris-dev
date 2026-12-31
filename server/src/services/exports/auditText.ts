@@ -33,7 +33,7 @@ const ID = {
     purchase_orders: 'Purchase Order', quotations: 'Penawaran', reconciliation: 'Rekonsiliasi bank', recurring: 'Transaksi berulang',
     repair: 'Perbaikan data', roles: 'Peran dan izin', sales: 'Penjualan', sales_orders: 'Sales Order', sales_returns: 'Retur penjualan',
     service_items: 'Jasa', settings: 'Pengaturan', stock_opname: 'Stok opname', stock_transfers: 'Transfer stok', system_accounts: 'Akun sistem',
-    tax: 'Pajak', telegram: 'Telegram', temporary_delivery_notes: 'Surat jalan sementara', users: 'Pengguna', warehouses: 'Gudang',
+    tax: 'Pajak', telegram: 'Telegram', temporary_delivery_notes: 'Surat Jalan Sementara', users: 'Pengguna', warehouses: 'Gudang',
   },
 };
 
@@ -54,7 +54,7 @@ const EN: typeof ID = {
   entities: {
     ai: 'AIRA', approvals: 'Approvals', attachments: 'Attachments', auth: 'Account and sign-in', backup: 'Backups',
     cash_book_drafts: 'Cash book drafts', chat: 'AIRA chats', coa: 'Chart of accounts', crm: 'CRM', customer_deposits: 'Customer deposits',
-    vendor_deposits: 'Supplier deposits', delivery_orders: 'Delivery orders', files: 'Files', fiscal_years: 'Fiscal years',
+    vendor_deposits: 'Supplier deposits', delivery_orders: 'Delivery Orders', files: 'Files', fiscal_years: 'Fiscal years',
     fixed_assets: 'Fixed assets', ga: 'Assets and maintenance', goods_receipts: 'Goods receipts', health_check: 'Data check', import: 'Data import',
     inquiries: 'Customer inquiries', inventory: 'Inventory and production', item: 'Items', stock_movement: 'Stock movements',
     production: 'Production', journals: 'Journals', notifications: 'Notifications', oauth: 'AIRA connections', parties: 'Customers and Suppliers',
@@ -63,7 +63,7 @@ const EN: typeof ID = {
     quotations: 'Quotations', reconciliation: 'Bank reconciliation', recurring: 'Recurring transactions', repair: 'Data repair',
     roles: 'Roles and permissions', sales: 'Sales', sales_orders: 'Sales orders', sales_returns: 'Sales returns', service_items: 'Services',
     settings: 'Settings', stock_opname: 'Stock counts', stock_transfers: 'Stock transfers', system_accounts: 'System accounts', tax: 'Taxes',
-    telegram: 'Telegram', temporary_delivery_notes: 'Temporary delivery notes', users: 'Users', warehouses: 'Warehouses',
+    telegram: 'Telegram', temporary_delivery_notes: 'Temporary Delivery Orders', users: 'Users', warehouses: 'Warehouses',
   },
 };
 
