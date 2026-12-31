@@ -39,6 +39,44 @@ beforeEach(() => {
 describe('registering an asset', () => {
   const tick = () => screen.getByRole('checkbox', { name: /Tanah atau bangunan/ });
 
+  /** Everything but the asset account. */
+  const fill = async () => {
+    type(/Nama aset/, 'Gudang');
+    type(/^Kategori/, 'Gedung');
+    type(/Tanggal perolehan/, '15/03/2097');
+    type(/Harga perolehan/, '120000000');
+    type(/Masa manfaat/, '240');
+    await pick(/^Akun beban/, /6\.22/);
+    await pick(/^Akun akumulasi/, /1\.7\.3/);
+    await chooseOption(/Sumber perolehan/, 'Buat jurnal perolehan');
+    await pick(/^Akun lawan/, /1\.1\.1/);
+  };
+  const saved = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan aset' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    return post.mock.calls[0][1];
+  };
+
+  it.each([
+    ['nobody touched the tick: not known', 0, null],
+    ['ticked and unticked by hand: no', 2, false],
+  ])('on another account, %s', async (_case, clicks, expected) => {
+    inClient(<FixedAssetFormDialog open onOpenChange={vi.fn()} />);
+    await fill();
+    await pick(/^Akun aset/, /1\.6\.4/);
+    for (let i = 0; i < clicks; i += 1) fireEvent.click(tick());
+    expect(tick()).not.toBeChecked();
+    expect(await saved()).toHaveProperty('isLandOrBuilding', expected);
+  });
+
+  it('unticked by hand on a building account: no', async () => {
+    inClient(<FixedAssetFormDialog open onOpenChange={vi.fn()} />);
+    await fill();
+    await pick(/^Akun aset/, /1\.6\.2/);
+    fireEvent.click(tick());
+    expect(await saved()).toHaveProperty('isLandOrBuilding', false);
+  });
+
   it('names the first depreciated month and lets the asset account tick land or building until the user does', async () => {
     inClient(<FixedAssetFormDialog open onOpenChange={vi.fn()} />);
     type(/Nama aset/, 'Gudang');

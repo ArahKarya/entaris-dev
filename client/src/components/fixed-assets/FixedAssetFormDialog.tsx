@@ -57,7 +57,7 @@ interface FormState {
   remainingMonths: string;
   description: string;
   gaAssetId: string;
-  /** null = not ticked by hand: the asset account decides. */
+  /** null = not ticked by hand: yes on a land or building account, else saved as not known (null), never as "no". */
   isLandOrBuilding: boolean | null;
 }
 
@@ -116,7 +116,7 @@ function validate(t: TFunction<'finance'>, f: FormState, isOpening: boolean): Er
 }
 
 /** Request body without the answers to the server's questions; a field the method or source does not use is left out. */
-function registrationBody(f: FormState, isLandOrBuilding: boolean, source: SourceValue, purchase?: PurchaseInvoiceSource) {
+function registrationBody(f: FormState, isLandOrBuilding: boolean | null, source: SourceValue, purchase?: PurchaseInvoiceSource) {
   const isOpening = source.source === 'OPENING';
   return {
     name: f.name.trim(),
@@ -157,7 +157,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
   const isDepreciated = form.depreciationMethod !== 'none';
   const purchaseMonthFrom = usePurchaseMonthFrom(open);
   const landOrBuilding = form.isLandOrBuilding ?? isLandOrBuildingAccount(roles.accounts.asset.find((a) => a.id === form.assetAccountId)?.accountNumber);
-  const body = registrationBody(form, landOrBuilding, source, purchase);
+  const body = registrationBody(form, form.isLandOrBuilding ?? (landOrBuilding || null), source, purchase);
   const question = useServerQuestion(JSON.stringify(body), [CLOSED_MONTHS_UNDECIDED, OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
