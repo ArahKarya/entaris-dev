@@ -97,6 +97,26 @@ d('demo data (exclusive mode)', () => {
     expect(await prisma.inventoryStock.count({ where: { currentStock: { lt: 0 } } })).toBe(0);
   }, 300_000);
 
+  it('closes its last finished month, which accrues the goods delivered in it and billed in the next', async () => {
+    const { createDemoApi } = await import('../../services/demoData/api');
+    const api = createDemoApi();
+    const now = new Date();
+    const day = (d: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth(), d)).toISOString().slice(0, 10);
+    const [monthEnd, firstOfNext] = [day(0), day(1)];
+    await api.put(admin, '/period-lock', { lockDate: monthEnd });
+    try {
+      const unbilled = await prisma.account.findFirstOrThrow({ where: { systemAccountMappings: { some: { role: 'UNBILLED_RECEIVABLE' } } } });
+      const rows = await prisma.accountingLedgerEntry.findMany({ where: { accountId: unbilled.id, isCancelled: false }, orderBy: { date: 'asc' } });
+      const { businessDayOf } = await import('../../utils/businessDate');
+      const onDay = (d: string) => rows.filter((r) => businessDayOf(r.date) === d).reduce((sum, r) => sum + Number(r.debit) - Number(r.credit), 0);
+      // 40 Pcs gula at 19.000 and 40 Pcs tepung at 14.000.
+      expect(onDay(monthEnd)).toBeGreaterThanOrEqual(1_320_000);
+      expect(onDay(firstOfNext)).toBe(-onDay(monthEnd));
+    } finally {
+      await api.put(admin, '/period-lock', { lockDate: null, reason: 'Uji data demo selesai' });
+    }
+  }, 120_000);
+
   it('deletes everything it created and leaves settings intact', async () => {
     const { wipeDemoData } = await import('../../services/demoData/wipe');
     const { findNonEmptyDataTables } = await import('../../services/demoData/guard');

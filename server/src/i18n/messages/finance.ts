@@ -117,7 +117,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Aset ke-{0} ({1}) kolom {2}: {3}": "Asset {0} ({1}) column {2}: {3}",
   "Jumlah {0} aset di akun {1}: {2}": "Total of {0} assets on account {1}: {2}",
   "Berkas impor tidak berisi aset.": "The import file contains no assets.",
-  "Paling banyak 500 aset per impor.": "At most 500 assets per import.",
   "Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), LINK_PI (tautkan Invoice Pembelian), atau OPENING (saldo awal aset).": "An acquisition source is required: NEW_JOURNAL (post an acquisition journal), LINK_JOURNAL (link an existing journal), LINK_PI (link a purchase invoice) or OPENING (asset opening balance).",
   "acquisitionPurchaseInvoiceId harus UUID valid.": "acquisitionPurchaseInvoiceId must be a valid UUID.",
   "Invoice pembelian yang mencatat aset ini wajib dipilih.": "Choose the purchase invoice that recorded this asset.",

@@ -62,11 +62,8 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run lint
-      # Type-checks src including the tests (~4.4 GB heap: each integration test builds its own
-      # PrismaClient). The Dockerfile build compiles without tests (tsconfig.build.json, ~1.8 GB).
-      - run: npx tsc --noEmit
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
+      # Type-checks src and then the tests in slices: one tsc over all of it needs more than 6 GB.
+      - run: npm run typecheck
       # Unit tests only; integration tests run in the `integration` job below.
       - run: npm test
       # Business-day helpers must not depend on the host TZ: rerun them in WIB (runner is UTC).

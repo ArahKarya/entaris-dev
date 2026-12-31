@@ -57,15 +57,22 @@ Akun-akun berikut digunakan untuk auto GL posting. Defined in `server/src/consta
 |------|------|--------|
 | 1.1.1-5 | Petty Cash, Bank BRI/Mandiri/BRI2/BCA | Cash/Bank accounts |
 | 1.2.1 | Piutang Usaha (Dagang) | Auto-debit on sales invoice |
+| 1.2.6 | Piutang Belum Ditagih | Role `UNBILLED_RECEIVABLE`: hanya diisi akrual akhir bulan Surat Jalan yang belum ditagih; tertutup untuk semua jurnal manual |
 | 1.3 | Uang Muka Pembelian | Vendor deposit account |
 | 1.4.0 | Persediaan (Umum) | Inventory account |
 | 1.5.6 | Uang Muka Karyawan | Role EMPLOYEE_ADVANCE — debit saat Pengajuan Pembayaran uang muka/perjalanan dinas dibayar; tertutup untuk jurnal manual (hanya Pengajuan, baris kasbon Buku Kas, dan saldo awal per karyawan tanpa jurnal) |
 | 2.1.1 | Hutang Usaha (Dagang) | Auto-credit on purchase invoice |
+| 1.5.3 | PPN Masukan | Role `TAX_INPUT`: PPN pembelian yang dikreditkan (perusahaan PKP) |
+| 2.2.1 | PPN Keluaran | Role `TAX_OUTPUT` |
+| 2.2.8 | Hutang Reimburse Karyawan | Role `EMPLOYEE_REIMBURSE_PAYABLE`: reimbursement yang disetujui, belum dibayar |
 | 2.2.3 | Hutang Pembelian Belum Ditagih | Role `ACCRUED_PAYABLE`: accrual saat STT/BPB submit, reversed saat PI submit (nomor ikut pemetaan Akun Sistem) |
 | 4.1 | Penjualan | Auto-credit on sales revenue |
 | 4.2 | Pendapatan Jasa | Service revenue |
-| 5 | Beban Pokok Penjualan | COGS |
+| 5 | Beban Pokok Penjualan | Akun grup. Role `COGS` harus menunjuk akun rinci di bawahnya (mis. 5.1); akun grup ditolak saat posting |
 | 5.11 | Selisih Harga Pembelian | Role `PURCHASE_PRICE_VARIANCE`: porsi selisih harga PI/revisi atas barang yang sudah keluar (porsi yang masih di stok masuk Persediaan), `services/purchasePriceVariance.ts` |
+| 5.13 | Varians Produksi | Role `PRODUCTION_VARIANCE`: HPP yang diketik di bawah hitungan sistem |
+| 6.18 / 6.42 / 6.43 | Sumbangan / Sampel dan Promosi / Penggantian Barang Rusak | Role `DONATION_EXPENSE`, `SAMPLE_EXPENSE`, `REPLACEMENT_EXPENSE`: biaya Surat Jalan jenis itu |
+| 6.38 / 6.44 | Selisih Persediaan / Kehilangan Persediaan | Role `INVENTORY_VARIANCE` (opname lebih di atas batas wajar) dan `INVENTORY_LOSS` (opname kurang di atas batas wajar) |
 | 3.1 | Ekuitas Saldo Awal | Opening balance contra account (import/setup) |
 | 3.2 | Laba Ditahan | Retained earnings (year-end closing) |
 | 3.4 | Laba Tahun Berjalan | Computed current year profit |
@@ -73,8 +80,17 @@ Akun-akun berikut digunakan untuk auto GL posting. Defined in `server/src/consta
 ## Double-Entry Bookkeeping Rules
 
 Every transaction MUST produce balanced debit/credit GL entries:
-- **Sales Invoice submit** (standalone): DR Piutang (1.2.1) / CR Penjualan (4.1)
+- **Surat Jalan submit** (`services/deliveryCost.ts`): HPP dijurnal saat barang keluar, bukan saat Invoice, di tanggal Surat Jalan. Penjualan: DR HPP (`COGS`) / CR Persediaan (`JV-COGS-<SJ>`). Sampel, Sumbangan, Pengganti: DR akun jenisnya / CR Persediaan, ditambah DR akun yang sama / CR PPN Keluaran atas biayanya bila kena PPN. Pindah gudang dan titipan mentah: tanpa jurnal
+- **Sales Invoice submit**: DR Piutang (1.2.1) / CR Penjualan (4.1) / CR PPN Keluaran (2.2.1). Tidak memposting HPP; satu Surat Jalan bisa ditagih sebagian
+- **Akrual akhir bulan** (`services/revenueAccrual.ts`, job 01.20 dan kunci periode): barang terkirim yang belum ditagih DR Piutang Belum Ditagih (1.2.6) / CR Penjualan / CR PPN Keluaran di hari terakhir bulan, dibalik tanggal 1. Mati selama `delivery_accrual_from` kosong
+- **Tutup sisa Surat Jalan**: kurang diterima = tanpa jurnal, PPN gugur; diterima tapi tidak ditagih = DR HPP / CR PPN Keluaran
+- **Retur sebelum ditagih** (dari Surat Jalan): DR Persediaan / CR akun yang dipakai Surat Jalannya; tanpa 4.3 dan tanpa piutang
 - **Purchase Invoice submit** (legacy/standalone): DR Persediaan (1.4.0) / CR Hutang (2.1.1)
+- **PPN Masukan** per baris (PO, Invoice Pembelian, aset): dikreditkan = DR 1.5.3; tidak dikreditkan = masuk harga barang atau aset; dipakai bersama = dibagi menurut persentase di Pengaturan. Non PKP: seluruhnya masuk harga
+- **Stok opname**: kurang dalam batas wajar DR HPP, di atasnya DR 6.44; lebih dalam batas CR HPP, di atasnya CR 6.38; lawannya Persediaan. Batas wajar = rata-rata susut produksi 12 bulan
+- **Produksi dengan HPP di bawah hitungan sistem**: selisihnya DR 5.13, dengan alasan dan persetujuan Super Admin
+- **Reimbursement disetujui**: DR akun beban / CR 2.2.8 di tanggal nota; dibayar: DR 2.2.8 / CR Kas/Bank
+- **Koreksi tahun yang sudah tidak bisa dibuka** (sesudah 30 April): lawan 3.2 Laba Ditahan (`services/correctionTarget.ts`)
 - **STT/BPB submit** (Phase 2+): DR Persediaan (1.4.0) / CR Hutang Belum Tagih (`ACCRUED_PAYABLE`, default 2.2.3) — accrual
 - **PI submit from STT** (Phase 3+): DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) @ akrual yang dibalik + selisih harga (PI aktual − akrual) dibagi per item (E3-R10, `services/purchasePriceVariance.ts`): porsi barang masih di stok DR/CR Persediaan (Revaluation), porsi barang sudah keluar DR/CR 5.11 (`PURCHASE_PRICE_VARIANCE`), tidak pernah HPP / CR Hutang Usaha (2.1.1)
 - **Payment receive**: DR Kas/Bank (1.1.x) / CR Piutang (1.2.1)
@@ -210,7 +226,9 @@ npm run lint:prune       # Drop stale baseline entries after fixing violations (
 npm run test             # Run Vitest
 npm run prisma:migrate   # Create new migration
 npm run seed             # Seed database
-npm run db:loose         # Jalankan migrasi .sql lepas yang belum tercatat (_loose_sql_migrations); juga otomatis saat container boot
+npm run typecheck        # Type-check server termasuk test, per potongan (satu tsc penuh butuh > 6 GB)
+npm run db:loose         # Jalankan migrasi .sql lepas yang belum tercatat (_loose_sql_migrations)
+node prisma/upgrade-database.mjs  # Jalur upgrade lengkap (migrate deploy, SQL lepas, pemeriksaan); dipakai deploy.sh dan kedua entrypoint, aplikasi tidak dinyalakan bila gagal
 npm run ai-tools:inventory  # Inventori STATIS semua route API (+guard) -> scripts/ai-tools/out/route-inventory.json
 npm run ai-tools:docs       # Bangkitkan docs/ai-tools/ dari registry (idempoten; commit hasilnya)
 npm run ai-tools:check      # Drift guard: docs mutakhir + test route<->registry (juga dijalankan CI setelah test)

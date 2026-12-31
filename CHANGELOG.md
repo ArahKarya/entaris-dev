@@ -4,19 +4,30 @@
 
 ## [5.0.0] - 2026-12-27
 
-Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supaya cocok dengan jurnal; ada Retur Pembelian, Tindak Lanjut (CRM), dan register aset tetap yang berjurnal. Baca Catatan upgrade sebelum memasang.
+Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supaya cocok dengan jurnal; HPP dicatat saat barang keluar, pilihan PKP atau Non PKP menentukan PPN, dan ada Retur Pembelian, Tindak Lanjut (CRM), serta register aset tetap yang berjurnal. Baca Catatan upgrade sebelum memasang.
 
 ### Tindak Lanjut (CRM)
 **Ditambah**: menu Tindak Lanjut berisi radar pesan ulang, kontak, aktivitas Customer, dan pengingat. Hak aksesnya modul `crm`.
 
+### Pajak
+**Ditambah**:
+- Status pajak perusahaan (PKP atau Non PKP), tanggal mulai, dan tarifnya di Pengaturan > Perusahaan, juga di pengaturan awal. Status PPN per barang dan jasa mengisi PPN di dokumen.
+- PPN Masukan per baris di PO, Invoice Pembelian, dan aset: dikreditkan, tidak dikreditkan, atau dipakai bersama. Yang dikreditkan masuk akun 1.5.3; yang tidak, masuk harga barang.
+**Diubah**:
+- PPN Keluaran terutang sejak Surat Jalan. Barang yang dikirim dan belum ditagih di akhir bulan ikut di laporan pajak bulan itu; selisih dengan PPN Invoice-nya masuk bulan Invoice.
+- Retur penjualan mengurangi PPN di masa tanggal retur, dengan nomor nota retur Customer (boleh kosong).
+- Selama status pajak belum diisi, tarif tetap seperti yang diketik.
+
 ### Akuntansi dan tutup buku
 **Ditambah**:
+- Akrual akhir bulan: barang yang dikirim dan belum ditagih dicatat sebagai pendapatan dan Piutang Belum Ditagih, lalu dibalik tanggal 1. Kunci periode melakukannya lebih dulu dan menyebut Surat Jalan yang belum punya harga.
+- Tutup buku hanya tertahan selisih yang baru atau membesar. Selisih lama bisa diterima Super Admin dengan alasan dan memo, dan titik awalnya turun sendiri saat selisih mengecil.
 - Kunci periode: tanggal kunci harus sebelum hari ini. Dokumen bertanggal di periode terkunci tidak bisa diposting, diubah, atau dibatalkan pada tanggal itu. Memundurkan kunci butuh alasan. Haknya bawaan hanya untuk Admin.
 - Daftar periksa tutup buku: draft Jurnal, Invoice, dan pembayaran, penyusutan yang belum diposting, akun sistem yang belum dipetakan, dan selisih dengan buku besar menahan tutup buku. Tahun ditutup berurutan.
 **Diubah**:
-- Membuka kembali tahun buku butuh alasan. Jurnal penutupnya dibatalkan dan tetap tersimpan sebagai riwayat.
+- Membuka kembali tahun buku butuh alasan, hanya oleh Super Admin, dan sampai 30 April tahun berikutnya. Sesudah itu koreksi masuk ke 3.2 Laba Ditahan. Jurnal penutupnya dibatalkan dan tetap tersimpan sebagai riwayat.
 - Pembatalan menyimpan siapa, kapan, dan alasannya.
-- Jurnal manual harus seimbang tepat. Jurnal langsung ke akun kontrol seperti Piutang, Hutang, dan Persediaan butuh hak "Jurnal ke akun kontrol". Jurnal milik dokumen dibatalkan dari modul dokumennya.
+- Jurnal manual harus seimbang tepat. Jurnal langsung ke akun kontrol seperti Piutang, Hutang, dan Persediaan butuh hak "Jurnal ke akun kontrol" dan alasan. Jurnal milik dokumen dibatalkan dari modul dokumennya.
 - Impor jurnal: bila satu baris salah, tidak ada yang disimpan. Baris bisa memakai kode Customer atau Supplier.
 - Saldo awal dicatat per tanggal saldo awal, bukan per hari pengisian.
 - Pemeriksaan Sistem memeriksa lebih banyak hal dan hanya melaporkan. Tombol perbaikan massal dihapus.
@@ -25,10 +36,11 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Aset tetap
 **Ditambah**:
-- Aset baru dicatat bersama sumber perolehannya: jurnal baru, jurnal pembelian yang sudah ada, atau saldo awal. Aset juga bisa dibeli lewat Invoice Pembelian.
+- Aset baru dicatat bersama sumber perolehannya: jurnal baru, jurnal pembelian yang sudah ada, atau saldo awal. Aset juga bisa dibeli lewat Invoice Pembelian, termasuk dengan PPN.
+- Laporan Pelepasan Aset: untung dan rugi per aset, dicocokkan dengan buku besar.
 - Melepas aset memposting penyusutan sampai bulan pelepasan dan jurnal laba/ruginya, dengan pratinjau. Pelepasan yang salah bisa dibatalkan.
 - Tanah bisa didaftarkan tanpa penyusutan. Impor CSV menerima akumulasi awal dan sisa umur.
-**Diubah**: penyusutan diposting urut bulan. Nomor baru: `DEP-YYYYMM-NNNN` dan `FA-YYYYMM-NNNN`.
+**Diubah**: aset yang dibeli sejak hari pemasangan disusutkan mulai bulan belinya; aset lama tetap memakai jadwalnya. Super Admin bisa mengubah tanggal mulainya. Impor aset diperiksa dulu dan hanya diterima bila totalnya sama dengan buku besar. Saat aset dijual, layar mengingatkan PPN atau PPh final 2,5% untuk tanah dan bangunan. Penyusutan diposting urut bulan. Nomor baru: `DEP-YYYYMM-NNNN` dan `FA-YYYYMM-NNNN`.
 **Diperbaiki**: jadwal penyusutan aset yang diperoleh tanggal 29, 30, atau 31 tidak lagi melompati atau menggandakan bulan. Nilai sisa tidak bisa melebihi harga perolehan.
 
 ### Pengajuan Pembayaran dan kasbon
@@ -39,7 +51,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Tanggal belanja wajib diisi. Pertanggungjawaban dibebankan di bulan belanjanya.
 - Pembayaran ke Supplier butuh nomor tagihan, dan nomor yang sama untuk Supplier yang sama ditolak.
 - Kasbon di Buku Kas wajib memilih karyawan.
-- Bila akun Hutang Reimburse Karyawan dipetakan, reimbursement dibukukan sebagai hutang saat disetujui.
+- Reimbursement dibukukan sebagai Hutang Reimburse Karyawan saat disetujui, memakai tanggal notanya. Nota wajib dilampirkan.
 
 ### Pembelian
 **Ditambah**:
@@ -55,10 +67,15 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Penjualan
 **Ditambah**:
+- Jenis Surat Jalan: Penjualan, Sampel, Sumbangan, Pengganti barang, dan Pengembalian titipan. Biayanya masuk akun jenisnya. Pindah gudang tidak menimbulkan biaya. Barang gratis tidak bisa lagi lewat Surat Jalan penjualan seharga Rp 0.
+- Satu Surat Jalan bisa ditagih sebagian. Sisanya ditagih nanti, atau ditutup dengan alasan: PPN gugur bila barang yang diterima kurang, dan tetap terutang bila diterima tetapi tidak ditagih.
+- Harga bisa diisi di Surat Jalan tanpa Sales Order. Harga itu wajib ada sebelum bulannya dikunci.
+- Retur Penjualan bisa dari Surat Jalan yang belum ditagih.
+- Sales Order punya PPN per baris.
 - Sisa kecil tagihan bisa ditutup dengan Penyesuaian Piutang. Batas bawaannya Rp 10.000 dan bisa diubah di Pengaturan.
 - Retur Penjualan punya pratinjau, halaman detail, dan PDF Nota Kredit. Pembayaran bisa diterima langsung dari Invoice.
 **Diubah**:
-- Invoice dari Surat Jalan harus memuat seluruh isi Surat Jalan. Untuk menagih sebagian, ubah Surat Jalannya dulu.
+- HPP dicatat saat Surat Jalan disimpan, bukan saat Invoice. Membatalkan Invoice membuka lagi tagihannya; barang dan HPP-nya tetap.
 - PPN, diskon, dan biaya terbawa dari Penawaran sampai Invoice. Total dokumen tidak boleh negatif.
 - PPh per baris di Penawaran kini ikut ke Sales Order, proforma, dan Invoice dari Surat Jalannya, jadi totalnya tidak lagi berbeda karena PPh. Sales Order lama tidak berubah.
 - Satuan di Sales Order dan Surat Jalan mengikuti satuan stok barang.
@@ -66,7 +83,8 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Kas, bank, dan uang muka
 **Diubah**:
-- Pembayaran harus dibagi habis ke Invoice. Kelebihannya hanya menjadi Uang Muka bila Anda memilihnya.
+- Pembayaran harus dibagi habis ke Invoice. Kelebihannya menjadi Uang Muka saat disimpan, atau bisa dibagi ke tagihan lain.
+- Tab Kelebihan Bayar menampung sisa lama: jadikan uang muka, kembalikan, pindahkan ke tagihan lain, koreksi, atau biarkan dengan alasan.
 - Refund uang muka harus menyebut sumbernya, tercatat sebagai pembayaran, dan bisa dibatalkan. Refund tunai butuh hak tersendiri.
 - Akun pembayaran harus dipetakan sebagai Kas & Bank.
 - Jurnal pembayaran yang baru berbunyi "Penerimaan dari Customer" atau "Pembayaran ke Supplier".
@@ -76,7 +94,10 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 **Ditambah**:
 - Draft Opname: petugas menghitung dulu, posting menyusul. Staf Produksi bisa mengisinya.
 - Kartu stok bernilai.
+- Barang titipan Customer (jasa maklon): stok dan rata-ratanya terpisah per Customer, bahan masuk Rp 0, dan hasilnya bernilai biaya produksi.
 **Diubah**:
+- Selisih opname dibagi menurut batas wajar, yaitu rata-rata susut produksi 12 bulan. Kekurangan dalam batas masuk HPP, di atasnya masuk Kehilangan Persediaan. Kelebihan dalam batas mengurangi HPP, di atasnya masuk Selisih Persediaan. Di atas batas wajib beralasan.
+- Opname oleh pengguna tanpa hak "Lewati antrian persetujuan" menunggu persetujuan.
 - Nilai stok kini berasal dari buku nilai yang dicatat bersama jurnalnya, per mutasi.
 - Mutasi manual dihargai sistem dan wajib punya akun lawan.
 - Stok minus dinilai ulang otomatis saat barang masuk.
@@ -84,7 +105,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Satuan barang yang sudah punya mutasi tidak bisa diubah. Barang dan gudang yang masih berisi stok tidak bisa dinonaktifkan.
 
 ### Produksi
-**Ditambah**: akun Varians Produksi untuk selisih HPP.
+**Ditambah**: akun Varians Produksi. HPP yang diketik di bawah hitungan sistem butuh alasan dan persetujuan Super Admin.
 **Diubah**:
 - Biaya dibagi menurut berat dalam kg. Nilai hasil tidak boleh melebihi biaya produksinya.
 - Tarif biaya konversi mengikuti master standar biaya. Biaya di luar standar dan HPP yang diisi sendiri butuh hak khusus.
@@ -98,6 +119,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Arus Kas dihitung dari jurnal dan cocok dengan saldo kas di Neraca.
 - Umur Piutang dan Umur Hutang dihitung per tanggal dan cocok dengan Buku Besar.
 - Dasbor, Laporan Harian, dan HPP per Produk memakai angka yang sudah diposting.
+- Uang Jaminan Proyek (1.8) masuk aset lancar dan arus kas operasi.
 - Laporan Pajak membandingkan PPN dengan akun PPN di buku besar.
 
 ### Aset dan pemeliharaan
@@ -122,7 +144,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Super-admin bisa menyalakan pengaman tambahan, misalnya menahan tutup buku dan kunci periode supaya hanya lewat layar. Pengaman ini mati sampai dinyalakan.
 
 ### Keamanan dan data
-**Ditambah**: tab Perbaikan Data di Jejak Audit. Restore membuat cadangan pengaman lebih dulu dan berlaku seluruhnya atau tidak sama sekali.
+**Ditambah**: tab Perbaikan Data di Jejak Audit. Setiap daftar perbaikan data disetujui Super Admin di sana dengan nomor memo. Restore membuat cadangan pengaman lebih dulu dan berlaku seluruhnya atau tidak sama sekali.
 **Diubah**: melihat daftar, membuat, mengunduh, mengunggah, dan memulihkan cadangan hanya untuk super-admin, begitu juga reset dan impor data. Jejak Audit tidak bisa diubah atau dihapus. Klik ganda pada tombol simpan tidak membuat dokumen kedua.
 
 ### Tampilan
@@ -134,22 +156,25 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Catatan upgrade
 **Sebelum memasang**
-- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 89 migrasi baru: 59 lewat Prisma dan 30 SQL lepas.
-- Beberapa migrasi berhenti dengan pesan bila data lama tidak cocok: stok berbeda dari jumlah mutasinya, alokasi tanpa pembayaran, jurnal yang dicocokkan di lebih dari satu baris rekening koran, atau jurnal berulang yang dobel. Dokumen penjualan bertotal negatif dan aset dengan nilai sisa di atas harga perolehan tidak menghentikan migrasi, tetapi tidak bisa diubah sesudahnya. Bereskan juga sebelum memasang. Jalankan skrip audit `server/dist/scripts/repair/` di salinan data dan bereskan temuannya bersama akuntan. `MIGRATION.md` menjelaskan migrasi jejak audit, alokasi pembayaran, revisi dokumen, buku besar, dan total dokumen penjualan; untuk yang lain, ikuti pesan galat migrasinya.
+- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 106 migrasi baru: 72 lewat Prisma dan 34 SQL lepas. Ikuti "Upgrade dari v4.2.5 ke v5" di `MIGRATION.md`.
+- Beberapa migrasi berhenti dengan pesan bila data lama tidak cocok: stok berbeda dari jumlah di gudangnya, alokasi tanpa pembayaran, jurnal yang dicocokkan di lebih dari satu baris rekening koran, atau jurnal berulang yang dobel. Dokumen penjualan bertotal negatif dan aset dengan nilai sisa di atas harga perolehan tidak menghentikan migrasi, tetapi tidak bisa diubah sesudahnya. Bereskan juga sebelum memasang. Jalankan skrip audit `server/dist/scripts/repair/` di salinan data dan bereskan temuannya bersama akuntan. `MIGRATION.md` menjelaskan migrasi jejak audit, alokasi pembayaran, revisi dokumen, buku besar, dan total dokumen penjualan; untuk yang lain, ikuti pesan galat migrasinya.
 - Pengguna database aplikasi harus pemilik tabelnya, karena ada trigger baru.
 - Selesaikan draft dan permintaan persetujuan yang masih terbuka. Permintaan revisi harga Invoice Pembelian harus diajukan ulang.
-- Pasang sesudah tutup buku 2026 selesai, jangan di tengahnya. Migrasi stok butuh tahun buku yang masih terbuka, jadi buat tahun buku 2027 sebelum memasang.
+- Pasang **sebelum** buku 2026 ditutup, dengan Desember 2026 dan Januari 2027 belum dikunci. Buku 2026 ditutup di versi ini. Bila 2026 sudah ditutup, buka kembali dulu di versi lama.
+- Jalankan `prisma/pre-upgrade/check-before-upgrade.mjs --year 2026`. Stok yang tidak ada di gudang mana pun dicatat di "Gudang Selisih" oleh `place-stock-drift.mjs`, dengan nomor memo dan nama Super Admin.
 
 **Urutan memasang**
-1. Build versi baru. 2. Hentikan aplikasi. 3. `npx prisma migrate deploy`. 4. `node prisma/apply-loose-sql.mjs`. 5. Jalankan aplikasi. 6. Buka Pemeriksaan Sistem.
+1. Build versi baru. 2. Hentikan aplikasi. 3. `node -r dotenv/config prisma/upgrade-database.mjs` di `server`. 4. Jalankan aplikasi. 5. Buka Pemeriksaan Sistem.
 - Build mencakup `npm run build:pdf` di `client`, lalu `client/pdf-dist` disalin ke `server/pdf-dist`. Tanpa itu server tidak bisa membuat PDF Nota Kredit. `deploy.sh` dan `Dockerfile` sudah melakukannya.
 - Sesudah memasang, muat ulang semua tab Entaris yang masih terbuka.
-- Aplikasi lama tidak boleh berjalan selama migrasi. `deploy.sh` sudah memakai urutan ini. Di Docker keduanya berjalan otomatis saat container naik; periksa log, karena SQL lepas yang gagal hanya memberi peringatan.
+- Aplikasi lama tidak boleh berjalan selama migrasi. `deploy.sh` sudah memakai urutan ini. Di Docker langkah 3 berjalan otomatis saat container naik. Bila gagal, juga untuk SQL lepas, aplikasi tidak dinyalakan; baca log-nya.
 - Tidak ada variabel env baru yang wajib. `RECEIPT_OVER_TOLERANCE_PCT` (bawaan 0) mengatur toleransi kelebihan STT.
-- Skrip `e11-*` hanya melaporkan secara bawaan; dengan `--apply` ia mengubah data lama. Jalankan `--apply` hanya dengan persetujuan akuntan dan pemilik.
+- Skrip `e11-*` dan `e12-*` hanya melaporkan secara bawaan. `--apply` butuh nomor persetujuan Super Admin (`--approval`).
+- Surat Jalan 2026 yang belum ditagih mendapat HPP-nya di 2026 lewat `e12-delivery-cost-transition`. Yang dari tahun sebelumnya masuk ke 3.2 Laba Ditahan, dan pendapatannya baru tercatat saat ditagih.
 
 **Yang harus diatur atau diperiksa Admin**
-- Pengaturan > Akun Sistem: semua akun kas dan bank, Beban Pokok Penjualan, Selisih Harga Pembelian, Varians Produksi, Pembulatan, akun aset dan penyusutannya, Laba/Rugi Pelepasan Aset, Biaya Dibayar Dimuka, dan bila dipakai Hutang Reimburse Karyawan.
+- Pengaturan > Akun Sistem: semua akun kas dan bank, Beban Pokok Penjualan (akun rinci, bukan grup 5), Piutang Belum Ditagih, Sampel, Sumbangan, Penggantian Barang Rusak, Kehilangan Persediaan, Selisih Persediaan, Selisih Harga Pembelian, Varians Produksi, Pembulatan, akun aset dan penyusutannya, Laba/Rugi Pelepasan Aset, Biaya Dibayar Dimuka, dan bila dipakai Hutang Reimburse Karyawan.
+- Pengaturan > Perusahaan: status pajak, tanggal PKP, tarif, dan persentase PPN dipakai bersama. Status PPN tiap barang.
 - Tahun buku 2027 harus sudah ada sebelum transaksi pertama Januari 2027.
 - Tanda WAPU setiap Customer: versi lama bisa mengosongkannya saat data Customer diubah.
 - Hak peran buatan sendiri: `doc.cancel`, `deposit.refund`, `period.lock`, `journal.control`, `approval.manage_rules`, `production.cost_adhoc`, `production.hpp_override`, dan modul `crm`, `purchase_return`, `stock_opname_draft`. Peran Accountant bawaan mendapat `doc.cancel` dan `deposit.refund` satu kali.
@@ -159,11 +184,13 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 **Kebiasaan yang berubah**
 - Membatalkan dokumen butuh hak batal dokumen. Staf yang mengimpor data harus super-admin.
-- Yang kini ditolak: STT melebihi PO tanpa hak dan alasan, satuan yang berbeda dari satuan stok, jatuh tempo sebelum tanggal Invoice, sisa pembayaran tanpa tujuan, refund tanpa sumber, dan rekonsiliasi yang masih berselisih.
+- Yang kini ditolak: STT melebihi PO tanpa hak dan alasan, satuan yang berbeda dari satuan stok, jatuh tempo sebelum tanggal Invoice, barang Rp 0 di Surat Jalan penjualan, jurnal ke akun kontrol tanpa alasan, reimbursement tanpa nota, refund tanpa sumber, dan rekonsiliasi yang masih berselisih.
 - Angka laporan periode lama bisa berbeda dari cetakan versi sebelumnya, karena cara hitungnya berubah.
 
 **Batasan yang diketahui**
-- Laporan Pajak hanya menghitung Invoice: retur belum dikurangkan dan PPh belum dihitung.
+- PPh belum dihitung di Laporan Pajak.
+- PPN pembelian lama tetap di harga barang; akuntan menerima daftarnya.
+- Ongkos maklon yang belum ditagih di akhir bulan hanya diperingatkan, tidak diakrual.
 - Tagihan di modul Aset & Pemeliharaan belum bisa dibayar sebagian.
 - Biaya produksi yang hilang karena perubahan dari menu baris di versi lama tidak pulih sendiri. Periksa produksi yang pernah diubah.
 - Refund uang muka lama yang tidak punya sumber tidak bisa dibatalkan otomatis.

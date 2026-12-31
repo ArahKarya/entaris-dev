@@ -17,7 +17,9 @@ const OLD_ROLES = ['COGS', 'INVENTORY', 'TAX_OUTPUT', 'SALES', 'INVENTORY_VARIAN
 const NEW_ROLES = ['UNBILLED_RECEIVABLE', 'SAMPLE_EXPENSE', 'DONATION_EXPENSE', 'REPLACEMENT_EXPENSE', 'INVENTORY_LOSS'];
 /** The numbers the upgrade wants; one in use is left alone and the next free one is taken. */
 const NEW_NUMBERS = ['1.2.6', '2.2.8', '5.13', '6.42', '6.43', '6.44'];
-const SUGGESTED = { COGS: '5.1', INVENTORY_VARIANCE: '6.38' };
+/** The upgrade maps DONATION_EXPENSE to this account when it has this name; it does not make it. */
+const DONATION = { number: '6.18', name: 'Beban Sumbangan Sosial' };
+const SUGGESTED = { COGS: '5.1', INVENTORY_VARIANCE: '6.38', DONATION_EXPENSE: DONATION.number };
 
 async function loadMappings(client, roles) {
   const { rows } = await client.query(
@@ -78,4 +80,12 @@ export async function noteAccountProblems(client) {
 export async function takenNumbers(client) {
   const { rows } = await client.query('SELECT "accountNumber" AS number, name FROM accounts WHERE "accountNumber" = ANY($1) ORDER BY 1', [NEW_NUMBERS]);
   return rows.map((r) => `${r.number} ${r.name}`);
+}
+
+/** Roles the upgrade cannot map by itself on this chart: somebody does it in Akun Sistem right after. */
+export async function mappedByHand(client) {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM accounts WHERE "accountNumber" = $1 AND name = $2 AND "rootType" = 'EXPENSE' AND NOT "isGroup" AND "isActive"`, [DONATION.number, DONATION.name],
+  );
+  return rowCount > 0 ? [] : [`${LABELS.DONATION_EXPENSE} (DONATION_EXPENSE): tidak ada akun ${DONATION.number} "${DONATION.name}" yang aktif`];
 }
