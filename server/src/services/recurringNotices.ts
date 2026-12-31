@@ -71,11 +71,30 @@ export async function recordTemplateFailure(templateId: string, message: string,
   }
 }
 
+const REOPENED_ADVICE = 'bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya.';
+const OPEN_ADVICE = 'bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.';
+
+/**
+ * The way back for journals that left a year still open or reopened for corrections. A run never posts in a
+ * reopened year, whatever the lock, so there the journal is recorded by hand; one run may move journals of both.
+ */
+function withAdvice(message: string, otherYear: readonly PostedDueDay[]): string {
+  const reopened = otherYear.filter((p) => p.posting.reason === PERIOD_CLOSED);
+  const open = otherYear.filter((p) => p.posting.reason !== PERIOD_CLOSED);
+  if (reopened.length > 0 && open.length > 0) {
+    const entries = (list: readonly PostedDueDay[]) => list.map((p) => p.journal.entryNumber).join(', ');
+    return `${message} Jurnal ${entries(reopened)} berasal dari tahun buku yang sedang dibuka kembali untuk koreksi, tempat transaksi berulang tidak pernah masuk: ${REOPENED_ADVICE} Jurnal ${entries(open)} berasal dari tahun buku yang masih terbuka: ${OPEN_ADVICE}`;
+  }
+  if (reopened.length > 0) {
+    return `${message} Tahun buku asalnya sedang dibuka kembali untuk koreksi, tetapi transaksi berulang tidak pernah masuk ke sana: ${REOPENED_ADVICE}`;
+  }
+  return open.length > 0 ? `${message} Tahun buku asalnya masih terbuka: ${OPEN_ADVICE}` : message;
+}
+
 /**
  * One notice per run for the journals dated on the first day of the open period because their due
  * day is locked or closed (open question #10). When the due day's own year is still open, or reopened for
- * corrections, the notice says how to put the journal back in that year. A run never posts in a reopened
- * year, whatever the lock, so there the journal is recorded by hand.
+ * corrections, the notice says how to put the journal back in that year (withAdvice).
  */
 export async function notifyMovedJournals(templateId: string, posted: readonly PostedDueDay[]): Promise<void> {
   const moved = posted.filter((p) => p.posting.moved);
@@ -84,17 +103,11 @@ export async function notifyMovedJournals(templateId: string, posted: readonly P
     const template = await prisma.recurringTemplate.findUniqueOrThrow({ where: { id: templateId }, select: { name: true } });
     const list = moved.map((p) => `${p.dueDay} -> ${p.posting.day} (${p.journal.entryNumber})`).join(', ');
     const message = `Template "${template.name}": ${moved.length} jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: ${list}.`;
-    const otherYear = moved.filter((p) => p.posting.crossesOpenYear);
-    const reopened = otherYear.some((p) => p.posting.reason === PERIOD_CLOSED);
     await notifyUsers(prisma, {
       userIds: await financeUserIds(),
       type: RECURRING_MOVED_NOTIFICATION,
       title: 'Jurnal Berulang Pindah Tanggal',
-      message: reopened
-        ? `${message} Tahun buku asalnya sedang dibuka kembali untuk koreksi, tetapi transaksi berulang tidak pernah masuk ke sana: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya.`
-        : otherYear.length > 0
-          ? `${message} Tahun buku asalnya masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.`
-          : message,
+      message: withAdvice(message, moved.filter((p) => p.posting.crossesOpenYear)),
       metadata: { templateId, link: '/recurring' },
     });
   } catch (err) {
