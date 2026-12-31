@@ -12,7 +12,7 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { CreateJournalSchema, type CreateJournalInput } from '../utils/schemas';
 import { manualJournalRule } from './ledger/accountGuard';
-import { checkControlJournal, NO_CONTROL } from './ledger/controlJournal';
+import { checkControlJournal } from './ledger/controlJournal';
 import { postJournal, type PostedJournal } from './ledger/postJournal';
 
 type Tx = Prisma.TransactionClient;
@@ -35,9 +35,7 @@ export async function createManualJournalInTx(
   if (!parsed.success) throw new BusinessError(parsed.error.issues[0].message);
   const body = parsed.data;
 
-  // An import route that does not read the alasan column yet (journalImportControl.ts) posts without one, as before.
-  const unread = opts.sourceType === 'IMPORT' && body.controlReason === undefined;
-  const control = unread ? NO_CONTROL : await checkControlJournal(tx, {
+  const control = await checkControlJournal(tx, {
     accountIds: body.items.map((item) => item.accountId),
     canControl: opts.canControl,
     controlReason: body.controlReason,

@@ -9,6 +9,7 @@ import { openableDocumentLink, type DocumentRef } from '@/lib/documentLink';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { ControlJournalNote } from '@/components/journal/ControlJournalNote';
 import { LoadError, LoadingState, StatusBadge } from '@/components/shared';
 
 interface Props {
@@ -75,6 +76,7 @@ const JournalDetailDrawer: React.FC<Props> = ({ journalEntryId, onClose }) => {
                   <FileText className="size-4 text-primary" aria-hidden /> {t(`journalDetailDrawer.source.${sourceKey(journal.sourceType, journal.sourceDocument)}`)}
                 </h3>
                 <p className="text-sm leading-relaxed text-muted-foreground">{journal.narration || '—'}</p>
+                <ControlJournalNote reason={journal.controlReason} year={journal.originFiscalYear?.name} />
                 {journal.sourceDocument && <SourceDocument source={journal.sourceDocument} onOpen={onClose} />}
               </section>
 

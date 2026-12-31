@@ -38,6 +38,11 @@ describe('JournalDetailDrawer', () => {
     expect(await screen.findByText(/(Dibalik oleh|Reversed by) JV-STT-209901-0001-CXL/)).toBeInTheDocument();
   });
 
+  it('shows the reason and the corrected year of a journal on a control account', async () => {
+    renderDrawer({ ...journal(null), controlReason: 'Tagihan 2025 baru datang', originFiscalYear: { id: 'y1', name: '2025' } });
+    expect(await screen.findByText('Alasan: Tagihan 2025 baru datang · Koreksi tahun 2025')).toBeInTheDocument();
+  });
+
   it('shows no reversal note for an ordinary journal', async () => {
     renderDrawer(journal(null));
     expect(await screen.findByText('STT')).toBeInTheDocument();

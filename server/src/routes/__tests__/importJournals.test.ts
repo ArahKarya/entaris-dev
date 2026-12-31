@@ -32,7 +32,11 @@ const db = vi.hoisted(() => {
     { id: 'a-beban', accountNumber: '6.1', name: 'Beban', rootType: 'EXPENSE', isGroup: false, isActive: true },
     { id: 'a-grup', accountNumber: '1.1', name: 'Kas dan Bank', rootType: 'ASSET', isGroup: true, isActive: true },
     { id: 'a-ar', accountNumber: '1.2.1', name: 'Piutang Usaha', rootType: 'ASSET', isGroup: false, isActive: true },
+    { id: 'a-laba', accountNumber: '3.2', name: 'Laba Ditahan', rootType: 'EQUITY', isGroup: false, isActive: true },
   ];
+  const years = [2024, 2025].map((y) => ({
+    id: `fy-${y}`, name: `TB ${y}`, isClosed: y === 2024, startDate: new Date(`${y}-01-01T00:00:00Z`), endDate: new Date(`${y}-12-31T00:00:00Z`),
+  }));
   let seq = 0;
   const tx: any = {
     $executeRaw: vi.fn(async () => { state.calls.push('lock'); return 1; }),
@@ -44,6 +48,10 @@ const db = vi.hoisted(() => {
       }),
     },
     party: { findMany: vi.fn(async () => state.parties) },
+    fiscalYear: {
+      findMany: vi.fn(async () => years),
+      findUnique: vi.fn(async ({ where }: any) => years.find((y) => y.id === where.id) ?? null),
+    },
     // lockArAccounts (PR-8.D1b): the AR mapping, then the AR row lock before the first JV number.
     systemAccountMapping: { findMany: vi.fn(async () => [{ accountId: 'a-ar' }]) },
     $queryRaw: vi.fn(async () => []),
@@ -89,7 +97,8 @@ vi.mock('../../services/ledger/partyRules', async (importOriginal) => ({
   // a-ar is the receivables account: the only one with a party role
   loadPartyRoleMap: vi.fn(async () => new Map([['a-ar', 'AR']])),
 }));
-vi.mock('../../utils/periodGuard', () => ({
+vi.mock('../../utils/periodGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../utils/periodGuard')>()),
   PERIOD_BUSY: 'PERIOD_BUSY',
   assertPeriodOpen: vi.fn(async (_tx: any, ref: { date: Date }) => {
     if (db.state.periodBusyDay === businessDayOf(ref.date)) throw new BusinessError('Periode sibuk.', 'PERIOD_BUSY');
@@ -101,6 +110,7 @@ vi.mock('../../services/ledger/accountGuard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/ledger/accountGuard')>()),
   // a-ar is the receivables control account
   loadControlAccountMap: vi.fn(async () => new Map([['a-ar', ['AR']]])),
+  loadRuleControlMap: vi.fn(async () => new Map([['a-ar', ['AR']], ['a-laba', ['RETAINED_EARNINGS']]])),
 }));
 
 import journalsRouter from '../import/journals';
@@ -257,7 +267,33 @@ describe('POST /api/import/journals all-or-nothing', () => {
     expect(denied.body.errors).toEqual([expect.objectContaining({ row: 2, code: 'ACCOUNT_CONTROL', message: expect.stringContaining('journal.control') })]);
 
     db.state.canControl = true;
+    const silent = await post();
+    expect(silent.body).toMatchObject({ success: 0, errors: [{ row: 2, code: 'JOURNAL_CONTROL_REASON_REQUIRED' }] });
+    db.state.rows[1]!.alasan = 'Koreksi saldo piutang lama';
     expect((await post()).body.success).toBe(1);
+    expect(db.state.posts[0]!.input).toMatchObject({ controlReason: 'Koreksi saldo piutang lama', originFiscalYearId: undefined });
+  });
+
+  it('a line on 3.2 names a closed year in koreksi_tahun, by name or calendar year; one bad journal stops the file', async () => {
+    db.state.canControl = true;
+    const correction = (narration: string, extra: Record<string, string>) =>
+      [row('2026-03-05', narration, '3.2', '10', '0', { alasan: 'Koreksi biaya tahun lalu', ...extra }), row('2026-03-05', narration, '1.1.1', '0', '10')];
+    setFile([...correction('Tanpa tahun', {}), ...correction('Tidak ada', { koreksi_tahun: '1999' }), ...correction('Terbuka', { koreksi_tahun: '2025' }), ...correction('Baik', { koreksi_tahun: '2024' })]);
+    const res = await post();
+    expect(res.body.errors.map((e: any) => [e.row, e.code])).toEqual([[2, 'JOURNAL_ORIGIN_YEAR_REQUIRED'], [4, 'JOURNAL_ORIGIN_YEAR_REQUIRED'], [6, 'JOURNAL_ORIGIN_YEAR_REOPENABLE']]);
+    expect(db.state.journals).toHaveLength(0);
+
+    setFile([...correction('Baik', { koreksi_tahun: '2024' }), ...correction('Baik juga', { koreksi_tahun: 'tb 2024' })]);
+    expect((await post()).body.success).toBe(2);
+    expect(db.state.posts.map((p) => p.input.originFiscalYearId)).toEqual(['fy-2024', 'fy-2024']);
+    // The same journals without the two columns are the journals already imported.
+    setFile([...correction('Baik', { alasan: '' }), ...correction('Baik juga', { alasan: '' })]);
+    expect((await post()).body).toMatchObject({ success: 0, errors: [], alreadyImported: [{ narration: 'Baik' }, { narration: 'Baik juga' }] });
+  });
+
+  it('two rows of one journal may not give two reasons', async () => {
+    setFile([row('2026-03-05', 'Dua alasan', '6.1', '10', '0', { alasan: 'Alasan pertama' }), row('2026-03-05', 'Dua alasan', '1.1.1', '0', '10', { alasan: 'Alasan kedua' })]);
+    expect((await post()).body.errors).toEqual([expect.objectContaining({ row: 3, message: 'Kolom "alasan" harus sama untuk semua baris satu jurnal.' })]);
   });
 
   it('a closed period refuses the journals dated in it and posts nothing', async () => {
@@ -395,7 +431,7 @@ describe('POST /api/import/journals review fixes', () => {
 
 describe('POST /api/import/journals party column', () => {
   const receivable = (partyCode: string | undefined, narration = 'Piutang'): Row[] => [
-    row('2026-03-05', narration, '1.2.1', '10000000', '0', partyCode === undefined ? {} : { partyCode }),
+    row('2026-03-05', narration, '1.2.1', '10000000', '0', { alasan: 'Saldo piutang lama', ...(partyCode === undefined ? {} : { partyCode }) }),
     row('2026-03-05', narration, '4.1', '0', '10000000'),
   ];
 

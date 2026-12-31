@@ -321,7 +321,7 @@ export async function planArrears(tx: Tx, closed: readonly MonthlyScheduleRow[],
   for (const row of closed) {
     const originDay = businessDay(row.periodDate);
     const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
-    const posting = await postingDayFor(tx, originDay, { now, moveFromMissingYear: true });
+    const posting = await postingDayFor(tx, originDay, { now, moveFromMissingYear: true, byPerson: true });
     if (year && posting.crossesOpenYear) {
       const refusal = lockedToYearEndRefusal(year.name, monthOf(row));
       throw new BusinessError(refusal.message, refusal.code);

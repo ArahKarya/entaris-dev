@@ -170,7 +170,7 @@ async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, n
   if (cutoverDay !== null && originDay < cutoverDay) return { kind: 'refused', refusal: beforeCutoverRefusal(originDay, cutoverDay) };
   const lockedToYearEnd = lockedToYearEndRefusal(year.name, period);
   try {
-    const posting = await postingDayFor(tx, originDay, { now });
+    const posting = await postingDayFor(tx, originDay, { now, byPerson: true });
     return posting.crossesOpenYear ? { kind: 'refused', refusal: lockedToYearEnd } : { kind: 'post', posting };
   } catch (error) {
     if (!(error instanceof BusinessError)) throw error;
@@ -485,7 +485,7 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
         409,
       );
     }
-    const posting = await postingDayFor(tx, originDay, { now: input.now, moveFromMissingYear: true });
+    const posting = await postingDayFor(tx, originDay, { now: input.now, moveFromMissingYear: true, byPerson: true });
     const narration = movedNarration(`Penyusutan susulan ${asset.name} - ${periodOf(entry)}`, posting);
     rows.push({
       ...rowOf(entry, asset),

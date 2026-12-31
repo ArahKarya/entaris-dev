@@ -14,7 +14,8 @@
  *   end does not stop it (the days that open are in yearCorrection.integration.test.ts).
  * - Close with CURRENT_PROFIT unmapped: 400 ACCOUNT_MAPPING_MISSING. Decimal profit 0,3-0,1-0,2
  *   posts no CLOSE.
- * - DEP numbering after a reopen stays unique.
+ * - DEP numbering after a reopen stays unique; bulk depreciation for December of a reopened year
+ *   posts.
  *
  * Route handlers run through the route harness, whose `$transaction` is a savepoint; everything
  * runs in a rollback transaction in far-future years with fixtures made here.
@@ -456,6 +457,25 @@ d('depreciation around a reopened year', () => {
       expect((await reopen(b.fy.id, { reason: 'koreksi tahun lalu' })).status).toBe(200);
       const second = await depreciate(fa.id, fa.entryIds[1]!);
       expect(second).not.toBe(first);
+    });
+  });
+
+  it('bulk depreciation for December of a reopened year posts', async () => {
+    await inRollback(async (tx) => {
+      const b = await books(tx);
+      const fa = await asset(tx, b.fy, Y);
+      await trade(tx, b, 10 * JT, 0);
+      expect((await close(b.fy.id)).status).toBe(200);
+      expect((await reopen(b.fy.id, { reason: 'penyusutan Desember tertinggal' })).status).toBe(200);
+
+      // In schedule order: December waits for the months before it.
+      for (let m = 1; m <= 12; m++) {
+        const r = await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-${String(m).padStart(2, '0')}` }, ...asActor() });
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body).toMatchObject({ posted: 1, skipped: 0 });
+      }
+      const dec = await tx.depreciationEntry.findUniqueOrThrow({ where: { id: fa.entryIds[11]! } });
+      expect(dec.isPosted).toBe(true);
     });
   });
 });
