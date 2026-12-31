@@ -567,8 +567,8 @@
           "hint": "Petakan Laba Tahun Berjalan dan Laba Ditahan ke akun detail yang aktif di Pengaturan > Akun Sistem."
         },
         "do-uninvoiced": {
-          "title": "Surat jalan belum ditagih",
-          "hint": "Surat jalan sampai akhir tahun ini belum dibuatkan Invoice."
+          "title": "Surat Jalan belum ditagih",
+          "hint": "Surat Jalan penjualan sampai akhir periode ini masih punya sisa yang belum dibuatkan Invoice atau ditutup."
         },
         "counts-awaiting-approval": {
           "title": "Stok opname menunggu persetujuan",
@@ -645,6 +645,22 @@
         "past-year-open": {
           "title": "Tahun buku lalu masih terbuka",
           "hint": "Tutup tahun buku ini sebelum tanggal batasnya. Setelah batas, tahun yang sudah ditutup tidak bisa dibuka lagi dan koreksi dicatat ke Laba Ditahan."
+        },
+        "delivery-accrual": {
+          "title": "Surat Jalan belum ditagih sudah diakrual",
+          "hint": "Pendapatan Surat Jalan ini belum diakrual, atau berubah sesudahnya. Kunci bulannya supaya akrualnya diposting; periksa juga HPP Surat Jalan itu dan tahun buku berikutnya."
+        },
+        "delivery-price-missing": {
+          "title": "Surat Jalan belum ditagih punya harga dan status PPN",
+          "hint": "Isi harganya di Surat Jalan atau Sales Order, dan status PPN di barangnya."
+        },
+        "delivery-accrual-changed": {
+          "title": "Surat Jalan berubah setelah bulannya dikunci",
+          "hint": "Harga atau sisa Surat Jalan ini berubah setelah akrualnya dikunci. Akrual bulan itu tidak diubah; selisihnya masuk ke bulan berikutnya."
+        },
+        "delivery-accrual-no-admin": {
+          "title": "Akrual harian perlu Admin aktif",
+          "hint": "Tidak ada pengguna Admin yang aktif, jadi akrual harian Surat Jalan tidak berjalan. Aktifkan satu Admin, atau kunci bulannya untuk memposting akrual."
         }
       },
       "roles": {

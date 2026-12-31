@@ -10,6 +10,7 @@ import { BusinessError } from '../utils/errors';
 import { cancelDocumentJournals, voidJournalByIdInTx } from '../utils/journalCancel';
 import type { JournalLineInput } from '../utils/journalLineRules';
 import { businessDay, firstOpenBusinessDay, FISCAL_YEAR_MISSING, fiscalYearOn, fiscalYearRange } from '../utils/periodGuard';
+import { accrualLockIds } from './accrual/accrualLocks';
 import { deliveryDays } from './deliveryDays';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
@@ -93,11 +94,12 @@ type TrueUpRow = { itemId: string; date: Date } | null | undefined;
 
 /**
  * Locks once every account a cancel or an edit of the notes posts to or voids: their cost journals, the
- * accounts of a new one of `type` for `itemIds`, and COGS and inventory for the value true-ups, which also
- * take a journal number of the day they are dated.
+ * accounts of a new one of `type` for `itemIds`, those of the month-end accrual after a change dated
+ * `accrualFrom` (left out: any day), and COGS and inventory for the value true-ups, which also take a journal
+ * number of the day they are dated.
  */
 export async function lockNoteAccounts(
-  tx: Tx, noteIds: readonly string[], opts: { trueUps?: readonly TrueUpRow[]; repost?: { type: NoteType; itemIds: Iterable<string> } } = {},
+  tx: Tx, noteIds: readonly string[], opts: { trueUps?: readonly TrueUpRow[]; repost?: { type: NoteType; itemIds: Iterable<string> }; accrualFrom?: string } = {},
 ): Promise<void> {
   const trueUps = (opts.trueUps ?? []).flatMap((row) => row ?? []);
   const posted = await tx.journalItem.findMany({
@@ -109,6 +111,7 @@ export async function lockNoteAccounts(
       ...posted.map((p) => p.accountId),
       ...(trueUps.length > 0 ? await noteCostAccountIds(tx, 'SALES', trueUps.map((r) => r.itemId)) : []),
       ...(opts.repost ? await noteCostAccountIds(tx, opts.repost.type, opts.repost.itemIds) : []),
+      ...(opts.repost && !isBillableNote(opts.repost.type) ? [] : await accrualLockIds(tx, noteIds, opts.accrualFrom)),
     ],
   });
 }

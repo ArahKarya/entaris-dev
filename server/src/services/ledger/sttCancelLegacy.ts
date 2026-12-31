@@ -21,7 +21,7 @@ import { businessDayOf } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import { journalFamilyWhere } from '../../utils/journalFamily';
 import { assertPeriodOpen, FISCAL_YEAR_MISSING, fiscalYearOn, PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
-import { getPeriodLock } from '../periodLock';
+import { getPeriodLock } from '../periodLockView';
 import { legacyCxlPairSql } from './legacyCxlPair';
 import { findAccountBalanceDrift, recalculateAccountBalances, STORED_BALANCE_TOLERANCE } from './storedBalances';
 

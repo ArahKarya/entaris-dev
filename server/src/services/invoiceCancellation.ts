@@ -17,6 +17,7 @@ import { businessDay } from '../utils/periodGuard';
 import { ensureNoteCostInTx, noteCostAccountIds, openCostDay, releaseInvoiceCostInTx } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { deliveryDays } from './deliveryDays';
+import { accrualLockIds } from './accrual/accrualLocks';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
@@ -214,7 +215,7 @@ export async function cancelSalesInvoiceInTx(
   );
   const costJournals = await findDocumentJournals(tx, `JV-COGS-${invoice.invoiceNumber}`);
   await lockCancelAccounts(tx, {
-    journals: [...await findDocumentJournals(tx, `JV-${invoice.invoiceNumber}`), ...costJournals], trueUps: reversed.flatMap((r) => r.sweep ?? []), noteIds,
+    journals: [...await findDocumentJournals(tx, `JV-${invoice.invoiceNumber}`), ...costJournals], trueUps: reversed.flatMap((r) => r.sweep ?? []), noteIds, day: businessDay(invoice.date),
   });
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Invoice ${invoice.invoiceNumber}` });
 
@@ -251,7 +252,7 @@ async function lockInvoiceNotes(tx: Tx, invoiceId: string): Promise<string[]> {
 
 /** Every account the cancel posts to or voids, locked once before the first journal (services/inventory/stockLocks.ts). */
 async function lockCancelAccounts(
-  tx: Tx, input: { journals: readonly { items: readonly { accountId: string }[] }[]; trueUps: readonly { itemId: string; date: Date }[]; noteIds: readonly string[] },
+  tx: Tx, input: { journals: readonly { items: readonly { accountId: string }[] }[]; trueUps: readonly { itemId: string; date: Date }[]; noteIds: readonly string[]; day: string },
 ): Promise<void> {
   const billedByOld = await tx.deliveryOrderItem.findMany({
     where: { deliveryOrderId: { in: [...input.noteIds] }, deliveryOrder: { costPostedBy: 'INVOICE' } }, select: { inventoryItemId: true },
@@ -262,6 +263,7 @@ async function lockCancelAccounts(
     accountIds: [
       ...input.journals.flatMap((j) => j.items.map((l) => l.accountId)),
       ...(itemIds.length > 0 ? await noteCostAccountIds(tx, 'SALES', itemIds) : []),
+      ...(input.noteIds.length > 0 ? await accrualLockIds(tx, input.noteIds, input.day) : []),
     ],
   });
 }

@@ -54,8 +54,12 @@ export async function dayIsOpen(tx: Tx, day: string, byPerson: boolean): Promise
 
 /** Share-locks the years of the days, so their state cannot change before the accrual is posted. */
 export async function holdYears(tx: Tx, days: readonly string[]): Promise<void> {
-  const years = await Promise.all(days.map((day) => fiscalYearOn(tx, startOfBusinessDay(day))));
-  for (const id of [...new Set(years.flatMap((y) => y?.id ?? []))].sort()) await holdFiscalYear(tx, id, 'jurnal');
+  const ids = new Set<string>();
+  for (const day of days) {
+    const year = await fiscalYearOn(tx, startOfBusinessDay(day));
+    if (year) ids.add(year.id);
+  }
+  for (const id of [...ids].sort()) await holdFiscalYear(tx, id, 'jurnal');
 }
 
 /**

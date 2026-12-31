@@ -14,6 +14,7 @@ import { lockPostingAccounts } from '../ledger/postingLocks';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import { ACCRUAL_ROLE, accrualJournalNumbers } from './accrualIdentity';
 import { linesDiffer, pairLines, type AccrualLine } from './accrualAmounts';
+import { accrualAccountIds } from './accrualLocks';
 import { dayIsOpen, holdYears, monthEnd, reversalDayOf } from './accrualMonths';
 import type { NoteAccrual } from './accrualPlan';
 
@@ -30,15 +31,6 @@ export interface AccrualPostContext {
 }
 
 const ZERO = new Decimal(0);
-
-/** The accounts of new pairs and of the pairs they replace, for the caller's one lockPostingAccounts. */
-export async function accrualAccountIds(tx: Tx, pairs: readonly { accrualJournalId: string; lines: readonly { revenueAccountId: string }[] }[]): Promise<string[]> {
-  const mapped = await tx.systemAccountMapping.findMany({ where: { role: { in: [ACCRUAL_ROLE, 'SALES', 'TAX_OUTPUT'] } }, select: { accountId: true } });
-  const posted = pairs.length === 0 ? [] : await tx.journalItem.findMany({
-    where: { journalEntryId: { in: pairs.map((p) => p.accrualJournalId) } }, select: { accountId: true }, distinct: ['accountId'],
-  });
-  return [...new Set([...mapped, ...posted].map((r) => r.accountId))];
-}
 
 /** A signed credit: a negative one is a debit. */
 const creditLine = (accountId: string, amount: Decimal, description: string): JournalLineInput => (amount.gte(0)
@@ -140,7 +132,7 @@ export async function applyAccruals(tx: Tx, planned: readonly NoteAccrual[], ctx
   if (reversal === null) return 0;
   await holdYears(tx, [accrual, reversal.day]);
   if (!(await dayIsOpen(tx, accrual, ctx.byPerson))) return 0;
-  await lockPostingAccounts(tx, { accountIds: await accrualAccountIds(tx, changed.flatMap((n) => n.active)) });
+  await lockPostingAccounts(tx, { accountIds: await accrualAccountIds(tx, changed.flatMap((n) => n.active.map((p) => p.accrualJournalId))) });
   for (const note of changed) {
     if (reversal.moved || !(await pairsAreOpen(tx, note, ctx.byPerson))) throw reversalLocked(note, ctx.month);
     await voidPairs(tx, note);

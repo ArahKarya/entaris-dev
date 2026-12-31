@@ -1,4 +1,5 @@
 // Checks of lane L3 (step 12): reopened years, corrections and the baseline.
+import type { Prisma } from '@prisma/client';
 import { businessDayOf, businessMonthRange, businessToday, businessYearMonth, startOfBusinessDay } from '../../utils/businessDate';
 import { fiscalYearRange } from '../../utils/periodGuard';
 import type { CloseCheck, CloseCheckYear } from '../fiscalYearCloseTypes';
@@ -29,16 +30,22 @@ function noticeFrom(deadline: string): string {
   return businessMonthRange(year, month).firstDay;
 }
 
-/** Past years still open in the month of their deadline or after it, reopened or never closed; `date` is the deadline. */
+/** Past years still open in the month of their deadline or after it, reopened or never closed. */
+export async function pastYearsToClose(db: Pick<Prisma.TransactionClient, 'fiscalYear'>): Promise<{ id: string; name: string; deadline: string }[]> {
+  const today = businessToday();
+  const open = await db.fiscalYear.findMany({ where: { isClosed: false }, orderBy: { startDate: 'asc' } });
+  return open
+    .filter((fy) => fiscalYearRange(fy).endDay < today && noticeFrom(lastReopenDay(fy)) <= today)
+    .map((fy) => ({ id: fy.id, name: fy.name, deadline: lastReopenDay(fy) }));
+}
+
+/** `date` is the deadline. */
 const pastYearsOpen: CloseCheck = {
   id: 'past-year-open',
   severity: 'warn',
   async run(tx, year: CloseCheckYear) {
-    const today = businessToday();
-    const open = await tx.fiscalYear.findMany({ where: { isClosed: false, id: { not: year.id } }, orderBy: { startDate: 'asc' } });
-    const items = open
-      .filter((fy) => fiscalYearRange(fy).endDay < today && noticeFrom(lastReopenDay(fy)) <= today)
-      .map((fy) => ({ key: fy.id, kind: 'FiscalYear', label: fy.name, date: lastReopenDay(fy) }));
+    const items = (await pastYearsToClose(tx)).filter((fy) => fy.id !== year.id)
+      .map((fy) => ({ key: fy.id, kind: 'FiscalYear', label: fy.name, date: fy.deadline }));
     return { count: items.length, items };
   },
 };

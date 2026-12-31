@@ -41,4 +41,11 @@ export const DELIVERY_MESSAGES: MessageDictionary = {
   "Akrual Surat Jalan {0} belum ada atau berubah.": "The accrual of Delivery Order {0} is missing or changed.",
   "Tahun buku setelah {0} belum ada. Buat dulu, karena jurnal pembalik akrual masuk ke tahun itu.": "There is no fiscal year after {0}. Create it first, because the reversal of the accrual goes into that year.",
   "Akrual Surat Jalan {0} bulan {1} tidak bisa diubah: jurnal pembaliknya ada di periode yang dikunci.": "The accrual of Delivery Order {0} for {1} cannot be changed: its reversal is in a locked period.",
+  "Periode belum bisa dikunci. {0}": "The period cannot be locked yet. {0}",
+  "Periode belum bisa dikunci. {0} Masih ada {1} lagi.": "The period cannot be locked yet. {0} There are {1} more.",
+  "Tanggal kunci wajib diisi (YYYY-MM-DD).": "The lock date is required (YYYY-MM-DD).",
+  "Gagal memeriksa akrual Surat Jalan.": "Failed to check the accrual of Delivery Orders.",
+  "Tahun Buku Lalu Masih Terbuka": "Past Fiscal Year Still Open",
+  "Tahun buku {0} belum ditutup. Koreksi bisa dicatat sampai {1}; tutup tahun buku itu sebelum lewat.": "Fiscal year {0} is not closed. Corrections can be posted until {1}; close that fiscal year before then.",
+  "Tahun buku {0} belum ditutup dan batas koreksinya, {1}, sudah lewat. Tutup tahun buku itu.": "Fiscal year {0} is not closed and its correction deadline, {1}, has passed. Close that fiscal year.",
 };

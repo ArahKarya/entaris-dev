@@ -241,7 +241,7 @@ d('open work', () => {
       expect(await failing(w, y('02'))).toEqual([['stt-unbilled', 1]]);
       await submitDeliveryOrderInTx(tx, {
         date: y('02-20'), partyId: s.customer.id, allowNegativeStock: true,
-        items: [{ inventoryItemId: s.item.id, warehouseId: s.warehouseA.id, itemName: s.item.name, quantity: 7, unit: 'kg' }],
+        items: [{ inventoryItemId: s.item.id, warehouseId: s.warehouseA.id, itemName: s.item.name, quantity: 7, unit: 'kg', price: 2_000, priceTaxPct: 0 }],
       }, s.userId);
       expect(await failing(w, y('02'))).toEqual([['do-uninvoiced', 1], ['stt-unbilled', 1], ['negative-stock', 1]]);
       const february = await monthCheck(w, y('02'));

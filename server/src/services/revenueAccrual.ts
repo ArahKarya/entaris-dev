@@ -3,6 +3,7 @@
 // order, the period and year rows (share), then every account once. Whoever locks the month or closes the year
 // holds those rows for update and only reads here (checkMonthAccrual), so it never waits for a note.
 import type { Prisma, PrismaClient } from '@prisma/client';
+import Decimal from 'decimal.js';
 import { moneyDiffers, pairLines } from './accrual/accrualAmounts';
 import { accrualScope, dayIsOpen, endedMonths, monthEnd, reversalDayOf, type AccrualScope } from './accrual/accrualMonths';
 import { notesWithoutCost, planNotes, type NoteAccrual, type NoteRef } from './accrual/accrualPlan';
@@ -49,9 +50,9 @@ const yearMissing = (month: string): AccrualRefusal => ({
 
 const problemsOf = (notes: readonly NoteAccrual[]): AccrualRefusal[] => notes.flatMap((n) => (n.problem ? [refuse(n.problem, refOf(n))] : []));
 
-/** What keeps the whole month from being accrued. */
-async function monthRefusals(tx: Tx, scope: AccrualScope, month: string, byPerson: boolean): Promise<AccrualRefusal[]> {
-  if ((await reversalDayOf(tx, month, byPerson)) === null) return [yearMissing(month)];
+/** What keeps the whole month from being accrued. A missing next year only matters when there is something to reverse in it. */
+async function monthRefusals(tx: Tx, scope: AccrualScope, month: string, byPerson: boolean, notes: readonly NoteAccrual[]): Promise<AccrualRefusal[]> {
+  if (notes.some(needsPosting) && (await reversalDayOf(tx, month, byPerson)) === null) return [yearMissing(month)];
   return (await notesWithoutCost(tx, scope, month)).map((note) => refuse('DO_COST_PENDING', note));
 }
 
@@ -97,8 +98,9 @@ export async function runMonthAccrual(
   const plan = await prisma.$transaction(async (tx) => {
     const scope = await accrualScope(tx);
     if (!scope || !endedMonths(scope, `${month}-01`).includes(month) || !(await dayIsOpen(tx, monthEnd(month), byPerson))) return null;
-    const refused = await monthRefusals(tx, scope, month, byPerson);
-    return refused.length > 0 ? { refused, noteIds: [] } : readNotes(await planNotes(tx, scope, month));
+    const notes = await planNotes(tx, scope, month);
+    const refused = await monthRefusals(tx, scope, month, byPerson, notes);
+    return refused.length > 0 ? { refused, noteIds: [] } : { refused: problemsOf(notes), noteIds: notes.filter(needsPosting).map((n) => n.deliveryOrderId) };
   }, BATCH_TX);
   if (!plan) return { posted: 0, refused: [] };
   let posted = 0;
@@ -108,16 +110,49 @@ export async function runMonthAccrual(
   return { posted, refused: plan.refused };
 }
 
-const readNotes = (notes: readonly NoteAccrual[]) => ({ refused: problemsOf(notes), noteIds: notes.filter(needsPosting).map((n) => n.deliveryOrderId) });
+export interface MonthAccrualState {
+  month: string;
+  /** Notes with a rest at the month end that have a price, and what they add up to. */
+  notes: number;
+  net: string;
+  vat: string;
+  refusals: AccrualRefusal[];
+}
+
+const sumOf = (notes: readonly NoteAccrual[], field: 'net' | 'vat'): string =>
+  notes.flatMap((n) => n.expected).reduce((sum, l) => sum.plus(l[field]), new Decimal(0)).toFixed(2);
+
+/** Reads what `month` accrues and what stands in the way; null for a month that is not accrued. */
+async function readMonth(tx: Tx, month: string): Promise<{ notes: NoteAccrual[]; whole: AccrualRefusal[] } | null> {
+  const scope = await accrualScope(tx);
+  if (!scope || !endedMonths(scope, `${month}-01`).includes(month)) return null;
+  const notes = await planNotes(tx, scope, month);
+  return { notes, whole: await monthRefusals(tx, scope, month, true, notes) };
+}
+
+/** Notes of a month that is not over yet whose price or VAT answer is still missing: a warning ahead of its end. */
+export async function runningMonthProblems(tx: Tx, month: string): Promise<AccrualRefusal[]> {
+  const scope = await accrualScope(tx);
+  return !scope || month < scope.firstMonth ? [] : problemsOf(await planNotes(tx, scope, month));
+}
+
+/** What locking `month` would accrue and what it would be refused for; pairs still to post are no refusal. */
+export async function previewMonthAccrual(tx: Tx, month: string): Promise<MonthAccrualState | null> {
+  const state = await readMonth(tx, month);
+  if (!state) return null;
+  const { notes, whole } = state;
+  return {
+    month, notes: notes.filter((n) => n.expected.length > 0).length, net: sumOf(notes, 'net'), vat: sumOf(notes, 'vat'), refusals: [...whole, ...problemsOf(notes)],
+  };
+}
 
 /**
  * What still keeps `month` from being locked; reads only, for the lock and the year close, which hold the period
  * or year row. Only amounts count: a pair whose goods were moved between lines of the same value is not stale.
  */
 export async function checkMonthAccrual(tx: Tx, month: string): Promise<AccrualRefusal[]> {
-  const scope = await accrualScope(tx);
-  if (!scope || !endedMonths(scope, `${month}-01`).includes(month)) return [];
-  const [whole, notes] = [await monthRefusals(tx, scope, month, true), await planNotes(tx, scope, month)];
-  const stale = notes.filter((n) => !n.problem && moneyDiffers(n.expected, n.active.flatMap(pairLines)));
-  return [...whole, ...problemsOf(notes), ...stale.map((n) => refuse('ACCRUAL_STALE', refOf(n)))];
+  const state = await readMonth(tx, month);
+  if (!state) return [];
+  const stale = state.notes.filter((n) => !n.problem && moneyDiffers(n.expected, n.active.flatMap(pairLines)));
+  return [...state.whole, ...problemsOf(state.notes), ...stale.map((n) => refuse('ACCRUAL_STALE', refOf(n)))];
 }
