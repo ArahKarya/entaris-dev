@@ -7,14 +7,14 @@ import type { LaneChecks } from './types';
 export const PAYMENT_REST_LEFT = 'payment-rest-left';
 
 /**
- * Rests of overpayments up to the end of the month that a decision leaves where they are (tab Kelebihan Bayar):
- * they stay a balance of the party until somebody takes the decision back. Amount = what is left.
+ * Overpayments of the month whose rest a decision leaves where it is (tab Kelebihan Bayar): it stays a balance
+ * of the party. Named in the month of the payment only, since a rest may stay for good. Amount = what is left.
  */
 const restsLeft: CloseCheck = {
   id: PAYMENT_REST_LEFT,
   severity: 'warn',
-  async run(tx, { lt }) {
-    const where: Prisma.PaymentRestDecisionWhereInput = { decision: 'leave', cancelledAt: null, payment: { status: 'Submitted', date: { lt } } };
+  async run(tx, { gte, lt }) {
+    const where: Prisma.PaymentRestDecisionWhereInput = { decision: 'leave', cancelledAt: null, payment: { status: 'Submitted', date: { gte, lt } } };
     const count = await tx.paymentRestDecision.count({ where });
     const rows = await tx.paymentRestDecision.findMany({
       where, orderBy: [{ payment: { date: 'asc' } }, { id: 'asc' }], take: CLOSE_CHECK_ITEM_LIMIT,
