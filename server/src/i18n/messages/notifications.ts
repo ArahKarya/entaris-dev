@@ -263,6 +263,9 @@ export const REFERENCE_NAMES: MessageDictionary = {
   "Ubah Data Produksi": "Production edit",
   "Revisi Harga Invoice Pembelian": "Purchase Invoice price revision",
   "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off",
+  "Pembayaran": "Payment",
+  "Hasil keputusan": "Resulting payment",
+  "Invoice tujuan": "Target Invoice",
 };
 
 /** What a line `field: value` of a request can say besides a name, number or date. */

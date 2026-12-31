@@ -423,7 +423,10 @@
       "Edit Data Produksi": "Production edit",
       "Ubah Data Produksi": "Production edit",
       "Revisi Harga Invoice Pembelian": "Purchase Invoice price revision",
-      "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off"
+      "Tutup Sisa Invoice Penjualan": "Sales Invoice remainder write-off",
+      "Pembayaran": "Payment",
+      "Hasil keputusan": "Resulting payment",
+      "Invoice tujuan": "Target Invoice"
     },
     "value": {
       "ya": "Yes",

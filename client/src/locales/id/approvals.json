@@ -423,7 +423,10 @@
       "Edit Data Produksi": "Ubah Data Produksi",
       "Ubah Data Produksi": "Ubah Data Produksi",
       "Revisi Harga Invoice Pembelian": "Revisi Harga Invoice Pembelian",
-      "Tutup Sisa Invoice Penjualan": "Tutup Sisa Invoice Penjualan"
+      "Tutup Sisa Invoice Penjualan": "Tutup Sisa Invoice Penjualan",
+      "Pembayaran": "Pembayaran",
+      "Hasil keputusan": "Hasil keputusan",
+      "Invoice tujuan": "Invoice tujuan"
     },
     "value": {
       "ya": "Ya",
