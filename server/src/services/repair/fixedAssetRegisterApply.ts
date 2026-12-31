@@ -14,10 +14,11 @@ import { cancelDisposalInTx, disposeFixedAssetInTx } from '../assets/fixedAssetD
 import { confirmLegacyAssetInTx } from '../assets/fixedAssetLegacy';
 import { postDepreciationArrearsInTx } from '../assets/fixedAssetPosting';
 import { findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
-import { ASSET_KEY, answersOf } from './fixedAssetAnswers';
-import { NotReady, OLD_DISPOSAL_INCLUDE, planCatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { ASSET_KEY, NotReady, answersOf } from './fixedAssetAnswers';
+import { OLD_DISPOSAL_INCLUDE, planCatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { proofOf } from './fixedAssetProceeds';
 import {
-  DEP_KEY, FIXED_ASSET_SCRIPT, GL_KEY, accountDiffs, assetRows, dec, impactOf, loadOldDisposals, money, orphanRows, periodsOf, restFingerprint, restLine, worse,
+  DEP_KEY, FIXED_ASSET_SCRIPT, GL_KEY, accountDiffs, assetRows, dec, impactOf, loadOldDisposals, money, movedSince, orphanRows, periodsOf, restFingerprint, restLine, worse,
 } from './fixedAssetRegister';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem } from './repairAudit';
@@ -120,6 +121,8 @@ async function applyCatchUp(tx: Tx, { row }: ApprovedRow, assetId: string, ctx: 
   const answers = answersOf(row);
   const plan = await planCatchUp(tx, asset, answers, now);
   if (plan instanceof NotReady) throw new Error(`${row.key}: ${plan.message}`);
+  const moved = movedSince(row, plan);
+  if (moved) throw new Error(`${row.key}: ${moved}`);
 
   if (plan.confirm) await confirmLegacyAssetInTx(tx, assetId, plan.confirm, actorId, { allowDisposed: true, now });
   for (const { counter, entryIds } of plan.arrears) {
@@ -127,9 +130,9 @@ async function applyCatchUp(tx: Tx, { row }: ApprovedRow, assetId: string, ctx: 
   }
   const done = await disposeFixedAssetInTx(tx, {
     assetId, disposalDate: plan.disposedOn, kind: plan.kind, proceeds: plan.proceeds, proceedsAccountId: plan.proceedsAccountId,
-    notes: `Pelepasan susulan data lama (${ctx.approvalRef})${answers.bank_proof ? `, bukti bank ${answers.bank_proof}` : ''}`,
+    notes: `Pelepasan susulan data lama (${ctx.approvalRef})${answers.bank_proof ? `, bukti ${answers.bank_proof}` : ''}`, disposalProof: proofOf(answers, plan.booked),
     acknowledgeUnposted: answers.acknowledge_unposted === 'yes', actorId, now,
-    catchUp: { journalDate: businessToday(now), gainLossAccountId: plan.gainLossAccountId, proceedsAlreadyBooked: plan.proceedsAlreadyBooked },
+    catchUp: { journalDate: plan.posting.day, gainLossAccountId: plan.gainLossAccountId, proceedsAlreadyBooked: plan.proceedsAlreadyBooked },
   });
   const [approved, posted] = [plan, done].map((f) => [f.cost, f.accumulated, f.gainLoss].map((v) => v.toFixed(2)).join(' / '));
   if (approved !== posted) throw new Error(`${row.key}: the services arrived at cost / accumulated / gain ${posted}, the approved plan at ${approved}`);

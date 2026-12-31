@@ -1,5 +1,5 @@
 // Answers that hold for each asset alone but not together (plan step 11 PR-11.A1): the apply confirms the assets
-// one after the other, and each confirmation takes its part of a purchase journal or of an opening balance. The
+// one after the other, and each takes its part of a purchase journal, of an opening balance or of the money one journal received. The
 // one that finds nothing left would stop the run and use up the approval, so the dry run adds them up first.
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -7,7 +7,8 @@ import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
 import { unclaimedBalance } from '../assets/assetRegisterAsOf';
 import { assertLinkableJournal } from '../assets/fixedAssetAcquisition';
-import { NotReady, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { NotReady } from './fixedAssetAnswers';
+import type { CatchUp, OldDisposal } from './fixedAssetCatchUp';
 import type { Tx } from './repairPlan';
 
 interface Ready { asset: OldDisposal; plan: CatchUp }
@@ -66,7 +67,19 @@ async function overdrawnOpenings(tx: Tx, ready: readonly Ready[]): Promise<[stri
   return found;
 }
 
+/** Assets paid by one journal were sold for no more than it credited; what earlier runs took is in the plan of each (takenOf). */
+function overdrawnProceeds(ready: readonly Ready[]): [string, NotReady][] {
+  const paid = ready.flatMap(({ asset, plan }) => (plan.booked ? [{ asset, amount: plan.proceeds, booked: plan.booked }] : []));
+  return sharing(paid, ({ booked }) => `${booked.entryNumber}|${booked.accountId}`).flatMap((group) => {
+    const [{ booked }] = group;
+    const total = sumOf(group.map((p) => p.amount));
+    if (total.lessThanOrEqualTo(booked.left)) return [];
+    const reason = `${names(group)} were sold for ${total.toFixed(2)} together, and ${booked.entryNumber} has only ${booked.left.toFixed(2)} on ${booked.accountNumber} for them; correct the answers`;
+    return group.map((p): [string, NotReady] => [p.asset.id, new NotReady('answers-invalid', reason)]);
+  });
+}
+
 /** Asset id -> why its confirmation cannot be written next to the others. Which of them is right is the accountant's to say, so all wait. */
 export async function claimedTogether(tx: Tx, ready: readonly Ready[]): Promise<ReadonlyMap<string, NotReady>> {
-  return new Map([...(await overdrawnOpenings(tx, ready)), ...(await overdrawnJournals(tx, ready))]);
+  return new Map([...(await overdrawnOpenings(tx, ready)), ...(await overdrawnJournals(tx, ready)), ...overdrawnProceeds(ready)]);
 }

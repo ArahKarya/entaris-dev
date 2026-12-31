@@ -16,8 +16,8 @@ import { sourceKeys } from '../ledger/journalSource';
 import { peekCutoverDate } from '../ledger/openingBalance';
 import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
 import { mappedAccount } from '../systemAccounts';
-import { ANSWER_COLUMNS, ASSET_KEY, type AssetAnswers } from './fixedAssetAnswers';
-import { NotReady, OLD_DISPOSAL_INCLUDE, planCatchUp, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { ANSWER_COLUMNS, ASSET_KEY, NotReady, type AssetAnswers } from './fixedAssetAnswers';
+import { OLD_DISPOSAL_INCLUDE, planCatchUp, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
 import { claimedTogether } from './fixedAssetClaims';
 import type { CorrectionLine } from './repairCorrections';
 import { loadRepairDecisions } from './repairDecisions';
@@ -80,12 +80,24 @@ const reclassNote = (asset: OldDisposal, { amount, years }: NonNullable<CatchUp[
   `${amount.toFixed(2)} of depreciation after the disposal stays in the expense of ${years.join(' ')} while its reversal goes to retained earnings;`
   + ` reclass it with a correction journal (11.G1): DR retained earnings / CR ${asset.depreciationAccount?.accountNumber ?? 'depreciation expense'}`;
 
-const proceedsNote = (amount: Decimal, { accountNumber, years, journals }: NonNullable<CatchUp['proceedsLeft']>): string => {
-  const reclass = `reclass them with a correction journal (11.G1): DR ${accountNumber} / CR retained earnings`;
-  return journals.length > 0
-    ? `the proceeds of ${amount.toFixed(2)} credited to ${accountNumber} (${journals.join(' ')}) stay in the result of ${years.join(' ')} while the book value goes to retained earnings; ${reclass}`
-    : `no credit of ${amount.toFixed(2)} on ${accountNumber} since the disposal was found: if the proceeds were booked in a year still open, ${reclass}`;
-};
+const proceedsNote = (amount: Decimal, { accountNumber, year, journal }: NonNullable<CatchUp['proceedsLeft']>): string =>
+  `the proceeds of ${amount.toFixed(2)} credited to ${accountNumber} (${journal}) stay in the result of ${year} while the book value goes to retained earnings;`
+  + ` reclass them with a correction journal (11.G1): DR ${accountNumber} / CR retained earnings`;
+
+/** The account that carries the result of the disposal. */
+function resultAccount({ posting, gainLossAccountId, booked }: CatchUp): string {
+  if (posting.contra === 'RETAINED_EARNINGS') return 'retained earnings';
+  if (gainLossAccountId === undefined || !booked) return 'disposal gain/loss';
+  return gainLossAccountId === booked.accountId ? booked.accountNumber : 'retained earnings';
+}
+
+/** The year and the account of the result; an approval holds for these only. */
+const placeOf = (plan: CatchUp): string => `${plan.posting.fiscalYear}, ${resultAccount(plan)}`;
+
+/** Why a row approved before a deadline passed cannot be written after it; null when it still goes to the same place. */
+export function movedSince({ detail }: Pick<RepairPlanRow, 'detail'>, plan: CatchUp): string | null {
+  return placeOf(plan) === detail.place ? null : `approved for ${String(detail.place)}, now it would go to ${placeOf(plan)}; make a new dry run`;
+}
 
 function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | NotReady, { now, today }: PlanWorld, at: RegisterBaseline): Planned {
   const base = {
@@ -102,8 +114,8 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
     return { row: { ...base, cls, cause: plan.why, originFiscalYear: null, originClosed: false, fingerprint: rowFingerprint(cls, plan.why, asset.id), detail: { ...detail, reason: plan.message } } };
   }
   const impact = impactOf(at, plan.lines);
-  // A day that takes no posting stops the row, and so does an account that would end further from the register.
-  const cls = today.cls ?? (worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair');
+  // catchUpDay found a day that takes a posting; an account that would end further from the register stops the row.
+  const cls = worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair';
   const writable = cls === 'repair' || cls === 'irreversible';
   const { misstated, proceedsLeft } = plan;
   const notes = [...(misstated ? [reclassNote(asset, misstated)] : []), ...(proceedsLeft ? [proceedsNote(plan.proceeds, proceedsLeft)] : [])];
@@ -112,19 +124,20 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
     // Until the disposal the register counted the asset, without what it opened with.
     early: new Map(asset.accumulatedDepAccountId ? [[asset.accumulatedDepAccountId, plan.confirmedOpening]] : []),
     row: {
-      ...base, cls, cause: cls === 'review' ? 'register-worsens' : 'disposed-without-journal', originFiscalYear: plan.originFiscalYear, originClosed: plan.originClosed, impact,
+      ...base, fiscalYear: plan.posting.fiscalYear, yearClosed: false, cls, cause: cls === 'review' ? 'register-worsens' : 'disposed-without-journal', originFiscalYear: plan.originFiscalYear, originClosed: plan.originClosed, impact,
       ...(writable ? { choices: ['skip', 'catch-up'] } : {}),
       fingerprint: rowFingerprint(cls, base.action, [
-        assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed, today.fiscalYear,
-        misstated, proceedsLeft && [proceedsLeft.accountNumber, proceedsLeft.years],
+        assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed,
+        // Retained earnings take the day of the run while their year is running.
+        plan.posting.contra === 'ORIGIN' ? plan.posting.day : plan.posting.fiscalYear, misstated, proceedsLeft && [proceedsLeft.accountNumber, proceedsLeft.year],
       ]),
       detail: {
-        ...detail, posting_day: businessToday(now), accumulated: plan.accumulated.toFixed(2),
+        ...detail, posting_day: businessToday(now), journal_day: plan.posting.day, accumulated: plan.accumulated.toFixed(2),
         // What the journal puts on that account; proceeds booked before are in the books already.
         gain_loss: (plan.proceedsAlreadyBooked ? plan.gainLoss.minus(plan.proceeds) : plan.gainLoss).toFixed(2), gain_loss_with_proceeds: plan.gainLoss.toFixed(2),
-        gain_loss_goes_to: plan.gainLossAccountId === undefined ? 'disposal gain/loss' : plan.originClosed ? 'retained earnings' : answers.proceeds,
+        gain_loss_goes_to: resultAccount(plan), place: placeOf(plan),
         months_posted_after_disposal: plan.postedAfter.join(' ') || null, months_posted_along: plan.posted.join(' ') || null,
-        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null, proceeds_left_in_open_year: proceedsLeft?.journals.length ? plan.proceeds.toFixed(2) : null,
+        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null, proceeds_left_in_open_year: proceedsLeft ? plan.proceeds.toFixed(2) : null,
         ...(notes.length > 0 && writable ? { reason: notes.join('; ') } : {}),
         ...(cls === 'review' ? { reason: 'the ledger does not hold this asset next to the assets of the register' } : {}),
       },

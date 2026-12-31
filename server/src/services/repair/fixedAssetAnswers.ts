@@ -10,9 +10,11 @@
 //   remaining_months     months left from the opening day, only when the asset has no unposted month left
 //   journal              number of the purchase journal, for an asset bought after the cut-over date
 //   closed_months        IN_OPENING | ARREARS: months of closed years that were never posted
-//   proceeds             booked:<account> (credited to that account at the time) | account:<account> (never
-//                        booked: received there now) | none
-//   bank_proof           reference of the bank statement; needed when the proceeds go to a cash or bank account
+//   proceeds             booked:<journal number> (that journal received the money at the time; add @<account> when
+//                        it credits the price on more than one account) | account:<account> (never booked: received
+//                        there now; add " not:<journal>,<journal>" for journals with the same amount that are other
+//                        money) | none
+//   bank_proof           reference of the bank statement or the receipt; needed for every asset sold for money
 //   acknowledge_unposted yes: months that were never charged end up in the gain or loss
 //
 // The answers become part of the plan row and of its fingerprint, so a file edited after the approval
@@ -24,6 +26,23 @@ import type { RepairPlanRow } from './repairPlan';
 export const ASSET_KEY = 'ASSET-';
 export const JOURNALLED = 'JOURNALLED';
 
+/** Why an asset cannot be caught up as it is answered; `why` is the cause of its plan row. */
+export class NotReady extends Error {
+  readonly why: string;
+  constructor(why: string, reason: string) {
+    super(reason);
+    this.why = why;
+  }
+}
+
+const BOOKED = /^booked:([^\s@]+)(?:@(\S+))?$/;
+
+/** The journal that booked the money then, and the account it credited when the accountant named it. */
+export function bookedAnswer(proceeds: string): { journal: string; account: string | null } | null {
+  const match = BOOKED.exec(proceeds);
+  return match && { journal: match[1], account: match[2] ?? null };
+}
+
 // A spreadsheet with an Indonesian locale writes ',' for '.'; thousand separators are refused.
 const amount = z.string().regex(/^(\d+([.,]\d{1,2})?)?$/).transform((v) => v.replace(',', '.'));
 const shape = {
@@ -32,7 +51,7 @@ const shape = {
   remaining_months: z.string().regex(/^([1-9]\d{0,3})?$/),
   journal: z.string(),
   closed_months: z.enum(['', 'IN_OPENING', 'ARREARS']),
-  proceeds: z.string().regex(/^(none|(booked|account):\S+)?$/),
+  proceeds: z.string().regex(/^(none|booked:[^\s@]+(@\S+)?|account:\S+( not:[^\s,;]+([,;][^\s,;]+)*)?)?$/),
   bank_proof: z.string(),
   acknowledge_unposted: z.enum(['', 'yes']),
 };

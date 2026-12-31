@@ -10,18 +10,20 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
-import { businessDay, fiscalYearOn, fiscalYearRange, nextOpenYearDay } from '../../utils/periodGuard';
-import { openingDayAfter, unclaimedBalance } from '../assets/assetRegisterAsOf';
+import { businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
+import { assetPosition, openingDayAfter, unclaimedBalance } from '../assets/assetRegisterAsOf';
 import { assertAssetAccounts, assertLinkableJournal } from '../assets/fixedAssetAcquisition';
 import { disposalLines, type DisposalKind } from '../assets/fixedAssetDisposal';
 import { closedMonthsCharge, lastLinkDay, respreadSchedule, type ConfirmLegacyInput, type ScheduleEntry } from '../assets/fixedAssetLegacy';
 import { OPENING_EXCEEDS_LEDGER, assertInLedger, assertLinkedCostUnclaimed, openingOfClosedMonths, type LedgerClaim } from '../assets/fixedAssetOpening';
 import type { DepreciationArrearsInput } from '../assets/fixedAssetPosting';
-import { CATCH_UP_GAIN_LOSS_RULE, DISPOSAL_PROCEEDS_RULE, DOCUMENT_RULE, assertPostableAccount, assertPostableAccounts } from '../ledger/accountGuard';
+import { DOCUMENT_RULE, assertPostableAccounts } from '../ledger/accountGuard';
 import { peekCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
 import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
-import { mappedAccount, systemAccounts } from '../systemAccounts';
-import { JOURNALLED, type AssetAnswers } from './fixedAssetAnswers';
+import { mappedAccount } from '../systemAccounts';
+import { JOURNALLED, NotReady, type AssetAnswers } from './fixedAssetAnswers';
+import { catchUpDay, postingDayNoLock, type CatchUpDay } from './fixedAssetCatchUpDay';
+import { proceedsOf, settlementAccountId, type Proceeds } from './fixedAssetProceeds';
 import type { Tx } from './repairPlan';
 
 const JOURNAL = { select: { entryNumber: true, date: true, status: true, fiscalYear: { select: { name: true, isClosed: true } } } } as const;
@@ -32,20 +34,11 @@ export const OLD_DISPOSAL_INCLUDE = {
 } as const satisfies Prisma.FixedAssetInclude;
 export type OldDisposal = Prisma.FixedAssetGetPayload<{ include: typeof OLD_DISPOSAL_INCLUDE }>;
 
-/** Why an asset cannot be caught up as it is answered; `why` is the cause of its plan row. */
-export class NotReady extends Error {
-  readonly why: string;
-  constructor(why: string, reason: string) {
-    super(reason);
-    this.why = why;
-  }
-}
-
 interface Month { id: string | null; day: string; amount: Decimal }
 
-export interface CatchUpLine { accountId: string; debit: Decimal; credit: Decimal; fiscalYear: string }
+export interface CatchUpLine { accountId: string; debit: Decimal; credit: Decimal; day: string; fiscalYear: string }
 
-export interface CatchUp {
+export interface CatchUp extends Proceeds {
   /** How a LEGACY asset is confirmed first; null for one with a source. */
   confirm: ConfirmLegacyInput | null;
   /** What that confirmation takes of the balance of each account; the assets of one run take it one after the other (fixedAssetClaims.ts). */
@@ -54,9 +47,8 @@ export interface CatchUp {
   arrears: { counter: DepreciationArrearsInput['counter']; entryIds: string[] }[];
   kind: DisposalKind;
   disposedOn: string;
-  proceeds: Decimal;
-  proceedsAccountId: string | null;
-  proceedsAlreadyBooked: boolean;
+  /** When the disposal journal is dated, in which year, and whether that year may carry the result. */
+  posting: CatchUpDay;
   /** Undefined: ASSET_DISPOSAL_GAIN_LOSS. */
   gainLossAccountId: string | undefined;
   cost: Decimal;
@@ -74,10 +66,10 @@ export interface CatchUp {
    */
   misstated: { amount: Decimal; years: string[] } | null;
   /**
-   * Proceeds booked to an income or expense account while the book value goes to retained earnings: the credits
-   * that lie in years still open, or none found at all (`journals` empty). Null when they are of closed years.
+   * Proceeds booked to an income or expense account of a year still open while the book value goes to retained
+   * earnings: the accountant decides on that reclass. Null when they are of a closed year.
    */
-  proceedsLeft: { accountNumber: string; years: string[]; journals: string[] } | null;
+  proceedsLeft: { accountNumber: string; year: string; journal: string } | null;
   /** Year of the disposal; null when none covers it. */
   originFiscalYear: string | null;
   originClosed: boolean;
@@ -92,14 +84,6 @@ const isLive = (e: OldDisposal['depreciationEntries'][number]): boolean => e.isP
 
 type Counter = DepreciationArrearsInput['counter'];
 type Ruling = { kind: 'post' } | { kind: 'never'; counter: Counter } | { kind: 'locked' };
-
-/** postingDayFor (services/ledger/postingDay.ts) without its lock on the lock date; null when no such day has come yet. */
-async function postingDayNoLock(tx: Tx, day: string, now: Date): Promise<string | null> {
-  const [lock] = await tx.$queryRaw<{ day: string | null }[]>`SELECT lock_date::text AS day FROM period_lock WHERE id = 1`;
-  const from = lock?.day && lock.day >= day ? addDays(lock.day, 1) : day;
-  const posting = await nextOpenYearDay(tx, from).catch((e: unknown) => { if (e instanceof BusinessError) return null; throw e; });
-  return posting !== null && posting <= businessToday(now) ? posting : null;
-}
 
 /** What the month rule of fixedAssetPosting.ts makes of a schedule month: posted, never chargeable, or behind the lock of its open year. */
 async function rulingOf(tx: Tx, day: string, cutover: string | null, now: Date): Promise<Ruling> {
@@ -300,42 +284,6 @@ async function assertAnswered(tx: Tx, asset: OldDisposal, a: AssetAnswers, dispo
   if (missing.length > 0) throw new NotReady('answers-needed', `answer ${missing.join(', ')} in the answers file`);
 }
 
-interface BookedAccount { id: string; accountNumber: string; rootType: string }
-type Proceeds = Pick<CatchUp, 'proceeds' | 'proceedsAccountId' | 'proceedsAlreadyBooked'> & { booked?: BookedAccount };
-
-async function proceedsOf(tx: Tx, asset: OldDisposal, a: AssetAnswers): Promise<Proceeds> {
-  const amount = dec(asset.disposalAmount ?? 0);
-  const [how, number] = a.proceeds.split(/:(.*)/);
-  if (how === '' || how === 'none') {
-    if (a.kind === 'SALE') throw new NotReady('answers-invalid', 'an asset sold without proceeds is SCRAP or LOST');
-    return { proceeds: new Decimal(0), proceedsAccountId: null, proceedsAlreadyBooked: false };
-  }
-  if (amount.isZero()) throw new NotReady('answers-invalid', 'the asset has no disposal amount, so proceeds is none');
-  const account = await tx.account.findUnique({ where: { accountNumber: number }, select: { id: true, accountNumber: true, rootType: true } });
-  if (!account) throw new NotReady('answers-invalid', `there is no account ${number}`);
-  if (how === 'booked') {
-    await assertPostableAccount(tx, account.id, CATCH_UP_GAIN_LOSS_RULE);
-    return { proceeds: amount, proceedsAccountId: null, proceedsAlreadyBooked: true, booked: account };
-  }
-  await assertPostableAccount(tx, account.id, DISPOSAL_PROCEEDS_RULE);
-  if (!a.bank_proof && (await systemAccounts.isCashAccountId(account.id, tx))) {
-    throw new NotReady('answers-needed', `account ${number} is a cash or bank account: name the bank statement in bank_proof`);
-  }
-  return { proceeds: amount, proceedsAccountId: account.id, proceedsAlreadyBooked: false };
-}
-
-/** The year of the credit decides whether proceeds booked then still have to follow the book value to retained earnings. */
-async function proceedsLeftBehind(tx: Tx, booked: BookedAccount, amount: Decimal, disposedOn: string): Promise<CatchUp['proceedsLeft']> {
-  if (booked.rootType === 'EQUITY') return null;
-  const credits = await tx.journalEntry.findMany({
-    where: { status: 'Submitted', reversedById: null, date: { gte: startOfBusinessDay(disposedOn) }, items: { some: { accountId: booked.id, credit: amount.toFixed(2) } } },
-    select: { entryNumber: true, fiscalYear: { select: { name: true, isClosed: true } } }, orderBy: { entryNumber: 'asc' },
-  });
-  const open = credits.filter((j) => !j.fiscalYear.isClosed);
-  if (credits.length > 0 && open.length === 0) return null;
-  return { accountNumber: booked.accountNumber, years: [...new Set(open.map((j) => j.fiscalYear.name))].sort(), journals: open.map((j) => j.entryNumber) };
-}
-
 interface Depreciation { due: Month[]; late: { month: Month; counter: Counter }[] }
 
 /** The unposted months up to the disposal: what the disposal posts, and what is caught up before it. */
@@ -367,7 +315,7 @@ async function depreciationLines(tx: Tx, asset: OldDisposal, { due, late }: Depr
   for (const { month: { day, amount }, counter } of rows) {
     const posting = await postingDayNoLock(tx, day, now);
     if (posting === null) throw new NotReady('months-locked', `${day.slice(0, 7)} has no open day to be posted on yet`);
-    const base = { debit: new Decimal(0), credit: new Decimal(0), fiscalYear: await yearName(tx, posting) };
+    const base = { debit: new Decimal(0), credit: new Decimal(0), day: posting, fiscalYear: await yearName(tx, posting) };
     lines.push(
       { ...base, accountId: counter === 'EXPENSE' ? asset.depreciationAccountId! : retainedId, debit: amount },
       { ...base, accountId: asset.accumulatedDepAccountId!, credit: amount },
@@ -387,6 +335,15 @@ function disposalDay(asset: OldDisposal, today: string): string {
   return day;
 }
 
+/** The days the disposal journal may not come before: the register counts the asset from them, or they are journals it clears. */
+async function daysBefore(tx: Tx, asset: OldDisposal, at: Position, along: readonly CatchUpLine[], today: string): Promise<string[]> {
+  const known = at.confirm ? null : await assetPosition(tx, asset.id, today);
+  return [
+    ...at.claims.map((c) => c.asOf), ...along.map((l) => l.day), ...asset.depreciationEntries.filter(isLive).map((e) => businessDayOf(e.journalEntry!.date)),
+    ...(known ? [known.recognisedOn] : []), ...(at.confirm === null && asset.openingAsOf ? [businessDay(asset.openingAsOf)] : []),
+  ];
+}
+
 async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): Promise<CatchUp> {
   if (a.kind === JOURNALLED) throw new NotReady('journalled-by-hand', 'the accountant says a manual journal took this asset off the ledger');
   const today = businessToday(now);
@@ -394,14 +351,14 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   await assertAnswered(tx, asset, a, disposedOn);
   const at = await positionOf(tx, asset, a, disposedOn);
   const depreciation = await depreciationOf(tx, at, a, disposedOn, now);
-  const { booked, ...sold } = await proceedsOf(tx, asset, a);
+  const sold = await proceedsOf(tx, { assetId: asset.id, disposedOn, amount: dec(asset.disposalAmount ?? 0) }, a);
 
-  const origin = await fiscalYearOn(tx, startOfBusinessDay(disposedOn));
-  // Without a year the disposal lies before the books: its result belongs to no year still open either.
-  const originClosed = origin === null || origin.isClosed;
   const retainedId = (await mappedAccount(tx, 'RETAINED_EARNINGS')).id;
-  const gainLossAccountId = originClosed ? retainedId : booked?.id;
   const posted = [...depreciation.due, ...depreciation.late.map((l) => l.month)];
+  const along = posted.length > 0 ? await depreciationLines(tx, asset, depreciation, retainedId, now) : [];
+  const posting = await catchUpDay(tx, disposedOn, await daysBefore(tx, asset, at, along, today), now);
+  const toRetained = posting.contra === 'RETAINED_EARNINGS';
+  const gainLossAccountId = toRetained ? retainedId : sold.booked ? settlementAccountId(sold.booked, retainedId) : undefined;
   const cost = dec(asset.acquisitionCost);
   const accumulated = at.opening.plus(postedOf(asset)).plus(sum(posted));
   const gainLoss = sold.proceeds.minus(cost.minus(accumulated));
@@ -409,21 +366,22 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
     asset: asset.assetAccountId, accumulated: asset.accumulatedDepAccountId, proceeds: sold.proceedsAccountId,
     gainLoss: gainLossAccountId ?? (await assetDisposalGainLossAccount(tx)).id,
   }, sold);
-  const fiscalYear = await yearName(tx, today);
+  const origin = await fiscalYearOn(tx, startOfBusinessDay(disposedOn));
   const after = asset.depreciationEntries.filter((e) => isLive(e) && businessDay(e.periodDate) > disposedOn);
-  const inOpenYear = originClosed ? after.filter((e) => !e.journalEntry!.fiscalYear.isClosed) : [];
-  const lines = [
-    ...(posted.length > 0 ? await depreciationLines(tx, asset, depreciation, retainedId, now) : []),
-    ...disposal.map((l) => ({ ...l, accountId: l.accountId!, fiscalYear })),
-  ];
+  const inOpenYear = toRetained ? after.filter((e) => !e.journalEntry!.fiscalYear.isClosed) : [];
+  const lines = [...along, ...disposal.map((l) => ({ ...l, accountId: l.accountId!, day: posting.day, fiscalYear: posting.fiscalYear }))];
   await assertPostableAccounts(tx, lines.map((l) => l.accountId), DOCUMENT_RULE);
   const arrears = at.confirm ? [] : (['EXPENSE', 'RETAINED_EARNINGS'] as const)
     .map((counter) => ({ counter, entryIds: depreciation.late.filter((l) => l.counter === counter).map((l) => l.month.id!) }))
     .filter((g) => g.entryIds.length > 0);
+  const { booked } = sold;
+  const isLeft = toRetained && booked && !booked.yearClosed && booked.rootType !== 'EQUITY';
   return {
-    ...sold, confirm: at.confirm, claims: at.claims, arrears, kind: a.kind as DisposalKind, disposedOn, gainLossAccountId, cost, accumulated, gainLoss,
-    confirmedOpening: at.confirm ? at.opening : new Decimal(0), posted: months(posted).sort(), originFiscalYear: origin?.name ?? null, originClosed, lines,
-    proceedsLeft: originClosed && booked ? await proceedsLeftBehind(tx, booked, sold.proceeds, disposedOn) : null,
+    ...sold, confirm: at.confirm, claims: at.claims, arrears, kind: a.kind as DisposalKind, disposedOn, posting, gainLossAccountId, cost, accumulated, gainLoss,
+    confirmedOpening: at.confirm ? at.opening : new Decimal(0), posted: months(posted).sort(),
+    // Without a year the disposal lies before the books.
+    originFiscalYear: origin?.name ?? null, originClosed: origin === null || origin.isClosed, lines,
+    proceedsLeft: isLeft ? { accountNumber: booked.accountNumber, year: booked.fiscalYear, journal: booked.entryNumber } : null,
     postedAfter: months(after.map((e) => ({ day: businessDay(e.periodDate) }))),
     misstated: inOpenYear.length === 0 ? null : {
       amount: sum(inOpenYear.map((e) => ({ amount: dec(e.amount) }))), years: [...new Set(inOpenYear.map((e) => e.journalEntry!.fiscalYear.name))].sort(),
