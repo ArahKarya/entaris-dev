@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn() } }));
-vi.mock('@/lib/permissions', () => ({ cap: () => false }));
+vi.mock('@/lib/permissions', () => ({ cap: () => false, can: () => false }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import DeliveryOrderModal from './DeliveryOrderModal';
@@ -53,9 +53,7 @@ function renderModal() {
 }
 
 async function pickCustomer() {
-  const combo = await screen.findAllByRole('combobox');
-  const customer = combo.find((c) => /pelanggan|customer/i.test(c.getAttribute('aria-label') ?? '')) ?? combo[1];
-  fireEvent.click(customer);
+  fireEvent.click(await screen.findByRole('combobox', { name: 'Customer' }));
   fireEvent.click(await screen.findByText(CUSTOMER.name));
 }
 

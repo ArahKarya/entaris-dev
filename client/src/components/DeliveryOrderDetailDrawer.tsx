@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { formatDate, LOCALE } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
+import { ConfirmDialog, LoadError, LoadingState } from '@/components/shared';
 import {
   TableRegion,
 } from '@/components/sales-a/overlay-parts';
@@ -28,6 +28,8 @@ import AttachmentPreview from './AttachmentPreview';
 import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import DeliveryOrderModal from './DeliveryOrderModal';
+import { DeliveryOrderStatusBadge } from './DeliveryOrderStatusBadge';
+import { canBill, canCancelNote, canEditNote, isReleased, isSale, type NoteType } from './deliveryOrderBilling';
 import { can, cap } from '@/lib/permissions';
 
 interface Props {
@@ -36,7 +38,7 @@ interface Props {
 }
 
 const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const company = useCompanyPDF();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -74,8 +76,10 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   const customer = doc?.customer ?? doc?.party ?? null;
   const items: any[] = doc?.items ?? [];
   const invoiceRef = doc?.salesInvoice ?? doc?.invoice ?? null;
-  // "Invoiced" is derived — enum stays Submitted with invoiceId set.
-  const status: string = rawStatus === 'Submitted' && invoiceRef ? 'Invoiced' : rawStatus;
+  const invoices: { id: string; invoiceNumber: string }[] = doc?.invoices?.length ? doc.invoices : invoiceRef ? [invoiceRef] : [];
+  const showBilled = items.some((it) => Number(it.qtyInvoiced ?? 0) > 0);
+  const canCancel = !!doc && canCancelNote(doc);
+  const status: string = rawStatus === 'Submitted' && doc?.billingStatus === 'Billed' ? 'Invoiced' : rawStatus;
 
   const buildPdf = async () => {
     const { default: DeliveryOrderPDF } = await import('../lib/pdf/DeliveryOrderPDF');
@@ -123,14 +127,9 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
     onClose();
   };
 
-  const handleLihatInvoice = () => {
-    if (invoiceRef?.id) {
-      // Sales invoices page reads ?invoice=<id> to auto-open the drawer (if supported).
-      // Fallback: just navigate to the list.
-      navigate(`/sales?invoice=${invoiceRef.id}`);
-    } else {
-      navigate('/sales');
-    }
+  const handleLihatInvoice = (invoiceId: string) => {
+    // Sales invoices page reads ?invoice=<id> to auto-open the drawer.
+    navigate(`/sales?invoice=${invoiceId}`);
     onClose();
   };
 
@@ -147,7 +146,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                 <Truck className="size-5 text-primary" aria-hidden />
                 {isLoading ? t('deliveryOrderDetailDrawer.loading') : doc?.doNumber ?? t('deliveryOrderDetailDrawer.docType')}
               </SheetTitle>
-              {doc && <StatusBadge status={status} docType="delivery_order" />}
+              {doc && <DeliveryOrderStatusBadge note={doc} />}
             </div>
             <SheetDescription>{t('deliveryOrderDetailDrawer.docType')}</SheetDescription>
           </SheetHeader>
@@ -170,6 +169,12 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                   <div>
                     <h3 className={sectionTitle}><Calendar size={10} aria-hidden /> {t('deliveryOrderDetailDrawer.shippingInfo')}</h3>
                     <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {!isSale(doc) && (
+                        <div className="sm:col-span-2">
+                          <dt className="text-xs text-muted-foreground">{t('delivery:type.label')}</dt>
+                          <dd className="text-xs font-medium text-foreground">{t(`delivery:types.${doc.noteType as NoteType}`)}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt className="text-xs text-muted-foreground">{t('deliveryOrderDetailDrawer.fields.date')}</dt>
                         <dd className="text-xs font-medium text-foreground">{formatDate(doc.date)}</dd>
@@ -206,22 +211,24 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                   </div>
                 </div>
 
-                {status === 'Invoiced' && invoiceRef && (
+                {invoices.length > 0 && (
                   <div className="border-b border-border bg-success-subtle/40 px-6 py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <FileText size={14} className="text-success-text" aria-hidden />
-                        <div>
-                          <p className="text-xs text-muted-foreground">{t('deliveryOrderDetailDrawer.invoicedVia')}</p>
-                          <p className="font-mono text-sm font-medium text-success-text">{invoiceRef.invoiceNumber}</p>
-                        </div>
-                      </div>
-                      {canViewInvoice && (
-                        <Button variant="link" size="sm" className="max-sm:h-11" onClick={handleLihatInvoice}>
-                          {t('deliveryOrderDetailDrawer.viewInvoice')} <ExternalLink aria-hidden />
-                        </Button>
-                      )}
-                    </div>
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <FileText size={14} className="text-success-text" aria-hidden />
+                      {t('delivery:billing.invoicedVia', { count: invoices.length })}
+                    </p>
+                    <ul>
+                      {invoices.map((inv) => (
+                        <li key={inv.id} className="flex items-center justify-between gap-2 pl-6">
+                          <span className="font-mono text-sm font-medium text-success-text">{inv.invoiceNumber}</span>
+                          {canViewInvoice && (
+                            <Button variant="link" size="sm" className="max-sm:h-11" onClick={() => handleLihatInvoice(inv.id)}>
+                              {t('deliveryOrderDetailDrawer.viewInvoice')} <ExternalLink aria-hidden />
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
@@ -255,6 +262,11 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                             <td className="px-3 py-2.5 text-right text-xs font-medium tabular-nums text-foreground">
                               {Number(it.quantity).toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
                               <span className="sm:hidden"> {it.unit}</span>
+                              {showBilled && (
+                                <p className="whitespace-nowrap font-normal text-muted-foreground">
+                                  {t('delivery:detail.billedQty')} {Number(it.qtyInvoiced ?? 0).toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
+                                </p>
+                              )}
                             </td>
                             <td className="px-3 py-2.5 text-center text-xs text-muted-foreground max-sm:hidden">{it.unit}</td>
                           </tr>
@@ -282,6 +294,13 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                   )}
                 </div>
 
+                {isReleased(doc) && (
+                  <div role="status" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs text-warning-text">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
+                    <span>{t('delivery:detail.releasedNotice')}</span>
+                  </div>
+                )}
+
                 {status === 'Cancelled' && (
                   <div role="status" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-xs text-danger-text">
                     <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -295,7 +314,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
           {doc && (
             <SheetFooter className="flex-wrap sm:justify-between">
               <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                {status === 'Submitted' && canEdit && isAdmin && (
+                {canCancel && canEdit && isAdmin && (
                   <Button
                     variant="ghost"
                     className={cn('text-danger-text', footBtn)}
@@ -317,10 +336,10 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                   />
                 )}
 
-                {status === 'Submitted' && (
+                {rawStatus === 'Submitted' && (
                   <>
                     {/* A full edit reverses the posted movements, so the server also requires doc.cancel. */}
-                    {canEdit && isAdmin && (
+                    {canEditNote(doc) && canEdit && isAdmin && (
                       <Button
                         variant="outline"
                         className={footBtn}
@@ -330,14 +349,14 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                         <Pencil aria-hidden /> {t('deliveryOrderDetailDrawer.edit')}
                       </Button>
                     )}
-                    {can('sales_invoice', 'edit') && (
+                    {canBill(doc) && can('sales_invoice', 'edit') && (
                       <Button className={footBtn} onClick={handleBuatInvoice}>{t('deliveryOrderDetailDrawer.createInvoice')}</Button>
                     )}
                   </>
                 )}
 
-                {status === 'Invoiced' && canViewInvoice && (
-                  <Button className={footBtn} onClick={handleLihatInvoice}>
+                {invoices.length === 1 && canViewInvoice && (
+                  <Button variant={status === 'Invoiced' ? 'default' : 'outline'} className={footBtn} onClick={() => handleLihatInvoice(invoices[0]!.id)}>
                     <ExternalLink aria-hidden /> {t('deliveryOrderDetailDrawer.viewInvoice')}
                   </Button>
                 )}
@@ -365,6 +384,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
             id: doc.id,
             doNumber: doc.doNumber,
             date: doc.date,
+            noteType: doc.noteType,
             partyId: doc.partyId ?? customer?.id ?? '',
             nomorMobil: doc.nomorMobil ?? null,
             driverName: doc.driverName ?? null,

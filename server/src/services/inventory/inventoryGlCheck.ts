@@ -76,7 +76,7 @@ export interface InventoryGlDiff {
   bookValue: Decimal;
   /** Σ current stock x average; null with `asOf` (a today-only measure). */
   qtyTimesAvg: Decimal | null;
-  /** Value of the Out rows of delivery notes not invoiced (yet, or at `asOf`) and without a journal of their own. */
+  /** Value of the Out rows of delivery notes whose cost is not posted (yet, or at `asOf`). */
   doUninvoiced: Decimal;
   /** Σ document-typed ledger rows the step-5 check marks as counted twice (nonJournalAle `duplicate`), less what an alignment took off. */
   docTypedDuplicate: Decimal;
@@ -185,20 +185,22 @@ async function bookByAccount(db: Db, role: string | null, asOf?: Date): Promise<
 }
 
 /**
- * Σ value of the Out rows of submitted delivery notes not invoiced (at `asOf`: not invoiced before
- * it), whose movement carries no journal. A delivery note that posts its own journal later (JV-DO)
- * moves the value to a clearing account and is then no reconciliation item here.
+ * Σ value of the goods submitted delivery notes took out whose cost is not in the ledger yet, told by the
+ * note's cost state (services/deliveryCost.ts): cost_posted_by empty, or at `asOf` a cost journal dated on or
+ * after it. An old Invoice (INVOICE) posted the cost of its notes on the Invoice date. A movement with a
+ * journal of its own (a value true-up) is in the ledger already.
  */
 async function deliveredNotInvoiced(db: Db, role: string | null, asOf?: Date): Promise<AmountRow[]> {
   const open = asOf
-    ? Prisma.sql`AND m.date < ${asOf} AND (dn.invoice_id IS NULL OR si.date >= ${asOf})`
-    : Prisma.sql`AND dn.invoice_id IS NULL`;
+    ? Prisma.sql`AND m.date < ${asOf} AND (dn.cost_posted_by IS NULL OR (dn.cost_posted_by = 'INVOICE' AND si.date >= ${asOf}) OR (dn.cost_posted_by <> 'INVOICE' AND cj.date >= ${asOf}))`
+    : Prisma.sql`AND dn.cost_posted_by IS NULL`;
   return db.$queryRaw<AmountRow[]>`
     SELECT COALESCE(i.account_id, ${role}) AS account_id, (-SUM(m.value_delta))::text AS amount
       FROM stock_movements m
       JOIN delivery_orders dn ON m.reference_type = 'DeliveryOrder' AND dn.id = m.reference_id
       JOIN inventory_items i ON i.id = m.item_id
       LEFT JOIN sales_invoices si ON si.id = dn.invoice_id
+      LEFT JOIN journal_entries cj ON cj.id = dn.cogs_journal_id
      WHERE m.is_cancelled = false AND m.journal_entry_id IS NULL AND dn.status = 'Submitted'
        AND COALESCE(i.account_id, ${role}) IS NOT NULL ${open}
      GROUP BY 1`;
@@ -266,7 +268,7 @@ export function isInventoryGlBreak(r: InventoryGlDiff): boolean {
   return r.difference.abs().gt(INVENTORY_GL_TOLERANCE) || !(r.phantomQtyValue ?? ZERO).isZero();
 }
 
-/** The account carries reconciliation items only (an uninvoiced delivery note, document-typed ledger rows). */
+/** The account carries reconciliation items only (a delivery note whose cost waits, document-typed ledger rows). */
 export function hasInventoryGlReconciliation(r: InventoryGlDiff): boolean {
   return !r.doUninvoiced.isZero() || !r.docTypedDuplicate.isZero() || !r.nonJournalOther.isZero();
 }

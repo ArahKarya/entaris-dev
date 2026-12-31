@@ -17,6 +17,7 @@ import {
 import {
   OPEN_QUEUE_STATUSES, findCancelledSettleJournals, findLegacyCogsQueues, isInvoiceCancelled, type LegacyCogsScope, type LegacySettleJournal,
 } from '../../services/inventory/legacyCogsQueue';
+import { NOTE_COST_ROLE } from '../../services/deliveryCost';
 import { inspectVarianceAccount } from '../../services/inventory/varianceAccount';
 import { journalRows, skippedBefore } from '../../services/repair/cogsQueueLegacy';
 import { ACCOUNT_MAPPING_MISSING } from '../../types/systemAccounts';
@@ -48,6 +49,31 @@ export async function checkInventoryVarianceAccount(): Promise<CheckResult> {
   };
 }
 
+const NOTE_ROLES = [...new Set(Object.values(NOTE_COST_ROLE))];
+
+/**
+ * Every account a Surat Jalan posts its cost to, by role: the note is refused while one is not mapped, or is
+ * mapped to a group or an inactive account (services/deliveryCost.ts).
+ */
+export async function checkNoteAccounts(): Promise<CheckResult> {
+  const name = 'Delivery Note Accounts';
+  const mapped = await prisma.systemAccountMapping.findMany({
+    where: { role: { in: NOTE_ROLES } }, select: { role: true, account: { select: { accountNumber: true, name: true, isGroup: true, isActive: true } } },
+  });
+  const details = NOTE_ROLES.flatMap((role): { role: string; account: string | null; problem: string }[] => {
+    const accounts = mapped.filter((m) => m.role === role).map((m) => m.account);
+    if (accounts.length === 0) return [{ role, account: null, problem: 'missing' }];
+    return accounts.filter((a) => a.isGroup || !a.isActive)
+      .map((a) => ({ role, account: `${a.accountNumber} ${a.name}`, problem: a.isGroup ? 'group' : 'inactive' }));
+  });
+  return {
+    name, status: details.length > 0 ? 'error' : 'ok', count: details.length, details, fixable: false,
+    message: details.length > 0
+      ? `${details.length} akun untuk HPP Surat Jalan belum dipetakan, masih akun grup, atau nonaktif; Surat Jalan ditolak`
+      : 'Akun HPP setiap jenis Surat Jalan adalah akun rinci yang aktif',
+  };
+}
+
 const INVENTORY_VS_GL = 'Inventory vs GL';
 
 function glDetail(r: InventoryGlDiff) {
@@ -66,7 +92,7 @@ function glDetail(r: InventoryGlDiff) {
 
 /**
  * Per inventory account, the journal ledger balance against the value book. Error when any
- * account's difference (GL − book − uninvoiced delivery notes) is over 0.01 or value sits on stock
+ * account's difference (GL − book − notes whose cost has no journal yet) is over 0.01 or value sits on stock
  * no warehouse holds; warning when only reconciliation items are left; ok when clean. Details: the
  * accounts with anything to show (breaks first), then the total row. An unmapped INVENTORY role
  * while an item without its own account holds stock is this check's error, not the endpoint's.
@@ -87,7 +113,7 @@ export async function checkInventoryVsGl(): Promise<CheckResult> {
   if (reconciling.length > 0) {
     return {
       name: INVENTORY_VS_GL, status: 'warning', count: reconciling.length, details, fixable: false,
-      message: `${reconciling.length} akun persediaan cocok dengan nilai buku setelah pos rekonsiliasi (Surat Jalan belum ditagih, baris Buku Besar di luar jurnal)`,
+      message: `${reconciling.length} akun persediaan cocok dengan nilai buku setelah pos rekonsiliasi (HPP Surat Jalan yang belum dijurnal, baris Buku Besar di luar jurnal)`,
     };
   }
   return {

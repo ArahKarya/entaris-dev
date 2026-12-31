@@ -1,11 +1,10 @@
 /**
- * Integration test: an invoice bills each Surat Jalan it touches whole (E3-R13, E4-R4, plan step 8
- * PR-8.S1, option A of owner decision #1, services/deliveryOrderBilling.ts).
+ * Integration test: an invoice bills lines of a Surat Jalan up to what is left of them (E3-R13, E4-R4,
+ * plan step 8 PR-8.S1, step 12; services/deliveryOrderBilling.ts).
  *
  * Rollback transaction (fixtures of helpers/salesFlowFixture.ts, fiscal year 2314):
- * - note of beras + bekatul, invoice of beras only: 400 DELIVERY_BILLING_INCOMPLETE, the note stays
- *   unbilled (also through POST /sales/invoices);
- * - 900 kg billed from a note of 1.000 kg, and 9 t from 10 t: 400 DELIVERY_BILLING_LINE_MISMATCH;
+ * - note of beras + bekatul, invoice of beras only: Partial, billed whole by the second invoice;
+ * - 900 kg billed from a note of 1.000 kg, then 101 more: 400 DELIVERY_BILLING_OVER_REST;
  * - a note of beras, menir switched off before billing, and a sack (non-inventory, rate 0) billed
  *   whole: COGS of menir 4.000.000 stays, unit_cost_loaded from the note's movement, the note is
  *   Invoiced;
@@ -91,8 +90,8 @@ import { submitSalesInvoiceInTx, type SubmitSalesInvoiceInput } from '../../serv
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
 import { createTemporaryNoteInTx, getTemporaryNote, linkTemporaryNoteToExistingDoInTx } from '../../services/temporaryDeliveryNote';
 import {
-  DELIVERY_BILLING_CUSTOMER_MISMATCH, DELIVERY_BILLING_DATE_BEFORE_NOTE, DELIVERY_BILLING_INCOMPLETE,
-  DELIVERY_BILLING_LINE_MISMATCH, DELIVERY_BILLING_NO_MOVEMENT,
+  DELIVERY_BILLING_CUSTOMER_MISMATCH, DELIVERY_BILLING_DATE_BEFORE_NOTE, DELIVERY_BILLING_LINE_MISMATCH,
+  DELIVERY_BILLING_NO_MOVEMENT, DELIVERY_BILLING_OVER_REST,
 } from '../../services/deliveryOrderBilling';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -190,14 +189,14 @@ async function refusal(tx: Tx, fn: () => Promise<unknown>): Promise<{ code?: str
   throw new Error('expected a refusal');
 }
 
-async function cogsJournal(tx: Tx, invoiceNumber: string) {
-  const je = await tx.journalEntry.findFirstOrThrow({ where: { entryNumber: `JV-COGS-${invoiceNumber}` }, include: { items: true } });
+async function cogsJournal(tx: Tx, doNumber: string) {
+  const je = await tx.journalEntry.findFirstOrThrow({ where: { entryNumber: `JV-COGS-${doNumber}` }, include: { items: true } });
   const debit = je.items.reduce((s, i) => s + Number(i.debit), 0);
   return { status: je.status, debit: debit.toFixed(2) };
 }
 
-d('an invoice bills each Surat Jalan whole (rollback)', () => {
-  it('note of beras + bekatul, invoice of beras only: 400 DELIVERY_BILLING_INCOMPLETE and the note stays unbilled', async () => {
+d('an invoice bills a Surat Jalan (rollback)', () => {
+  it('note of beras + bekatul, invoice of beras only: the bekatul waits for the next invoice (step 12)', async () => {
     await inWorld(async (tx, w) => {
       const beras = await stockedWorldItem(tx, w, 1_000, 10_000);
       const bekatul = await stocked(tx, w, 'Bekatul', 500, 3_000);
@@ -205,36 +204,31 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
         { itemId: beras.id, name: beras.name, qty: 600 },
         { itemId: bekatul.id, name: bekatul.name, qty: 200 },
       ]);
-      const berasOnly = billLinesOf(note, 12_000).filter((l) => l.inventoryItemId === beras.id);
+      const lines = billLinesOf(note, 12_000);
+      const state = () => tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id }, select: { invoiceId: true, billingStatus: true } });
 
-      const r = await refusal(tx, () => invoice(tx, w, berasOnly));
-      expect(r).toMatchObject({ code: DELIVERY_BILLING_INCOMPLETE, status: 400 });
-      expect(r.message).toContain(bekatul.name);
-
-      const route = await callRoute(salesRouter, 'post', '/', {
-        body: { date: LATER, partyId: w.customer.id, items: berasOnly }, userId: w.userId, role: 'Admin',
+      const first = await callRoute(salesRouter, 'post', '/', {
+        body: { date: LATER, partyId: w.customer.id, items: lines.filter((l) => l.inventoryItemId === beras.id) }, userId: w.userId, role: 'Admin',
       });
-      expect(route.status, JSON.stringify(route.body)).toBe(400);
-      expect(route.body.code).toBe(DELIVERY_BILLING_INCOMPLETE);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      expect(await state()).toEqual({ invoiceId: first.body.id, billingStatus: 'Partial' });
 
-      expect(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).toMatchObject({ status: 'Submitted', invoiceId: null });
-      expect(await tx.salesInvoice.count({ where: { fiscalYearId: w.fyId } })).toBe(0);
+      await invoice(tx, w, lines.filter((l) => l.inventoryItemId === bekatul.id));
+      expect(await state()).toEqual({ invoiceId: first.body.id, billingStatus: 'Billed' });
     });
   });
 
-  it('900 kg billed from a note of 1.000 kg, and 9 t from 10 t: 400 DELIVERY_BILLING_LINE_MISMATCH', async () => {
+  it('900 kg billed from a note of 1.000 kg leaves 100; 101 more is refused: 400 DELIVERY_BILLING_OVER_REST', async () => {
     await inWorld(async (tx, w) => {
       const beras = await stockedWorldItem(tx, w, 20_000, 10_000);
-      for (const [delivered, billed] of [[1_000, 900], [10_000, 9_000]] as const) {
-        const note = await deliverLines(tx, w, DAY, [{ itemId: beras.id, name: beras.name, qty: delivered }]);
-        const lines = billLinesOf(note, 12_000).map((l) => ({ ...l, quantity: billed }));
-        const r = await refusal(tx, () => invoice(tx, w, lines));
-        expect(r).toMatchObject({ code: DELIVERY_BILLING_LINE_MISMATCH, status: 400 });
-        expect(r.message).toContain('Qty');
-        expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).invoiceId).toBeNull();
-      }
-      // The note is billed as delivered.
-      expect(await bookOf(tx, beras.id)).toEqual({ stock: '9000.000', value: '90000000.00', average: '10000.000000' });
+      const note = await deliverLines(tx, w, DAY, [{ itemId: beras.id, name: beras.name, qty: 1_000 }]);
+      const [line] = billLinesOf(note, 12_000);
+      await invoice(tx, w, [{ ...line, quantity: 900 }]);
+      const r = await refusal(tx, () => invoice(tx, w, [{ ...line, quantity: 101 }]));
+      expect(r).toMatchObject({ code: DELIVERY_BILLING_OVER_REST, status: 400 });
+      await invoice(tx, w, [{ ...line, quantity: 100 }]);
+      expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).billingStatus).toBe('Billed');
+      expect(await bookOf(tx, beras.id)).toEqual({ stock: '19000.000', value: '190000000.00', average: '10000.000000' });
     });
   });
 
@@ -252,7 +246,7 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       const lines = billLinesOf(note, 12_000).map((l) => (l.inventoryItemId ? l : { ...l, rate: 0 }));
       const inv = await invoice(tx, w, lines);
 
-      expect(await cogsJournal(tx, inv.invoiceNumber)).toEqual({ status: 'Submitted', debit: '7000000.00' });
+      expect(await cogsJournal(tx, note.doNumber)).toEqual({ status: 'Submitted', debit: '7000000.00' });
       const byName = new Map(inv.items.map((l) => [l.itemName, l]));
       expect(byName.get(menir.name)!.unitCostLoaded!.toFixed(6)).toBe('10000.000000');
       expect(byName.get(beras.name)!.unitCostLoaded!.toFixed(6)).toBe('10000.000000');
@@ -318,7 +312,7 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
 
       const inv = await invoice(tx, w, [{ ...line, warehouseId: null, unit: undefined }]);
       expect(inv.items[0]).toMatchObject({ warehouseId: w.warehouseA.id, unit: 'kg' });
-      expect(await cogsJournal(tx, inv.invoiceNumber)).toEqual({ status: 'Submitted', debit: '1000000.00' });
+      expect(await cogsJournal(tx, note.doNumber)).toEqual({ status: 'Submitted', debit: '1000000.00' });
     });
   });
 
@@ -359,7 +353,7 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       expect(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).toMatchObject({ status: 'Submitted', invoiceId: null });
       const again = await invoice(tx, w, billLinesOf(note, 13_000));
       expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).invoiceId).toBe(again.id);
-      expect(await cogsJournal(tx, again.invoiceNumber)).toEqual({ status: 'Submitted', debit: '1000000.00' });
+      expect(await cogsJournal(tx, note.doNumber)).toEqual({ status: 'Submitted', debit: '1000000.00' });
     });
   });
 
@@ -413,8 +407,9 @@ async function cogsUnpostable(): Promise<string | null> {
   return null;
 }
 
-/** Committed fixture: Customer, warehouse, an item at average 0 (no amounts), an actor with doc.cancel. */
+/** Committed fixture: Customer, warehouse, an item at average 0 (no cost), an actor with doc.cancel. The cleanup puts the account balances back. */
 async function committedSetup() {
+  const balances = await prisma.account.findMany({ select: { id: true, balance: true } });
   const db = prisma as unknown as Tx;
   const fy = await createFiscalYear(db, { year: Y });
   const warehouse = await db.warehouse.create({ data: { code: `IT-S1-${tag()}`, name: `Gudang uji S1 ${tag()}` } });
@@ -435,7 +430,7 @@ async function committedSetup() {
   const postInvoice = async (deliveryOrderId: string): Promise<RouteResult> => {
     const lines = await prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId } });
     return callRoute(salesRouter, 'post', '/', {
-      body: { date: LATER, partyId: customer.id, items: billLinesOf({ items: lines }, 0) },
+      body: { date: LATER, partyId: customer.id, items: billLinesOf({ items: lines }, 2_000) },
       ...as,
     });
   };
@@ -459,6 +454,7 @@ async function committedSetup() {
     await prisma.fiscalYear.delete({ where: { id: fiscalYearId } });
     await prisma.user.delete({ where: { id: actor.userId } });
     await prisma.role.delete({ where: { key: actor.role } });
+    for (const { id, balance } of balances) await prisma.account.updateMany({ where: { id, balance: { not: balance } }, data: { balance } });
     invalidatePermissionCache();
   };
   /** A legacy direct-sale invoice of `qty` beras with its own Out movement (no journal, average 0). */

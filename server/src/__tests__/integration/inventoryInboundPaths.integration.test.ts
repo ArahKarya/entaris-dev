@@ -178,8 +178,7 @@ d('goods receipt (STT) on the value ledger', () => {
       expect(trueUp.date.toISOString().slice(0, 10)).toBe(DAY);
       expect(trueUp.items.find((i) => i.accountId === w.accounts.inventory.id)?.credit.toFixed(2)).toBe('100000.00');
       expect(trueUp.items.find((i) => i.accountId === w.accounts.cogs.id)?.debit.toFixed(2)).toBe('100000.00');
-      // The delivery note is not invoiced: GL = book + its 1.100.000.
-      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('11900000.00');
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('10800000.00');
       expect((await tx.goodsReceipt.findUniqueOrThrow({ where: { id: stt.goodsReceiptId } })).status).toBe('Cancelled');
     });
   });

@@ -21,6 +21,8 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 import { assertNoActiveArAdjustment, SALES_RETURN_HAS_AR_ADJUSTMENT } from './arAdjustment';
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
+import { noteCostAccount } from './deliveryCost';
+import { cogsAccountFor } from './ledger/systemRoleAccounts';
 import { returnLineValue, type ReturnedFromDelivery } from './salesReturnLines';
 import {
   allocateInvoiceAdjustments, postedInvoiceAdjustments, salesReturnValues, splitReturnCredit, type InvoiceAdjustments, type ReturnedOfLine,
@@ -69,6 +71,8 @@ export interface SalesReturnPlanLine {
   inventoryItemId: string | null;
   /** The inventory item's own account (null: the INVENTORY role, services/inventory/itemMasterGuard.ts). */
   itemAccountId: string | null;
+  /** Credited for `value`: the account the note's cost was debited to (3.2 for a closed year), else COGS; null for a line without stock. */
+  costAccountId: string | null;
   warehouseId: string | null;
   accountId: string;
   itemName: string;
@@ -122,14 +126,25 @@ export interface SalesReturnPlan {
 const ZERO = new Decimal(0);
 const dec = (v: Prisma.Decimal | null | undefined): Decimal => new Decimal(v?.toString() ?? 0);
 
-/** Σ quantity and value_delta of the active restocked returns of each invoice line. */
-async function returnedFromDelivery(tx: Tx, invoiceItemIds: string[]): Promise<Map<string, ReturnedFromDelivery>> {
+/** Goods of one note line may be billed by several invoices: what came back is counted per note line. */
+const deliveredLineKey = (line: { id: string; deliveryOrderItemId: string | null }): string => line.deliveryOrderItemId ?? line.id;
+
+/**
+ * Σ quantity and value_delta of the active restocked returns, by deliveredLineKey: of the invoice lines, of
+ * the other invoices of the same note lines, and of those note lines before billing.
+ */
+async function returnedFromDelivery(tx: Tx, invoiceLines: readonly { id: string; deliveryOrderItemId: string | null }[]): Promise<Map<string, ReturnedFromDelivery>> {
+  const noteLineIds = invoiceLines.flatMap((l) => l.deliveryOrderItemId ?? []);
   const prior = await tx.salesReturnItem.findMany({
     where: {
-      salesInvoiceItemId: { in: invoiceItemIds }, restock: true, stockMovementId: { not: null },
-      salesReturn: { status: { not: 'Cancelled' } },
+      restock: true, stockMovementId: { not: null }, salesReturn: { status: { not: 'Cancelled' } },
+      OR: [
+        { salesInvoiceItemId: { in: invoiceLines.map((l) => l.id) } },
+        { salesInvoiceItem: { deliveryOrderItemId: { in: noteLineIds } } },
+        { deliveryOrderItemId: { in: noteLineIds } },
+      ],
     },
-    select: { salesInvoiceItemId: true, stockMovementId: true },
+    select: { stockMovementId: true, deliveryOrderItemId: true, salesInvoiceItem: { select: { id: true, deliveryOrderItemId: true } } },
   });
   const movements = await tx.stockMovement.findMany({
     where: { id: { in: prior.map((p) => p.stockMovementId!) }, isCancelled: false },
@@ -139,9 +154,10 @@ async function returnedFromDelivery(tx: Tx, invoiceItemIds: string[]): Promise<M
   const out = new Map<string, ReturnedFromDelivery>();
   for (const p of prior) {
     const m = byId.get(p.stockMovementId!);
-    if (!m || p.salesInvoiceItemId === null) continue;
-    const sum = out.get(p.salesInvoiceItemId) ?? { quantity: new Decimal(0), value: new Decimal(0) };
-    out.set(p.salesInvoiceItemId, {
+    const key = p.deliveryOrderItemId ?? (p.salesInvoiceItem && deliveredLineKey(p.salesInvoiceItem));
+    if (!m || !key) continue;
+    const sum = out.get(key) ?? { quantity: new Decimal(0), value: new Decimal(0) };
+    out.set(key, {
       quantity: sum.quantity.plus(m.quantity.toString()), value: sum.value.plus(m.valueDelta.toString()),
     });
   }
@@ -207,19 +223,32 @@ type LoadedLine = LoadedInvoice['items'][number];
 
 /**
  * Value of a restocked line: its share of the value the delivery note's Out took out of the book
- * (the invoice's COGS), capped by what earlier restocked returns left of it. A line billed without a
+ * (the note's cost), capped by what earlier restocked returns of any invoice left of it. A line billed without a
  * note (legacy direct sale) falls back to its loaded cost, then the current average.
  */
 function lineStockValue(src: LoadedLine, quantity: number, returned: Map<string, ReturnedFromDelivery>): Decimal {
   const delivery = src.deliveryOrderItem?.stockMovement;
   if (delivery) {
     if (delivery.isCancelled) return new Decimal(0);
-    const prior = returned.get(src.id) ?? { quantity: new Decimal(0), value: new Decimal(0) };
+    const prior = returned.get(deliveredLineKey(src)) ?? { quantity: new Decimal(0), value: new Decimal(0) };
     return returnLineValue(quantity, { quantity: delivery.quantity.toString(), value: new Decimal(delivery.valueDelta.toString()).negated() }, prior);
   }
   if (!src.inventoryItemId) return new Decimal(0);
   const legacyCost = src.unitCostLoaded != null ? dec(src.unitCostLoaded) : Decimal.max(0, src.inventoryItem?.averageCost.toString() ?? 0);
   return legacyCost.times(quantity).toDecimalPlaces(VALUE_DP);
+}
+
+/** The account each stock line's cost was debited to, by invoice line id. */
+async function costAccounts(tx: Tx, invoice: LoadedInvoice): Promise<Map<string, string>> {
+  const stockLines = invoice.items.filter((l) => l.inventoryItemId);
+  const noteIds = [...new Set(stockLines.flatMap((l) => l.deliveryOrderItem?.deliveryOrderId ?? []))];
+  const byNote = new Map<string, string>();
+  for (const id of noteIds) byNote.set(id, await noteCostAccount(tx, id));
+  const direct = stockLines.some((l) => !l.deliveryOrderItem) ? (await cogsAccountFor(tx)).id : null;
+  return new Map(stockLines.flatMap((l) => {
+    const accountId = l.deliveryOrderItem ? byNote.get(l.deliveryOrderItem.deliveryOrderId) : direct;
+    return accountId ? [[l.id, accountId] as const] : [];
+  }));
 }
 
 function assertNoDuplicateLines(items: SubmitSalesReturnInput['items']): void {
@@ -259,7 +288,7 @@ type InvoiceLineSource = { warehouseId: string | null; deliveryOrderItem: { ware
 export const deliveredFromWarehouse = ({ deliveryOrderItem: delivery, warehouseId }: InvoiceLineSource): string | null =>
   delivery?.stockMovement?.warehouseId || delivery?.warehouseId || warehouseId || null;
 
-function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>): SalesReturnPlanLine[] {
+function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>, costAccountOf: ReadonlyMap<string, string>): SalesReturnPlanLine[] {
   const adjustments = invoiceAdjustments(invoice);
   return body.items.map((line) => {
     const index = invoice.items.findIndex((i) => i.id === line.salesInvoiceItemId);
@@ -281,6 +310,7 @@ function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: 
       salesInvoiceItemId: src.id,
       inventoryItemId: src.inventoryItemId,
       itemAccountId: src.inventoryItem?.accountId ?? null,
+      costAccountId: costAccountOf.get(src.id) ?? null,
       warehouseId,
       accountId: src.accountId,
       itemName: src.itemName,
@@ -328,8 +358,8 @@ export async function planSalesReturnInTx(tx: Tx, body: SubmitSalesReturnInput, 
   assertNoDuplicateLines(body.items);
 
   const itemIds = invoice.items.map((i) => i.id);
-  const [prior, returned] = await Promise.all([returnedOfLines(tx, itemIds), returnedFromDelivery(tx, itemIds)]);
-  const lines = planLines(invoice, body, prior, returned);
+  const [prior, returned] = await Promise.all([returnedOfLines(tx, itemIds), returnedFromDelivery(tx, invoice.items)]);
+  const lines = planLines(invoice, body, prior, returned, await costAccounts(tx, invoice));
 
   const totalReturn = sumOf(lines, 'total');
   // Retur qty-only (rate 0, mis. barang titipan pelanggan) valid selama minimal 1 baris punya

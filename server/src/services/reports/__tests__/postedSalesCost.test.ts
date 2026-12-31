@@ -3,7 +3,7 @@ import { aggregatePostedCost, type PostedLineRow } from '../postedSalesCost';
 
 const line = (over: Partial<PostedLineRow>): PostedLineRow => ({
   invoice_id: 'inv-1', invoice_number: 'SI-1', potongan: '0', biaya_lain: '0', header_tax_pct: '0', grand_total: '0',
-  amount: '0', tax_pct: '0', pph_pct: '0', quantity: '0', inventory_item_id: 'item-a', note_cost: null, legacy_posted: false,
+  amount: '0', tax_pct: '0', pph_pct: '0', quantity: '0', inventory_item_id: 'item-a', note_cost: null, posted_elsewhere: false,
   ...over,
 });
 
@@ -25,7 +25,7 @@ describe('aggregatePostedCost (E3-R14)', () => {
 
   it('adds the legacy movements per item, counts lines without any posted cost, and subtracts returns', () => {
     const { items } = aggregatePostedCost([
-      line({ amount: '1000', grand_total: '1000', quantity: '10', legacy_posted: true }),
+      line({ amount: '1000', grand_total: '1000', quantity: '10', posted_elsewhere: true }),
       line({ invoice_id: 'inv-2', invoice_number: 'SI-2', amount: '500', grand_total: '500', quantity: '5' }),
     ], [{ item_id: 'item-a', cost: '600' }], [{ item_id: 'item-a', quantity: '2', revenue: '200', cost: '120' }]);
     const a = items.get('item-a')!;

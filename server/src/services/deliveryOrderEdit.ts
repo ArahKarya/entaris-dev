@@ -1,7 +1,8 @@
 import type { DeliveryOrderItem, Prisma, StockMovement } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
-import { businessYearMonth } from '../utils/businessDate';
+import { businessToday, businessYearMonth, startOfBusinessDay } from '../utils/businessDate';
+import { lockDocumentSeries } from '../utils/documentNumber';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { recomputeDeliveredQtyInTx, resolveSoLinksInTx } from './salesOrderDelivery';
@@ -12,7 +13,14 @@ import { postOutbound, reverseMovement, reviseOutbound, type ReverseResult, type
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { planDeliveryOrderEdit, type DeliveryOrderEditPlan, type EditNewLine, type EditOldLine, type EditPairedLine } from './deliveryOrderEditPlan';
 import { assertStockUnits } from './inventory/stockUnit';
-import { resolveCogsAccountId } from './cogsAccount';
+import { assertCostAccountsKept, ensureNoteCostInTx, lockNoteAccounts, noteCostAccount, noteCostRoleAccount, voidNoteCostInTx, type NoteType } from './deliveryCost';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { deliveryDays } from './deliveryDays';
+import { replaceNoteLinesInTx } from './deliveryOrderLines';
+import { assertNoteTypeRules, assertNoteUnused, assertNotReleased, DO_TYPE_LOCKED } from './deliveryOrderRules';
+import { setNotePricesInTx } from './deliveryPrices';
+import { refreshDeliveryAccrualInTx } from './revenueAccrual';
+import { businessDay } from '../utils/periodGuard';
 import type { SubmitDeliveryOrderInput } from './deliveryOrderSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -91,7 +99,24 @@ function heldQuantity(lines: readonly EditNewLine[], needs: readonly StockNeed[]
 }
 
 /**
- * Edit a Submitted, not-yet-invoiced DO keeping the cost its goods went out at (E3-R8, owner
+ * The number series and accounts of an edit, once, before its first movement: a movement share-locks its offset
+ * account (services/ledger/postingLocks.ts). Goods handed back may be trued up today, which takes an SM and a JV
+ * number of this month; whether they are is only known after the movements, so both series are held.
+ */
+async function lockEditAccounts(
+  tx: Tx, noteId: string, input: { type: NoteType; day: string; itemIds: readonly string[]; handedBackItemIds: readonly string[] },
+): Promise<void> {
+  const today = businessToday();
+  const days = input.handedBackItemIds.length > 0 ? [input.day, today].sort() : [input.day];
+  for (const day of days) await lockDocumentSeries(tx, 'SM', startOfBusinessDay(day));
+  await lockNoteAccounts(tx, [noteId], {
+    trueUps: input.handedBackItemIds.map((itemId) => ({ itemId, date: startOfBusinessDay(today) })),
+    repost: { type: input.type, itemIds: input.itemIds },
+  });
+}
+
+/**
+ * Edit a Submitted DO of which nothing is billed, returned or closed, keeping the cost its goods went out at (E3-R8, owner
  * decision #9): old and new lines are paired per (item, warehouse) (planDeliveryOrderEdit). An
  * unchanged line keeps its movement (only the header changes), a lower quantity hands the
  * difference back at the row's own unit value, a higher one takes only the extra out at the book's
@@ -114,19 +139,24 @@ export async function editDeliveryOrderInTx(
   await tx.$queryRaw`SELECT id FROM delivery_orders WHERE id = ${doId} FOR UPDATE`;
   const oldDo = await tx.deliveryOrder.findUnique({
     where: { id: doId },
-    include: { items: true },
+    include: { items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
   });
   if (!oldDo) throw new BusinessError('Surat jalan tidak ditemukan.');
   if (oldDo.status === 'Cancelled') {
     throw new BusinessError('Surat jalan sudah dibatalkan dan tidak bisa diubah.');
   }
-  if (oldDo.invoiceId) {
-    throw new BusinessError(
-      'Surat jalan sudah masuk invoice. Batalkan dulu Invoice-nya sebelum mengubah.',
-    );
+  assertNoteUnused(oldDo);
+  assertNotReleased(oldDo);
+  const noteType = oldDo.noteType as NoteType;
+  if (body.noteType && body.noteType !== noteType) {
+    throw new BusinessError('Jenis Surat Jalan tidak bisa diubah. Batalkan Surat Jalan ini lalu buat yang baru.', DO_TYPE_LOCKED);
   }
+  await assertCostAccountsKept(tx, doId);
+  const costAccount = await noteCostRoleAccount(tx, noteType);
+  await assertNoteTypeRules(tx, noteType, body);
+  const oldDay = (await deliveryDays(tx, [doId])).get(doId)!;
 
-  // The note has no journal; its date decides the period. The old date (not the stored fiscal year,
+  // The note's date decides the period. The old date (not the stored fiscal year,
   // which older edits left stale) and the new one must both be open, and the note stays in its
   // month so the DO-YYYYMM number and the month's stock reports still match.
   const txDate = new Date(body.date);
@@ -188,6 +218,10 @@ export async function editDeliveryOrderInTx(
     const inv = locked.items.get(need.itemId)!;
     if (!inv.isActive) throw new BusinessError(`Item '${inv.name}' tidak aktif.`);
   }
+  await lockEditAccounts(tx, doId, {
+    type: noteType, day: businessDay(txDate), itemIds: stockLines.map((l) => l.itemId),
+    handedBackItemIds: plan.removed.length > 0 || plan.paired.some((p) => p.newQuantity.lt(p.oldQuantity)) ? oldMovements.map((m) => m.itemId) : [],
+  });
   const notes = `Auto dari ${oldDo.doNumber} (edited)`;
   // Value true-ups of the goods handed back; their journals are posted after every SM number of the
   // edit is taken (LOCK ORDER of reversalValueJournal.ts).
@@ -219,7 +253,7 @@ export async function editDeliveryOrderInTx(
   await assertStockAvailable(tx, needs, {
     context: 'deliveryOrder.edit',
     userId,
-    allowNegative: body.allowNegativeStock,
+    allowNegative: noteType === 'SALES' && body.allowNegativeStock,
     reason: body.negativeStockReason,
     error: (s) => {
       const held = heldQuantity(stockLines, needs, s.itemId, s.warehouseId);
@@ -251,8 +285,6 @@ export async function editDeliveryOrderInTx(
     movementByLine.set(p.index, unchanged ? p.movementId : (await revise(p)).movement.id);
   }
 
-  // Counter account the invoice will post COGS against; stored on each Out movement that carries value.
-  const cogsAccountId = await resolveCogsAccountId(tx);
   for (const index of plan.added) {
     const line = stockLines.find((l) => l.index === index)!;
     const { movement } = await postOutbound(tx, {
@@ -267,34 +299,38 @@ export async function editDeliveryOrderInTx(
       referenceType: 'DeliveryOrder',
       referenceId: doId,
       referenceNumber: oldDo.doNumber,
-      offsetAccountId: cogsAccountId,
+      offsetAccountId: costAccount.id,
     });
     movementByLine.set(index, movement.id);
   }
+  // The true-ups post first, then the note's cost is posted again for what its movements hold now. A note
+  // from before step 12 whose cost still waits (cost_posted_by empty) stays waiting.
   await postReversalValueJournals(tx, settlements.map((r) => ({ movement: 'previous' in r ? r.previous : r.movement, sweep: r.sweep })), {
     userId, documentLabel: `Surat Jalan ${oldDo.doNumber} (edit)`,
   });
+  const byTransition = oldDo.costPostedBy === 'TRANSITION';
+  const contraAccountId = byTransition ? await noteCostAccount(tx, doId) : undefined;
+  if (oldDo.costPostedBy !== null) await voidNoteCostInTx(tx, doId, { cancelledById: userId, cancelReason: 'Surat Jalan diubah' });
 
-  // Header is reused (preserves doNumber); the lines are written again in body order, each with
-  // its Sales Order link.
-  await tx.deliveryOrderItem.deleteMany({ where: { deliveryOrderId: doId } });
-  for (const [i, it] of body.items.entries()) {
-    await tx.deliveryOrderItem.create({
-      data: {
-        deliveryOrderId: doId,
-        inventoryItemId: it.inventoryItemId ?? null,
-        warehouseId: it.inventoryItemId ? lineWarehouse.get(i)! : it.warehouseId ?? null,
-        itemName: it.itemName,
-        quantity: it.quantity,
-        unit: it.unit,
-        description: it.description ?? null,
-        stockMovementId: movementByLine.get(i) ?? null,
-        salesOrderItemId: soLinks[i] ?? null,
-      },
-    });
-  }
+  // Header is reused (preserves doNumber); the lines are updated in place, so they keep their ids and prices.
+  const lineIds = await replaceNoteLinesInTx(tx, oldDo, body.items.map((it, i) => ({
+    inventoryItemId: it.inventoryItemId ?? null,
+    warehouseId: lineWarehouse.get(i) ?? it.warehouseId ?? null,
+    itemName: it.itemName,
+    quantity: it.quantity,
+    unit: it.unit,
+    description: it.description ?? null,
+    stockMovementId: movementByLine.get(i) ?? null,
+    salesOrderItemId: soLinks[i] ?? null,
+  })), new Map(plan.paired.map((p) => [p.index, p.movementId])));
+  await setNotePricesInTx(tx, doId, body.items.flatMap((it, i) => (it.price === undefined
+    ? [] : [{ deliveryOrderItemId: lineIds[i], price: it.price, discountPct: it.priceDiscount, taxPct: it.priceTaxPct }])), userId);
+  if (oldDo.costPostedBy !== null) await ensureNoteCostInTx(tx, doId, { by: byTransition ? 'TRANSITION' : 'NOTE', actorId: userId, contraAccountId });
+  await syncDeliveryBillingInTx(tx, [doId]);
+  const newDay = businessDay(txDate);
+  await refreshDeliveryAccrualInTx(tx, [doId], { fromDay: newDay < oldDay ? newDay : oldDay, byPerson: true, actorId: userId });
 
-  // SO delivered_qty + status follow the recreated lines.
+  // SO delivered_qty + status follow the edited lines.
   if (oldDo.salesOrderId) await recomputeDeliveredQtyInTx(tx, oldDo.salesOrderId);
 
   logger.info(

@@ -8,20 +8,26 @@ import { claimCancel } from '../utils/cancelClaim';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { reverseMovement, type ReverseResult } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
+import { assertCostAccountsKept, lockNoteAccounts, voidNoteCostInTx } from './deliveryCost';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { deliveryDays } from './deliveryDays';
+import { assertNoteUnused } from './deliveryOrderRules';
+import { refreshDeliveryAccrualInTx } from './revenueAccrual';
+import type { CancelTrail } from '../utils/cancelClaim';
 
 type Tx = Prisma.TransactionClient;
 
 /**
- * Cancel a submitted delivery order: rejected if already invoiced (cancel the invoice first);
- * each line's Out is taken back through the value ledger (quantity and value). The note has no
- * journal until it is invoiced; when goods of the item went out after the line, the value they
- * took differently comes back as a true-up against COGS (E3-R8), the only journal of a cancel.
- * Caller owns the transaction.
+ * Cancel a submitted delivery order: rejected while anything of it is billed, returned or closed.
+ * Each line's Out is taken back through the value ledger (quantity and value) and the note's cost
+ * journal is voided. When goods of the item went out after the line, the value they took differently
+ * comes back as a true-up against COGS (E3-R8), dated today. Caller owns the transaction.
  */
 export async function cancelDeliveryOrderInTx(
   tx: Tx,
   doId: string,
   userId: string,
+  trail: CancelTrail = { cancelledById: userId, cancelReason: null },
 ): Promise<{ id: string; status: 'Cancelled' }> {
   const current = await tx.deliveryOrder.findUnique({ where: { id: doId }, select: { status: true } });
   if (!current) throw new BusinessError('Surat jalan tidak ditemukan.');
@@ -40,11 +46,12 @@ export async function cancelDeliveryOrderInTx(
       },
     },
   });
-  if (deliveryOrder.invoiceId) {
-    throw new BusinessError('Batalkan invoice terkait dulu sebelum batalkan surat jalan.');
-  }
+  assertNoteUnused(deliveryOrder);
+  await assertCostAccountsKept(tx, doId);
   // By date: the stored fiscal year can be stale after an older edit moved the note.
   await assertPeriodOpen(tx, { date: deliveryOrder.date }, 'surat jalan');
+
+  const deliveryDay = (await deliveryDays(tx, [doId])).get(doId)!;
 
   // Lock the items of the lines being returned (an Out reversal needs no stock check).
   const returning = deliveryOrder.items.filter((line) => line.inventoryItemId && line.stockMovement && !line.stockMovement.isCancelled);
@@ -73,7 +80,11 @@ export async function cancelDeliveryOrderInTx(
       userId, trueUp: 'replay', sweepAtZero: true, intermediate: lastLineOfItem.get(sm.itemId) !== reversible.indexOf(line),
     }));
   }
+  await lockNoteAccounts(tx, [doId], { trueUps: reversed.map((r) => r.sweep) });
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Surat Jalan ${deliveryOrder.doNumber}` });
+  await voidNoteCostInTx(tx, doId, trail);
+  await syncDeliveryBillingInTx(tx, [doId]);
+  await refreshDeliveryAccrualInTx(tx, [doId], { fromDay: deliveryDay, byPerson: true, actorId: userId });
 
   // Surat Jalan Sementara yang tertaut ke DO ini kembali Terbuka
   await unlinkTemporaryNotesFromDoInTx(tx, doId);

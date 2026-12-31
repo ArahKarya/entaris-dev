@@ -192,7 +192,7 @@ d('production on the value ledger (PR-6.4e)', () => {
       expect(money(out.valueDelta.toString())).toBe('-100000.00');
       expect(await bookOf(tx, w.sekam.id)).toEqual({ stock: '0.000', value: '0.00', average: '66.666667' });
 
-      const invoice = await submitSalesInvoiceInTx(tx, {
+      await submitSalesInvoiceInTx(tx, {
         date: day,
         partyId: customer.id,
         items: doc.items.map((line) => ({
@@ -200,7 +200,7 @@ d('production on the value ledger (PR-6.4e)', () => {
           quantity: Number(line.quantity), unit: 'Kg', rate: 300,
         })),
       }, w.userId);
-      const cogs = await journalLinesByRole(tx, w, `JV-COGS-${invoice.invoiceNumber}`);
+      const cogs = await journalLinesByRole(tx, w, `JV-COGS-${doc.doNumber}`);
       expect(cogs.lines.cogs).toEqual({ debit: 100_000, credit: 0 });
       expect(cogs.lines.inventory).toEqual({ debit: 0, credit: 100_000 });
     });

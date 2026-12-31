@@ -8,8 +8,9 @@ describe('buildDeliveryOrderWhere', () => {
       if (!r.ok) throw new Error(r.error);
       return r.where;
     };
-    expect(where('Submitted')).toEqual({ status: 'Submitted', invoiceId: null });
-    expect(where('Invoiced')).toEqual({ status: 'Submitted', invoiceId: { not: null } });
+    expect(where('Submitted')).toEqual({ status: 'Submitted', billingStatus: { in: ['Unbilled', 'Partial'] } });
+    expect(where('Invoiced')).toEqual({ status: 'Submitted', billingStatus: 'Billed' });
+    expect(where('NotBillable')).toEqual({ status: 'Submitted', billingStatus: { in: ['NotBillable', 'Closed'] } });
     expect(where('Cancelled')).toEqual({ status: 'Cancelled' });
     expect(where('Draft')).toEqual({ status: 'Draft' });
   });
@@ -34,7 +35,7 @@ describe('buildDeliveryOrderWhere', () => {
   it('does not share state between calls', () => {
     const a = buildDeliveryOrderWhere({ status: 'Submitted', partyId: 'x' });
     const b = buildDeliveryOrderWhere({ status: 'Submitted' });
-    expect(a.ok && b.ok && b.where).toEqual({ status: 'Submitted', invoiceId: null });
+    expect(a.ok && b.ok && b.where).toEqual({ status: 'Submitted', billingStatus: { in: ['Unbilled', 'Partial'] } });
   });
 
   it('rejects unknown statuses and malformed dates', () => {

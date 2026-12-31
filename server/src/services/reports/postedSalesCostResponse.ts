@@ -25,7 +25,7 @@ function glCheck(data: PostedSalesCost, reportCogs: Decimal) {
     reportCogs: money(reportCogs),
     /** Every COGS posting of the period that is not a sale or return (production, true-up, count, manual). */
     difference: money(data.gl.total.minus(reportCogs)),
-    /** Sale and return COGS journals vs the movements the report read; 0 unless a posting drifted. */
+    /** Delivery note, old Invoice and return COGS journals vs the movements the report read; 0 unless a posting drifted. */
     salesDifference: money(data.gl.sales.minus(reportCogs)),
     sources: data.gl.sources.map((s) => ({ source: s.source, amount: money(s.amount) })),
   };

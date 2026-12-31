@@ -46,6 +46,9 @@ const IGNORED = new Set<string>([
   'planReceiptBilling: billed quantity must be above 0',
   'planReceiptBilling: billed quantity exceeds the unbilled remainder (check assertWithinUnbilled first)',
   'syncReceiptBillingInTx: goods receipt line {0} is billed past its quantity',
+  // Programming errors of the note cost callers (services/deliveryCost.ts), never reach a client.
+  'ensureNoteCostInTx: note {0} is {1}',
+  'stampCost: the cost of note {0} is already posted',
   // Programming errors of the purchase price variance callers (services/purchasePriceVariance.ts), never reach a client.
   'postPurchaseVarianceInTx: revaluation moved {0}, expected {1}',
   'splitPriceVariance: stock must be a finite amount',

@@ -54,6 +54,7 @@ type CheckKey =
   | 'stockMismatch'
   | 'warehouseDrift'
   | 'inventoryVarianceAccount'
+  | 'deliveryNoteAccounts'
   | 'inventoryVsGl'
   | 'stockValueInvariant'
   | 'legacyCogsQueue'
@@ -88,6 +89,7 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Stock vs Movement Mismatch': { key: 'stockMismatch' },
   'Drift Stok per Gudang': { key: 'warehouseDrift' },
   'Inventory Variance Account': { key: 'inventoryVarianceAccount' },
+  'Delivery Note Accounts': { key: 'deliveryNoteAccounts' },
   'Inventory vs GL': { key: 'inventoryVsGl' },
   'Stock Value Invariant': { key: 'stockValueInvariant' },
   'Legacy COGS Queue': { key: 'legacyCogsQueue' },

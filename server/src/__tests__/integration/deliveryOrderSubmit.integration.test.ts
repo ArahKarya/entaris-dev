@@ -2,7 +2,7 @@
  * Integration test: submitDeliveryOrderInTx + cancelDeliveryOrderInTx.
  *
  * DO submits decrement stock (item-total + per-warehouse) and create a
- * stockMovement Out tagged with referenceType='DeliveryOrder'. No GL impact.
+ * stockMovement Out tagged with referenceType='DeliveryOrder'. Its cost journal: deliveryCost.integration.test.ts.
  * Cancel restores the same. Rollback sentinel keeps dev DB clean.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -44,7 +44,7 @@ class RollbackSentinel extends Error {
 }
 
 d('submitDeliveryOrderInTx', () => {
-  it('decrements item-total + per-warehouse stock, creates Out movement with locked unitCost, no GL', async () => {
+  it('decrements item-total + per-warehouse stock, creates Out movement with locked unitCost, posts its cost', async () => {
     const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     try {
@@ -123,11 +123,9 @@ d('submitDeliveryOrderInTx', () => {
         });
         expect(doItem!.stockMovementId).toBe(movements[0].id);
 
-        // No JE/ALE created (DO has no GL impact)
-        const je = await tx.journalEntry.findFirst({
-          where: { entryNumber: { contains: result.doNumber } },
-        });
-        expect(je).toBeNull();
+        // The cost of the goods is posted with the note.
+        const je = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-COGS-${result.doNumber}` }, include: { items: true } });
+        expect(je.items.map((i) => [Number(i.debit), Number(i.credit)]).sort((a, b) => b[0] - a[0])).toEqual([[240_000, 0], [0, 240_000]]);
 
         throw new RollbackSentinel();
       }, { timeout: 30000 });

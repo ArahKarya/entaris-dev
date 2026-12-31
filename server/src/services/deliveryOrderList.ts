@@ -1,6 +1,7 @@
 /**
- * Delivery order list. "Invoiced" is derived (Submitted + invoiceId set), so the `status` filter
- * accepts Submitted (not invoiced yet), Invoiced, Cancelled and Draft.
+ * Delivery order list. "Invoiced" is derived (Submitted + billed in full), so the `status` filter accepts
+ * Submitted (posted with something left to bill), Invoiced, NotBillable (nothing is billed any more: goods given
+ * away, a rest that was closed, goods back in stock), Cancelled and Draft.
  */
 import { Prisma } from '@prisma/client';
 import { firstString, parseDateParam, type SortSpec, localDayRange } from '../utils/listQuery';
@@ -9,11 +10,12 @@ export const DELIVERY_ORDER_SORT_FIELDS = ['date', 'doNumber', 'customer'] as co
 export type DeliveryOrderSortField = (typeof DELIVERY_ORDER_SORT_FIELDS)[number];
 export const DEFAULT_DELIVERY_ORDER_SORT: SortSpec<DeliveryOrderSortField> = { field: 'date', dir: 'desc' };
 
-export const DELIVERY_ORDER_STATUS_FILTERS = ['Submitted', 'Invoiced', 'Cancelled', 'Draft'] as const;
+export const DELIVERY_ORDER_STATUS_FILTERS = ['Submitted', 'Invoiced', 'NotBillable', 'Cancelled', 'Draft'] as const;
 
 const STATUS_WHERE: Record<(typeof DELIVERY_ORDER_STATUS_FILTERS)[number], Prisma.DeliveryOrderWhereInput> = {
-  Submitted: { status: 'Submitted', invoiceId: null },
-  Invoiced: { status: 'Submitted', invoiceId: { not: null } },
+  Submitted: { status: 'Submitted', billingStatus: { in: ['Unbilled', 'Partial'] } },
+  Invoiced: { status: 'Submitted', billingStatus: 'Billed' },
+  NotBillable: { status: 'Submitted', billingStatus: { in: ['NotBillable', 'Closed'] } },
   Cancelled: { status: 'Cancelled' },
   Draft: { status: 'Draft' },
 };

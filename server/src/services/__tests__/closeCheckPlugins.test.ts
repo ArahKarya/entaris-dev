@@ -22,6 +22,13 @@ describe('close check plug-ins', () => {
     ]);
   });
 
+  it('registers the checks of step 12: only an unposted delivery cost holds the year close', () => {
+    expect(STEP12_CLOSE_CHECKS.map((c) => [c.id, c.severity])).toEqual([['do-cost-pending', 'block'], ['repairs-unconfirmed', 'warn']]);
+    expect(STEP12_MONTH_CHECKS.map((c) => [c.id, c.severity])).toEqual([['past-year-open', 'warn']]);
+    expect(closeChecks()).toEqual(expect.arrayContaining([...STEP12_CLOSE_CHECKS]));
+    expect(MONTH_ONLY_CHECKS).toEqual(expect.arrayContaining([...STEP12_MONTH_CHECKS]));
+  });
+
   // The month-end check (services/monthEndCheck.ts) hands every other check the month's bounds: it must read its
   // rows by date, or as of the last day. A check that reads by fiscal year or compares today's balances belongs here.
   it('names the checks a month cannot run by its dates alone', () => {

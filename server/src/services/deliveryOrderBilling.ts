@@ -1,13 +1,12 @@
 /**
- * What an invoice may bill from a Surat Jalan (E3-R13, E4-R4, plan step 8 §2.8, option A): every
- * note an invoice touches is billed whole on that one invoice. Each of its lines is on the invoice
- * once, with the same item, quantity, warehouse and unit; the note is the invoice's Customer's and
- * dated on or before the invoice; and each inventory line still has the active Out movement the
- * note itself posted, whose value is the line's COGS. `DeliveryOrder.invoiceId` keeps meaning
- * "billed", so its readers do not change.
+ * What an invoice may bill from a Surat Jalan (rule 28, plan step 12 section 1.3): per note line at most
+ * what is left of it, after other invoices, returns before billing and a closed rest. A line may be billed
+ * by several invoices, once on each, with the note line's item, warehouse and unit. The note is the invoice's
+ * Customer's and dated on or before the invoice, and an inventory line still has the active Out movement the
+ * note itself posted. The invoice posts no cost: the note did (services/deliveryCost.ts).
  *
- * To bill part of a note, edit the note while it is not billed yet. Pure read: the caller holds the
- * row locks of the notes (salesInvoiceSubmit.ts takes them in id order before the invoice number).
+ * Pure read: the caller holds the row locks of the notes (salesInvoiceSubmit.ts takes AR, then the notes in
+ * id order, before the invoice number).
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -16,9 +15,13 @@ import { businessDayOf } from '../utils/businessDate';
 
 type Tx = Prisma.TransactionClient;
 
-/** A note touched by the invoice has lines the invoice does not bill (400). */
-export const DELIVERY_BILLING_INCOMPLETE = 'DELIVERY_BILLING_INCOMPLETE';
-/** An invoice line differs from its note line in item, quantity, warehouse or unit, or bills it twice (400). */
+/** An invoice line bills more than what is left of its note line (400). */
+export const DELIVERY_BILLING_OVER_REST = 'DELIVERY_BILLING_OVER_REST';
+/** The note is not a sale, or delivers nothing any more (400). */
+export const DELIVERY_BILLING_NOT_BILLABLE = 'DELIVERY_BILLING_NOT_BILLABLE';
+/** The rest of a note an old Invoice billed in part: its cost has no decision yet (400). */
+export const DELIVERY_BILLING_OLD_REST = 'DELIVERY_BILLING_OLD_REST';
+/** An invoice line differs from its note line in item, warehouse or unit, or bills it twice (400). */
 export const DELIVERY_BILLING_LINE_MISMATCH = 'DELIVERY_BILLING_LINE_MISMATCH';
 /** The note belongs to another Customer (400). */
 export const DELIVERY_BILLING_CUSTOMER_MISMATCH = 'DELIVERY_BILLING_CUSTOMER_MISMATCH';
@@ -26,6 +29,8 @@ export const DELIVERY_BILLING_CUSTOMER_MISMATCH = 'DELIVERY_BILLING_CUSTOMER_MIS
 export const DELIVERY_BILLING_DATE_BEFORE_NOTE = 'DELIVERY_BILLING_DATE_BEFORE_NOTE';
 /** An inventory line of the note has no active Out movement of the note itself (400). */
 export const DELIVERY_BILLING_NO_MOVEMENT = 'DELIVERY_BILLING_NO_MOVEMENT';
+/** Not thrown since a note is billed per line; kept while the text of the tool si_create names it (step 12, lane L14 removes both). */
+export const DELIVERY_BILLING_INCOMPLETE = 'DELIVERY_BILLING_INCOMPLETE';
 
 export interface BilledDeliveryLine {
   deliveryOrderItemId: string;
@@ -41,16 +46,14 @@ export interface DeliveryLineSource {
   /** The note line's warehouse and unit, which the invoice line stores. */
   warehouseId: string | null;
   unit: string;
-  /** −value_delta of the note's Out movement: the COGS of the line (0 for a non-inventory line). */
-  cogs: Decimal;
-  /** cogs / quantity, 6 dp; null for a non-inventory line. */
+  /** −value_delta of the note's Out movement / its quantity, 6 dp, for margins; null for a non-inventory line. */
   unitCostLoaded: Decimal | null;
 }
 
 export interface DeliveryCoverage {
   /** Keyed by delivery order line id. */
   lines: Map<string, DeliveryLineSource>;
-  /** Every note the invoice bills, to be linked to it. */
+  /** Every note the invoice bills from, in id order. */
   deliveryOrderIds: string[];
 }
 
@@ -67,17 +70,33 @@ function isOwnActiveMovement(noteId: string, movement: MovementRef): boolean {
   return !movement.isCancelled && movement.referenceType === 'DeliveryOrder' && movement.referenceId === noteId;
 }
 
+export interface BillableNoteLine {
+  inventoryItemId: string | null;
+  quantity: Prisma.Decimal;
+  qtyInvoiced: Prisma.Decimal;
+  qtyReturnedUnbilled: Prisma.Decimal;
+  qtyClosed: Prisma.Decimal;
+  stockMovement: MovementRef | null;
+}
+
+/** What is left of a note line to bill. */
+export const openQuantity = (line: Pick<BillableNoteLine, 'quantity' | 'qtyInvoiced' | 'qtyReturnedUnbilled' | 'qtyClosed'>): Decimal =>
+  new Decimal(line.quantity.toString()).minus(line.qtyInvoiced.toString()).minus(line.qtyReturnedUnbilled.toString()).minus(line.qtyClosed.toString());
+
+type BillableNote = { id: string; billingStatus: string; costPostedBy: string | null; cogsJournalId: string | null };
+
+/** The rest of a note whose cost an old Invoice posted for its own lines waits for the owner's decision. */
+const isUndecidedRest = (note: BillableNote): boolean => note.costPostedBy === 'INVOICE' && note.cogsJournalId === null;
+
 /**
- * Whether an unbilled, Submitted note can be billed whole (`GET /delivery-orders/pending`): every
- * inventory line has the active Out movement the note itself posted, so its COGS is known. A
- * non-inventory line needs none (plan step 8 decision #7); a note without lines has nothing to bill. Status, Customer and date are the
- * caller's filter and the submit's check.
+ * Whether a Submitted note has something an invoice may bill now (`GET /delivery-orders/pending`): a line
+ * with a rest and, for goods, the active Out movement the note itself posted. Status, Customer and date are
+ * the caller's filter and the submit's check.
  */
-export function isDeliveryOrderBillable(note: {
-  id: string;
-  items: ReadonlyArray<{ inventoryItemId: string | null; stockMovement: MovementRef | null }>;
-}): boolean {
-  return note.items.length > 0 && note.items.every((line) =>
+export function isDeliveryOrderBillable(note: BillableNote & { items: readonly BillableNoteLine[] }): boolean {
+  if ((note.billingStatus !== 'Unbilled' && note.billingStatus !== 'Partial') || isUndecidedRest(note)) return false;
+  const open = note.items.filter((line) => openQuantity(line).gt(0));
+  return open.length > 0 && open.every((line) =>
     !line.inventoryItemId || (line.stockMovement !== null && isOwnActiveMovement(note.id, line.stockMovement)));
 }
 
@@ -119,7 +138,7 @@ export async function assertDeliveryCoverageInTx(
     if (note.status === 'Cancelled') {
       throw new BusinessError(`Surat Jalan ${note.doNumber} sudah dibatalkan dan tidak bisa ditagih.`);
     }
-    if (note.invoiceId) throw new BusinessError(`Surat Jalan ${note.doNumber} sudah ada di invoice lain.`);
+    assertBillable(note);
     if (note.partyId !== input.partyId) {
       throw new BusinessError(
         `Surat Jalan ${note.doNumber} milik Customer lain; Invoice hanya bisa menagih Surat Jalan Customer-nya sendiri.`,
@@ -133,16 +152,9 @@ export async function assertDeliveryCoverageInTx(
         DELIVERY_BILLING_DATE_BEFORE_NOTE,
       );
     }
-    const missing = note.items.filter((it) => !billedById.has(it.id));
-    if (missing.length > 0) {
-      throw new BusinessError(
-        `Surat Jalan ${note.doNumber} harus ditagih utuh; baris yang belum dimuat: ${missing.map((it) => it.itemName).join(', ')}. ` +
-        'Untuk menagih sebagian, ubah Surat Jalan dulu.',
-        DELIVERY_BILLING_INCOMPLETE,
-      );
-    }
     for (const noteLine of note.items) {
-      lines.set(noteLine.id, sourceOf(note, noteLine, billedById.get(noteLine.id)!));
+      const billed = billedById.get(noteLine.id);
+      if (billed) lines.set(noteLine.id, sourceOf(note, noteLine, billed));
     }
   }
   return { lines, deliveryOrderIds: noteIds };
@@ -150,16 +162,29 @@ export async function assertDeliveryCoverageInTx(
 
 type NoteWithLines = Prisma.DeliveryOrderGetPayload<{ include: { items: { include: { stockMovement: true } } } }>;
 
+function assertBillable(note: NoteWithLines): void {
+  if (note.billingStatus === 'NotBillable') {
+    throw new BusinessError(`Surat Jalan ${note.doNumber} tidak bisa ditagih: bukan penjualan, atau barangnya sudah kembali ke stok.`, DELIVERY_BILLING_NOT_BILLABLE);
+  }
+  if (isUndecidedRest(note) && note.items.some((l) => openQuantity(l).gt(0))) {
+    throw new BusinessError(
+      `Sisa Surat Jalan ${note.doNumber} dari sebelum pembaruan belum diputuskan. Minta akuntan menyelesaikannya di Jurnal Peralihan dulu.`,
+      DELIVERY_BILLING_OLD_REST,
+    );
+  }
+}
+
 function sourceOf(note: NoteWithLines, noteLine: NoteWithLines['items'][number], billed: BilledDeliveryLine): DeliveryLineSource {
   const name = noteLine.itemName;
   const no = note.doNumber;
   if ((billed.inventoryItemId ?? null) !== (noteLine.inventoryItemId ?? null)) {
     throw new BusinessError(`Barang baris "${name}" di Invoice berbeda dari Surat Jalan ${no}.`, DELIVERY_BILLING_LINE_MISMATCH);
   }
-  if (!new Decimal(billed.quantity).eq(noteLine.quantity.toString())) {
+  const open = Decimal.max(openQuantity(noteLine), 0);
+  if (new Decimal(billed.quantity).gt(open)) {
     throw new BusinessError(
-      `Qty baris "${name}" di Invoice (${new Decimal(billed.quantity).toString()}) berbeda dari Surat Jalan ${no} (${noteLine.quantity.toString()}). Untuk menagih qty lain, ubah Surat Jalan dulu.`,
-      DELIVERY_BILLING_LINE_MISMATCH,
+      `Sisa "${name}" di Surat Jalan ${no} hanya ${open.toString()} ${noteLine.unit}, tidak bisa ditagih ${new Decimal(billed.quantity).toString()}.`,
+      DELIVERY_BILLING_OVER_REST,
     );
   }
   if (billed.warehouseId && billed.warehouseId !== noteLine.warehouseId) {
@@ -170,17 +195,17 @@ function sourceOf(note: NoteWithLines, noteLine: NoteWithLines['items'][number],
   }
 
   if (!noteLine.inventoryItemId) {
-    return { warehouseId: noteLine.warehouseId, unit: noteLine.unit, cogs: new Decimal(0), unitCostLoaded: null };
+    return { warehouseId: noteLine.warehouseId, unit: noteLine.unit, unitCostLoaded: null };
   }
   const movement = noteLine.stockMovement;
   if (!movement || !isOwnActiveMovement(note.id, movement)) {
     throw new BusinessError(
-      `Baris "${noteLine.itemName}" di Surat Jalan ${note.doNumber} tidak punya mutasi stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.`,
+      `Baris "${noteLine.itemName}" di Surat Jalan ${note.doNumber} tidak punya mutasi stok keluar aktif dari Surat Jalan itu, jadi tidak bisa ditagih.`,
       DELIVERY_BILLING_NO_MOVEMENT,
     );
   }
-  const cogs = new Decimal(movement.valueDelta.toString()).negated();
+  const cost = new Decimal(movement.valueDelta.toString()).negated();
   const quantity = new Decimal(noteLine.quantity.toString());
-  const unitCostLoaded = quantity.isZero() ? new Decimal(0) : cogs.div(quantity).toDecimalPlaces(6, Decimal.ROUND_HALF_UP);
-  return { warehouseId: noteLine.warehouseId, unit: noteLine.unit, cogs, unitCostLoaded };
+  const unitCostLoaded = quantity.isZero() ? new Decimal(0) : cost.div(quantity).toDecimalPlaces(6, Decimal.ROUND_HALF_UP);
+  return { warehouseId: noteLine.warehouseId, unit: noteLine.unit, unitCostLoaded };
 }

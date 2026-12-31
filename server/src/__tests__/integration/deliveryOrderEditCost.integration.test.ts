@@ -260,7 +260,9 @@ d('delivery note edit keeps the original cost', () => {
       expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '60.000', value: '654545.45' });
       expect(money((await replayItemValue(tx, w.item.id)).value)).toBe('654545.45');
       expect(await trueUpOf(tx, w, edited)).toEqual([[TODAY, '4545.45', '4545.45']]);
-      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('-4545.45');
+      // In 1.600.000, left 654.545,45: the note's own cost journal and the true-up add up to the rest.
+      expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('654545.45');
+      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('945454.55');
     });
   });
 

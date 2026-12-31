@@ -49,29 +49,32 @@ function renderRows(items: InvoiceItem[], removeItemAt = vi.fn()) {
   return removeItemAt;
 }
 
-describe('InvoiceLineRow: a Surat Jalan is billed whole', () => {
-  it('a line from a Surat Jalan has no remove button and a read-only qty; a free line keeps its remove button', () => {
-    const remove = renderRows([
-      { ...base, id: 'do-1', deliveryOrderItemId: 'doi-1', deliveryOrderNumber: 'DO-202612-0001' },
-      { ...base, id: 'do-2', itemName: 'Karung', inventoryItemId: '', deliveryOrderItemId: 'doi-2', deliveryOrderNumber: 'DO-202612-0001' },
-      { ...base, id: 'free', itemType: 'service', inventoryItemId: '', itemName: 'Ongkir' },
-    ]);
-    expect(screen.queryByRole('button', { name: 'Hapus baris 1' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Hapus baris 2' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Qty baris 1')).toHaveAttribute('readonly');
+describe('InvoiceLineRow: a line of a Surat Jalan', () => {
+  const line = { ...base, deliveryOrderItemId: 'doi-1', deliveryOrderNumber: 'DO-202612-0001', openQty: 600 };
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 3' }));
-    expect(remove).toHaveBeenCalledWith(2);
+  it('can bill less than what is left, and can be removed even as the only row', () => {
+    const remove = renderRows([line]);
+    expect(screen.getByLabelText('Qty baris 1')).not.toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Qty baris 1')).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByText('Sisa 600 kg')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus baris 1' }));
+    expect(remove).toHaveBeenCalledWith(0);
+  });
+
+  it('marks a quantity above what is left, and zero', () => {
+    renderRows([{ ...line, quantity: 601 }, { ...line, id: 'zero', quantity: 0 }]);
+    expect(screen.getByLabelText('Qty baris 1')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Qty baris 2')).toHaveAttribute('aria-invalid', 'true');
   });
 });
 
 describe('InvoiceDOPicker', () => {
   const pending: PendingDO[] = [{
     id: 'do-1', doNumber: 'DO-202612-0001', date: '2026-12-01T00:00:00.000Z',
-    items: [{ id: 'doi-1', deliveryOrderId: 'do-1', inventoryItemId: null, warehouseId: null, itemName: 'Karung', quantity: 4, unit: 'pcs', description: null }],
+    items: [{ id: 'doi-1', deliveryOrderId: 'do-1', inventoryItemId: null, warehouseId: null, itemName: 'Karung', quantity: 4, openQty: 3, unit: 'pcs', description: null }],
   }];
 
-  it('says a note is billed whole and picks it as one', () => {
+  it('says that a note can be billed in parts, shows what is left, and picks it', () => {
     const onToggleSelect = vi.fn();
     render(
       <InvoiceDOPicker
@@ -79,12 +82,13 @@ describe('InvoiceDOPicker', () => {
         onToggleMode={vi.fn()}
         pendingDOs={pending}
         selectedDOIds={[]}
-        expandedDOIds={[]}
+        expandedDOIds={['do-1']}
         onToggleSelect={onToggleSelect}
         onToggleExpand={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Surat Jalan ditagih utuh/)).toBeInTheDocument();
+    expect(screen.getByText(/sisa yang belum ditagih/)).toBeInTheDocument();
+    expect(screen.getByText(/Sisa 3 pcs/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pilih surat jalan DO-202612-0001' }));
     expect(onToggleSelect).toHaveBeenCalledWith('do-1');
   });

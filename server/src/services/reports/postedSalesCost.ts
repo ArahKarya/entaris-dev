@@ -1,8 +1,10 @@
 // COGS and margin per SKU from the values the sales actually posted (E3-R14, plan step 9 PR-9.H1;
 // GET /reports/hpp and /reports/profitability-per-sku). Owner default #7:
-// - COGS of an invoice line = the value its delivery note's own active Out movement took out of the
-//   book (−value_delta; the note's movement only, as deliveryOrderBilling isOwnActiveMovement), the
-//   amount the invoice's COGS journal debited. A legacy direct-sale invoice takes the active Out
+// - COGS of a delivery note = what its cost journal took out of the book (−value_delta of the note's own
+//   active movements), in the period of that journal, billed or not (step 12, rule 13). Cost that the
+//   transition posted to retained earnings, and that of samples, donations and replacements, is no COGS.
+// - An Invoice from before step 12 posted the cost of its notes itself (cost_posted_by INVOICE): that cost
+//   stays on the Invoice line, in the Invoice's period. A legacy direct-sale invoice takes the active Out
 //   movements it owns itself ('SalesInvoice'), each once, per item: also when a note was later made
 //   from it (/from-invoice links that note's lines to the invoice's movements, not always one each).
 // - Revenue of a line = its DPP neto: amount plus its share of biaya lain − potongan
@@ -43,10 +45,10 @@ export interface PostedLineRow {
   pph_pct: Prisma.Decimal | string;
   quantity: Prisma.Decimal | string;
   inventory_item_id: string | null;
-  /** −value_delta of the note's own active Out movement on the line; null without one. */
+  /** −value_delta of the note's own active Out movement when the Invoice posted its cost; else null. */
   note_cost: Prisma.Decimal | string | null;
-  /** A line without such a movement whose invoice owns an active Out movement of its item (legacy). */
-  legacy_posted: boolean;
+  /** The note posted the cost itself, or the invoice owns an active Out movement of the item (legacy). */
+  posted_elsewhere: boolean;
 }
 
 export interface ItemMovementRow {
@@ -71,7 +73,7 @@ export interface PostedCostItem {
 }
 
 export interface GlCogsSource {
-  /** 'SalesInvoice', 'SalesReturn', 'InventoryTrueUp', 'ProductionRun', a reference type, or 'Other'. */
+  /** 'DeliveryOrder', 'SalesInvoice', 'SalesReturn', 'InventoryTrueUp', 'ProductionRun', a reference type, or 'Other'. */
   source: string;
   amount: Decimal;
 }
@@ -147,12 +149,12 @@ function returnDpp(row: { invoice_line_id?: string | null; revenue: Prisma.Decim
 
 /**
  * Per item: revenue (DPP neto of each invoice's lines, split over all its lines, service lines
- * included), cost (note movements per line, legacy movements per item), returns. `returnInvoices`:
+ * included), cost (old Invoices per line; `posted` per item: notes and legacy movements), returns. `returnInvoices`:
  * every line of the header-PPN invoices the returns come from. Pure.
  */
 export function aggregatePostedCost(
   lines: PostedLineRow[],
-  legacy: Array<{ item_id: string; cost: Prisma.Decimal | string }>,
+  posted: Array<{ item_id: string; cost: Prisma.Decimal | string }>,
   returns: ItemMovementRow[],
   returnInvoices: PostedLineRow[] = [],
 ): { items: Map<string, PostedCostItem>; invoiceTotalMismatch: string[]; headerTaxInRevenue: HeaderTaxInRevenue[] } {
@@ -163,12 +165,12 @@ export function aggregatePostedCost(
   const headerTaxInRevenue: HeaderTaxInRevenue[] = [];
 
   for (const invoiceLines of byInvoice(lines)) {
-    const { head, dpp, posted, headerTax } = splitInvoice(invoiceLines);
-    if (!posted) invoiceTotalMismatch.push(head.invoice_number);
+    const { head, dpp, posted: split, headerTax } = splitInvoice(invoiceLines);
+    if (!split) invoiceTotalMismatch.push(head.invoice_number);
     if (!headerTax.isZero()) headerTaxInRevenue.push({ invoiceNumber: head.invoice_number, amount: headerTax });
     invoiceLines.forEach((line, i) => {
       if (!line.inventory_item_id) return;
-      const isPosted = line.note_cost != null || line.legacy_posted;
+      const isPosted = line.note_cost != null || line.posted_elsewhere;
       update(line.inventory_item_id, (it) => ({
         ...it,
         soldQty: it.soldQty.plus(dec(line.quantity)),
@@ -179,7 +181,7 @@ export function aggregatePostedCost(
       }));
     });
   }
-  for (const row of legacy) update(row.item_id, (it) => ({ ...it, salesCogs: it.salesCogs.plus(dec(row.cost)) }));
+  for (const row of posted) update(row.item_id, (it) => ({ ...it, salesCogs: it.salesCogs.plus(dec(row.cost)) }));
   const ratios = dppRatios(returnInvoices);
   for (const row of returns) {
     const revenue = returnDpp(row, ratios);
@@ -212,11 +214,12 @@ function lineRows(db: Db, r: CostRange): Promise<PostedLineRow[]> {
        WHERE lm.reference_type = 'SalesInvoice' AND lm.movement_type::text = 'Out' AND NOT lm.is_cancelled
          AND ${ACTIVE_INVOICE} AND s.date >= ${r.gte} AND s.date < ${r.lt})
     SELECT ${INVOICE_LINE_COLUMNS},
-           CASE WHEN sm.id IS NOT NULL THEN -sm.value_delta END AS note_cost,
-           (sm.id IS NULL AND lg.invoice_id IS NOT NULL) AS legacy_posted
+           CASE WHEN dn.cost_posted_by = 'INVOICE' THEN -sm.value_delta END AS note_cost,
+           (sm.id IS NOT NULL AND dn.cost_posted_by IS NOT NULL) OR (sm.id IS NULL AND lg.invoice_id IS NOT NULL) AS posted_elsewhere
       FROM sales_invoices s
       JOIN sales_invoice_items si ON si.sales_invoice_id = s.id
       LEFT JOIN delivery_order_items doi ON doi.id = si.delivery_order_item_id
+      LEFT JOIN delivery_orders dn ON dn.id = doi.delivery_order_id
       LEFT JOIN stock_movements sm ON sm.id = doi.stock_movement_id AND NOT sm.is_cancelled
                                   AND sm.reference_type = 'DeliveryOrder' AND sm.reference_id = doi.delivery_order_id
       LEFT JOIN legacy lg ON lg.invoice_id = s.id AND lg.item_id = si.inventory_item_id
@@ -236,14 +239,42 @@ function legacyCostRows(db: Db, r: CostRange): Promise<Array<{ item_id: string; 
      GROUP BY lm.item_id`;
 }
 
-/** Active sales returns dated in the period, per item: quantity, DPP neto, restocked value. */
+/** The cost journal of the note `dn` debits an expense account, not retained earnings (transition of an old year). */
+const COST_IN_EXPENSE = Prisma.sql`EXISTS (
+  SELECT 1 FROM journal_entry_accounts jx JOIN accounts ax ON ax.id = jx.account_id
+   WHERE jx.journal_entry_id = dn.cogs_journal_id AND ax."rootType" = 'EXPENSE')`;
+/** Notes whose cost is cost of goods sold (NOTE_COST_ROLE, services/deliveryCost.ts). */
+const COGS_NOTE = Prisma.sql`dn.note_type IN ('SALES', 'CONSIGNMENT_RETURN')`;
+
+/** Notes that posted their own cost, by the date of that journal, per item. A true-up row has its own journal. */
+function noteCostRows(db: Db, r: CostRange): Promise<Array<{ item_id: string; cost: Prisma.Decimal }>> {
+  return db.$queryRaw`
+    SELECT sm.item_id, SUM(-sm.value_delta) AS cost
+      FROM delivery_orders dn
+      JOIN journal_entries je ON je.id = dn.cogs_journal_id
+      JOIN stock_movements sm ON sm.reference_type = 'DeliveryOrder' AND sm.reference_id = dn.id
+                             AND NOT sm.is_cancelled AND sm.journal_entry_id IS NULL
+     WHERE je.date >= ${r.gte} AND je.date < ${r.lt} AND ${COGS_NOTE} AND ${COST_IN_EXPENSE}
+     GROUP BY sm.item_id`;
+}
+
+/**
+ * Active sales returns dated in the period, per item: quantity and DPP neto of returned sales, restocked
+ * value. A return before billing (no Invoice) gives back cost only; a return of a note whose cost is not
+ * COGS gives back none here.
+ */
 function returnRows(db: Db, r: CostRange): Promise<ItemMovementRow[]> {
   return db.$queryRaw<ItemMovementRow[]>`
     SELECT ri.inventory_item_id AS item_id, CASE WHEN s.tax_pct <> 0 THEN ri.sales_invoice_item_id END AS invoice_line_id,
-           SUM(ri.quantity) AS quantity, SUM(ri.net_amount) AS revenue, COALESCE(SUM(sm.value_delta), 0) AS cost
+           COALESCE(SUM(ri.quantity) FILTER (WHERE s.id IS NOT NULL), 0) AS quantity,
+           COALESCE(SUM(ri.net_amount) FILTER (WHERE s.id IS NOT NULL), 0) AS revenue,
+           COALESCE(SUM(sm.value_delta) FILTER (WHERE dn.cogs_journal_id IS NULL OR (${COGS_NOTE} AND ${COST_IN_EXPENSE})), 0) AS cost
       FROM sales_return_items ri
       JOIN sales_returns sr ON sr.id = ri.sales_return_id
-      JOIN sales_invoices s ON s.id = sr.sales_invoice_id
+      LEFT JOIN sales_invoices s ON s.id = sr.sales_invoice_id
+      LEFT JOIN sales_invoice_items sii ON sii.id = ri.sales_invoice_item_id
+      LEFT JOIN delivery_order_items doi ON doi.id = COALESCE(ri.delivery_order_item_id, sii.delivery_order_item_id)
+      LEFT JOIN delivery_orders dn ON dn.id = doi.delivery_order_id
       LEFT JOIN stock_movements sm ON sm.id = ri.stock_movement_id AND NOT sm.is_cancelled
      WHERE sr.status <> 'Cancelled' AND sr.date >= ${r.gte} AND sr.date < ${r.lt} AND ri.inventory_item_id IS NOT NULL
      GROUP BY 1, 2`;
@@ -253,7 +284,7 @@ function returnRows(db: Db, r: CostRange): Promise<ItemMovementRow[]> {
 async function invoiceLinesOf(db: Pick<Db, '$queryRaw'>, lineIds: string[]): Promise<PostedLineRow[]> {
   if (lineIds.length === 0) return [];
   return db.$queryRaw<PostedLineRow[]>`
-    SELECT ${INVOICE_LINE_COLUMNS}, NULL AS note_cost, false AS legacy_posted
+    SELECT ${INVOICE_LINE_COLUMNS}, NULL AS note_cost, false AS posted_elsewhere
       FROM sales_invoices s
       JOIN sales_invoice_items si ON si.sales_invoice_id = s.id
      WHERE s.id IN (SELECT x.sales_invoice_id FROM sales_invoice_items x WHERE x.id = ANY(${lineIds}::text[]))
@@ -298,7 +329,8 @@ export async function returnDppInRange(db: Pick<Db, '$queryRaw'>, r: CostRange):
 /**
  * Debit − credit of the active ledger rows on the COGS-role accounts (matched by id) in the period,
  * and of the JV-COGS journals on the account the role had when they were posted (formerCogsAccounts),
- * by origin: a sale's or a return's COGS journal (JV-COGS-<number>); the value true-up / sweep of a
+ * by origin: the cost journal of a delivery note (its source key); the COGS journal of an old Invoice or of a
+ * return (JV-COGS-<number>); the value true-up / sweep of a
  * cancel or edit (source key INVENTORY_TRUE_UP, 'InventoryTrueUp': its movement carries the reversed
  * document's reference type, a cancelled sale or return is not a sale of the period); a production
  * run's journal (JV-<run number>[-R<n>], linked to no movement); the stock movement whose journal it
@@ -314,6 +346,7 @@ async function glCogsSources(db: Db, r: CostRange, current: string[]): Promise<G
   const rows = await db.$queryRaw<Array<{ source: string; amount: Prisma.Decimal }>>`
     SELECT CASE
              WHEN doc.reference_type <> 'JournalEntry' THEN doc.reference_type
+             WHEN je.entry_number LIKE 'JV-COGS-%' AND je.source_key LIKE 'DELIVERY_COST:%' THEN 'DeliveryOrder'
              WHEN je.entry_number LIKE 'JV-COGS-%'
                   AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.invoice_number = substr(je.entry_number, 9)) THEN 'SalesInvoice'
              WHEN je.entry_number LIKE 'JV-COGS-%'
@@ -338,11 +371,11 @@ export async function postedSalesCost(db: Db, range: CostRange): Promise<PostedS
   const cogsAccountIds = await systemAccounts.getAccountIds('COGS');
   // One after the other: the caller may pass a transaction, whose connection runs one query at a time.
   const lines = await lineRows(db, range);
-  const legacy = await legacyCostRows(db, range);
+  const posted = [...await noteCostRows(db, range), ...await legacyCostRows(db, range)];
   const returns = await returnRows(db, range);
   const returnInvoices = await invoiceLinesOf(db, returns.flatMap((r) => (r.invoice_line_id ? [r.invoice_line_id] : [])));
   const sources = await glCogsSources(db, range, cogsAccountIds);
-  const { items, invoiceTotalMismatch, headerTaxInRevenue } = aggregatePostedCost(lines, legacy, returns, returnInvoices);
+  const { items, invoiceTotalMismatch, headerTaxInRevenue } = aggregatePostedCost(lines, posted, returns, returnInvoices);
   const info = await db.inventoryItem.findMany({
     where: { id: { in: [...items.keys()] } },
     select: { id: true, code: true, name: true, unit: true, category: true, averageCost: true },
@@ -358,7 +391,7 @@ export async function postedSalesCost(db: Db, range: CostRange): Promise<PostedS
   });
   const net = (r: PostedCostItem) => r.salesRevenue.minus(r.returnRevenue);
   rows.sort((a, b) => net(b).comparedTo(net(a)) || a.itemCode.localeCompare(b.itemCode));
-  const isSale = (s: GlCogsSource) => s.source === 'SalesInvoice' || s.source === 'SalesReturn';
+  const isSale = (s: GlCogsSource) => ['DeliveryOrder', 'SalesInvoice', 'SalesReturn'].includes(s.source);
   return {
     items: rows,
     invoiceTotalMismatch,

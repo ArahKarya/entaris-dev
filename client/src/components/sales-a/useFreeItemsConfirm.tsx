@@ -1,6 +1,6 @@
 /**
- * Asks before an Invoice with a line at Rp 0 is saved: a price that was forgotten would bill the goods
- * for nothing, while a real gift stays possible.
+ * Asks before an Invoice with a line at Rp 0 is saved: a price that was forgotten would bill it for nothing.
+ * Goods of a Surat Jalan are refused at Rp 0 by the form itself (rowsWithoutPrice), which then calls markEmpty.
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,5 +38,5 @@ export function useFreeItemsConfirm(isOpen = true) {
       onConfirm={() => { setAsked(false); pending?.save(); }}
     />
   );
-  return { confirmFree, asked, dialog };
+  return { confirmFree, markEmpty: () => setAsked(true), asked, dialog };
 }

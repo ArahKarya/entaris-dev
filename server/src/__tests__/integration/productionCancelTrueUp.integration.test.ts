@@ -209,8 +209,8 @@ d('production cancel and edit after the output went out (E6-R10)', () => {
       expect(await bookOf(tx, w.items.beras.id)).toEqual({ stock: '2000.000', value: '22000000.00', average: '11000.000000' });
       const output = await berasOutputOf(tx, w, run.id);
 
-      const { invoice } = await sellBeras(tx, w, 500);
-      const cogs = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-COGS-${invoice.invoiceNumber}` }, include: { items: true } });
+      const { doc } = await sellBeras(tx, w, 500);
+      const cogs = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-COGS-${doc.doNumber}` }, include: { items: true } });
       expect(money(cogs.items.find((i) => i.accountId === w.accounts.cogs.id)!.debit.toString())).toBe('5500000.00');
       expect(money(await glBalance(tx, w.berasAccount.id))).toBe('16500000.00');
 

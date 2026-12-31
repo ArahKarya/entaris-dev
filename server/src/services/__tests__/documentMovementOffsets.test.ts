@@ -1,10 +1,13 @@
 /**
  * Document-generated stock movements store the counter account ("akun lawan")
- * their own journal (or the invoice's COGS journal for DO) posts against.
+ * their own journal (for a Surat Jalan, its cost journal) posts against.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`) }));
+vi.mock('../../utils/documentNumber', () => ({
+  generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`),
+  lockDocumentSeries: vi.fn(async () => undefined),
+}));
 vi.mock('../../utils/accountBalance', () => ({
   updateAccountBalance: vi.fn(async () => undefined),
   recalcPartyOutstanding: vi.fn(async () => undefined),
@@ -31,6 +34,16 @@ vi.mock('../salesOrderDelivery', () => ({
   recomputeDeliveredQtyInTx: vi.fn(async () => undefined),
   resolveSoLinksInTx: vi.fn(async (_tx: unknown, _soId: unknown, lines: readonly unknown[]) => lines.map(() => null)),
 }));
+
+// The cost journal of a note and its billing state are read from the database (deliveryCost.integration.test.ts).
+vi.mock('../deliveryCost', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../deliveryCost')>()),
+  ensureNoteCostInTx: vi.fn(async () => ({ journalId: 'je-cost' })),
+  voidNoteCostInTx: vi.fn(async () => undefined),
+  lockNoteAccounts: vi.fn(async () => undefined),
+}));
+vi.mock('../deliveryDays', () => ({ deliveryDays: vi.fn(async (_tx: unknown, ids: readonly string[]) => new Map(ids.map((id) => [id, '2026-10-03']))) }));
+vi.mock('../deliveryBillingSync', () => ({ syncDeliveryBillingInTx: vi.fn(async () => undefined) }));
 
 import { submitGoodsReceiptInTx } from '../goodsReceiptSubmit';
 import { submitDeliveryOrderInTx } from '../deliveryOrderSubmit';
@@ -78,10 +91,13 @@ describe('goods receipt movements', () => {
 });
 
 describe('delivery order movements', () => {
+  /** The item of the note; none is consigned by a Customer. */
+  const ownItems = (value: { averageCost: string; stockValue: string }) => ({ where }: { where: { consignmentOwnerId?: unknown } }) => (where.consignmentOwnerId
+    ? [] : [{ id: 'i1', name: 'Beras', unit: 'Kg', isActive: true, accountId: null, currentStock: '100', ...value }]);
   const doHandlers = () => ({
     'party.findUnique': () => ({ id: 'cust', name: 'Cust', isActive: true, partyType: 'Customer' }),
     // lockInventoryRows reads the items back after locking them; the average comes from here.
-    'inventoryItem.findMany': () => [{ id: 'i1', name: 'Beras', unit: 'Kg', isActive: true, accountId: null, currentStock: '100', averageCost: '9000', stockValue: '900000' }],
+    'inventoryItem.findMany': ownItems({ averageCost: '9000', stockValue: '900000' }),
     'inventoryItem.findUnique': () => ({ id: 'i1', name: 'Beras', unit: 'Kg', averageCost: '9000' }),
     'warehouse.findMany': () => [{ id: 'wh-1', name: 'Gudang' }],
     'inventoryStock.findMany': () => [{ itemId: 'i1', warehouseId: 'wh-1', currentStock: '100' }],
@@ -89,7 +105,10 @@ describe('delivery order movements', () => {
     'deliveryOrder.findUniqueOrThrow': () => ({ id: 'do-1', items: [] }),
     'deliveryOrder.findUnique': () => ({
       id: 'do-1', doNumber: 'DO-1', status: 'Submitted', invoiceId: null, items: [],
-      date: new Date('2026-10-03'), fiscalYearId: 'fy-2026',
+      date: new Date('2026-10-03'), fiscalYearId: 'fy-2026', partyId: 'cust', noteType: 'SALES', billingStatus: 'Unbilled',
+    }),
+    'account.findUnique': ({ where }: { where: { id: string } }) => ({
+      id: where.id, accountNumber: where.id, name: where.id, rootType: 'EXPENSE', isGroup: false, isActive: true,
     }),
     'fiscalYear.findFirst': () => ({ id: 'fy-2026', name: '2026', isClosed: false }),
     // assertPeriodOpen's FOR SHARE read of the fiscal-year row.
@@ -101,16 +120,16 @@ describe('delivery order movements', () => {
     items: [{ inventoryItemId: 'i1', warehouseId: 'wh-1', itemName: 'Beras', quantity: 2, unit: 'Kg' }],
   };
 
-  it('submit stores the COGS account the invoice will debit (the mapped one)', async () => {
+  it('submit stores the COGS account its cost journal debits (the mapped one)', async () => {
     const { tx, fn } = makeAutoTx(doHandlers());
     await submitDeliveryOrderInTx(tx, body, 'u1');
-    expect(movementData(fn)[0]).toMatchObject({ referenceType: 'DeliveryOrder', movementType: 'Out', offsetAccountId: 'acc-cogs' });
+    expect(movementData(fn)[0]).toMatchObject({ referenceType: 'DeliveryOrder', movementType: 'Out', offsetAccountId: 'acc-COGS' });
   });
 
   it('edit stores it on the re-created movements', async () => {
     const { tx, fn } = makeAutoTx(doHandlers());
     await editDeliveryOrderInTx(tx, 'do-1', body, 'u1');
-    expect(movementData(fn)[0]).toMatchObject({ referenceType: 'DeliveryOrder', offsetAccountId: 'acc-cogs' });
+    expect(movementData(fn)[0]).toMatchObject({ referenceType: 'DeliveryOrder', offsetAccountId: 'acc-COGS' });
   });
 
   it('edit moves the header fiscal year with the date', async () => {
@@ -138,7 +157,7 @@ describe('delivery order movements', () => {
     const h = doHandlers();
     const { tx, fn } = makeAutoTx({
       ...h,
-      'inventoryItem.findMany': () => [{ id: 'i1', name: 'Beras', unit: 'Kg', isActive: true, accountId: null, currentStock: '100', averageCost: '0', stockValue: '0' }],
+      'inventoryItem.findMany': ownItems({ averageCost: '0', stockValue: '0' }),
     });
     await submitDeliveryOrderInTx(tx, body, 'u1');
     expect(movementData(fn)[0]?.offsetAccountId).toBeNull();

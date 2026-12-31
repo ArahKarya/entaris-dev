@@ -95,7 +95,7 @@
     "fromDO": "From delivery order",
     "fromDOHint": "(the delivery order was shipped earlier)",
     "empty": "No open delivery orders for this customer.",
-    "wholeHint": "A delivery order is billed whole: all its lines go on this invoice. To bill part of it, edit the delivery order first.",
+    "restHint": "The Invoice takes what is not billed yet. To bill part of it, lower the quantity or remove the line; the rest waits for the next Invoice.",
     "selectAria": "Select delivery order {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
@@ -235,7 +235,7 @@
     "customerRefNo": "PO / quotation reference no. (optional)",
     "customerRefNoHint": "Printed on the invoice as the buyer reference. VAT and income tax are set per item line.",
     "customerRefNoPlaceholder": "e.g. PO-2026-001 or QO-202604-0012",
-    "fromDONotice": "Items are pulled from the selected delivery orders. Stock is not reduced again when the invoice is submitted. COGS comes from the delivery order's stock movement. A delivery order is billed whole: its items and quantities are fixed, and its lines leave only together, by unticking the delivery order above.",
+    "fromDONotice": "Items are pulled from the selected Delivery Orders. Stock and COGS are already recorded there, so the Invoice only records the bill. Lower a quantity to bill part of it; the rest stays open.",
     "noteAfterInvoice": "The Invoice date is before the date of delivery order {{numbers}}. Set the Invoice date on or after the delivery order date.",
     "itemsTitle": "Items / services",
     "addRow": "Add row",
@@ -363,7 +363,6 @@
       "recipient": "Recipient",
       "createdBy": "Created by"
     },
-    "invoicedVia": "Already billed on invoice",
     "viewInvoice": "View invoice",
     "items": {
       "title_one": "Items ({{count}} item)",
@@ -514,7 +513,7 @@
       "title": "Qty summary",
       "empty": "No items yet.",
       "total": "Total {{unit}}",
-      "note": "Delivery orders do not record amounts. The invoice follows after delivery."
+      "note": "The cost is posted when the Delivery Order is saved. The Invoice follows, in one or in parts."
     },
     "shortage": {
       "title": "Insufficient stock for:",

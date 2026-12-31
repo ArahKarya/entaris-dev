@@ -43,7 +43,8 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createRegisterWorld } from '../helpers/registerFixture';
 import { postReportJournal, setCutoverDay } from '../helpers/reportFixture';
-import { addItem, createSalesFlowWorld, deliver, invoiceDelivery, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { addItem, createSalesFlowWorld, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { v425Invoice, v425Note } from '../helpers/v425SalesFixture';
 
 const Y = 2521;
 const JT = 1_000_000;
@@ -137,15 +138,17 @@ async function partiallyBilledNote(tx: Tx, w: InventoryWorld) {
   const stt = await seedStock(tx, { itemId: bran.id, warehouseId: w.warehouseA.id, qty: 100, avg: 2_000, date: `${Y}-01-05`, fiscalYearId: w.fyId, userId: w.userId });
   const je = await journal(tx, w, '01-05', [[w.accounts.inventory.id, 200_000, 0], [w.offset, 0, 200_000]]);
   await tx.stockMovement.update({ where: { id: stt.movementId }, data: { journalEntryId: je.id } });
-  const note = await deliver(tx, w, `${Y}-02-10`, [{ qty: 100 }]);
-  const invoice = await invoiceDelivery(tx, w, `${Y}-02-11`, note, { rate: 15_000 });
-  const out = await postOutbound(tx, {
-    itemId: bran.id, warehouseId: w.warehouseA.id, movementType: 'Out', quantity: 50, date: at('02-10'), fiscalYearId: w.fyId, createdById: w.userId,
-    referenceType: 'DeliveryOrder', referenceId: note.id, referenceNumber: note.doNumber, offsetAccountId: w.accounts.cogs.id,
-  });
-  const line = await tx.deliveryOrderItem.create({ data: {
-    deliveryOrderId: note.id, inventoryItemId: bran.id, warehouseId: w.warehouseA.id, itemName: bran.name, quantity: 50, unit: 'kg', stockMovementId: out.movement.id,
-  } });
+  const book = { fyId: w.fyId, userId: w.userId };
+  const old = await v425Note(tx, book, { partyId: w.customer.id, day: `${Y}-02-10`, lines: [
+    { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 100, unitCost: 10_000 }, { itemId: bran.id, warehouseId: w.warehouseA.id, qty: 50, unitCost: 2_000 },
+  ] });
+  const [billed, line] = old.lines;
+  const accounts = {
+    receivable: (await systemAccounts.getAccount('AR')).id, revenue: (await systemAccounts.getAccount('SALES')).id,
+    cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id,
+  };
+  const invoice = await v425Invoice(tx, book, { partyId: w.customer.id, day: `${Y}-02-11`, deliveryOrderId: old.id, rate: 15_000, accounts, lineIds: [billed.id] });
+  const note = { id: old.id, doNumber: old.number };
   return { bran, note, invoice, line };
 }
 
@@ -238,7 +241,13 @@ d('legacy inventory audit (read-only)', () => {
         await linkTemporaryNotesToDoInTx(tx, doc.id, w.customer.id, [created.id]);
         return created.number as string;
       };
-      const [short, full] = [await deliver(tx, w, `${Y}-02-26`, [{ qty: 8 }]), await deliver(tx, w, `${Y}-02-26`, [{ qty: 5 }])];
+      const waiting = async (qty: number) => {
+        const { id, number } = await v425Note(tx, { fyId: w.fyId, userId: w.userId }, {
+          partyId: w.customer.id, day: `${Y}-02-26`, lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty, unitCost: 10_000 }],
+        });
+        return { id, doNumber: number };
+      };
+      const [short, full] = [await waiting(8), await waiting(5)];
       const linked = [await temporary(6, short), await temporary(4, short)];
       await temporary(5, full);
 

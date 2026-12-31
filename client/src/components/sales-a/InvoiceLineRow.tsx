@@ -5,7 +5,7 @@
  */
 import { Trash2, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatRupiah } from '@/lib/format';
+import { formatRupiah, LOCALE } from '@/lib/format';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +36,10 @@ export interface InvoiceItem {
   pphPct: number; // PPh % per item
   deliveryOrderItemId?: string | null;
   deliveryOrderNumber?: string;
+  /** What is left to bill of the Surat Jalan line. */
+  openQty?: number;
+  /** Its Sales Order gave the goods at Rp 0. */
+  freeOnOrder?: boolean;
   // Optional batch pick: the server locks COGS to the batch's unit cost instead of WAC.
   sourceMovementId?: string;
 }
@@ -46,7 +50,7 @@ interface InvoiceLineRowProps {
   items: InvoiceItem[];
   canRemove: boolean;
   lineAmount: number;
-  /** The user went back from the "free goods?" question: this price is still empty. */
+  /** A save was tried while this price is empty. */
   rateMissing?: boolean;
   inventoryOptions: PickerOption[];
   serviceOptions: PickerOption[];
@@ -74,9 +78,11 @@ export function InvoiceLineRow({
   selectServiceItem,
   removeItemAt,
 }: InvoiceLineRowProps) {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const n = idx + 1;
   const fromDO = !!item.deliveryOrderItemId;
+  const restId = `inv-rest-${item.id}`;
+  const overRest = item.openQty !== undefined && !(item.quantity > 0 && item.quantity <= item.openQty);
   return (
     <tr className={cn('border-b border-border last:border-0', cards.row, fromDO && 'bg-primary-subtle/30')}>
       <td className={cn('px-2 py-3 text-center text-xs font-medium text-muted-foreground', cards.number)}>{n}</td>
@@ -190,10 +196,16 @@ export function InvoiceLineRow({
           aria-label={t('invoiceLineRow.qtyAria', { n })}
           value={item.quantity}
           onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))}
-          min={1}
-          readOnly={fromDO}
-          className={cn(numberInputClass, fromDO && 'cursor-not-allowed bg-muted text-muted-foreground')}
+          min={fromDO ? 0 : 1}
+          aria-invalid={overRest || undefined}
+          aria-describedby={item.openQty !== undefined ? restId : undefined}
+          className={cn(numberInputClass, overRest && 'border-danger')}
         />
+        {item.openQty !== undefined && (
+          <p id={restId} className={cn('mt-1 text-right text-[11px]', overRest ? 'font-medium text-danger-text' : 'text-muted-foreground')}>
+            {t('delivery:invoice.openQty', { qty: item.openQty.toLocaleString(LOCALE, { maximumFractionDigits: 3 }), unit: item.unit })}
+          </p>
+        )}
       </td>
       <td data-label={t('salesInvoiceModal.columns.unit')} className={cn('px-2 py-3', cards.cell)}>
         {fromDO ? (
@@ -265,8 +277,7 @@ export function InvoiceLineRow({
         <span className="text-sm font-medium tabular-nums text-foreground">{formatRupiah(lineAmount)}</span>
       </td>
       <td className={cn('px-1 py-3 text-center', cards.remove)}>
-        {/* A Surat Jalan is billed whole: its lines leave only by unselecting the note in the picker. */}
-        {canRemove && !fromDO && (
+        {(canRemove || fromDO) && (
           <Button
             variant="ghost"
             size="icon-sm"

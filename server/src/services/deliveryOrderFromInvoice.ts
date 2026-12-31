@@ -3,6 +3,7 @@ import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 
 type Tx = Prisma.TransactionClient;
@@ -105,6 +106,7 @@ export async function createDeliveryOrderFromInvoiceInTx(
       submittedAt: new Date(),
       invoiceId: invoice.id,
       invoicedAt: invoice.date,
+      costPostedBy: 'INVOICE',
     },
   });
 
@@ -144,6 +146,8 @@ export async function createDeliveryOrderFromInvoiceInTx(
       data: { deliveryOrderItemId: doItem.id },
     });
   }
+
+  await syncDeliveryBillingInTx(tx, [deliveryOrder.id]);
 
   logger.info(
     { doId: deliveryOrder.id, doNumber, invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, lines: inventoryLines.length },

@@ -1,6 +1,6 @@
 /**
  * "Dari Surat Jalan" toggle + pending delivery-order picker for the sales
- * invoice form. A note is picked or dropped whole (it is billed whole on one invoice).
+ * invoice form. Picking a note bills what is left of it; the rows can then bill less.
  * State and selection logic stay in SalesInvoiceModal.
  */
 import { ChevronRight, Truck } from 'lucide-react';
@@ -18,6 +18,12 @@ export interface PendingDOItem {
   warehouseId: string | null;
   itemName: string;
   quantity: number;
+  /** What an invoice can still bill of the line. */
+  openQty?: number;
+  /** Price typed on a note without a Sales Order. */
+  price?: number | string | null;
+  priceDiscount?: number | string | null;
+  priceTaxPct?: number | string | null;
   unit: string;
   description: string | null;
   inventoryItem?: { id: string; name: string; code: string; unit: string } | null;
@@ -33,6 +39,8 @@ export interface PendingDO {
   /** Sales Order of the note: reference, PPN, header discount and charges for the invoice. */
   salesOrder?: OrderBilling | null;
 }
+
+const quantity = (value: number) => Number(value).toLocaleString(LOCALE, { maximumFractionDigits: 3 });
 
 interface InvoiceDOPickerProps {
   fromDOMode: boolean;
@@ -53,7 +61,7 @@ export function InvoiceDOPicker({
   onToggleSelect,
   onToggleExpand,
 }: InvoiceDOPickerProps) {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   return (
     <div className="border-b border-border px-6 pb-3 pt-5">
       <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-foreground max-sm:min-h-11">
@@ -71,7 +79,7 @@ export function InvoiceDOPicker({
             </p>
           ) : (
             <>
-            <p className="text-xs text-muted-foreground">{t('invoiceDOPicker.wholeHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('invoiceDOPicker.restHint')}</p>
             {pendingDOs!.map((doc) => {
               const isSelected = selectedDOIds.includes(doc.id);
               const isExpanded = expandedDOIds.includes(doc.id);
@@ -117,7 +125,10 @@ export function InvoiceDOPicker({
                               {it.inventoryItem?.code && <span> · {it.inventoryItem.code}</span>}
                             </span>
                             <span className="tabular-nums text-foreground">
-                              {Number(it.quantity).toLocaleString(LOCALE, { maximumFractionDigits: 3 })} {it.unit}
+                              {quantity(it.quantity)} {it.unit}
+                              {it.openQty !== undefined && Number(it.openQty) < Number(it.quantity) && (
+                                <span className="text-muted-foreground"> · {t('delivery:invoice.openQty', { qty: quantity(it.openQty), unit: it.unit })}</span>
+                              )}
                             </span>
                           </li>
                         ))}

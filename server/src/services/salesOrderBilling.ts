@@ -8,7 +8,7 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { lineAmount } from './salesDocTotals';
 
-type Db = Pick<Prisma.TransactionClient, 'salesOrder' | 'deliveryOrder'>;
+type Db = Pick<Prisma.TransactionClient, 'salesOrder' | 'salesInvoiceItem'>;
 
 export interface OrderBilling {
   id: string;
@@ -19,7 +19,7 @@ export interface OrderBilling {
   potongan: number;
   biayaLain: number;
   grandTotal: number;
-  /** Value at the order's prices of its notes already on an active invoice. */
+  /** Value at the order's prices of what active invoices already bill of its notes. */
   billedAmount: number;
   /** Header discount and other charges of those invoices, the part of this order. */
   billedPotongan: number;
@@ -66,7 +66,7 @@ export function headerShare(total: Decimal.Value, subtotal: Decimal.Value, bille
   return Decimal.max(Decimal.min(share, left), 0);
 }
 
-/** What an invoice of these notes only would take from the order. */
+/** What an invoice of these quantities only would take from the order. */
 export function billingShareOf(order: OrderBilling, lines: readonly NoteLine[]): BillingShare {
   const amount = noteValueAtOrderPrice(lines);
   return {
@@ -82,32 +82,41 @@ interface Billed {
   biayaLain: Decimal;
 }
 
-/** Per order: what active invoices already billed. An invoice of several orders counts for each by the value of its notes. */
+/** An order line's price of `quantity` units, 0 without an order line. */
+const valueOf = (quantity: Prisma.Decimal, orderLine: NoteLine['salesOrderItem']): Decimal => noteValueAtOrderPrice([{ quantity, salesOrderItem: orderLine }]);
+
+/** Per order: what active invoices already billed. An invoice of several orders counts for each by the value of its lines. */
 async function billedPerOrder(db: Db, orderIds: readonly string[]): Promise<Map<string, Billed>> {
-  const billedNotes = { invoiceId: { not: null }, status: { not: 'Cancelled' as const }, invoice: { is: { status: { not: 'Cancelled' as const } } } };
-  const own = await db.deliveryOrder.findMany({ where: { ...billedNotes, salesOrderId: { in: [...orderIds] } }, select: { invoiceId: true } });
-  const invoiceIds = [...new Set(own.map((n) => n.invoiceId!))];
-  const notes = invoiceIds.length === 0 ? [] : await db.deliveryOrder.findMany({
-    where: { ...billedNotes, invoiceId: { in: invoiceIds } },
+  const active = { salesInvoice: { status: { not: 'Cancelled' as const } } };
+  const own = await db.salesInvoiceItem.findMany({
+    where: { ...active, deliveryOrderItem: { deliveryOrder: { salesOrderId: { in: [...orderIds] } } } },
+    select: { salesInvoiceId: true }, distinct: ['salesInvoiceId'],
+  });
+  const invoiceIds = own.map((l) => l.salesInvoiceId);
+  const lines = invoiceIds.length === 0 ? [] : await db.salesInvoiceItem.findMany({
+    where: { salesInvoiceId: { in: invoiceIds }, deliveryOrderItemId: { not: null } },
     select: {
-      salesOrderId: true, invoiceId: true,
-      invoice: { select: { potongan: true, biayaLain: true } },
-      items: { select: { quantity: true, salesOrderItem: { select: { rate: true, discount: true } } } },
+      salesInvoiceId: true, quantity: true,
+      salesInvoice: { select: { potongan: true, biayaLain: true } },
+      deliveryOrderItem: { select: { deliveryOrder: { select: { salesOrderId: true } }, salesOrderItem: { select: { rate: true, discount: true } } } },
     },
   });
-  const valued = notes.map((n) => ({ ...n, value: noteValueAtOrderPrice(n.items) }));
+  const valued = lines.map((l) => ({
+    orderId: l.deliveryOrderItem!.deliveryOrder.salesOrderId, invoiceId: l.salesInvoiceId, invoice: l.salesInvoice,
+    value: valueOf(l.quantity, l.deliveryOrderItem!.salesOrderItem),
+  }));
   const invoiceValue = new Map(invoiceIds.map((id) => [
-    id, valued.filter((n) => n.invoiceId === id).reduce((s, n) => s.plus(n.value), new Decimal(0)),
+    id, valued.filter((l) => l.invoiceId === id).reduce((s, l) => s.plus(l.value), new Decimal(0)),
   ]));
   return new Map(orderIds.map((orderId) => [
     orderId,
-    valued.filter((n) => n.salesOrderId === orderId).reduce<Billed>((sum, n) => {
-      const all = invoiceValue.get(n.invoiceId!)!;
-      const part = all.gt(0) ? n.value.div(all) : new Decimal(0);
+    valued.filter((l) => l.orderId === orderId).reduce<Billed>((sum, l) => {
+      const all = invoiceValue.get(l.invoiceId)!;
+      const part = all.gt(0) ? l.value.div(all) : new Decimal(0);
       return {
-        amount: sum.amount.plus(n.value),
-        potongan: sum.potongan.plus(part.times(n.invoice!.potongan.toString())),
-        biayaLain: sum.biayaLain.plus(part.times(n.invoice!.biayaLain.toString())),
+        amount: sum.amount.plus(l.value),
+        potongan: sum.potongan.plus(part.times(l.invoice.potongan.toString())),
+        biayaLain: sum.biayaLain.plus(part.times(l.invoice.biayaLain.toString())),
       };
     }, { amount: new Decimal(0), potongan: new Decimal(0), biayaLain: new Decimal(0) }),
   ]));

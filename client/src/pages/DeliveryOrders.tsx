@@ -26,7 +26,7 @@ const TAB_PARAM = 'tab';
 const LIST_KEYS = [LIST_PARAM.page, LIST_PARAM.search, LIST_PARAM.sort, 'status', 'partyId', 'startDate', 'endDate'];
 
 export const DeliveryOrders = () => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'delivery']);
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: Tab = searchParams.get(TAB_PARAM) === 'sjs' ? 'sjs' : 'official';
   const [createOpen, setCreateOpen] = useState<Tab | null>(null);

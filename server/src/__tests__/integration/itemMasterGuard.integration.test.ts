@@ -143,8 +143,8 @@ async function suratJalan(tx: Tx, itemId: string, warehouseId: string, opts: { s
   return tx.deliveryOrder.create({
     data: {
       doNumber: `IT-IMG-DO-${tag()}`, date: new Date(`${Y}-04-01`), partyId: customer.id, fiscalYearId: fy.id, createdBy: owner.userId,
-      status: opts.status ?? 'Submitted', invoiceId,
-      items: { create: [{ inventoryItemId: itemId, warehouseId, itemName: 'Bekatul (uji)', quantity: 1, unit: 'Kg' }] },
+      status: opts.status ?? 'Submitted', invoiceId, ...(opts.invoiced && { billingStatus: 'Billed', costPostedBy: 'INVOICE' }),
+      items: { create: [{ inventoryItemId: itemId, warehouseId, itemName: 'Bekatul (uji)', quantity: 1, unit: 'Kg', qtyInvoiced: opts.invoiced ? 1 : 0 }] },
     },
   });
 }
@@ -265,7 +265,15 @@ d('item master while it carries stock (E3-R5)', () => {
       const sub = await inventorySubtree(tx);
       const own = await sub.child();
       const { item, wh } = await stockedItem(tx, own.id, 0);
-      await suratJalan(tx, item.id, wh.id, { invoiced: true });
+      const note = await suratJalan(tx, item.id, wh.id, { invoiced: true });
+
+      // Billed in part, or billed whole while its cost still waits: the item is in use.
+      await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: note.id }, data: { qtyInvoiced: 0.6 } });
+      expect((await putItem(item.id, { isActive: false })).body.code).toBe('ITEM_HAS_STOCK');
+      await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: note.id }, data: { qtyInvoiced: 1 } });
+      await tx.deliveryOrder.update({ where: { id: note.id }, data: { costPostedBy: null } });
+      expect((await putItem(item.id, { isActive: false })).body.code).toBe('ITEM_HAS_STOCK');
+      await tx.deliveryOrder.update({ where: { id: note.id }, data: { costPostedBy: 'INVOICE' } });
 
       const r = await putItem(item.id, { isActive: false });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
