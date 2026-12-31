@@ -45,7 +45,7 @@ export type PeriodLabel =
   | 'penyusutan'
   | 'retur'
   | 'mutasi stok'
-  | 'surat jalan'
+  | 'Surat Jalan'
   | 'produksi'
   | 'stok opname'
   | 'transfer stok'

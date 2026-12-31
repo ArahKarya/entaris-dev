@@ -281,7 +281,7 @@ async function moveLines(tx: Tx, input: {
 async function splitNote(tx: Tx, note: BilledNote, decision: string, ctx: RepairRunContext): Promise<void> {
   const date = decision === SPLIT_TODAY ? todayOf(ctx.now) : note.date;
   await assertRepairPeriodsOpen(tx, decision === SPLIT_TODAY ? [{ date }] : periodRefs(note));
-  const year = await assertPeriodOpen(tx, { date }, 'surat jalan');
+  const year = await assertPeriodOpen(tx, { date }, 'Surat Jalan');
   const before = await stateOf(tx, [note.id]);
   const created = await tx.deliveryOrder.create({
     data: {

@@ -58,7 +58,8 @@ const READINGS: readonly Reading[] = [
   },
 ];
 
-export function repairSummaryText(summary: string, status: string, lang: Language | null): string {
+export function repairSummaryText(summary: string | null, status: string, lang: Language | null): string | null {
+  if (summary === null) return null;
   const language: Language = lang ?? 'id';
   for (const { pattern, text } of READINGS) {
     const m = pattern.exec(summary);
@@ -68,5 +69,5 @@ export function repairSummaryText(summary: string, status: string, lang: Languag
 }
 
 /** The request as the reader sees it: only `summary` changes. */
-export const withReadableSummary = <T extends { summary: string; status: string }>(row: T, lang: Language | null): T =>
+export const withReadableSummary = <T extends { summary: string | null; status: string }>(row: T, lang: Language | null): T =>
   ({ ...row, summary: repairSummaryText(row.summary, row.status, lang) });

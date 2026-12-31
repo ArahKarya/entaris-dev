@@ -29,3 +29,12 @@ describe('one document in English (screen check L3)', () => {
     expect(translateMessage(message(3), 'en')).toMatch(/^3 documents with output VAT/);
   });
 });
+
+describe('a Surat Jalan the period lock refuses (screen check L2, L7)', () => {
+  it('names the document with capitals and its days as the screens do', async () => {
+    const { displayMessage } = await import('../../middleware/responseLanguage');
+    const message = 'Periode s.d. 2026-12-31 sudah dikunci; Surat Jalan bertanggal 2026-12-17 tidak bisa diposting, diubah, atau dibatalkan. Minta pemegang hak Kunci Periode memundurkan kunci.';
+    expect(displayMessage(message, 'id')).toBe('Periode s.d. 31 Des 2026 sudah dikunci; Surat Jalan bertanggal 17 Des 2026 tidak bisa diposting, diubah, atau dibatalkan. Minta pemegang hak Kunci Periode memundurkan kunci.');
+    expect(displayMessage(message, 'en')).toBe('The period up to Dec 31, 2026 is locked; this Delivery Order dated Dec 17, 2026 cannot be posted, changed or cancelled. Ask a holder of the Period Lock right to move the lock back.');
+  });
+});
