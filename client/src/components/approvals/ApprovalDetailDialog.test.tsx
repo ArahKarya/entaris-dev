@@ -8,6 +8,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post } }));
 import { MemoryRouter } from 'react-router-dom';
 import { ApprovalDetailDialog } from './ApprovalDetailDialog';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
+import { approvalLabels } from './approval-utils';
 import type { ApprovalRequest } from '../ApprovalPanel';
 import type { DecisionAccess } from './decision-access';
 
@@ -40,7 +41,7 @@ function renderDialog(request: ApprovalRequest, detailCtx: unknown = null, decis
         currentUserId="u2"
         detailCtx={detailCtx}
         detailCtxLoading={false}
-        partyName={() => '—'}
+        partyName={approvalLabels(detailCtx as never, false).partyName}
         warehouseMap={{}}
         machineMap={{}}
         itemName={() => 'Item'}
@@ -65,6 +66,16 @@ describe('ApprovalDetailDialog: production run negative-stock bypass', () => {
     renderDialog(run({ allowNegativeStock: false, negativeStockReason: 'tidak dipakai' }));
     expect(screen.queryByText(/Izin stok minus/)).not.toBeInTheDocument();
     expect(screen.queryByText('tidak dipakai')).not.toBeInTheDocument();
+  });
+});
+
+describe('ApprovalDetailDialog: production run for a Customer (step 12, rule 21)', () => {
+  it('names the Customer whose goods the run processes, and nobody for a run of our own', () => {
+    const { unmount } = renderDialog(run({ consignmentOwnerId: 'cust-x' }), { party: { id: 'cust-x', name: 'Customer X' } });
+    expect(screen.getByText('Jasa maklon untuk Customer:').parentElement).toHaveTextContent('Customer X');
+    unmount();
+    renderDialog(run({}));
+    expect(screen.queryByText('Jasa maklon untuk Customer:')).not.toBeInTheDocument();
   });
 });
 

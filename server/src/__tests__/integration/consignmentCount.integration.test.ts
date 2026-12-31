@@ -80,22 +80,23 @@ d('stock count of consigned goods (step 12, rule 22)', () => {
     await receiveConsigned(w, { qty: 1_000 });
     await receiveOwn(w, w.bag, 100, 1_000, 'pcs');
     await runToll(w);
-    // Three runs of the base item, 6% lost: the limit of 650 kg is 39 kg.
+    // Four runs of the base item: 3 x 600 of 10.000 kg lost, and 350 of 1.000 kg in the run above. 2.150 / 31.000 = 6,9355%.
     for (const day of ['01-10', '01-20', '02-10']) {
       await recordRunMass(w.tx, w.userId, w.fyId, { day: w.day(day), inputItemId: w.rice.id, mainItemId: w.rice.id, byProductItemId: w.bran.id, inputKg: 10_000, mainKg: 9_200, byProductKg: 200 });
     }
+    // A run without rice that lost nothing: it would lower the average of the company, not that of the rice.
+    await recordRunMass(w.tx, w.userId, w.fyId, { day: w.day('02-12'), inputItemId: w.item.id, mainItemId: w.bran.id, inputKg: 10_000, mainKg: 10_000 });
     const rice = await variantOf(w, w.rice);
     const { status, body } = await count(w, [{ itemId: rice.id, actualStock: 585, expectedSystemStock: 650, reason: REASON }], w.customer.id);
     expect(status, JSON.stringify(body)).toBe(201);
     const [line] = body.items;
-    const limit = Number(line.limitQty);
-    expect([limit, Number(line.normalQty), Number(line.aboveQty)]).toEqual([limit, -limit, -(65 - limit)]);
-    expect(limit).toBeGreaterThan(0);
-    // 65 of 650 kg of a book value of Rp 400.000.
+    // 650 kg x 6,9355% = 45,08075, cut to 3 decimals.
+    expect([Number(line.limitQty), Number(line.normalQty), Number(line.aboveQty)]).toEqual([45.08, -45.08, -19.92]);
+    // 65 of 650 kg of a book value of Rp 400.000: 40.000, of which 45,08 / 65 within the limit.
     const journal = (await journalOf(w, `JV-${body.opnameNumber}`))!;
     expect(journal[w.finished]).toBe(-40_000);
-    expect(journal[w.accounts.cogs.id]).toBeCloseTo((40_000 * limit) / 65, 0);
-    expect(journal[loss]).toBeCloseTo((40_000 * (65 - limit)) / 65, 0);
+    expect(journal[w.accounts.cogs.id]).toBe(27_741.54);
+    expect(journal[loss]).toBe(12_258.46);
   }), TIMEOUT);
 
   it('every difference needs a reason, a line that agrees does not', inWorld(async (w) => {

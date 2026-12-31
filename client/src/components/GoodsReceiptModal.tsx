@@ -12,11 +12,10 @@ import { NumberInput } from '@/components/ui/number-input';
 import { ConfirmDialog, DateInput, Field, LineCheckAlert, sourceUnitConflict, StockUnitField } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
-import { ownItems } from '@/components/consignment/ownerItems';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
-import { itemsForLine } from '@/lib/inventoryItemLists';
+import { fetchItemsOf, itemsForLine } from '@/lib/inventoryItemLists';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { orderReceiptPrice, type OrderVatLine } from './purchase/purchase-vat';
 import { usePurchaseVat } from './purchase/usePurchaseVat';
@@ -50,6 +49,8 @@ const toPoItemRef = (i: GoodsReceiptSourcePO['items'][number]): PoItemRef => ({
   unit: i.unit,
   remaining: round3(Number(i.receiptQtyLimit ?? i.quantity) - Number(i.qtyReceived ?? 0)),
 });
+
+interface ReceiptItem { id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean }
 
 interface GRItem {
   id: string;
@@ -233,10 +234,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
 
   const { data: inventoryItems } = useQuery({
     queryKey: ['inventory-items-gr'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items?limit=500');
-      return res.data.data ?? res.data;
-    },
+    // Our own items, also for an STT Titipan: the server books those on the item of the Customer.
+    queryFn: () => fetchItemsOf<ReceiptItem>('own'),
   });
 
   const { data: warehouses } = useQuery({
@@ -272,7 +271,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   ];
 
   const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; avgCost: number; name: string } }> =
-    ownItems((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean; consignmentOwnerId?: string | null }>).map((i) => ({
+    (inventoryItems ?? []).map((i) => ({
       value: i.id,
       label: `${i.code} · ${i.name}`,
       isActive: i.isActive !== false,

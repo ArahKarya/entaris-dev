@@ -49,6 +49,7 @@ import {
 import { PERIOD_PARAM } from '@/components/inventory/dashboard-model';
 import { ProductionApprovalView } from '@/components/inventory/ProductionApprovalView';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { fetchItemsOf } from '@/lib/inventoryItemLists';
 
 type Tab = 'dashboard' | 'items' | 'movements' | 'production' | 'services';
 type ProdView = 'dashboard' | 'data' | 'draft' | 'approval' | 'costStandards' | 'processes' | 'machines';
@@ -119,14 +120,10 @@ export function InventoryPage() {
   });
   const openDrafts = (draftCounts?.Draft ?? 0) + (draftCounts?.PendingApproval ?? 0);
 
-  // Item list for the production dashboard filter and the production modal
-  // (same legacy call the page always made: stock-descending, first 100).
+  // Our own items for the production modal, most stock first.
   const { data: productionItems } = useQuery({
     queryKey: ['inventory-items', 'production-options'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      return (res.data.data ?? res.data) as InventoryItemRow[];
-    },
+    queryFn: () => fetchItemsOf<InventoryItemRow>('own'),
     enabled: tab === 'production' || productionModalOpen,
   });
 

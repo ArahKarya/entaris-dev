@@ -13,13 +13,14 @@ import {
   filterByStockStatus,
   itemDbWhere,
   itemStockStatus,
+  ownerWhere,
   parseItemListFilters,
   sortItems,
   summarizeItems,
   usesListMode,
 } from '../../services/inventoryItemList';
 import { logger } from '../../lib/logger';
-import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_MOVEMENTS, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
+import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_CONSIGNED, ITEM_HAS_MOVEMENTS, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
 import { valuedStockCard } from '../../services/inventory/stockAsOf';
 import { businessToday, parseDateParam } from '../../utils/businessDate';
 import { listBatchAvailability } from '../../services/inventory/batchAvailability';
@@ -34,6 +35,8 @@ async function loadItems(where: Record<string, unknown>, warehouseId: string | u
   const allItems = await prisma.inventoryItem.findMany({
     where,
     include: { account: { select: { id: true, name: true, accountNumber: true } } },
+    // Items with the same stock keep one order, so that no page repeats or skips one.
+    orderBy: { code: 'asc' },
   });
   if (!warehouseId) return allItems;
   const stockRows = await prisma.inventoryStock.findMany({
@@ -48,6 +51,7 @@ async function loadItems(where: Record<string, unknown>, warehouseId: string | u
 }
 
 // GET /api/inventory/items: with `warehouseId`, currentStock is that warehouse's stock (0 if no row), else the global total.
+// `ownerId`: 'own' for our own goods, or a Customer for the goods that Customer consigned; else both.
 // Sending sort/stockStatus/category switches to list-page mode (services/inventoryItemList); pickers rely on the default response.
 router.get('/', async (req, res) => {
   try {
@@ -72,7 +76,7 @@ router.get('/', async (req, res) => {
     const take = Math.min(Number(limit) || 100, 200);
     const skip = (Number(page) - 1) * take;
 
-    const where: any = {};
+    const where: any = { ...ownerWhere(filters) };
     if (isActive !== undefined) where.isActive = isActive === 'true';
     if (search) {
       where.OR = [
@@ -315,6 +319,12 @@ router.delete('/:id', async (req: AuthRequest, res) => {
       }
       if ((await tx.stockOpnameDraftItem.count({ where: { itemId: id } })) > 0) {
         throw new BusinessError('Item masih tercatat di draft opname. Nonaktifkan item jika tidak ingin dipakai lagi.');
+      }
+
+      if ((await tx.inventoryItem.count({ where: { baseItemId: id } })) > 0) {
+        throw new BusinessError(
+          'Item ini adalah item dasar barang titipan Customer, jadi tidak dapat dihapus. Nonaktifkan item jika tidak ingin dipakai lagi.', ITEM_HAS_CONSIGNED,
+        );
       }
 
       // Stock without an active movement behind it (drift) would vanish from the stock book with the item

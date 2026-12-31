@@ -27,6 +27,7 @@ import { UNIT_COST_DP, outboundValue } from './inventoryValueMath';
 import { linkMovementJournal, placeUnplacedStock, postInbound, postOutbound, reverseMovement } from './inventoryLedger';
 import { MOVEMENT_DOCUMENT_LOCKED, STOCK_DRIFT_REFERENCE, documentMovementLockMessage } from '../documentMovementLock';
 import { assertBatchSource } from './batchSource';
+import { assertNoConsignedStockEntry } from './consignmentGuard';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { getOpenFiscalYear } from '../../utils/fiscalYear';
 import { assertPeriodOpen } from '../../utils/periodGuard';
@@ -270,6 +271,7 @@ export async function createManualMovementInTx(tx: Tx, input: ManualMovementCrea
   const item = locked.items.get(input.itemId);
   if (!item) throw new BusinessError('Item stok tidak ditemukan.');
   if (!item.isActive) throw new BusinessError('Item stok tidak aktif.');
+  await assertNoConsignedStockEntry(tx, item.id, 'Mutasi stok manual');
   if (!locked.stocks.has(stockKey(item.id, warehouseId))) throw new BusinessError('Gudang tidak ditemukan.');
 
   const inbound = isInbound(input.movementType);
@@ -383,6 +385,7 @@ export async function editManualMovementInTx(tx: Tx, id: string, input: ManualMo
   const locked = await lockInventoryRows(tx, { itemIds: [oldMov.itemId], pairs: [{ itemId: oldMov.itemId, warehouseId: oldMov.warehouseId }] });
   const item = locked.items.get(oldMov.itemId);
   if (!item) throw new BusinessError('Item stok tidak ditemukan.');
+  await assertNoConsignedStockEntry(tx, item.id, 'Mutasi stok manual');
   // Both number series of the new row are locked before any account row (LOCK ORDER); the numbers
   // themselves are taken after the reversal, whose true-up row and journal may take the next ones.
   await generateDocumentNumber(tx, 'SM', movementDate, fiscalYear.id);

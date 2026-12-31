@@ -14,6 +14,7 @@ vi.mock('../../lib/prisma', async () => {
 
 import { CONSIGNMENT_OWNER_INVALID, consignmentVariantInTx } from '../../services/consignmentVariant';
 import { cancelGoodsReceiptInTx, GOODS_RECEIPT_CANCEL_INSUFFICIENT_STOCK } from '../../services/goodsReceiptCancel';
+import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { ITEM_CONSIGNED } from '../../services/inventory/consignmentGuard';
 import { assertItemChangeAllowed, ITEM_UNIT_IN_USE } from '../../services/inventory/itemMasterGuard';
@@ -24,7 +25,7 @@ import { editProductionRunInTx } from '../../services/productionRunEdit';
 import { submitProductionRunInTx } from '../../services/productionRunSubmit';
 import { CONSIGNMENT_INPUT_REQUIRED, CONSIGNMENT_PRICE_NOT_ALLOWED } from '../../services/production/consignmentRun';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
-import { submitStockTransferInTx } from '../../services/stockTransfer';
+import { cancelStockTransferInTx, STOCK_TRANSFER_CANCEL_INSUFFICIENT_STOCK, submitStockTransferInTx } from '../../services/stockTransfer';
 import { systemAccounts } from '../../services/systemAccounts';
 import {
   inConsignmentWorld, journalOf, receiveConsigned, receiveOwn, returnConsigned, runToll, tollBody, variantOf, type ConsignmentWorld,
@@ -122,6 +123,25 @@ d('the item of a Customer', () => {
     await returnConsigned(w, await variantOf(w, w.rice), 600);
     expect(await codeOf(w, (tx) => cancelProductionRunInTx(tx, run.id, { ...forced, userId: w.userId }))).toBe(STOCK_INSUFFICIENT);
     expect(GOODS_RECEIPT_CANCEL_INSUFFICIENT_STOCK).toBeTruthy();
+  }), TIMEOUT);
+
+  it('a warehouse transfer of goods already returned to the Customer cannot be cancelled, also with that right; own goods can', inWorld(async (w) => {
+    await receiveConsigned(w, { qty: 100 });
+    await receiveOwn(w, w.item, 100, 6_000);
+    const paddy = await variantOf(w, w.item);
+    const transfer = (itemId: string) => submitStockTransferInTx(w.tx, {
+      date: w.day('03-02'), fromWarehouseId: w.warehouseA.id, toWarehouseId: w.warehouseB.id, items: [{ itemId, quantity: 100 }],
+    } as never, w.userId);
+    const [theirs, ours] = [await transfer(paddy.id), await transfer(w.item.id)];
+    const leave = (item: { id: string; name: string }, noteType: string) => submitDeliveryOrderInTx(w.tx, {
+      date: w.day('03-10'), partyId: w.customer.id, noteType,
+      items: [{ inventoryItemId: item.id, warehouseId: w.warehouseB.id, itemName: item.name, quantity: 100, unit: 'kg' }],
+    } as Parameters<typeof submitDeliveryOrderInTx>[1], w.userId);
+    await leave(paddy, 'CONSIGNMENT_RETURN');
+    await leave(w.item, 'SALES');
+    const forced = { allowNegativeStock: true, negativeStockReason: 'Stok menyusul besok' };
+    expect(await codeOf(w, (tx) => cancelStockTransferInTx(tx, theirs.id, forced))).toBe(STOCK_TRANSFER_CANCEL_INSUFFICIENT_STOCK);
+    expect(await cancelStockTransferInTx(w.tx, ours.id, forced)).toMatchObject({ status: 'Cancelled' });
   }), TIMEOUT);
 });
 

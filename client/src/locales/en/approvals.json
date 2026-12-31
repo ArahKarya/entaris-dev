@@ -155,6 +155,7 @@
       "dueDate": "Due date:",
       "terms": "Terms:",
       "refNo": "Ref. no.:",
+      "consignmentOwner": "Toll processing for Customer:",
       "warehouse": "Warehouse:",
       "shift": "Shift:",
       "shiftLead": "Shift lead:",
@@ -553,6 +554,7 @@
       "runDetails": "Production details"
     },
     "rows": {
+      "consignmentOwner": "Toll processing for Customer",
       "warehouse": "Warehouse",
       "notes": "Notes",
       "referenceNumber": "Reference number",

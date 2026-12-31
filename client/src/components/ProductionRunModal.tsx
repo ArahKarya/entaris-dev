@@ -15,8 +15,7 @@ import { ConfirmDialog, DateInput, Field, LineCheckAlert, withValidDates, type C
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { WarehouseSelectField } from '@/components/overlays/WarehouseSelectField';
 import { ConsignmentOwnerField } from './consignment/ConsignmentOwnerField';
-import { itemsUsableFor, ownItems } from './consignment/ownerItems';
-import { oeePayload } from './production/run-form-payload';
+import { oeePayload, outputPayload } from './production/run-form-payload';
 import { BLANK_INPUT, BLANK_OUTPUT, runFormFromPayload, runFormFromRun } from './production/run-form-state';
 import { RunInputsSection, RunOutputsSection } from './production/RunLinesSections';
 import { useRunFormLookups } from './production/useRunFormLookups';
@@ -51,6 +50,7 @@ const KG_TOLERANCE = 0.0005;
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+  /** Our own items; those of the chosen Customer are read here. */
   items: any[];
   editRun?: any | null;
   // Resubmit mode: hydrate from the create-body payload and submit to the resubmit endpoint.
@@ -70,7 +70,7 @@ const FORM_REFUSALS = new Set([
   'CONSIGNMENT_INPUT_REQUIRED', 'CONSIGNMENT_PRICE_NOT_ALLOWED', 'CONSIGNMENT_OWNER_INVALID', 'ITEM_CONSIGNED',
 ]);
 
-export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPayload, resubmitRequestId, draft }: Props) {
+export function ProductionRunModal({ isOpen, onClose, items: ownItems, editRun, prefillPayload, resubmitRequestId, draft }: Props) {
   const { t } = useTranslation('production');
   const { t: tk } = useTranslation('consignment');
   const queryClient = useQueryClient();
@@ -155,25 +155,26 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     }
   }, [isOpen, editRun, prefillPayload]);
 
-  const { standards, allProcesses, machines, machineById } = useRunFormLookups(isOpen, warehouseId);
+  const { standards, allProcesses, machines, machineById, consignedItems } = useRunFormLookups(isOpen, warehouseId, ownerId);
+  const items = useMemo(() => [...ownItems, ...consignedItems], [ownItems, consignedItems]);
 
   const toggleProcess = (id: string) => {
     setProcessIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
   const toOptions = (list: any[]): ComboboxOption[] => list.filter((i) => i.isActive !== false).map((i) => ({ value: i.id, label: `${i.code} · ${i.name}` }));
-  const inputOptions = useMemo(() => toOptions(itemsUsableFor(items, ownerId)), [items, ownerId]);
+  const inputOptions = useMemo(() => toOptions(items), [items]);
   // An output names our own item, the server books it on the Customer's; a saved run already names the Customer's.
   const outputOptions = useMemo(() => {
     const named = new Set(outputs.map((o) => o.itemId));
-    return toOptions([...ownItems(items), ...itemsUsableFor(items, ownerId).filter((i) => i.consignmentOwnerId && named.has(i.id))]);
-  }, [items, ownerId, outputs]);
+    return toOptions([...ownItems, ...consignedItems.filter((i) => named.has(i.id))]);
+  }, [ownItems, consignedItems, outputs]);
 
   /** Another owner: goods the run may not take leave the lines, and nobody prices the output of a Customer's goods. */
   const changeOwner = (next: string) => {
     if (next === ownerId) return;
     setOwnerId(next);
-    const usable = new Set(itemsUsableFor(items, next).map((i) => i.id));
+    const usable = new Set(ownItems.map((i) => i.id));
     setInputs((prev) => prev.map((r) => (usable.has(r.itemId) ? r : { ...r, itemId: '', sourceMovementId: '' })));
     setOutputs((prev) => prev.map((r) => ({ ...r, itemId: usable.has(r.itemId) ? r.itemId : '', unitPrice: next ? '' : r.unitPrice })));
     if (next) {
@@ -448,12 +449,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
           quantity: parseFloat(i.quantity),
           sourceMovementId: i.sourceMovementId || null,
         })),
-        outputs: validOutputs.map(o => ({
-          itemId: o.itemId,
-          quantity: parseFloat(o.quantity),
-          unitPrice: o.unitPrice ? parseFloat(o.unitPrice) : null,
-          isByProduct: o.isByProduct,
-        })),
+        outputs: validOutputs.map((o) => outputPayload(o, ownerId !== '')),
         allowNegativeStock: bypassStock,
         negativeStockReason: bypassStock ? negativeStockReason.trim() : null,
       };

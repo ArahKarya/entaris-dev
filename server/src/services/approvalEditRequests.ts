@@ -9,6 +9,7 @@ import { sumKg } from '../utils/massUnits';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { assertCostBasesHaveMass, hasManualValuation } from './production/productionCosting';
 import { HPP_QUOTE_KEY, hppRule, withHppQuote } from './production/hppApproval';
+import { assertConsignmentRun, onKnownVariants } from './production/consignmentRun';
 import { previewEditHpp } from './production/hppEditPreview';
 import type { SubmitProductionRunInput } from './productionRunSubmit';
 import { assertManualHppAllowed, resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
@@ -502,6 +503,13 @@ async function prepareProductionEdit(db: typeof import('../lib/prisma').prisma, 
   const newDate = new Date(String(body.date ?? ''));
   if (!isNaN(newDate.getTime())) await assertPeriodOpen(db, { date: newDate }, 'produksi');
 
+  const consignmentOwnerId = rawBody.consignmentOwnerId === undefined ? run.consignmentOwnerId : (rawBody.consignmentOwnerId as string | null);
+  // Its outputs on the Customer's items, as the edit books them.
+  const owned: Body = {
+    ...rawBody, consignmentOwnerId, outputs: await onKnownVariants(db as Prisma.TransactionClient, (rawBody.outputs ?? []) as { itemId: string }[], consignmentOwnerId),
+  };
+  await assertEditOwner(db as Prisma.TransactionClient, { ...run, lines: run.items }, owned);
+
   const ids = Array.from(new Set([...(body.inputs ?? []), ...(body.outputs ?? [])].map((l) => String(l.itemId))));
   const inv = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true } }) : [];
   const snapshot = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
@@ -523,14 +531,14 @@ async function prepareProductionEdit(db: typeof import('../lib/prisma').prisma, 
   const recosted = await assertEditManualHpp(db, {
     date: run.date, lines: run.items, costs: run.runCosts, hppOverridden: run.hppOverridden,
     computedHpp: run.computedHpp, hppOverrideReason: run.hppOverrideReason,
-  }, rawBody, { userId, costs: resolved.costs });
+  }, owned, { userId, costs: resolved.costs });
   const manual = parsedHppOverride(rawBody);
   const before: ProductionBefore = {
     ...snapshot,
     details: await readEditDetails(db as Prisma.TransactionClient, {
       ...run, warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, run.items.find((l) => l.warehouseId)?.warehouseId), processIds: (run.runProcesses ?? []).map((p) => p.processId), costs: run.runCosts,
       hppOverride: run.hppOverridden ? run.computedHpp : null,
-    }, { ...(rawBody as DetailSource), warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, rawBody.warehouseId as string | null | undefined), costs: resolved.costs, hppOverride: manual }),
+    }, { ...(rawBody as DetailSource), consignmentOwnerId, warehouseId: await resolveWarehouseId(db as Prisma.TransactionClient, rawBody.warehouseId as string | null | undefined), costs: resolved.costs, hppOverride: manual }),
   };
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   const lowered = recosted && await previewEditHpp(db, runId, recosted, userId);
@@ -542,6 +550,19 @@ async function prepareProductionEdit(db: typeof import('../lib/prisma').prisma, 
 }
 
 const parsedHppOverride = (body: Body): number | null => (body.hppOverride == null || body.hppOverride === '' ? null : num(body.hppOverride));
+
+/** Whose goods the edit takes and makes, as editProductionRunInTx checks it: a price filled in by the system and sent back is no typed price. */
+async function assertEditOwner(db: Prisma.TransactionClient, run: Pick<RunValueSnapshot, 'lines' | 'computedHpp'>, rawBody: Body): Promise<void> {
+  const parsed = UpdateProductionRunSchema.safeParse(rawBody);
+  if (!parsed.success) return;
+  await assertConsignmentRun(db, { ...parsed.data, outputs: withoutBackfilledPrices(run, parsed.data.outputs) });
+}
+
+const withoutBackfilledPrices = <T extends { itemId: string; unitPrice?: number | null; isByProduct?: boolean }>(
+  run: Pick<RunValueSnapshot, 'lines' | 'computedHpp'>, outputs: T[],
+): T[] => dropBackfilledOutputPrices(
+  outputs, run.lines.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) })), run.computedHpp == null ? null : Number(run.computedHpp),
+);
 
 type StoredRunValuation = Pick<RunValueSnapshot, 'date' | 'lines' | 'costs' | 'hppOverridden' | 'computedHpp'> & {
   hppOverrideReason: string | null;
@@ -560,11 +581,7 @@ async function assertEditManualHpp(
 ): Promise<SubmitProductionRunInput | null> {
   const parsed = UpdateProductionRunSchema.safeParse(rawBody);
   if (!parsed.success) return null;
-  const lines = run.lines.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) }));
-  const body = {
-    ...parsed.data,
-    outputs: dropBackfilledOutputPrices(parsed.data.outputs, lines, run.computedHpp == null ? null : Number(run.computedHpp)),
-  };
+  const body = { ...parsed.data, outputs: withoutBackfilledPrices(run, parsed.data.outputs) };
   if (!hasManualValuation(body)) return null;
   const warehouseId = await resolveWarehouseId(db as Prisma.TransactionClient, body.warehouseId);
   const date = new Date(body.date);

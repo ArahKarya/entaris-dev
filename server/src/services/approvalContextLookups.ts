@@ -72,7 +72,9 @@ export function collectPayloadAccountIds(payload: unknown): string[] {
 }
 
 export async function loadApprovalLookups(db: LookupDb, payload: unknown): Promise<ApprovalLookups> {
-  const partyId = payload && typeof payload === 'object' ? (payload as { partyId?: unknown }).partyId : undefined;
+  // A production run names the Customer whose goods it processes instead of a party.
+  const named = payload && typeof payload === 'object' ? (payload as { partyId?: unknown; consignmentOwnerId?: unknown }) : {};
+  const partyId = named.partyId ?? named.consignmentOwnerId;
   const itemIds = collectPayloadItemIds(payload);
   const standardIds = collectPayloadStandardIds(payload);
   const accountIds = collectPayloadAccountIds(payload);

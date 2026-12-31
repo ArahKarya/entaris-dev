@@ -9,7 +9,7 @@ import type { ComparisonRow } from './approvalEditRequests';
 import { detailInWords } from './comparisonWords';
 
 const LABELS = {
-  warehouse: 'Gudang', notes: 'Catatan', referenceNumber: 'Nomor referensi', shift: 'Shift', shiftLead: 'Kepala shift', manpower: 'Jumlah tenaga kerja',
+  consignmentOwner: 'Jasa maklon untuk Customer', warehouse: 'Gudang', notes: 'Catatan', referenceNumber: 'Nomor referensi', shift: 'Shift', shiftLead: 'Kepala shift', manpower: 'Jumlah tenaga kerja',
   window: 'Jam kerja shift', break: 'Istirahat', machines: 'Mesin', downtimes: 'Downtime', processes: 'Proses', costs: 'Biaya konversi', hppOverride: 'HPP manual (per kg)',
 } as const;
 type DetailKey = keyof typeof LABELS;
@@ -19,6 +19,7 @@ export interface EditDetails { before: Partial<Details>; after: Partial<Details>
 
 /** Fields of the run read for the comparison, besides those of buildProductionBefore. */
 export const RUN_DETAIL_SELECT = {
+  consignmentOwnerId: true,
   notes: true, referenceNumber: true, shift: true, shiftLead: true, manpowerCount: true, plannedStart: true, plannedEnd: true, breakStart: true, breakEnd: true,
   runMachines: { select: { machineId: true, startAt: true, endAt: true }, orderBy: { createdAt: 'asc' } },
   downtimes: { select: { machineId: true, category: true, reason: true, durationMin: true }, orderBy: { createdAt: 'asc' } },
@@ -29,6 +30,7 @@ interface CostLine { description?: string | null; costSide?: string | null; basi
 /** Shared by a stored run and by the body of an edit; anything may be missing. */
 export interface DetailSource {
   warehouseId?: string | null;
+  consignmentOwnerId?: string | null;
   notes?: unknown; referenceNumber?: unknown; shift?: unknown; shiftLead?: unknown; manpowerCount?: unknown;
   plannedStart?: unknown; plannedEnd?: unknown; breakStart?: unknown; breakEnd?: unknown;
   runMachines?: { machineId?: string | null; startAt?: unknown; endAt?: unknown }[] | null;
@@ -56,6 +58,7 @@ const list = (parts: string[]): string | null => parts.join('; ') || null;
 
 function detailsOf(source: DetailSource, nameOf: (id: string) => string): Details {
   return {
+    consignmentOwner: source.consignmentOwnerId ? nameOf(source.consignmentOwnerId) : null,
     warehouse: source.warehouseId ? nameOf(source.warehouseId) : null,
     notes: text(source.notes), referenceNumber: text(source.referenceNumber), shift: text(source.shift), shiftLead: text(source.shiftLead), manpower: text(source.manpowerCount),
     window: span(source.plannedStart, source.plannedEnd),
@@ -73,19 +76,20 @@ function detailsOf(source: DetailSource, nameOf: (id: string) => string): Detail
   };
 }
 
-type Db = Pick<Prisma.TransactionClient, 'machine' | 'productionProcess' | 'warehouse'>;
+type Db = Pick<Prisma.TransactionClient, 'machine' | 'productionProcess' | 'warehouse' | 'party'>;
 
 /** Both sides as text, with the names of the masters as they are now. */
 export async function readEditDetails(db: Db, before: DetailSource, after: DetailSource): Promise<EditDetails> {
   const both = [before, after];
   const ids = (pick: (s: DetailSource) => (string | null | undefined)[]) => [...new Set(both.flatMap(pick).filter((id): id is string => !!id))];
   const read = <T>(wanted: string[], find: (where: { id: { in: string[] } }) => Promise<T[]>): Promise<T[]> => (wanted.length ? find({ id: { in: wanted } }) : Promise.resolve([]));
-  const [machines, processes, warehouses] = await Promise.all([
+  const [machines, processes, warehouses, owners] = await Promise.all([
     read(ids((s) => [...(s.runMachines ?? []), ...(s.downtimes ?? [])].map((m) => m.machineId)), (where) => db.machine.findMany({ where, select: { id: true, code: true, name: true } })),
     read(ids((s) => s.processIds ?? []), (where) => db.productionProcess.findMany({ where, select: { id: true, name: true } })),
     read(ids((s) => [s.warehouseId]), (where) => db.warehouse.findMany({ where, select: { id: true, name: true } })),
+    read(ids((s) => [s.consignmentOwnerId]), (where) => db.party.findMany({ where, select: { id: true, name: true } })),
   ]);
-  const names = new Map([...machines.map((m) => [m.id, `${m.code} ${m.name}`] as const), ...processes.map((p) => [p.id, p.name] as const), ...warehouses.map((w) => [w.id, w.name] as const)]);
+  const names = new Map([...machines.map((m) => [m.id, `${m.code} ${m.name}`] as const), ...processes.map((p) => [p.id, p.name] as const), ...[...warehouses, ...owners].map((n) => [n.id, n.name] as const)]);
   const nameOf = (id: string) => names.get(id) ?? `#${id.slice(0, 8)}`;
   return { before: detailsOf(before, nameOf), after: detailsOf(after, nameOf) };
 }

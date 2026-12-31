@@ -4,7 +4,7 @@ import { BusinessError } from '../../utils/errors';
 import { resolveWarehouseId } from '../../utils/warehouseStock';
 import { estimateStockOut } from '../inventory/stockOutEstimate';
 import type { SubmitProductionRunInput } from '../productionRunSubmit';
-import { assertConsignmentRun } from './consignmentRun';
+import { assertConsignmentRun, withFreeByProducts } from './consignmentRun';
 import { assertManualHppAllowed, loadProductionCostContext, resolveRunConversionCosts } from './productionCostContext';
 import { computeProductionCosting, type CostingCostLine, type ProductionCosting } from './productionCosting';
 
@@ -39,7 +39,8 @@ export async function estimateCosting(db: Tx, body: SubmitProductionRunInput, co
  * What submitProductionRunInTx would post now, without posting or locking: the same checks and costing,
  * with the inputs at what the stock ledger would take out. Throws the same BusinessError as it.
  */
-export async function estimateProductionRun(db: Tx, body: SubmitProductionRunInput, actingUserId: string): Promise<ProductionEstimate> {
+export async function estimateProductionRun(db: Tx, sent: SubmitProductionRunInput, actingUserId: string): Promise<ProductionEstimate> {
+  const body = withFreeByProducts(sent);
   const warehouseId = await resolveWarehouseId(db, body.warehouseId);
   if (!warehouseId) throw new BusinessError('Gudang produksi wajib dipilih. Pilih gudang di form atau jadikan salah satu gudang sebagai bawaan.');
   await assertConsignmentRun(db, body);

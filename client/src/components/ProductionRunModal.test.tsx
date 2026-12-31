@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -502,14 +502,16 @@ describe('ProductionRunModal: a run for a Customer (step 12, rule 21)', () => {
   const PADDY_X = { id: 'px', baseItemId: 'i1', consignmentOwnerId: 'cust-x', code: 'GKP-T1', name: 'GKP (Titipan: Customer X)', unit: 'Kg', currentStock: 500, averageCost: 0 };
   const PADDY_B = { id: 'pb', baseItemId: 'i1', consignmentOwnerId: 'cust-b', code: 'GKP-T2', name: 'GKP (Titipan: Customer B)', unit: 'Kg', currentStock: 500, averageCost: 0 };
   beforeEach(() => {
-    items.push(PADDY_X as never, PADDY_B as never);
-    get.mockImplementation(async (url: string) => {
+    get.mockImplementation(async (url: string, config?: { params?: { ownerId?: string } }) => {
+      if (url === '/inventory/items') {
+        const rows = [PADDY_X, PADDY_B].filter((i) => i.consignmentOwnerId === config?.params?.ownerId);
+        return { data: { data: rows, total: rows.length } };
+      }
       if (url === '/parties') return { data: { data: [{ id: 'cust-x', name: 'Customer X', partyType: 'Customer' }], total: 1 } };
       return { data: [] };
     });
     put.mockResolvedValue({ data: { draft: { id: 'd1', draftNumber: 'DPR-1' } } });
   });
-  afterEach(() => { items.splice(2); });
 
   const options = async (name: string) => {
     fireEvent.click(screen.getByRole('combobox', { name }));
@@ -525,13 +527,15 @@ describe('ProductionRunModal: a run for a Customer (step 12, rule 21)', () => {
     expect(await options('Item input 1')).not.toContain('Titipan');
     fireEvent.click(screen.getByRole('combobox', { name: 'Jasa maklon untuk Customer' }));
     fireEvent.click(await screen.findByText('Customer X'));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Item input 1' }));
+    expect(await screen.findByRole('option', { name: new RegExp(PADDY_X.code) })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     const inputs = await options('Item input 1');
-    expect(inputs).toContain(PADDY_X.name);
     expect(inputs).not.toContain(PADDY_B.name);
     expect(await options('Item output 1')).not.toContain('Titipan');
   });
 
-  it('sends the Customer; a by-product needs no value and nothing can be priced', async () => {
+  it('sends the Customer; a by-product goes out at Rp 0 and nothing can be priced', async () => {
     renderModal(vi.fn(), {
       consignmentOwnerId: 'cust-x', inputs: [{ itemId: 'px', quantity: 100 }],
       outputs: [{ itemId: 'i2', quantity: 60, isByProduct: false }, { itemId: 'i1', quantity: 5, isByProduct: true }],
@@ -542,7 +546,7 @@ describe('ProductionRunModal: a run for a Customer (step 12, rule 21)', () => {
     await waitFor(() => expect(put).toHaveBeenCalledOnce());
     expect(put.mock.calls[0][1]).toMatchObject({
       consignmentOwnerId: 'cust-x', hppOverride: null,
-      inputs: [{ itemId: 'px', quantity: 100 }], outputs: [{ itemId: 'i2', unitPrice: null }, { itemId: 'i1', unitPrice: null, isByProduct: true }],
+      inputs: [{ itemId: 'px', quantity: 100 }], outputs: [{ itemId: 'i2', unitPrice: null }, { itemId: 'i1', unitPrice: 0, isByProduct: true }],
     });
   });
 

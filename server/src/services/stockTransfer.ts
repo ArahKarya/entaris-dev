@@ -7,6 +7,7 @@ import { assertPeriodsOpen } from '../utils/periodGuard';
 import { claimCancel } from '../utils/cancelClaim';
 import { logger } from '../lib/logger';
 import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks';
+import { consignedItemIds } from './consignmentVariant';
 import { postTransfer, reverseMovement } from './inventory/inventoryLedger';
 import { consumerDocumentList, findMovementConsumers } from './inventory/movementConsumers';
 
@@ -167,7 +168,7 @@ export async function submitStockTransferInTx(
 /**
  * Reverse a submitted stock transfer: restore both warehouses and cancel the paired movements.
  * Rejected when a TransferIn batch is already consumed, or when the destination no longer holds
- * the stock (unless opts.allowNegativeStock).
+ * the stock (unless opts.allowNegativeStock; the goods of a Customer never go below zero).
  */
 export async function cancelStockTransferInTx(
   tx: Tx,
@@ -226,12 +227,13 @@ export async function cancelStockTransferInTx(
       { itemId: m.itemId, warehouseId: transfer.toWarehouseId },
     ]),
   });
-  await assertStockAvailable(
+  const consigned = await consignedItemIds(tx, transferIns.map((m) => m.itemId));
+  const stillThere = (rows: typeof transferIns, allowNegative: boolean | undefined) => assertStockAvailable(
     tx,
-    transferIns.map((m) => ({ itemId: m.itemId, warehouseId: transfer.toWarehouseId, quantity: m.quantity.toString() })),
+    rows.map((m) => ({ itemId: m.itemId, warehouseId: transfer.toWarehouseId, quantity: m.quantity.toString() })),
     {
       context: 'stockTransfer.cancel',
-      allowNegative: opts.allowNegativeStock,
+      allowNegative,
       reason: opts.negativeStockReason,
       error: (s) => new BusinessError(
         `Tidak dapat membatalkan transfer ${transfer.transferNumber}: stok '${s.itemName}' di ${s.warehouseName} hanya ${s.available.toFixed(3)} ${s.unit}, perlu ${s.needed.toFixed(3)}. ` +
@@ -240,6 +242,8 @@ export async function cancelStockTransferInTx(
       ),
     },
   );
+  await stillThere(transferIns.filter((m) => consigned.has(m.itemId)), false);
+  await stillThere(transferIns.filter((m) => !consigned.has(m.itemId)), opts.allowNegativeStock);
 
   // TransferOut returns to the source, TransferIn leaves the destination (each leg at its own
   // warehouse; the lock above created any missing row). A transfer leg moves no value, so its

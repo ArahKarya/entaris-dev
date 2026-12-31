@@ -17,6 +17,8 @@ export const ITEM_UNIT_IN_USE = 'ITEM_UNIT_IN_USE';
 export const ITEM_HAS_STOCK = 'ITEM_HAS_STOCK';
 /** DELETE of an item that has any stock movement, cancelled ones included (E7-R14). */
 export const ITEM_HAS_MOVEMENTS = 'ITEM_HAS_MOVEMENTS';
+/** DELETE of an item that Customers' consigned goods are based on. */
+export const ITEM_HAS_CONSIGNED = 'ITEM_HAS_CONSIGNED';
 
 export const ITEM_ACCOUNT_RULE: PostableRule = {
   label: 'Akun persediaan item',

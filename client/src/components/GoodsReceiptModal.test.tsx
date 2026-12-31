@@ -285,10 +285,9 @@ describe('GoodsReceiptModal: an inactive item (64)', () => {
 });
 
 describe('GoodsReceiptModal: STT Titipan (step 12, rule 21)', () => {
-  it('asks the Customer instead of the Supplier, offers own items only and sends the receipt for that Customer', async () => {
-    const variant = { id: 'item-x', code: 'BRS-HJT-T1', name: 'Beras Hajat (Titipan: Customer X)', unit: 'Kg', averageCost: '0', consignmentOwnerId: 'cust-x' };
+  it('asks the Customer instead of the Supplier, asks the server for own items only and sends the receipt for that Customer', async () => {
     get.mockImplementation(async (url: string, config?: { params?: { type?: string } }) => {
-      if (url.startsWith('/inventory/items')) return { data: { data: [OLD_ITEM, variant] } };
+      if (url.startsWith('/inventory/items')) return { data: { data: [OLD_ITEM] } };
       if (url.startsWith('/warehouses')) return { data: [{ id: 'wh-1', name: 'Gudang Utama', isActive: true }] };
       if (url === '/parties') {
         const party = config?.params?.type === 'Customer' ? { id: 'cust-x', name: 'Customer X', partyType: 'Customer' } : { id: 'sup-1', name: 'Supplier A', partyType: 'Supplier' };

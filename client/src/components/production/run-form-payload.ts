@@ -1,5 +1,5 @@
-/** The machine and shift part of the body a production run form sends; all of it is optional. */
-import type { DowntimeLine, MachineLine } from './run-form-utils';
+/** Parts of the body a production run form sends: its outputs, and the machines and shift, all of which is optional. */
+import type { DowntimeLine, MachineLine, OutputLineItem } from './run-form-utils';
 
 interface OeeFields {
   plannedStart: string; plannedEnd: string; breakStart: string; breakEnd: string;
@@ -9,6 +9,14 @@ interface OeeFields {
 }
 
 const instant = (local: string): string | null => (local ? new Date(local).toISOString() : null);
+
+/** Nobody types the value of a by-product of a Customer's goods: it is Rp 0. */
+export const outputPayload = (o: OutputLineItem, consigned: boolean) => ({
+  itemId: o.itemId,
+  quantity: parseFloat(o.quantity),
+  unitPrice: o.unitPrice ? parseFloat(o.unitPrice) : consigned && o.isByProduct ? 0 : null,
+  isByProduct: o.isByProduct,
+});
 
 /** OEE quality is derived server-side from the input/output lines. */
 export const oeePayload = (f: OeeFields) => ({

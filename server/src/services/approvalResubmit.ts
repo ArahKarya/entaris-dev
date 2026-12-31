@@ -18,6 +18,7 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import type { ApprovalRuleOverride } from './approvalAuthority';
 import type { RequestOrigin } from './approvalOrigin';
+import { assertConsignmentRun } from './production/consignmentRun';
 import { hppRule, withHppQuote } from './production/hppApproval';
 import { quoteHpp } from './production/hppPosting';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
@@ -70,10 +71,12 @@ export function productionRunResubmitAmount(payload: ProductionRunResubmitPayloa
   return sumKg(payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }))).toNumber();
 }
 
-// Its amount, and the HPP rule by its variance now when it is valued below the calculated cost.
+// Its amount, and the HPP rule by its variance now when it is valued below the calculated cost. A run on the
+// goods of the wrong owner is refused here, as when a draft is saved.
 async function productionRunPriced(db: Db, payload: ProductionRunResubmitPayload): Promise<ResubmitAmountResult> {
   const amount = productionRunResubmitAmount(payload, await itemUnits(db, payload));
   try {
+    await assertConsignmentRun(db as Prisma.TransactionClient, payload);
     const rule = hppRule((await quoteHpp(db as Prisma.TransactionClient, payload)) ?? 0);
     return { ok: true, amount, ...(rule && { rule }) };
   } catch (e) {

@@ -155,6 +155,7 @@
       "dueDate": "Jatuh Tempo:",
       "terms": "Syarat:",
       "refNo": "No. Ref:",
+      "consignmentOwner": "Jasa maklon untuk Customer:",
       "warehouse": "Gudang:",
       "shift": "Shift:",
       "shiftLead": "Kepala Shift:",
@@ -553,6 +554,7 @@
       "runDetails": "Keterangan produksi"
     },
     "rows": {
+      "consignmentOwner": "Jasa maklon untuk Customer",
       "warehouse": "Gudang",
       "notes": "Catatan",
       "referenceNumber": "Nomor referensi",

@@ -92,7 +92,7 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
     queryKey: ['inventory-items-active', form.warehouseId],
     queryFn: () =>
       api.get('/inventory/items', {
-        params: { isActive: 'true', ...(form.warehouseId ? { warehouseId: form.warehouseId } : {}) },
+        params: { isActive: 'true', ownerId: 'own', ...(form.warehouseId ? { warehouseId: form.warehouseId } : {}) },
       }).then(r => r.data.data ?? r.data),
     enabled: isOpen,
   });

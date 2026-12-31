@@ -57,6 +57,12 @@ export function assertNoConsignedPrices(body: OwnedRunBody): void {
   );
 }
 
+/** A run for a Customer needs no by-product value: one left out is Rp 0, the only value it may have. */
+export function withFreeByProducts<T extends OwnedRunBody>(body: T): T {
+  if (!body.consignmentOwnerId) return body;
+  return { ...body, outputs: body.outputs.map((o) => (o.isByProduct ? { ...o, unitPrice: o.unitPrice ?? 0 } : o)) };
+}
+
 /** Every check of the owner of a run, before it is saved as a draft, queued or estimated. Read-only. */
 export async function assertConsignmentRun(db: Tx, body: OwnedRunBody): Promise<void> {
   await assertOwners(db, body);
@@ -71,5 +77,15 @@ export async function withConsignedOutputs<T extends OwnedRunBody>(tx: Tx, body:
   await assertOwners(tx, body);
   if (!body.consignmentOwnerId) return body;
   const variants = await consignmentVariantsInTx(tx, { itemIds: body.outputs.map((o) => o.itemId), ownerId: body.consignmentOwnerId });
-  return { ...body, outputs: body.outputs.map((o) => ({ ...o, itemId: variants.get(o.itemId)!.id })) };
+  return withFreeByProducts({ ...body, outputs: body.outputs.map((o) => ({ ...o, itemId: variants.get(o.itemId)!.id })) });
+}
+
+/** The output lines on the owner's variants as far as they exist, without making any: what an edit that is only queued is compared by. */
+export async function onKnownVariants<T extends { itemId: string }>(db: Tx, outputs: readonly T[], ownerId: string | null): Promise<T[]> {
+  if (!ownerId) return [...outputs];
+  const variants = await db.inventoryItem.findMany({
+    where: { baseItemId: { in: outputs.map((o) => o.itemId) }, consignmentOwnerId: ownerId }, select: { id: true, baseItemId: true },
+  });
+  const byBase = new Map(variants.map((v) => [v.baseItemId, v.id]));
+  return outputs.map((o) => ({ ...o, itemId: byBase.get(o.itemId) ?? o.itemId }));
 }

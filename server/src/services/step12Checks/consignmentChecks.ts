@@ -8,16 +8,26 @@ export const CONSIGNMENT_FEE_UNBILLED = 'consignment-fee-unbilled';
 
 const costOf = (lines: readonly { debit: Prisma.Decimal }[]): string => lines.reduce((sum, l) => sum.plus(l.debit), new Prisma.Decimal(0)).toFixed(2);
 
+/** Made by a run for the Customer: an item of a Customer is the output of runs for that Customer only. */
+const PROCESSED: Prisma.DeliveryOrderItemWhereInput = {
+  inventoryItem: {
+    consignmentOwnerId: { not: null },
+    productionLines: { some: { lineType: { not: 'Input' }, productionRun: { isCancelled: false, consignmentOwnerId: { not: null } } } },
+  },
+};
+
 /**
- * Return notes of the month whose goods we processed (their cost has a journal) that no Invoice names: the
- * processing fee is probably not billed. Raw goods given back have no cost and no fee. Amount = the cost.
+ * Return notes of the month with goods we processed that no Invoice names: the processing fee is probably not
+ * billed. Processed = made by a run, or with a cost; a run without own materials and conversion cost has none,
+ * and by-products never do. Raw goods given back carry no fee. Amount = the cost, 0 without a journal.
  */
 const feeUnbilled: CloseCheck = {
   id: CONSIGNMENT_FEE_UNBILLED,
   severity: 'warn',
   async run(tx, { gte, lt }) {
     const where: Prisma.DeliveryOrderWhereInput = {
-      noteType: 'CONSIGNMENT_RETURN', status: 'Submitted', cogsJournalId: { not: null },
+      noteType: 'CONSIGNMENT_RETURN', status: 'Submitted',
+      OR: [{ cogsJournalId: { not: null } }, { items: { some: PROCESSED } }],
       date: { gte, lt },
       consignmentFeeInvoices: { none: { status: { notIn: ['Draft', 'Cancelled'] } } },
     };

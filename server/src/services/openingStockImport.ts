@@ -6,6 +6,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { BusinessError } from '../utils/errors';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { systemAccounts } from './systemAccounts';
+import { assertNoConsignedStockEntry } from './inventory/consignmentGuard';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { postInbound } from './inventory/inventoryLedger';
 import { VALUE_DP } from './inventory/inventoryValueMath';
@@ -63,6 +64,7 @@ export async function postOpeningStockInTx(tx: Tx, input: OpeningStockInput) {
   const locked = await lockInventoryRows(tx, { itemIds: [input.item.id], pairs: [{ itemId: input.item.id, warehouseId }] });
   const lockedItem = locked.items.get(input.item.id);
   if (!lockedItem) throw new BusinessError('Item stok tidak ditemukan.');
+  await assertNoConsignedStockEntry(tx, lockedItem.id, 'Stok awal');
   const item = { ...lockedItem, code: input.item.code };
 
   // GL: DR Inventory / CR Ekuitas Saldo Awal, of the amount the ledger books (2 dp), so book = GL.
