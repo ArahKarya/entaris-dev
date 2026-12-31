@@ -38,7 +38,7 @@ describe('section registry and queries', () => {
   });
 
   it('every query is a plain SELECT, never a write or a lock', () => {
-    const [before, after] = [{ disposalJournal: false, openingAccumulated: false }, { disposalJournal: true, openingAccumulated: true }];
+    const [before, after] = [{ disposalJournal: false, openingAccumulated: false, depreciationStart: false }, { disposalJournal: true, openingAccumulated: true, depreciationStart: true }];
     const all = [
       assetScheduleSql(TODAY), assetScheduleSql(TODAY, after), assetGlSql(before), assetGlSql(after), assetRegisterSql('COST', TODAY, before), assetRegisterSql('ACCUM', TODAY, after),
       depreciationOrphansSql(), guaranteesSql(), guaranteesSql(true), guaranteeRegisterSql(TODAY), guaranteeRegisterSql(TODAY, true), advancesSql(),
@@ -52,9 +52,9 @@ describe('section registry and queries', () => {
   });
 
   it('reads the step 10 columns only when the database has them', () => {
-    const before = sqlOf(assetGlSql({ disposalJournal: false, openingAccumulated: false }));
+    const before = sqlOf(assetGlSql({ disposalJournal: false, openingAccumulated: false, depreciationStart: false }));
     expect(before).not.toMatch(/disposal_journal_entry_id|opening_accumulated/);
-    const after = sqlOf(assetGlSql({ disposalJournal: true, openingAccumulated: true }));
+    const after = sqlOf(assetGlSql({ disposalJournal: true, openingAccumulated: true, depreciationStart: true }));
     expect(after).toContain('fa.disposal_journal_entry_id IS NULL');
     expect(after).toContain('fa.opening_accumulated = 0');
     expect(sqlOf(advanceRegisterSql(TODAY, false))).not.toContain('payment_request_journals');
@@ -62,10 +62,10 @@ describe('section registry and queries', () => {
   });
 
   it('counts opening positions only when the database has them', () => {
-    const without = [assetScheduleSql(TODAY), assetRegisterSql('ACCUM', TODAY, { disposalJournal: false, openingAccumulated: false }), guaranteesSql(),
+    const without = [assetScheduleSql(TODAY), assetRegisterSql('ACCUM', TODAY, { disposalJournal: false, openingAccumulated: false, depreciationStart: false }), guaranteesSql(),
       guaranteeRegisterSql(TODAY), advanceRegisterSql(TODAY, true)].map(sqlOf);
     for (const q of without) expect(q).not.toMatch(/opening_as_of|opening_accumulated|acquisition_source|is_opening|employee_advance_openings/);
-    const o = { disposalJournal: true, openingAccumulated: true };
+    const o = { disposalJournal: true, openingAccumulated: true, depreciationStart: true };
     expect(sqlOf(assetScheduleSql(TODAY, o))).toContain('fa.opening_as_of AS opening_day');
     expect(sqlOf(assetRegisterSql('COST', TODAY, o))).toContain("WHEN 'OPENING' THEN COALESCE(fa.opening_as_of");
     expect(sqlOf(guaranteeRegisterSql(TODAY, true))).toMatch(/g\.guarantee_account_id .*g\.opening_as_of/);

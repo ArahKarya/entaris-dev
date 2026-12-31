@@ -29,7 +29,7 @@ import {
 } from './registersAuditMoneySql';
 import { runRecurring } from './registersAuditRecurring';
 import {
-  ADVANCE_OPENINGS, DISPOSAL_JOURNAL, GUARANTEE_OPENING, OPENING_ACCUMULATED, REGISTERS_AUDIT_CSV_COLUMNS, REGISTERS_AUDIT_SECTION_IDS,
+  ADVANCE_OPENINGS, DEPRECIATION_START, DISPOSAL_JOURNAL, GUARANTEE_OPENING, OPENING_ACCUMULATED, REGISTERS_AUDIT_CSV_COLUMNS, REGISTERS_AUDIT_SECTION_IDS,
   REQUEST_JOURNALS, liveJournal, roleAccountsSql,
   type AuditContext, type AuditFinding, type ColumnRef, type RawAuditRow, type RegistersAuditRow, type RegistersAuditSection,
   type RegistersAuditSectionId, type RegistersAuditSectionResult, type Tx,
@@ -91,7 +91,7 @@ async function registerVsGl(tx: Tx, ctx: AuditContext, c: RegisterComparison): P
 }
 
 const assetOptions = (ctx: AuditContext): AssetSqlOptions =>
-  ({ disposalJournal: ctx.has(DISPOSAL_JOURNAL), openingAccumulated: ctx.has(OPENING_ACCUMULATED) });
+  ({ disposalJournal: ctx.has(DISPOSAL_JOURNAL), openingAccumulated: ctx.has(OPENING_ACCUMULATED), depreciationStart: ctx.has(DEPRECIATION_START) });
 
 async function runAssetGl(tx: Tx, ctx: AuditContext): Promise<AuditFinding[]> {
   const o = assetOptions(ctx);
@@ -118,7 +118,7 @@ const EXPENSE_DATES = [...cols('payment_request_lines', 'expense_date'), ...cols
 
 export const REGISTERS_AUDIT_SECTIONS: readonly RegistersAuditSection[] = [
   { id: 'asset-schedule', title: 'Depreciation schedules: months doubled or missing, totals, entries of 0, unposted entries in closed periods (open question #18)',
-    requires: PERIOD_LOCK, optional: [OPENING_ACCUMULATED], run: (tx, ctx) => findingsOf(tx, assetScheduleSql(ctx.today, assetOptions(ctx))) },
+    requires: PERIOD_LOCK, optional: [OPENING_ACCUMULATED, DEPRECIATION_START], run: (tx, ctx) => findingsOf(tx, assetScheduleSql(ctx.today, assetOptions(ctx))) },
   { id: 'asset-gl', title: 'Fixed asset register against the ledger; Disposed without a journal; assets older than the books (open questions #3, #4)',
     requires: [...ROLE_MOVES, ...SOURCE], optional: [DISPOSAL_JOURNAL, OPENING_ACCUMULATED], run: runAssetGl },
   { id: 'depreciation-orphans', title: 'Depreciation journals no schedule entry points at; posted entries without a journal',

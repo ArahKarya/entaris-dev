@@ -22,6 +22,7 @@ describe('audit trail export texts', () => {
   });
 
   it('leaves a name it does not know as stored, and finds the number in the old values too', () => {
+    expect(auditActionText('id', 'PRODUCTION_HPP_LOWERED')).toBe('Turunkan HPP produksi');
     expect(auditActionText('id', 'NEW_ACTION')).toBe('NEW_ACTION');
     expect(auditEntityText('id', 'Something-New')).toBe('Something-New');
     expect(auditEntityText('id', 'purchase-orders')).toBe('Purchase Order');

@@ -8,6 +8,8 @@ export interface DailySalesSummary {
   totalQty: number;
   totalRevenue: number;
   returnRevenue?: number;
+  /** Month-end accrual of the day, beside the revenue; shown only when there is one. */
+  accruedRevenue?: number;
   totalNewReceivables: number;
 }
 
@@ -20,6 +22,7 @@ export function salesSummaryCells(s: DailySalesSummary, t: PdfT): Array<{ label:
     { label: t('daily.sales.totalQty'), value: `${pdfNum(s.totalQty, 3)} kg` },
     { label: t('daily.sales.returns'), value: pdfRp(s.returnRevenue ?? 0) },
     { label: t('daily.sales.revenue'), value: signedRp(s.totalRevenue) },
+    ...(s.accruedRevenue ? [{ label: t('daily.sales.accrued'), value: signedRp(s.accruedRevenue) }] : []),
     { label: t('daily.sales.newReceivables'), value: signedRp(s.totalNewReceivables) },
   ];
 }

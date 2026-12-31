@@ -20,6 +20,7 @@ import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
+import { translateMessage } from '../../i18n/translateMessage';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, mapWorldCash, type ReportWorld } from '../helpers/reportFixture';
@@ -259,6 +260,19 @@ d('locked and closed periods (open question #10)', () => {
       expect((await runDueTemplates(f.w.userId, cronAt(`${Y + 1}-01-10`)))[0]).toMatchObject({ outcome: 'posted', posted: 1 });
       expect(await posted(f.tx, t.id)).toEqual([[`${Y}-12-31`, `${Y + 1}-01-01`]]);
       expect((await notices(f, RECURRING_MOVED_NOTIFICATION, t.id))[0].message).not.toContain('masih terbuka');
+    });
+  });
+
+  it('a year reopened for corrections: the notice does not send the reader to the period lock', async () => {
+    await inWorld([Y + 1], async (f) => {
+      const t = await template(f, { nextRunDate: utc(`${Y}-12-31`) });
+      await f.tx.fiscalYear.update({ where: { id: f.w.fy.id }, data: { isClosed: false, reopenedFrom: utc(`${Y}-12-01`), reopenedUntilDay: utc(`${Y}-12-31`), reopenDeadline: utc(`${Y + 1}-04-30`) } });
+      expect((await runDueTemplates(f.w.userId, cronAt(`${Y + 1}-01-10`)))[0]).toMatchObject({ outcome: 'posted', posted: 1 });
+      expect(await posted(f.tx, t.id)).toEqual([[`${Y}-12-31`, `${Y + 1}-01-01`]]);
+      const [{ message }] = await notices(f, RECURRING_MOVED_NOTIFICATION, t.id);
+      expect(message).toContain('sedang dibuka kembali untuk koreksi');
+      expect(message).not.toContain('kunci periode,');
+      expect(translateMessage(message, 'en')).toContain('reopened for corrections');
     });
   });
 

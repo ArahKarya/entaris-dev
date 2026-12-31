@@ -159,7 +159,8 @@ export function reconDuplicatesSql(): Prisma.Sql {
  * sales-cost (open question #7), per live sales invoice and inventory item: no active stock-out
  * (the Surat Jalan line's movement, or the invoice's own legacy Out movement); lines without
  * unit_cost_loaded (the backfill 9.H1 does not do: it reads the movement); and loaded cost
- * (qty x unit_cost_loaded) differing from the posted movement value (-value_delta).
+ * (qty x unit_cost_loaded) differing from the posted movement value (-value_delta). An invoice that
+ * bills a part of a note line carries that part of its movement.
  */
 export function salesCostSql(): Prisma.Sql {
   return ordered([Prisma.sql`
@@ -170,16 +171,21 @@ export function salesCostSql(): Prisma.Sql {
        WHERE si.status::text NOT IN ('Draft', 'Cancelled') AND sii.inventory_item_id IS NOT NULL
        GROUP BY si.id, sii.inventory_item_id
     ),
+    owned AS (
+      SELECT sii.sales_invoice_id AS invoice_id, sii.inventory_item_id AS item_id, doi.stock_movement_id AS movement_id,
+             SUM(sii.quantity / NULLIF(doi.quantity, 0)) AS part
+        FROM sales_invoice_items sii
+        JOIN delivery_order_items doi ON doi.id = sii.delivery_order_item_id
+        JOIN stock_movements dm ON dm.id = doi.stock_movement_id AND dm.reference_type <> 'SalesInvoice'
+       WHERE sii.inventory_item_id IS NOT NULL
+       GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT sm.reference_id, sm.item_id, sm.id, 1 FROM stock_movements sm
+       WHERE sm.reference_type = 'SalesInvoice' AND sm.movement_type::text = 'Out'
+    ),
     moved AS (
-      SELECT x.invoice_id, x.item_id, SUM(-sm.value_delta) AS value, count(*) AS n
-        FROM (
-          SELECT sii.sales_invoice_id AS invoice_id, sii.inventory_item_id AS item_id, doi.stock_movement_id AS movement_id
-            FROM sales_invoice_items sii JOIN delivery_order_items doi ON doi.id = sii.delivery_order_item_id
-           WHERE doi.stock_movement_id IS NOT NULL AND sii.inventory_item_id IS NOT NULL
-          UNION
-          SELECT sm.reference_id, sm.item_id, sm.id FROM stock_movements sm
-           WHERE sm.reference_type = 'SalesInvoice' AND sm.movement_type::text = 'Out'
-        ) x
+      SELECT x.invoice_id, x.item_id, ROUND(SUM(-sm.value_delta * x.part), 2) AS value, count(*) AS n
+        FROM owned x
         JOIN stock_movements sm ON sm.id = x.movement_id AND NOT sm.is_cancelled
        GROUP BY x.invoice_id, x.item_id
     )

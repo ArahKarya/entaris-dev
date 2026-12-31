@@ -4,7 +4,7 @@
  * - J3, J4 and J9 by month: an item has its revenue and its cost in the month of delivery, and the revenue of
  *   the item report is the movement of the revenue account;
  * - a month before the accrual starts keeps the rule of before, and the report names the first accrued month;
- * - a pair of a locked month and its difference count by the date of their journals;
+ * - a voided pair does not count, the pair that replaced it does;
  * - the VAT of a rest that is not charged is an origin of its own in the check against the COGS account;
  * - Piutang Belum Ditagih and Uang Jaminan Proyek are current assets, their cash is operating;
  * - balance sheet, profit and loss, cash flow and aging agree at every month end;

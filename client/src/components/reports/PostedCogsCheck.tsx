@@ -18,12 +18,14 @@ export interface PostedCogsMeta {
   invoiceTotalMismatch?: string[];
   /** Invoices from before per-line PPN whose header PPN was posted as revenue; left out of the report. */
   headerTaxInRevenue?: Array<{ invoiceNumber: string; amount: number }>;
+  /** First day the month-end accrual covers; null while it is off. */
+  accrualFrom?: string | null;
 }
 
 /** Origins the server can send for the COGS account; any other is shown with a generic label and its code. */
 const KNOWN_SOURCES = [
   'SalesInvoice', 'SalesReturn', 'InventoryTrueUp', 'ProductionRun', 'StockOpname', 'NegativeStockSettle', 'LegacyCogsSettle',
-  'PurchaseRevision', 'PurchaseLandedCost', 'PurchaseInvoice', 'GoodsReceipt', 'StockTransfer', 'OpeningBalance', 'DeliveryOrder', 'Other',
+  'PurchaseRevision', 'PurchaseLandedCost', 'PurchaseInvoice', 'GoodsReceipt', 'StockTransfer', 'OpeningBalance', 'DeliveryOrder', 'DeliveryRestVat', 'Other',
 ] as const;
 type KnownSource = (typeof KNOWN_SOURCES)[number];
 const isKnown = (s: string): s is KnownSource => (KNOWN_SOURCES as readonly string[]).includes(s);

@@ -366,6 +366,9 @@ describe('daily report sales summary cells', () => {
     expect(value('Pendapatan (DPP)')).toBe(`(${pdfRp(2_000_000)})`);
     expect(value('Retur (DPP)')).toBe(pdfRp(12_000_000));
     expect(value('Piutang Baru')).toBe(pdfRp(11_100_000));
+    expect(value('Pendapatan belum ditagih')).toBeUndefined();
+    const accrued = salesSummaryCells({ ...returnDaily.sales.summary, accruedRevenue: -3_600_000 }, pdfT());
+    expect(accrued.find((c) => c.label === 'Pendapatan belum ditagih')?.value).toBe(`(${pdfRp(3_600_000)})`);
   });
 });
 

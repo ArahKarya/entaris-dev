@@ -17,6 +17,7 @@ import {
   useReportRange,
   type DataColumn,
 } from '@/components/report-kit';
+import { AccrualNotice } from '@/components/reports/AccrualNotice';
 import { PostedCogsCheck, type PostedCogsGlCheck, type PostedCogsMeta } from '@/components/reports/PostedCogsCheck';
 
 interface HppItem {
@@ -34,7 +35,7 @@ interface HppItem {
 interface HppData {
   period: { start: string; end: string };
   items: HppItem[];
-  summary: { totalRevenue: number; totalCogs: number; grossProfit: number; grossMarginPct: number };
+  summary: { totalRevenue: number; accruedRevenue?: number; totalCogs: number; grossProfit: number; grossMarginPct: number };
   glCheck?: PostedCogsGlCheck;
   meta?: PostedCogsMeta;
 }
@@ -114,6 +115,7 @@ export default function HppReport() {
         />
       }
     >
+      <AccrualNotice from={data?.meta?.accrualFrom} amount={data?.summary.accruedRevenue ?? 0} />
       <PostedCogsCheck check={data?.glCheck} meta={data?.meta} />
       <ReportState
         isLoading={isLoading}

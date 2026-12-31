@@ -440,6 +440,7 @@
       "totalQty": "Total Qty",
       "returns": "Returns (DPP)",
       "revenue": "Revenue (DPP)",
+      "accrued": "Unbilled revenue",
       "newReceivables": "New Receivables",
       "outstanding": "Outstanding Receivable",
       "empty": "No sales today",

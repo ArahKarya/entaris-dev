@@ -574,6 +574,10 @@
           "title": "Pengembalian titipan tanpa Invoice jasa",
           "hint": "Barang titipan yang sudah diolah dikembalikan ke Customer, tetapi belum ada Invoice jasa yang menyebut Surat Jalannya. Buat Invoice jasa maklon, atau abaikan kalau jasanya memang tidak ditagih."
         },
+        "payment-rest-left": {
+          "title": "Kelebihan bayar yang dibiarkan",
+          "hint": "Pembayaran ini melebihi tagihannya dan kelebihannya dipilih untuk dibiarkan, jadi masih menjadi saldo Customer atau Supplier. Kalau uangnya sudah dikembalikan atau dipakai, ubah keputusannya di Pembayaran, tab Kelebihan Bayar."
+        },
         "counts-awaiting-approval": {
           "title": "Stok opname menunggu persetujuan",
           "hint": "Hitungan bertanggal di periode ini belum disetujui, jadi selisihnya belum diposting. Setujui atau tolak sebelum tutup buku."
@@ -600,7 +604,7 @@
         },
         "inventory-vs-gl": {
           "title": "Persediaan sesuai buku besar",
-          "hint": "Saldo akun persediaan ini di Buku Besar per akhir tahun berbeda dengan nilai buku persediaan (Surat Jalan yang belum ditagih per akhir tahun sudah diperhitungkan). Rinciannya ada di Pemeriksaan Sistem; selisih lama sudah tercatat sebagai selisih awal. Bila akun persediaan dipindah sesudah akhir tahun, yang diperiksa hanya totalnya."
+          "hint": "Saldo akun persediaan ini di Buku Besar per akhir tahun berbeda dengan nilai buku persediaan (Surat Jalan yang HPP-nya belum dijurnal per akhir tahun sudah diperhitungkan). Rinciannya ada di Pemeriksaan Sistem; selisih lama sudah tercatat sebagai selisih awal. Bila akun persediaan dipindah sesudah akhir tahun, yang diperiksa hanya totalnya."
         },
         "inventory-vs-gl-notes": {
           "title": "Persediaan vs buku besar: catatan",

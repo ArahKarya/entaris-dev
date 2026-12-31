@@ -803,6 +803,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Template \"{0}\" menunggu konfirmasi: {1}": "Template \"{0}\" is waiting for confirmation: {1}",
   "Jurnal Berulang Pindah Tanggal": "Recurring journal date moved",
   "Template \"{0}\": {1} jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: {2}.": "Template \"{0}\": {1} journal(s) posted on the first day of the open period because the period of the due date is locked or closed: {2}.",
+  "{0} Tahun buku asalnya sedang dibuka kembali untuk koreksi, tetapi transaksi berulang tidak pernah masuk ke sana: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya.": "{0} The original fiscal year is reopened for corrections, but recurring transactions never post there: if the journal belongs in that year, cancel it and record a manual journal dated in the correction period.",
   "{0} Tahun buku asalnya masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.": "{0} The original fiscal year is still open: if the journal belongs in that year, cancel it, move the period lock back, then run the due date again.",
   "Gagal memuat pratinjau jatuh tempo.": "Failed to load the due date preview.",
   "Batas susulan {0} tidak boleh sesudah hari ini ({1}).": "The catch-up end date {0} cannot be after today ({1}).",

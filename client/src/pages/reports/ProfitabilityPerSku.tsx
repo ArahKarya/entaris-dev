@@ -23,6 +23,7 @@ import {
   type DataColumn,
   type SummaryItem,
 } from '@/components/report-kit';
+import { AccrualNotice } from '@/components/reports/AccrualNotice';
 import { PostedCogsCheck, type PostedCogsGlCheck, type PostedCogsMeta } from '@/components/reports/PostedCogsCheck';
 
 interface ItemRow {
@@ -49,6 +50,7 @@ interface ReportData {
   items: ItemRow[];
   summary: {
     totalRevenue: number;
+    accruedRevenue?: number;
     totalMaterialCogs: number;
     totalLoadedCogs: number;
     materialGrossProfit: number;
@@ -186,6 +188,7 @@ export default function ProfitabilityPerSku() {
       }
       summary={<ReportSummaryCards loading={isLoading} failed={isError} items={cards} />}
     >
+      <AccrualNotice from={data?.meta?.accrualFrom} amount={data?.summary.accruedRevenue ?? 0} />
       <PostedCogsCheck check={data?.glCheck} meta={data?.meta} />
       <ReportState isLoading={isLoading} isError={isError} isEmpty={!!data && data.items.length === 0} onRetry={() => refetch()}>
         <ReportDataTable

@@ -20,19 +20,25 @@ export interface AssetSqlOptions {
   disposalJournal: boolean;
   /** opening_accumulated, opening_as_of and acquisition_source, one migration. */
   openingAccumulated: boolean;
+  /** depreciation_start: whether the purchase month is the first month of depreciation. */
+  depreciationStart: boolean;
 }
 
-const BEFORE_STEP_10: AssetSqlOptions = { disposalJournal: false, openingAccumulated: false };
+const BEFORE_STEP_10: AssetSqlOptions = { disposalJournal: false, openingAccumulated: false, depreciationStart: false };
 const openingOf = (o: AssetSqlOptions) => (o.openingAccumulated ? Prisma.sql`fa.opening_accumulated` : Prisma.sql`0`);
 const openingDay = (o: AssetSqlOptions) => (o.openingAccumulated ? Prisma.sql`fa.opening_as_of` : Prisma.sql`NULL::date`);
+
+/** Months between the acquisition month and the first depreciated one. */
+const firstMonth = (o: AssetSqlOptions) =>
+  (o.depreciationStart ? Prisma.sql`CASE WHEN fa.depreciation_start = 'PURCHASE_MONTH' THEN 0 ELSE 1 END` : Prisma.sql`1`);
 
 /** Posted entries of one asset whose journal is in the books. */
 const postedLive = Prisma.sql`depreciation_entries de JOIN journal_entries pj ON pj.id = de.journal_entry_id AND ${liveJournal('pj')} AND de.is_posted`;
 
 /**
  * asset-schedule (E8-R2, open question #18), one row per asset and cause: months with several
- * entries, months without one and months outside the expected range (acquisition month + 1 ..
- * + useful life, open question #1 default); a schedule that does not add up to cost - salvage - opening
+ * entries, months without one and months outside the expected range (as many months as the
+ * useful life, from the acquisition month or the one after it: fixed_assets.depreciation_start); a schedule that does not add up to cost - salvage - opening
  * accumulated depreciation; entries of 0; and unposted entries up to today in a closed year, without a
  * fiscal year, or in a locked month of an open year. Unposted months after a disposal are not counted.
  * An asset with an opening position starts in the first month on or after opening_as_of. How many months
@@ -76,7 +82,7 @@ export function assetScheduleSql(today: string, o: AssetSqlOptions = BEFORE_STEP
     WITH asset AS (
       SELECT fa.id, fa.asset_number, fa.name, fa.status, fa.acquisition_date, fa.disposal_date, fa.useful_life_months,
              CASE WHEN fa.depreciation_method = 'none' THEN 0 ELSE fa.acquisition_cost - fa.salvage_value END - ${openingOf(o)} AS total,
-             ${openingDay(o)} AS opening_day
+             ${openingDay(o)} AS opening_day, ${firstMonth(o)} AS first_month
         FROM fixed_assets fa WHERE fa.status <> 'Cancelled'
     ),
     entry AS (
@@ -86,7 +92,7 @@ export function assetScheduleSql(today: string, o: AssetSqlOptions = BEFORE_STEP
     ),
     expected AS (
       SELECT a.id AS asset_id, (${monthOf(bday(Prisma.sql`a.acquisition_date`))} + n * interval '1 month')::date AS month
-        FROM asset a CROSS JOIN LATERAL generate_series(1, a.useful_life_months) n
+        FROM asset a CROSS JOIN LATERAL generate_series(a.first_month, a.first_month + a.useful_life_months - 1) n
        WHERE a.opening_day IS NULL
       UNION
       SELECT a.id, m::date

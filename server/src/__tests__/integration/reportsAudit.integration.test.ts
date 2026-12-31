@@ -162,12 +162,17 @@ async function buildWorld(tx: Tx) {
     billed.push(await invoiceDelivery(tx, w, `${Y}-02-1${i + 1}`, { items }, { rate: 9000 }));
   }
   const [raised, cleared, kept] = billed;
+  // One note billed by two Invoices, 6 and 4 of its 10 kg: each carries its part of the note's cost.
+  const split = await deliver(tx, w, `${Y}-02-05`, [{ qty: 10 }]);
+  const splitItems = await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: split.id } });
+  const parts = [];
+  for (const [i, qty] of [6, 4].entries()) parts.push(await invoiceDelivery(tx, w, `${Y}-02-1${i + 5}`, { items: splitItems }, { rate: 9000, qty }));
   await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: raised!.id }, data: { unitCostLoaded: 6000 } });
   await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: cleared!.id }, data: { unitCostLoaded: null } });
 
   return {
     w, cash, under11, underCash, truck, wrongRoot, interest, group, opening, untagged, openingDeposit, customer, supplier, orphanInvoice,
-    cancelledReceive, reducedReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!,
+    cancelledReceive, reducedReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!, parts,
   };
 }
 
@@ -247,6 +252,7 @@ d('reports audit (read-only)', () => {
       expect(rowOf(results, 'sales-cost', key(f.raised.id), 'unit-cost-differs')?.amount).toBe('10000.00');
       expect(rowOf(results, 'sales-cost', key(f.cleared.id), 'unit-cost-missing')?.amount).toBe('25000.00');
       expect(causesOf(results, 'sales-cost', key(f.kept.id))).toEqual([]);
+      expect(f.parts.map((part) => causesOf(results, 'sales-cost', key(part.id)))).toEqual([[], []]);
 
       // perf: one plan per ledger query shape.
       const perf = sectionOf(results, 'perf').rows;

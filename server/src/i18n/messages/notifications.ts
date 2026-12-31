@@ -199,6 +199,7 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
 
 
   // Recurring transactions, cash book
+  "Template \"{0}\": {1} jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: {2}. Tahun buku asalnya sedang dibuka kembali untuk koreksi, tetapi transaksi berulang tidak pernah masuk ke sana: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya.": "Template \"{0}\": {1} journals were posted on the first day of the open period because their own period is locked or closed: {2}. Their own fiscal year is reopened for corrections, but recurring transactions never post there: if a journal belongs in that year, cancel it and record a manual journal dated in the correction period.",
   "Template \"{0}\": {1} jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: {2}. Tahun buku asalnya masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.": "Template \"{0}\": {1} journals were posted on the first day of the open period because their own period is locked or closed: {2}. Their own fiscal year is still open: if a journal belongs in that year, cancel it, move the period lock back, and run its due date again.",
   "Draft Buku Kas dari AIRA": "Cash book draft from AIRA",
 

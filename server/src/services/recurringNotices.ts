@@ -4,6 +4,7 @@
 
 import type { PostedJournal } from './ledger/postJournal';
 import type { PostingDay } from './ledger/postingDay';
+import { PERIOD_CLOSED } from '../utils/periodGuard';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
@@ -72,8 +73,9 @@ export async function recordTemplateFailure(templateId: string, message: string,
 
 /**
  * One notice per run for the journals dated on the first day of the open period because their due
- * day is locked or closed (open question #10). When the due day's own year is still open, the notice
- * says how to put the journal back in that year.
+ * day is locked or closed (open question #10). When the due day's own year is still open, or reopened for
+ * corrections, the notice says how to put the journal back in that year. A run never posts in a reopened
+ * year, whatever the lock, so there the journal is recorded by hand.
  */
 export async function notifyMovedJournals(templateId: string, posted: readonly PostedDueDay[]): Promise<void> {
   const moved = posted.filter((p) => p.posting.moved);
@@ -82,14 +84,17 @@ export async function notifyMovedJournals(templateId: string, posted: readonly P
     const template = await prisma.recurringTemplate.findUniqueOrThrow({ where: { id: templateId }, select: { name: true } });
     const list = moved.map((p) => `${p.dueDay} -> ${p.posting.day} (${p.journal.entryNumber})`).join(', ');
     const message = `Template "${template.name}": ${moved.length} jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: ${list}.`;
-    const wrongYear = moved.some((p) => p.posting.crossesOpenYear);
+    const otherYear = moved.filter((p) => p.posting.crossesOpenYear);
+    const reopened = otherYear.some((p) => p.posting.reason === PERIOD_CLOSED);
     await notifyUsers(prisma, {
       userIds: await financeUserIds(),
       type: RECURRING_MOVED_NOTIFICATION,
       title: 'Jurnal Berulang Pindah Tanggal',
-      message: wrongYear
-        ? `${message} Tahun buku asalnya masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.`
-        : message,
+      message: reopened
+        ? `${message} Tahun buku asalnya sedang dibuka kembali untuk koreksi, tetapi transaksi berulang tidak pernah masuk ke sana: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya.`
+        : otherYear.length > 0
+          ? `${message} Tahun buku asalnya masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.`
+          : message,
       metadata: { templateId, link: '/recurring' },
     });
   } catch (err) {

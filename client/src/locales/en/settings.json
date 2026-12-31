@@ -574,6 +574,10 @@
           "title": "Returned consigned goods without a fee Invoice",
           "hint": "Processed consigned goods went back to the Customer, but no Invoice for the processing fee names their Delivery Order. Make the fee Invoice, or ignore this if no fee is charged."
         },
+        "payment-rest-left": {
+          "title": "Overpayments left where they are",
+          "hint": "This payment is more than its bill and the rest was left on purpose, so it is still a balance of the Customer or Supplier. If the money was returned or used, change the decision under Payments, tab Overpayments."
+        },
         "counts-awaiting-approval": {
           "title": "Stock counts awaiting approval",
           "hint": "Counts dated in this period are not approved yet, so their differences are not posted. Approve or reject them before closing."
@@ -600,7 +604,7 @@
         },
         "inventory-vs-gl": {
           "title": "Inventory matches the General Ledger",
-          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery orders not invoiced by year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
+          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery orders whose cost is not posted yet at year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
         },
         "inventory-vs-gl-notes": {
           "title": "Inventory vs General Ledger: notes",
