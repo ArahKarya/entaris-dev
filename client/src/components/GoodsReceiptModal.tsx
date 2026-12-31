@@ -411,7 +411,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
       open
       onClose={onClose}
       title={t('receiptForm.title')}
-      description={t('receiptForm.description')}
+      description={t(isCustomerOwned ? 'receiptForm.descriptionOwned' : 'receiptForm.description')}
       size="doc"
       className="lg:max-w-5xl"
       busy={mutation.isPending}

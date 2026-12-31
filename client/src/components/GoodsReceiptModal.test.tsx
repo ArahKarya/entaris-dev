@@ -314,3 +314,15 @@ describe('GoodsReceiptModal: STT Titipan (step 12, rule 21)', () => {
     expect(post.mock.calls[0][1]).toMatchObject({ partyId: 'cust-x', isCustomerOwned: true, purchaseOrderId: null, items: [{ inventoryItemId: 'item-old', lockedUnitCost: 0 }] });
   });
 });
+
+describe('GoodsReceiptModal — barang titipan (screen check L9)', () => {
+  it('says that a Customer\'s goods add no inventory value and no Hutang', async () => {
+    renderModal(poFor(NEW_ITEM, 0));
+    expect(await screen.findByText('Penerimaan barang dari Supplier: stok bertambah dan hutang dicatat.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Barang Titipan Customer/ }));
+    expect(await screen.findByText(/Penerimaan barang titipan Customer untuk diolah/)).toBeInTheDocument();
+    expect(screen.queryByText(/stok bertambah dan hutang dicatat/)).toBeNull();
+    expect(screen.getByText(/Dicatat sebagai barang titipan atas nama Customer itu/)).toBeInTheDocument();
+  });
+});
+
