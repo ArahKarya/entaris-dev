@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { handleRouteError } from '../utils/errors';
 import { parseListPaging } from '../utils/listQuery';
+import auditRepairApprovalsRouter from './auditRepairApprovals';
 import { getRepairRun, listLegacyRepairs, listRepairRunRows, listRepairRuns } from '../services/repair/repairRunHistory';
 
 // Mounted by routes/audit.ts under /api/audit-logs/repair-runs, behind its requirePerm('audit').
@@ -18,6 +19,9 @@ router.get('/', async (req, res) => {
     return handleRouteError(res, error, 'GET /audit-logs/repair-runs', 'Gagal mengambil riwayat perbaikan data.');
   }
 });
+
+// Before /:runId, which would take "approvals" for a run.
+router.use('/approvals', auditRepairApprovalsRouter);
 
 // GET /api/audit-logs/repair-runs/:runId?page&limit — one run and its rows with the values before and after
 router.get('/:runId', async (req, res) => {

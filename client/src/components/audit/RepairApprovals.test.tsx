@@ -46,7 +46,7 @@ describe('repair approvals', () => {
     expect(post).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/Nomor memo/), { target: { value: ' M-12 ' } });
     fireEvent.click(button('Setujui')!);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-approvals/r1/approve', { memoNumber: 'M-12' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-runs/approvals/r1/approve', { memoNumber: 'M-12' }));
   });
 
   it('rejects only with a reason', async () => {
@@ -57,7 +57,7 @@ describe('repair approvals', () => {
     expect(await screen.findByText('Alasan wajib diisi.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^Catatan/), { target: { value: 'Angkanya salah' } });
     fireEvent.click(button('Tolak')!);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-approvals/r1/reject', { note: 'Angkanya salah' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-runs/approvals/r1/reject', { note: 'Angkanya salah' }));
   });
 
   it('a repair of the upgrade is confirmed, not approved', async () => {
@@ -67,7 +67,7 @@ describe('repair approvals', () => {
     await screen.findByText('SJ-7');
     expect(button('Setujui')).toBeNull();
     fireEvent.click(button('Konfirmasi')!);
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-approvals/r1/confirm', {}));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/audit-logs/repair-runs/approvals/r1/confirm', {}));
   });
 
   it('a used request cannot be decided', async () => {

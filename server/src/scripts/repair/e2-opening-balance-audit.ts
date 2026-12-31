@@ -35,7 +35,7 @@ import {
   type OpeningAuditReport,
 } from '../../services/ledger/openingBalanceAudit';
 import { openingAuditExitCode, parseOpeningAuditArgs } from '../../services/ledger/openingBalanceAuditArgs';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'section', 'class', 'journal_id', 'entry_number', 'date', 'status', 'source_type', 'detection', 'narration',
@@ -99,7 +99,7 @@ const toWrite = (rows: readonly KeyedOpening[]): PlainPlan<KeyedOpening> => ({
 
 async function main() {
   const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
-  const opts = parseOpeningAuditArgs(argv);
+  const opts = { ...parseOpeningAuditArgs(legacyArgv(argv, approval)), apply: argv.includes('--apply') };
   if (opts.checkDuplicates) {
     const duplicates = await findActiveDuplicateKeys(prisma);
     printDuplicates(duplicates);

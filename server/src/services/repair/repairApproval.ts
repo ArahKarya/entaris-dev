@@ -54,7 +54,7 @@ export interface ApprovedRun {
   ended: boolean;
 }
 
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+export const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 /** 'Counter: 6.38 ' -> 'counter:6.38'. Only the verb is lower-cased: the value may be a journal number. */
 export function normalizeDecision(raw: string): string {

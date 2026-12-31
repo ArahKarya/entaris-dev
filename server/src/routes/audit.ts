@@ -3,7 +3,6 @@ import { prisma } from '../lib/prisma';
 import { handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
 import { buildAuditLogWhere, buildAuditOrderBy, summarizeAuditActions } from '../services/auditLogList';
-import auditRepairApprovalsRouter from './auditRepairApprovals';
 import auditRepairRunsRouter from './auditRepairRuns';
 import { sendExcel } from '../services/exports/excelFile';
 import { auditLogExport } from '../services/exports/listExports';
@@ -93,7 +92,6 @@ router.get('/facets', async (_req, res) => {
 });
 
 // Before /:id, which would take "repair-runs" for an entry id.
-router.use('/repair-approvals', auditRepairApprovalsRouter);
 router.use('/repair-runs', auditRepairRunsRouter);
 
 // GET /api/audit-logs/:id — one entry (deep link ?log=<id> on the audit page)

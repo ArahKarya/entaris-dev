@@ -308,7 +308,7 @@
         "log": "Catatan Audit",
         "repairs": "Perbaikan Data"
       },
-      "description": "Setiap baris adalah satu kali skrip perbaikan data lama dijalankan, dengan persetujuan Super Admin. Baris diproses mencakup baris yang diputuskan tetap apa adanya (accept atau leave), tetapi tidak baris yang dilewati (skip). Perbaikan dijalankan dan dibatalkan di luar halaman ini.",
+      "description": "Setiap baris adalah satu kali skrip perbaikan data lama dijalankan, dengan persetujuan akuntan. Baris diproses mencakup baris yang diputuskan tetap apa adanya (accept atau leave), tetapi tidak baris yang dilewati (skip). Halaman ini hanya untuk dibaca.",
       "tableLabel": "Daftar perbaikan data",
       "itemLabel": "perbaikan",
       "emptyTitle": "Belum ada perbaikan data",

@@ -1,8 +1,8 @@
-/** Data of the repair approvals (GET /audit-logs/repair-approvals). */
+/** Data of the repair approvals (GET /audit-logs/repair-runs/approvals). */
 import type { Paginated } from '@/components/shared';
 import type { StatusTone } from '@/lib/status';
 
-export const REPAIR_APPROVALS_ENDPOINT = '/audit-logs/repair-approvals';
+export const REPAIR_APPROVALS_ENDPOINT = '/audit-logs/repair-runs/approvals';
 
 export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Used' | 'Expired';
 

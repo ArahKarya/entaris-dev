@@ -32,6 +32,12 @@ export { ACCOUNT_MAPPING_MISSING };
 /** Error code (403): only a Super Admin reopens a year. */
 export const FY_REOPEN_SUPER_ADMIN = 'FY_REOPEN_SUPER_ADMIN';
 
+/** Rule 22 asks for more than the shared schema: at least 10 characters of reason. */
+const REOPEN_REASON_MESSAGE = 'Alasan membuka kembali tahun buku wajib diisi (minimal 10 karakter).';
+const ReopenYearSchema = ReopenFiscalYearSchema.extend({
+  reason: z.string({ error: REOPEN_REASON_MESSAGE }).trim().min(10, REOPEN_REASON_MESSAGE).max(500, 'Alasan maksimal 500 karakter.'),
+});
+
 const router = Router();
 
 /** The role decides, not a capability a role can be given; an agent acts with the role of its user. */
@@ -290,7 +296,7 @@ router.post('/:id/close', humanOnlyWhen('kendali_oleh_orang'), requireCap('doc.c
 // and refuses after the deadline (FY_REOPEN_DEADLINE) or while a later year is closed.
 router.post('/:id/reopen', humanOnlyWhen('kendali_oleh_orang'), requireReopenRight, async (req: AuthRequest, res) => {
   const fiscalYearId = req.params.id as string;
-  const body = validateBody(ReopenFiscalYearSchema, req.body ?? {}, res);
+  const body = validateBody(ReopenYearSchema, req.body ?? {}, res);
   if (!body) return;
 
   try {

@@ -308,7 +308,7 @@
         "log": "Audit records",
         "repairs": "Data repairs"
       },
-      "description": "Each row is one run of a repair script for old data, approved by a Super Admin. Rows processed includes rows kept as they are by decision (accept or leave), but not skipped rows (skip). Repairs are started and undone outside this page.",
+      "description": "Each row is one run of a repair script for old data, approved by the accountant. Rows processed includes rows kept as they are by decision (accept or leave), but not skipped rows (skip). This page is read-only.",
       "tableLabel": "Data repairs",
       "itemLabel": "repairs",
       "emptyTitle": "No data repairs yet",

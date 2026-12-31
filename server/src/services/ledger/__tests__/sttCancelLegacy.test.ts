@@ -67,19 +67,21 @@ describe('classifyLegacyStt', () => {
 
 describe('parseSttCancelArgs', () => {
   it('defaults to a dry run over every year', () => {
-    expect(parseSttCancelArgs([])).toEqual({ apply: false, includeAleFix: false, fiscalYear: null, out: null });
+    expect(parseSttCancelArgs([])).toEqual({ apply: false, approvedBy: null, includeAleFix: false, fiscalYear: null, out: null });
   });
 
-  it('reads --apply, --include-ale-fix, --fy and --out', () => {
-    expect(parseSttCancelArgs(['--apply', '--include-ale-fix', '--fy', '2026', '--out', 'a.csv'])).toEqual({
-      apply: true, includeAleFix: true, fiscalYear: '2026', out: 'a.csv',
+  it('reads --apply, the accountant, --include-ale-fix, --fy and --out', () => {
+    expect(parseSttCancelArgs(['--apply', '--approved-by', ' Bu Sari ', '--include-ale-fix', '--fy', '2026', '--out', 'a.csv'])).toEqual({
+      apply: true, approvedBy: 'Bu Sari', includeAleFix: true, fiscalYear: '2026', out: 'a.csv',
     });
   });
 
-  it('rejects the approver as a flag, missing values and unknown arguments', () => {
-    expect(() => parseSttCancelArgs(['--apply', '--approved-by', 'Bu Sari'])).toThrow(/Unknown argument/);
+  it('rejects --apply without an accountant, --include-ale-fix without --apply, missing values and unknown arguments', () => {
+    expect(() => parseSttCancelArgs(['--apply'])).toThrow(/--approved-by/);
+    expect(() => parseSttCancelArgs(['--include-ale-fix'])).toThrow(/only goes with --apply/);
+    expect(() => parseSttCancelArgs(['--apply', '--approved-by', '  '])).toThrow(/needs a value/);
     expect(() => parseSttCancelArgs(['--fy', '--apply'])).toThrow(/needs a value/);
-    expect(() => parseSttCancelArgs(['--apply', '--dry-run'])).toThrow(/either --apply or --dry-run/);
+    expect(() => parseSttCancelArgs(['--apply', '--dry-run', '--approved-by', 'X'])).toThrow(/either --apply or --dry-run/);
     expect(() => parseSttCancelArgs(['--force'])).toThrow(/Unknown argument/);
   });
 });

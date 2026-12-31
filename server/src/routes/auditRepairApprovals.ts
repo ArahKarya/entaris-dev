@@ -12,7 +12,7 @@ import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
 import { validateBody } from '../utils/validate';
 
-// Mounted by routes/audit.ts under /api/audit-logs/repair-approvals, behind its requirePerm('audit').
+// Mounted by auditRepairRuns.ts under /api/audit-logs/repair-runs/approvals, behind its requirePerm('audit').
 // A decision is a Super Admin's own: never an agent's, and never another role's.
 const router = Router();
 
@@ -37,29 +37,29 @@ async function decide(req: AuthRequest, res: Response, step: string, decision: (
     });
     return res.json(view);
   } catch (error) {
-    return handleRouteError(res, error, `POST /audit-logs/repair-approvals/:id/${step}`, 'Gagal menyimpan keputusan perbaikan data.');
+    return handleRouteError(res, error, `POST /audit-logs/repair-runs/approvals/:id/${step}`, 'Gagal menyimpan keputusan perbaikan data.');
   }
 }
 
-// GET /api/audit-logs/repair-approvals?page&limit&status=open: requests to approve a repair, newest first
+// GET /api/audit-logs/repair-runs/approvals?page&limit&status=open: requests to approve a repair, newest first
 router.get('/', async (req, res) => {
   try {
     const { page, limit, skip } = parseListPaging(req.query, { defaultLimit: 25, maxLimit: 200 });
     const { data, total } = await listRepairApprovals(prisma, { skip, take: limit, open: firstString(req.query.status) === 'open' });
     return res.json({ data, total, page, limit });
   } catch (error) {
-    return handleRouteError(res, error, 'GET /audit-logs/repair-approvals', 'Gagal mengambil persetujuan perbaikan data.');
+    return handleRouteError(res, error, 'GET /audit-logs/repair-runs/approvals', 'Gagal mengambil persetujuan perbaikan data.');
   }
 });
 
-// GET /api/audit-logs/repair-approvals/:id: one request with its rows, decisions and effect per account
+// GET /api/audit-logs/repair-runs/approvals/:id: one request with its rows, decisions and effect per account
 router.get('/:id', async (req, res) => {
   try {
     const view = await getRepairApproval(prisma, String(req.params.id));
     if (!view) throw new BusinessError('Permintaan persetujuan perbaikan data tidak ditemukan.', REPAIR_APPROVAL_NOT_FOUND, 404);
     return res.json(view);
   } catch (error) {
-    return handleRouteError(res, error, 'GET /audit-logs/repair-approvals/:id', 'Gagal mengambil persetujuan perbaikan data.');
+    return handleRouteError(res, error, 'GET /audit-logs/repair-runs/approvals/:id', 'Gagal mengambil persetujuan perbaikan data.');
   }
 });
 

@@ -685,9 +685,9 @@ export const CreateFiscalYearSchema = z.object({
 // Reopen of a closed fiscal year: the reason is stored on the cancelled CLOSE journal and the event.
 export const ReopenFiscalYearSchema = z.object({
   reason: z
-    .string({ error: 'Alasan membuka kembali tahun buku wajib diisi (minimal 10 karakter).' })
+    .string({ error: 'Alasan membuka kembali tahun buku wajib diisi (minimal 5 karakter).' })
     .trim()
-    .min(10, 'Alasan membuka kembali tahun buku wajib diisi (minimal 10 karakter).')
+    .min(5, 'Alasan membuka kembali tahun buku wajib diisi (minimal 5 karakter).')
     .max(500, 'Alasan maksimal 500 karakter.'),
   // The days of that year that may be posted while it is open for corrections; left out, the whole year.
   fromDay: SettingDay.optional(),

@@ -1,6 +1,6 @@
 /**
  * Integration test of the approval of a data repair (step 12, numbers 22 and 23): the request, the decision on
- * /audit-logs/repair-approvals, and its single use by a repair of the command line or an older script.
+ * /audit-logs/repair-runs/approvals, and its single use by a repair of the command line or an older script.
  *
  * Everything runs in a rolled-back transaction; the repair renames an account of the test.
  */
@@ -47,7 +47,7 @@ beforeAll(async () => {
   app.use((req, _res, next) => { Object.assign(req, { user: actor }); next(); });
   app.use('/api/audit-logs', requirePerm('audit'), auditRouter);
   await new Promise<void>((resolve) => { server = app.listen(0, '127.0.0.1', () => resolve()); });
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/audit-logs/repair-approvals`;
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/audit-logs/repair-runs/approvals`;
 });
 
 afterAll(async () => {

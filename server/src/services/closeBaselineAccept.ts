@@ -7,7 +7,8 @@ import { BusinessError } from '../utils/errors';
 import './closeCheckPlugins';
 import { BASELINE_REASON_MIN, baselineCaptureChecks, baselineKeysOf, closeCheckYear, runCloseCheck, skippedInCapture, type AcceptedDifference, type CloseCheckItem } from './fiscalYearClose';
 import { BASELINE_ENTITY } from './repair/baselinePrune';
-import { canonicalJson, sha256 } from './repair/repairPlan';
+import { sha256 } from './repair/repairApproval';
+import { canonicalJson } from './repair/repairPlan';
 import { USER_SUPER_ADMIN_ONLY, isSuperAdminInPerson, type SessionActor } from './superAdminGuard';
 
 type Tx = Prisma.TransactionClient;

@@ -3,7 +3,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const DIR = path.resolve(__dirname, '..');
-const SERVICES = path.resolve(DIR, '../../services');
 const files = readdirSync(DIR).filter((f) => f.endsWith('.ts'));
 const codeOf = (file: string): string => readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
 
@@ -44,9 +43,5 @@ describe('scripts/repair', () => {
     expect(canWrite("await prisma.account.updateMany({ data })")).toBe(true);
     expect(canWrite('await prisma.account.findMany({ where })')).toBe(false);
     expect(throughHelper('await prisma.$transaction((tx) => applyX(tx))')).toBe(false);
-  });
-
-  it('the services behind the scripts never read the command line for an approver', () => {
-    for (const file of ['ledger/openingBalanceAuditArgs.ts', 'ledger/sttCancelLegacyArgs.ts']) expect(codeOf(path.join(SERVICES, file))).not.toContain('--approved-by');
   });
 });

@@ -39,7 +39,7 @@ import {
   type LegacySttScope,
 } from '../../services/ledger/sttCancelLegacy';
 import { parseSttCancelArgs } from '../../services/ledger/sttCancelLegacyArgs';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'stt_number', 'stt_status', 'class', 'reason', 'original_journal', 'original_status', 'original_date', 'original_year',
@@ -104,7 +104,7 @@ async function printLedgerLeft(plan: readonly LegacySttRow[]) {
 
 async function main() {
   const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
-  const opts = parseSttCancelArgs(argv);
+  const opts = { ...parseSttCancelArgs(legacyArgv(argv, approval)), apply: argv.includes('--apply') };
   const scope: LegacySttScope = {};
   if (opts.fiscalYear) {
     const fy = await prisma.fiscalYear.findFirst({ where: { name: opts.fiscalYear }, select: { id: true } });

@@ -25,6 +25,7 @@ export function takeApprovalFlags(all: readonly string[]): { argv: string[]; app
   let request = false;
   for (let i = 0; i < all.length; i++) {
     const flag = all[i];
+    if (flag === '--approved-by') throw new Error('--approved-by is gone: ask for an approval with --request-approval, then --apply --approval <id>.');
     if (flag === '--request-approval') request = true;
     else if (flag === '--approval' || flag === '--operator-user') {
       const value = all[++i]?.trim();
@@ -40,6 +41,13 @@ export function takeApprovalFlags(all: readonly string[]): { argv: string[]; app
   if (approvalId && !apply) throw new Error('--approval only goes with --apply');
   if (request && !operatorUser) throw new Error('--request-approval needs --operator-user <username>');
   return { argv, approval: { requestApproval: request, approvalId, operatorUser } };
+}
+
+/** `argv` for the parsers that still ask who approved (services/ledger/*Args.ts): an apply or a request passes as an approved one. */
+export function legacyArgv(argv: readonly string[], approval: PlainApproval): string[] {
+  const writes = argv.includes('--apply');
+  if (!writes && !approval.requestApproval) return [...argv];
+  return [...argv, ...(writes ? [] : ['--apply']), '--approved-by', 'approval'];
 }
 
 /** What a script would write; the approval stands for exactly this. */
