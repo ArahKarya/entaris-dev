@@ -236,7 +236,7 @@
     "supplier": "Supplier",
     "supplierPlaceholder": "Pilih Supplier",
     "customerOwned": "Barang Titipan Customer (Jasa Repros)",
-    "customerOwnedHint": "Barang milik Customer untuk diproses ulang. Hanya kuantitas yang dicatat, tanpa nilai persediaan atau hutang, dan tidak bisa dijadikan Invoice Pembelian. Tagih jasanya lewat Invoice Penjualan (baris jasa).",
+    "customerOwnedHint": "Barang milik Customer untuk diolah. Masuk ke barang sendiri per Customer, misalnya \"Gabah (Titipan: nama Customer)\", terpisah dari stok milik sendiri. Hanya kuantitas yang dicatat, tanpa nilai persediaan atau hutang. Tagih jasanya lewat Invoice Penjualan (baris jasa).",
     "poOptional": "PO (opsional)",
     "poNotApplicable": "Tidak berlaku untuk barang titipan",
     "loadingPOLines": "Memuat baris PO…",

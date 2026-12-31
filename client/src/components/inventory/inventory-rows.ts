@@ -238,6 +238,8 @@ export interface ProductionRunRow {
   isCancelled: boolean;
   items?: ProductionRunLine[];
   machine?: { id: string; code: string; name: string } | null;
+  /** The Customer whose goods were processed. */
+  consignmentOwner?: { id: string; name: string } | null;
 }
 
 export type ProductionDraftStatus = 'Draft' | 'PendingApproval' | 'Posted';
@@ -260,6 +262,8 @@ export interface ProductionDraftRow {
     outputCount: number;
     mainOutput: string | null;
     inputNames: string[];
+    /** Name of the Customer whose goods the run processes. */
+    consignmentOwner?: string;
   } | null;
 }
 

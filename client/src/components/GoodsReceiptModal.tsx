@@ -12,6 +12,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { ConfirmDialog, DateInput, Field, LineCheckAlert, sourceUnitConflict, StockUnitField } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash/OptionPicker';
+import { ownItems } from '@/components/consignment/ownerItems';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
@@ -154,6 +155,7 @@ function getCurrentUserName(): string {
 
 const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = null }) => {
   const { t } = useTranslation('purchasing');
+  const { t: tk } = useTranslation('consignment');
   const queryClient = useQueryClient();
   const questions = useSaveQuestions();
   const today = todayLocal();
@@ -227,7 +229,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     }
   };
 
-  const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null });
+  const partyPicker = usePartyPicker({ type: isCustomerOwned ? 'Customer' : 'Supplier', selectedId: partyId || null });
 
   const { data: inventoryItems } = useQuery({
     queryKey: ['inventory-items-gr'],
@@ -270,7 +272,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   ];
 
   const itemOptions: Array<{ value: string; label: string; isActive: boolean; meta: { unit: string; avgCost: number; name: string } }> =
-    ((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean }>).map((i) => ({
+    ownItems((inventoryItems ?? []) as Array<{ id: string; code: string; name: string; unit: string; averageCost?: number | string | null; isActive?: boolean; consignmentOwnerId?: string | null }>).map((i) => ({
       value: i.id,
       label: `${i.code} · ${i.name}`,
       isActive: i.isActive !== false,
@@ -365,7 +367,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
 
   const handleSubmit = () => {
     setError('');
-    if (!partyId) return setError(t('receiptForm.errorSupplier'));
+    if (!partyId) return setError(isCustomerOwned ? tk('receipt.errorOwner') : t('receiptForm.errorSupplier'));
     if (!date) return setError(t('receiptForm.errorDate'));
     if (lineCheck.refuses()) return;
     const validItems = lineCheck.filled;
@@ -421,8 +423,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         <Field label={t('receiptForm.date')} required>
           <DateInput value={date} onChange={setDate} />
         </Field>
-        <Field label={t('receiptForm.supplier')} required className="sm:col-span-2">
-          <OptionPicker {...partyPicker.pickerProps} value={partyId} onChange={setPartyId} placeholder={t('receiptForm.supplierPlaceholder')} />
+        <Field label={isCustomerOwned ? tk('receipt.owner') : t('receiptForm.supplier')} required className="sm:col-span-2">
+          <OptionPicker {...partyPicker.pickerProps} value={partyId} onChange={setPartyId} placeholder={isCustomerOwned ? tk('receipt.ownerPlaceholder') : t('receiptForm.supplierPlaceholder')} />
         </Field>
       </div>
 
@@ -435,6 +437,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
             const checked = v === true;
             setIsCustomerOwned(checked);
             if (checked) setPurchaseOrderId('');
+            // The goods are of a Customer, or bought from a Supplier; a party can be both.
+            if (partyPicker.selectedParty?.partyType !== 'Both') setPartyId('');
           }}
         />
         <span>

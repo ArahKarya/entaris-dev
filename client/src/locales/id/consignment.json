@@ -1,1 +1,28 @@
-{}
+{
+  "owner": {
+    "none": "Barang milik sendiri",
+    "search": "Cari Customer"
+  },
+  "count": {
+    "owner": "Barang yang dihitung",
+    "ownerHint": "Pilih Customer untuk menghitung barang titipannya; hitungannya terpisah dari barang milik sendiri.",
+    "of": "Titipan {{name}}",
+    "noStock": "Belum ada barang titipan Customer ini yang tercatat.",
+    "value": "Barang titipan bukan milik sendiri: bahan mentah bernilai Rp 0 dan tanpa jurnal, hasil olahan hanya memuat bahan milik sendiri dan biaya olahnya.",
+    "reasonNeeded": "Setiap selisih barang titipan wajib diberi alasan (minimal {{min}} karakter).",
+    "neverCounted_one": "{{count}} barang titipan berstok belum pernah dihitung.",
+    "neverCounted_other": "{{count}} barang titipan berstok belum pernah dihitung.",
+    "reasonMissing": "Isi alasan setiap selisih barang titipan: {{names}}."
+  },
+  "receipt": {
+    "owner": "Customer (pemilik barang)",
+    "ownerPlaceholder": "Pilih Customer",
+    "errorOwner": "Pilih Customer pemilik barang titipan."
+  },
+  "run": {
+    "owner": "Jasa maklon untuk Customer",
+    "ownerHint": "Bahan: barang titipan Customer ini dan bahan milik sendiri. Semua hasil, termasuk produk samping, menjadi milik Customer dan hanya bernilai bahan milik sendiri dan biaya konversi.",
+    "mainOutput": "Milik Customer, dinilai otomatis dari bahan milik sendiri dan biaya konversi.",
+    "byProduct": "Milik Customer, bernilai Rp 0."
+  }
+}

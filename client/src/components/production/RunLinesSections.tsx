@@ -147,6 +147,8 @@ interface OutputsSectionProps {
   outputs: OutputLineItem[];
   itemOptions: ComboboxOption[];
   getItemById: (id: string) => ItemLike | undefined;
+  /** The run is for a Customer: nothing it makes is priced by hand. */
+  consigned?: boolean;
   /** Input kg (lines in a mass unit only): the line yield's base. */
   inputKg: number;
   autoHpp: number;
@@ -159,9 +161,10 @@ interface OutputsSectionProps {
 }
 
 export function RunOutputsSection({
-  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove, rowKey, check,
+  outputs, itemOptions, consigned = false, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove, rowKey, check,
 }: OutputsSectionProps) {
   const { t } = useTranslation('production');
+  const { t: tk } = useTranslation('consignment');
   return (
     <section aria-labelledby="run-outputs-heading">
       <div className="mb-2 flex items-center justify-between">
@@ -235,21 +238,25 @@ export function RunOutputsSection({
 
               {/* HPP / unit price row + by-product toggle */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-end">
-                <Field label={t(row.isByProduct ? 'runLinesSections.nrvPerUnit' : 'runLinesSections.hppPerUnit', { unit: item?.unit ?? 'kg' })} error={check.errorOf(idx, 'nrv')}>
-                  <NumberInput
-                    value={row.unitPrice}
-                    onChange={(e) => onUpdate(idx, 'unitPrice', e.target.value)}
-                    placeholder={
-                      row.isByProduct
-                        ? t('runLinesSections.nrvPlaceholder', { unit: item?.unit ?? 'kg' })
-                        : autoHpp > 0
-                          ? t('runLinesSections.autoHppPlaceholder', { amount: autoHpp.toLocaleString(LOCALE, { maximumFractionDigits: 0 }) })
-                          : t('runLinesSections.emptyHppPlaceholder')
-                    }
-                    min="0"
-                    className="h-10 text-right font-mono tabular-nums"
-                  />
-                </Field>
+                {consigned ? (
+                  <p className="text-xs text-muted-foreground sm:pb-2">{tk(row.isByProduct ? 'run.byProduct' : 'run.mainOutput')}</p>
+                ) : (
+                  <Field label={t(row.isByProduct ? 'runLinesSections.nrvPerUnit' : 'runLinesSections.hppPerUnit', { unit: item?.unit ?? 'kg' })} error={check.errorOf(idx, 'nrv')}>
+                    <NumberInput
+                      value={row.unitPrice}
+                      onChange={(e) => onUpdate(idx, 'unitPrice', e.target.value)}
+                      placeholder={
+                        row.isByProduct
+                          ? t('runLinesSections.nrvPlaceholder', { unit: item?.unit ?? 'kg' })
+                          : autoHpp > 0
+                            ? t('runLinesSections.autoHppPlaceholder', { amount: autoHpp.toLocaleString(LOCALE, { maximumFractionDigits: 0 }) })
+                            : t('runLinesSections.emptyHppPlaceholder')
+                      }
+                      min="0"
+                      className="h-10 text-right font-mono tabular-nums"
+                    />
+                  </Field>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 sm:pb-2">
                   {price > 0 && qty > 0 ? (
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">= Rp {(price * qty).toLocaleString(LOCALE)}</span>

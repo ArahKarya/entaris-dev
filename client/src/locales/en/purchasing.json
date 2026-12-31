@@ -236,7 +236,7 @@
     "supplier": "Supplier",
     "supplierPlaceholder": "Select supplier",
     "customerOwned": "Customer-owned goods (reprocessing service)",
-    "customerOwnedHint": "Goods owned by a customer for reprocessing. Only quantities are recorded, with no inventory value or payable, and they cannot be turned into a Purchase Invoice. Bill the service through a Sales Invoice (service line).",
+    "customerOwnedHint": "Goods of a Customer for processing. They are kept as an item per Customer, for example \"Paddy (Titipan: Customer name)\", apart from your own stock. Only quantities are recorded, with no inventory value or payable. Bill the service through a Sales Invoice (service line).",
     "poOptional": "PO (optional)",
     "poNotApplicable": "Not applicable to customer-owned goods",
     "loadingPOLines": "Loading PO lines…",

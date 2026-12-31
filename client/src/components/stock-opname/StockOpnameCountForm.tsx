@@ -19,6 +19,7 @@ import { useUnreadableRows } from '@/hooks/useUnreadableRows';
 import { todayLocal } from '@/lib/date';
 import { subKey } from '@/lib/idempotency';
 import { discardChangesThen, useUnsavedChanges } from '@/lib/unsavedChanges';
+import { ConsignmentOwnerField } from '@/components/consignment/ConsignmentOwnerField';
 import { OpnameCountSheet } from './OpnameCountSheet';
 import { OpnameLimitNote } from './OpnameLimitNote';
 import { missingReasons } from './opnameLimit';
@@ -46,6 +47,8 @@ interface OpnameErrorBody {
   items?: { itemId: string; expectedSystemStock: string | number; systemStock: string | number }[];
 }
 
+interface OpenDraft { id: string; draftNumber: string; ownerParty?: { id: string } | null }
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface Props {
@@ -65,8 +68,11 @@ interface Props {
 export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, startWarehouseId = '', onBack, onSuccess, onDraft }: Props) {
   const { t } = useTranslation('inventory');
   const { t: tc } = useTranslation('stockCount');
+  const { t: tk } = useTranslation('consignment');
   const [date, setDate] = useState(todayLocal());
   const [warehouseId, setWarehouseId] = useState(startWarehouseId);
+  /** The Customer whose consigned goods are counted; empty = our own goods. */
+  const [ownerPartyId, setOwnerPartyId] = useState('');
   const [notes, setNotes] = useState('');
   const [actualStocks, setActualStocks] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -81,22 +87,24 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
   const [confirming, setConfirming] = useState(false);
 
   const validDate = ISO_DATE.test(date);
+  const owner = ownerPartyId ? { ownerPartyId } : {};
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['stock-opname-system-stock', warehouseId, date],
+    queryKey: ['stock-opname-system-stock', warehouseId, date, ownerPartyId],
     queryFn: () => api
-      .get<SystemStockResponse>('/stock-opname/system-stock', { params: { warehouseId, date } })
+      .get<SystemStockResponse>('/stock-opname/system-stock', { params: { warehouseId, date, ...owner } })
       .then((r) => r.data),
     enabled: Boolean(warehouseId) && validDate,
   });
   const rows = useMemo(() => data?.items ?? [], [data]);
-  const { limits, refetch: refetchLimits } = useOpnameLimits(warehouseId, date, validDate);
+  const { limits, refetch: refetchLimits } = useOpnameLimits(warehouseId, date, validDate, ownerPartyId !== '');
 
-  // A warehouse has at most one open draft: point to it before the count is typed a second time.
-  const { data: openDraft } = useQuery({
-    queryKey: ['stock-opname', 'open-draft', warehouseId],
-    queryFn: async () => (await api.get<{ data?: { id: string; draftNumber: string }[] }>('/stock-opname/drafts', { params: { warehouseId, status: 'Draft', limit: 1 } })).data.data?.[0] ?? null,
+  // A warehouse has at most one open draft per owner: point to it before the count is typed a second time.
+  const { data: openDrafts } = useQuery({
+    queryKey: ['stock-opname', 'open-drafts', warehouseId],
+    queryFn: async () => (await api.get<{ data?: OpenDraft[] }>('/stock-opname/drafts', { params: { warehouseId, status: 'Draft', limit: 200 } })).data.data ?? [],
     enabled: Boolean(warehouseId),
   });
+  const openDraft = openDrafts?.find((d) => (d.ownerParty?.id ?? '') === ownerPartyId);
 
   const handleActualChange = (itemId: string, value: string) => {
     setActualStocks((prev) => ({ ...prev, [itemId]: value }));
@@ -134,7 +142,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
     setBusy('draft');
     try {
       const { data: draft } = await api.post<{ id: string }>('/stock-opname/drafts', {
-        date, warehouseId, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines, reasons),
+        date, warehouseId, ...owner, notes: notes || null, items: buildDraftLines(rows, actualStocks, staleLines, reasons),
       }, { idempotencyKey: subKey(idempotencyKey, 'draft') });
       toast.success(t('opnameDraft.toast.saved'));
       onDraft(draft.id);
@@ -151,7 +159,8 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
     if (!isReady()) return;
     const missing = missingReasons(rows, actualStocks, limits, (itemId) => reasons[itemId] ?? '');
     if (missing.length > 0) {
-      toast.error(tc('post.reasonMissing', { names: missing.map((r) => r.name).join(', ') }));
+      const names = missing.map((r) => r.name).join(', ');
+      toast.error(ownerPartyId ? tk('count.reasonMissing', { names }) : tc('post.reasonMissing', { names }));
       return;
     }
 
@@ -182,6 +191,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
       const { data: posted } = await api.post<{ pendingApproval?: boolean } | undefined>('/stock-opname', {
         date,
         warehouseId,
+        ...owner,
         notes: notes || null,
         items: buildSubmitLines(rows, actualStocks, reasons),
       }, { idempotencyKey });
@@ -218,7 +228,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
       />
 
       {/* Header */}
-      <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-card p-4 md:grid-cols-2 lg:grid-cols-4">
         <Field label={t('stockOpnameCountForm.fields.date')} required>
           <DateInput
             value={date}
@@ -244,6 +254,19 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
           autoDefault={!startWarehouseId}
           placeholder={t('stockOpnameCountForm.fields.warehousePlaceholder')}
         />
+        <ConsignmentOwnerField
+          label={tk('count.owner')}
+          hint={tk('count.ownerHint')}
+          value={ownerPartyId}
+          onChange={(id) => {
+            if (id === ownerPartyId) return;
+            // The entered values are of the other owner's goods.
+            discardChangesThen(counted, () => {
+              setOwnerPartyId(id);
+              resetCounts();
+            });
+          }}
+        />
         <Field label={t('stockOpnameCountForm.fields.notes')}>
           <Input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('stockOpnameCountForm.fields.notesPlaceholder')} />
         </Field>
@@ -262,6 +285,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
       )}
 
       {/* Items table */}
+      {data && ownerPartyId && rows.length === 0 && <p role="status" className="text-sm text-muted-foreground">{tk('count.noStock')}</p>}
       {isLoading ? (
         <LoadingState label={t('stockOpnameCountForm.loading')} />
       ) : isError ? (
@@ -272,7 +296,7 @@ export function StockOpnameCountForm({ breadcrumb, canPost, waits = false, start
         />
       ) : (
         <OpnameCountSheet
-          key={warehouseId}
+          key={`${warehouseId}:${ownerPartyId}`}
           rows={rows}
           counts={actualStocks}
           onChange={handleActualChange}

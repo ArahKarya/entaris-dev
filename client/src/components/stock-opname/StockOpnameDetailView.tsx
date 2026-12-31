@@ -49,14 +49,17 @@ export interface OpnameDetail {
   notes: string | null;
   createdBy?: { fullName: string } | null;
   warehouse?: { id: string; code: string; name: string } | null;
+  /** The Customer whose consigned goods were counted. */
+  ownerParty?: { id: string; name: string } | null;
   items: OpnameDetailLine[];
   summary?: OpnameSummary;
 }
 
 /** "Gudang X · Dibuat oleh Y", skipping parts that are missing. */
-function headerDescription(detail: OpnameDetail, t: TFunction<'inventory'>): string | undefined {
+function headerDescription(detail: OpnameDetail, t: TFunction<'inventory'>, owner: string | null): string | undefined {
   const parts = [
     detail.warehouse ? t('stockOpnameDetailView.header.warehouse', { name: detail.warehouse.name }) : null,
+    owner,
     detail.createdBy?.fullName ? t('stockOpnameDetailView.header.createdBy', { name: detail.createdBy.fullName }) : null,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : undefined;
@@ -92,6 +95,7 @@ interface Props {
 
 export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: Props) {
   const { t } = useTranslation('inventory');
+  const { t: tk } = useTranslation('consignment');
   const companySettings = useCompanySettings();
   const detailQuery = useQuery({
     queryKey: ['stock-opname-detail', id],
@@ -140,7 +144,7 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
             <StatusBadge status={detail.status} docType="stock_opname" />
           </span>
         }
-        description={headerDescription(detail, t)}
+        description={headerDescription(detail, t, detail.ownerParty ? tk('count.of', { name: detail.ownerParty.name }) : null)}
         actions={
           <>
             <PDFDownloadButton

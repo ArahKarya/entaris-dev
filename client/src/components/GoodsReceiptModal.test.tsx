@@ -283,3 +283,35 @@ describe('GoodsReceiptModal: an inactive item (64)', () => {
     expect(screen.queryByRole('option', { name: /Beras Hajat/ })).not.toBeInTheDocument();
   });
 });
+
+describe('GoodsReceiptModal: STT Titipan (step 12, rule 21)', () => {
+  it('asks the Customer instead of the Supplier, offers own items only and sends the receipt for that Customer', async () => {
+    const variant = { id: 'item-x', code: 'BRS-HJT-T1', name: 'Beras Hajat (Titipan: Customer X)', unit: 'Kg', averageCost: '0', consignmentOwnerId: 'cust-x' };
+    get.mockImplementation(async (url: string, config?: { params?: { type?: string } }) => {
+      if (url.startsWith('/inventory/items')) return { data: { data: [OLD_ITEM, variant] } };
+      if (url.startsWith('/warehouses')) return { data: [{ id: 'wh-1', name: 'Gudang Utama', isActive: true }] };
+      if (url === '/parties') {
+        const party = config?.params?.type === 'Customer' ? { id: 'cust-x', name: 'Customer X', partyType: 'Customer' } : { id: 'sup-1', name: 'Supplier A', partyType: 'Supplier' };
+        return { data: { data: [party], total: 1 } };
+      }
+      return { data: { data: [] } };
+    });
+    renderModal(poFor(OLD_ITEM, 0));
+    await screen.findByText('Supplier A');
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(await screen.findByText('Customer (pemilik barang)')).toBeInTheDocument();
+    expect(screen.queryByText('Supplier A')).not.toBeInTheDocument();
+    submit();
+    expect(await screen.findByText('Pilih Customer pemilik barang titipan.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Pilih Customer'));
+    fireEvent.click(await screen.findByText('Customer X'));
+    fireEvent.click(screen.getByText('BRS-HJT · Beras Hajat'));
+    const list = await screen.findByRole('listbox');
+    expect(list).not.toHaveTextContent('Titipan: Customer X');
+    fireEvent.click(within(list).getByText('BRS-HJT · Beras Hajat'));
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({ partyId: 'cust-x', isCustomerOwned: true, purchaseOrderId: null, items: [{ inventoryItemId: 'item-old', lockedUnitCost: 0 }] });
+  });
+});

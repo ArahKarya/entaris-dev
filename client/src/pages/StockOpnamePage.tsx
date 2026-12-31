@@ -59,6 +59,8 @@ interface StockOpnameRow {
   itemsWithDiff: number;
   /** Warehouses touched by the adjustment movements (sent with `page`). */
   warehouses?: WarehouseRef[];
+  /** The Customer whose consigned goods were counted. */
+  ownerParty?: { id: string; name: string } | null;
 }
 
 const ENDPOINT = '/stock-opname';
@@ -84,6 +86,7 @@ const warehouseLabel = (row: StockOpnameRow) =>
 
 export function StockOpnamePage() {
   const { t } = useTranslation('inventory');
+  const { t: tk } = useTranslation('consignment');
   const cancelMessage = t('stockOpnamePage.cancelDialog.message');
   const queryClient = useQueryClient();
   const list = useListState({ filters: FILTER_KEYS, defaultSort: { id: 'date', desc: true } });
@@ -194,6 +197,7 @@ export function StockOpnamePage() {
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-0.5">
             <DocumentLink onClick={() => setDetail(row.original.id)}>{row.original.opnameNumber}</DocumentLink>
+            {row.original.ownerParty && <span className="max-w-56 truncate text-xs text-muted-foreground">{tk('count.of', { name: row.original.ownerParty.name })}</span>}
             {/* Mobile: date + warehouse stacked here because their columns are hidden. */}
             <span className="num text-xs text-muted-foreground md:hidden">{formatDate(row.original.date)}</span>
             <span className="max-w-44 truncate text-xs text-muted-foreground lg:hidden">{warehouseLabel(row.original)}</span>
@@ -279,7 +283,7 @@ export function StockOpnamePage() {
     ],
     // setDetail only wraps the stable setSearchParams.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canCancel, t],
+    [canCancel, t, tk],
   );
 
   const cancelDialog = (

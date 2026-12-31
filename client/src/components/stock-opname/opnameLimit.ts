@@ -15,6 +15,8 @@ export interface OpnameLimit {
 export interface OpnameLimits {
   months: number;
   reasonMin: number;
+  /** Consigned goods of a Customer: every difference needs a reason, whatever its size. */
+  everyDifference?: boolean;
   /** An item left out has no production history: its limit is 0. */
   byItem: Readonly<Record<string, OpnameLimit>>;
 }
@@ -25,11 +27,15 @@ const round = (value: number): number => Math.round(value * 1000) / 1000;
 export const aboveLimit = (difference: number, limit: OpnameLimit | undefined): number =>
   Math.max(round(Math.abs(difference) - (limit?.limitQty ?? 0)), 0);
 
-/** Lines above their limit whose reason is too short. None while the limits are not known: the server checks as well. */
+/** Whether a difference needs a reason; a line that agrees never does. */
+export const needsReason = (difference: number, limits: OpnameLimits, itemId: string): boolean =>
+  difference !== 0 && (limits.everyDifference === true || aboveLimit(difference, limits.byItem[itemId]) > 0);
+
+/** Lines that need a reason and whose reason is too short. None while the limits are not known: the server checks as well. */
 export function missingReasons(
   rows: SystemStockRow[], counts: Record<string, string>, limits: OpnameLimits | undefined, reasonOf: (itemId: string) => string,
 ): SystemStockRow[] {
   if (!limits) return [];
   return countDifferences(rows, counts)
-    .filter((d) => aboveLimit(d.difference, limits.byItem[d.itemId]) > 0 && reasonOf(d.itemId).trim().length < limits.reasonMin);
+    .filter((d) => needsReason(d.difference, limits, d.itemId) && reasonOf(d.itemId).trim().length < limits.reasonMin);
 }

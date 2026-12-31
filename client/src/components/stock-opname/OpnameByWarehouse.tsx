@@ -13,6 +13,8 @@ interface WarehouseCount {
   code: string;
   name: string;
   itemsNeverCounted: number;
+  /** The same of goods Customers consigned to us. */
+  consignedNeverCounted?: number;
   lastCount: { id: string; opnameNumber: string; date: string } | null;
   openDraft: { id: string; draftNumber: string } | null;
 }
@@ -26,6 +28,7 @@ interface Props {
 
 export function OpnameByWarehouse({ canCount, onStart, onOpenDraft, onOpenCount }: Props) {
   const { t } = useTranslation('stockCount');
+  const { t: tk } = useTranslation('consignment');
   const { data, isError, refetch } = useQuery({
     queryKey: ['stock-opname', 'by-warehouse'],
     queryFn: async () => (await api.get<{ data?: WarehouseCount[] }>('/stock-opname/by-warehouse')).data.data ?? [],
@@ -47,6 +50,7 @@ export function OpnameByWarehouse({ canCount, onStart, onOpenDraft, onOpenCount 
                 ) : t('byWarehouse.noCount')}
               </p>
               <p className={cn(w.itemsNeverCounted > 0 && 'text-warning-text')}>{t('byWarehouse.neverCounted', { count: w.itemsNeverCounted })}</p>
+              {!!w.consignedNeverCounted && <p className="text-warning-text">{tk('count.neverCounted', { count: w.consignedNeverCounted })}</p>}
             </div>
             {canCount && (
               <Button

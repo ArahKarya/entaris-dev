@@ -33,6 +33,8 @@ export interface OpnameDraft {
   lastError: string | null;
   postedOpnameId: string | null;
   warehouse: { id: string; code: string; name: string };
+  /** The Customer whose consigned goods are counted; null = our own goods. */
+  ownerParty?: { id: string; name: string } | null;
   createdBy: string | null;
   updatedBy: string | null;
   updatedAt: string;
