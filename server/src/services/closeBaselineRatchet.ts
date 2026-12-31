@@ -32,8 +32,9 @@ const auditRow = ({ row, to }: BaselineChange, { endDay, trigger }: RatchetInput
 });
 
 /**
- * Lowers every accepted difference that the year of `endDay` measures; one that grew or changed sign stays,
- * and blocks. Call it in the transaction of the lock or the close, before the year is marked closed, so
+ * Lowers the accepted differences of the year of `endDay` and those without a year; the latter only to the
+ * most any open year still needs, so locking January never takes away what the close of last year rests on.
+ * One that grew or changed sign stays, and blocks. Call it in the transaction of the lock or the close, before the year is marked closed, so
  * that it rolls back with them.
  */
 export async function ratchetBaselineInTx(tx: Tx, input: RatchetInput): Promise<void> {

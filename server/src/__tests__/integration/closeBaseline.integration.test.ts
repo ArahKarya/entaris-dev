@@ -3,7 +3,10 @@
  * month lock moves and when the year closes, never up; accepting one takes a Super Admin in person, a memo and
  * a reason; and a difference that shrinks passes in the exact ledger checks as well.
  *
- * Fixture year 2534 (unique to this file), rolled back. Differences are planted on parties without documents.
+ * An account of a register has one row for every open year, so a lock or close of one year leaves what another
+ * open year still needs. The capture of the command line stores the approved list or nothing.
+ *
+ * Fixture years 2534 and 2535, rolled back. Differences are planted on parties without documents.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -22,6 +25,8 @@ import { roleAccountIds } from '../../services/ledger/partyRules';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
+import { captureApproved, captureYears } from '../../scripts/repair/e1-close-baseline';
+import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createRegisterWorld, type RegisterWorld } from '../helpers/registerFixture';
 import { legacyJournal } from '../helpers/repairFixture';
@@ -166,6 +171,71 @@ d('the accepted differences', () => {
       await drift(w, -4);
       await lower(w);
       expect(await amountOf(w)).toBe('4.00');
+    });
+  }, 180_000);
+
+  /** A guarantee account that differs from its register, with a second open year behind the first. */
+  async function guaranteeDrift(w: World, amount: number, day: string, yearId: string): Promise<void> {
+    const size = Math.abs(amount);
+    await legacyJournal(w.tx, { fyId: yearId, userId: w.userId }, { day, lines: [
+      { accountId: w.registers.guarantee.id, ...(amount > 0 ? { debit: size } : { credit: size }) },
+      { accountId: w.accounts.capital.id, ...(amount > 0 ? { credit: size } : { debit: size }) },
+    ] });
+  }
+  const guaranteeKey = (w: World) => ({ checkId: 'guarantee-register', itemKey: `Account:${w.registers.guarantee.id}` });
+  const guaranteeRow = async (w: World) => (await w.tx.closeCheckBaseline.findUnique({ where: { checkId_itemKey: guaranteeKey(w) } }))?.amount.toFixed(2) ?? null;
+  const guaranteeItem = async (w: World, year: FiscalYear) =>
+    (await runCloseChecklist(w.tx, year)).checks.find((c) => c.id === 'guarantee-register')!.items.find((i) => i.key === guaranteeKey(w).itemKey);
+  const storeGuarantee = (w: World, amount: string) => w.tx.closeCheckBaseline.create({ data: { ...guaranteeKey(w), amount, fiscalYearId: w.year.id } });
+
+  it('locking January keeps the difference last year still needs; it goes once last year is right too', async () => {
+    await inWorld(async (w) => {
+      const next = await createFiscalYear(w.tx, { year: Y + 1 });
+      await guaranteeDrift(w, 10, `${Y}-03-10`, w.year.id);
+      await storeGuarantee(w, '10.00');
+      await guaranteeDrift(w, -10, `${Y + 1}-01-10`, next.id);
+      const lockJanuary = () => ratchetBaselineInTx(w.tx, { endDay: `${Y + 1}-01-31`, trigger: 'LOCK', userId: w.owner.userId });
+      await lockJanuary();
+      expect(await guaranteeRow(w)).toBe('10.00');
+      expect(await guaranteeItem(w, w.year)).toMatchObject({ amount: '10.00', baselined: true });
+
+      await guaranteeDrift(w, -10, `${Y}-04-10`, w.year.id);
+      await guaranteeDrift(w, 10, `${Y + 1}-01-11`, next.id);
+      await lockJanuary();
+      expect(await guaranteeRow(w)).toBeNull();
+    });
+  }, 180_000);
+
+  it('closing last year keeps the difference that only the running year has', async () => {
+    await inWorld(async (w) => {
+      const next = await createFiscalYear(w.tx, { year: Y + 1 });
+      await guaranteeDrift(w, 7, `${Y + 1}-01-10`, next.id);
+      await storeGuarantee(w, '10.00');
+      await lower(w, 'CLOSE');
+      expect(await guaranteeRow(w)).toBe('7.00');
+      expect(await guaranteeItem(w, next)).toMatchObject({ amount: '7.00', baselined: true });
+    });
+  }, 180_000);
+
+  it('the capture of the command line stores the approved list, or nothing when a difference came up since', async () => {
+    await inWorld(async (w) => {
+      const next = await createFiscalYear(w.tx, { year: Y + 1 });
+      const checks = ['ap-subledger', 'guarantee-register'];
+      const acceptance = { reason: REASON, approvedById: w.owner.userId, memoNumber: 'MEMO-07' };
+      await drift(w, 10);
+      await guaranteeDrift(w, 5, `${Y}-03-10`, w.year.id);
+      const preview = await captureYears(w.tx, [w.year, next], checks);
+      // One row per key, though both years show the difference.
+      expect(preview.filter((r) => r.added && r.item.key === guaranteeKey(w).itemKey)).toHaveLength(1);
+
+      await w.tx.$executeRaw`SAVEPOINT before_capture`;
+      await drift(w, 490);
+      await expect(captureApproved(w.tx, [w.year, next], checks, preview, acceptance)).rejects.toMatchObject({ code: 'REPAIR_APPROVAL_MISMATCH' });
+      await w.tx.$executeRaw`ROLLBACK TO SAVEPOINT before_capture`;
+      expect(await amountOf(w)).toBeNull();
+
+      await captureApproved(w.tx, [w.year, next], checks, preview, acceptance);
+      expect([await amountOf(w), await guaranteeRow(w)]).toEqual(['10.00', '5.00']);
     });
   }, 180_000);
 

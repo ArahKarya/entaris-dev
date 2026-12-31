@@ -1,7 +1,7 @@
 // Where a correction of an earlier day is posted (rules 22, 24, 26; the table in plan section 1.8).
 import type { FiscalYear, Prisma } from '@prisma/client';
-import { addDays, businessToday, startOfBusinessDay } from '../utils/businessDate';
-import { FISCAL_YEAR_MISSING, fiscalYearOn, fiscalYearRange, passesLock, readLockDate, reopenWindowOf } from '../utils/periodGuard';
+import { businessToday, startOfBusinessDay } from '../utils/businessDate';
+import { FISCAL_YEAR_MISSING, fiscalYearOn, fiscalYearRange, openDayInYear, passesLock, readLockDate, reopenWindowOf } from '../utils/periodGuard';
 import { reopenDeadline } from './reopenDeadline';
 
 /** The lock covers every day the correction could take: move the lock back first. */
@@ -27,19 +27,15 @@ const lastCorrectionDay = (fy: FiscalYear): string => reopenDeadline(fiscalYearR
 
 const refused = (code: string, message: string): CorrectionTarget => ({ kind: 'REFUSED', code, message });
 
+const closedDays = (fy: FiscalYear): string => {
+  const { from, until } = reopenWindowOf(fy);
+  return `Tahun buku ${fy.name} dibuka untuk koreksi hanya ${from} s.d. ${until}, dan hari koreksi ada di luarnya. Tutup lagi tahun buku itu, lalu Super Admin membukanya dengan hari yang sesuai.`;
+};
+
 const lockedYear = (fy: FiscalYear, lockDate: string | null): CorrectionTarget => refused(
   CORRECTION_LOCKED,
-  `Periode s.d. ${lockDate} sudah dikunci dan mencakup hari koreksi di tahun buku ${fy.name}. Minta pemegang hak Kunci Periode memundurkan kunci dulu.`,
+  fy.reopenedFrom ? closedDays(fy) : `Periode s.d. ${lockDate} sudah dikunci dan mencakup hari koreksi di tahun buku ${fy.name}. Minta pemegang hak Kunci Periode memundurkan kunci dulu.`,
 );
-
-/** The origin day, or the first day of its year after it that the lock date leaves open; null when there is none. */
-function openDayInYear(fy: FiscalYear, originDay: string, lockDate: string | null): string | null {
-  const window = reopenWindowOf(fy);
-  const candidates = [originDay, window.from, lockDate === null ? null : addDays(lockDate, 1)];
-  const { endDay } = fiscalYearRange(fy);
-  const open = candidates.filter((d): d is string => d !== null && d >= originDay && d <= endDay && passesLock(d, lockDate, window));
-  return open.sort()[0] ?? null;
-}
 
 /** Against 3.2 in the oldest year still open whose own deadline has not passed. */
 async function retainedEarningsTarget(tx: Tx, origin: FiscalYear | null, today: string, lockDate: string | null): Promise<CorrectionTarget> {

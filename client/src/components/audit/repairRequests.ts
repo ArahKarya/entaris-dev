@@ -4,7 +4,7 @@ import type { StatusTone } from '@/lib/status';
 
 export const REPAIR_APPROVALS_ENDPOINT = '/audit-logs/repair-runs/approvals';
 
-export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Used' | 'Expired';
+export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Revoked' | 'Used' | 'Expired';
 
 export interface RepairApproval {
   id: string;
@@ -38,5 +38,5 @@ export const isUnconfirmed = (a: RepairApproval): boolean => a.source === 'upgra
 export const statusKey = (a: RepairApproval): ApprovalStatus | 'unconfirmed' => (isUnconfirmed(a) ? 'unconfirmed' : a.status);
 
 export const APPROVAL_TONE: Record<ApprovalStatus | 'unconfirmed', StatusTone> = {
-  Pending: 'warning', unconfirmed: 'warning', Approved: 'info', Used: 'success', Rejected: 'danger', Expired: 'neutral',
+  Pending: 'warning', unconfirmed: 'warning', Approved: 'info', Used: 'success', Rejected: 'danger', Revoked: 'neutral', Expired: 'neutral',
 };

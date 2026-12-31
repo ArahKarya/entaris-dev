@@ -101,10 +101,22 @@ export function reopenWindowOf(fy: Pick<FiscalYear, 'reopenedFrom' | 'reopenedUn
   return { from: dateColumn(fy.reopenedFrom), until: dateColumn(fy.reopenedUntilDay), deadline: dateColumn(fy.reopenDeadline) };
 }
 
-/** True when `day` may be posted under this lock date: after it, or inside the window of a reopened year. */
+/**
+ * True when `day` may be posted: after the lock date, or in a reopened year inside the days it was opened
+ * for. Those days decide alone: a day outside them stays shut, also one the lock date does not cover.
+ */
 export function passesLock(day: string, lockDate: string | null, window: ReopenWindow | null): boolean {
-  if (lockDate === null || day > lockDate) return true;
-  return !!window?.from && !!window.until && day >= window.from && day <= window.until;
+  if (window?.from && window.until) return day >= window.from && day <= window.until;
+  return lockDate === null || day > lockDate;
+}
+
+/** `originDay`, or the first day of its year after it that may be posted; null when there is none. */
+export function openDayInYear(fy: FiscalYear, originDay: string, lockDate: string | null): string | null {
+  const window = reopenWindowOf(fy);
+  const { endDay } = fiscalYearRange(fy);
+  const candidates = [originDay, window.from, lockDate === null ? null : addDays(lockDate, 1)];
+  const open = candidates.filter((d): d is string => d !== null && d >= originDay && d <= endDay && passesLock(d, lockDate, window));
+  return open.sort()[0] ?? null;
 }
 
 const earlier = (a: Date, b: Date): Date => (a.getTime() <= b.getTime() ? a : b);
@@ -184,6 +196,13 @@ async function lockFiscalYearRow(tx: Tx, fy: FiscalYear, label: PeriodLabel): Pr
   };
 }
 
+/** The year with the state read under the row lock, which a reopen just before it may have changed. */
+function withLocked(fy: FiscalYear, { isClosed, window }: LockedYear): FiscalYear {
+  if (window.from === null && !fy.reopenedFrom) return { ...fy, isClosed };
+  const dateOf = (day: string | null): Date | null => (day === null ? null : new Date(`${day}T00:00:00.000Z`));
+  return { ...fy, isClosed, reopenedFrom: dateOf(window.from), reopenedUntilDay: dateOf(window.until), reopenDeadline: dateOf(window.deadline) };
+}
+
 /**
  * The period lock date (YYYY-MM-DD), or null when none is set. Share-locks the single
  * period_lock row until the transaction ends: PUT /period-lock takes FOR UPDATE on it, so moving
@@ -194,20 +213,34 @@ export async function readLockDate(tx: Tx): Promise<string | null> {
   return rows[0]?.lock_date ?? null;
 }
 
-/** Throws PERIOD_LOCKED when `day` is on or before the lock date, unless `window` (its reopened year) lets it pass. */
-async function assertNotLocked(tx: Tx, day: string, label: PeriodLabel, window: ReopenWindow | null): Promise<void> {
+/** PERIOD_LOCKED for a day the reopened year was not opened for. */
+export const outsideWindowError = (yearName: string, window: ReopenWindow, day: string, label: PeriodLabel): BusinessError => new BusinessError(
+  `Tahun buku ${yearName} dibuka untuk koreksi hanya ${window.from} s.d. ${window.until}; ${label} bertanggal ${day} tidak bisa diposting, diubah, atau dibatalkan. Bila harinya kurang, tutup lagi tahun buku itu, lalu Super Admin membukanya dengan hari yang sesuai.`,
+  PERIOD_LOCKED,
+);
+
+/** The window that decides about `day`; none for a day outside `fy` (a stale stored year id), which the lock date judges alone. */
+const windowOn = (fy: FiscalYear, day: string): ReopenWindow | null => {
+  if (!fy.reopenedFrom) return null;
+  const { startDay, endDay } = fiscalYearRange(fy);
+  return day >= startDay && day <= endDay ? reopenWindowOf(fy) : null;
+};
+
+/** Throws PERIOD_LOCKED for a day a reopened year was not opened for, or one on or before the lock date. */
+async function assertNotLocked(tx: Tx, day: string, label: PeriodLabel, fy: FiscalYear): Promise<void> {
   const lockDate = await readLockDate(tx);
-  if (!passesLock(day, lockDate, window)) {
-    throw new BusinessError(
-      `Periode s.d. ${lockDate} sudah dikunci; ${label} bertanggal ${day} tidak bisa diposting, diubah, atau dibatalkan. Minta pemegang hak Kunci Periode memundurkan kunci.`,
-      PERIOD_LOCKED,
-    );
-  }
+  const window = windowOn(fy, day);
+  if (passesLock(day, lockDate, window)) return;
+  if (window) throw outsideWindowError(fy.name, window, day, label);
+  throw new BusinessError(
+    `Periode s.d. ${lockDate} sudah dikunci; ${label} bertanggal ${day} tidak bisa diposting, diubah, atau dibatalkan. Minta pemegang hak Kunci Periode memundurkan kunci.`,
+    PERIOD_LOCKED,
+  );
 }
 
 /** Throws FY_REOPEN_DEADLINE when the reopened year may no longer be corrected. Closing it again is still possible. */
-function assertReopenRunning(fy: Pick<FiscalYear, 'name'>, window: ReopenWindow): void {
-  if (window.deadline === null || businessToday() <= window.deadline) return;
+export function assertReopenRunning(fy: Pick<FiscalYear, 'name'>, window: ReopenWindow, today = businessToday()): void {
+  if (window.deadline === null || today <= window.deadline) return;
   throw new BusinessError(
     `Tahun buku ${fy.name} dibuka untuk koreksi s.d. ${window.deadline} dan batas itu sudah lewat. Tutup kembali tahun buku ini; koreksi berikutnya dicatat di tahun berjalan.`,
     FY_REOPEN_DEADLINE,
@@ -257,11 +290,11 @@ export async function firstOpenBusinessDay(tx: Tx): Promise<string | null> {
 /**
  * Returns the fiscal year for the reference when it exists and is open, and holds a share lock
  * on its row for the rest of the transaction (see lockFiscalYearRow). Then checks the monthly
- * lock date against the reference's business day, unless `opts.ignoreLock`. The days a reopened year was
- * opened for pass the lock date, until its deadline.
+ * lock date against the reference's business day, unless `opts.ignoreLock`. A reopened year takes only the
+ * days it was opened for, whatever the lock date, until its deadline.
  * Throws BusinessError FISCAL_YEAR_MISSING when none covers it, PERIOD_CLOSED when it is closed,
  * PERIOD_BUSY when a close or reopen of that year is still running after YEAR_LOCK_WAIT_MS,
- * PERIOD_LOCKED when the date is on or before the lock date, FY_REOPEN_DEADLINE when the year was
+ * PERIOD_LOCKED when the date is on or before the lock date or outside those days, FY_REOPEN_DEADLINE when the year was
  * reopened and its deadline has passed.
  */
 export async function assertPeriodOpen(
@@ -275,7 +308,7 @@ export async function assertPeriodOpen(
       ? await tx.fiscalYear.findUnique({ where: { id: ref.fiscalYearId } })
       : await findFiscalYearForDate(tx, ref.date);
   const locked = found ? await lockFiscalYearRow(tx, found, label) : null;
-  const fy = found && locked ? { ...found, isClosed: locked.isClosed } : null;
+  const fy = found && locked ? withLocked(found, locked) : null;
   if (!fy || !locked) {
     throw new BusinessError(
       `Tahun buku untuk ${label} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.`,
@@ -290,7 +323,7 @@ export async function assertPeriodOpen(
   }
   if (!opts.ignoreLock) {
     assertReopenRunning(fy, locked.window);
-    await assertNotLocked(tx, businessDay(ref.date), label, locked.window);
+    await assertNotLocked(tx, businessDay(ref.date), label, fy);
   }
   return fy;
 }
@@ -316,18 +349,19 @@ export async function assertPeriodsOpen(
   refs: ReadonlyArray<PeriodRef | null | undefined>,
   label: PeriodLabel,
 ): Promise<void> {
-  const seen = new Map<string, ReopenWindow>();
+  const seen = new Map<string, FiscalYear>();
   const lockChecked = new Set<string>();
   for (const ref of refs) {
     if (!ref) continue;
     const key = ref.fiscalYearId !== undefined ? `fy:${ref.fiscalYearId}` : `date:${ref.date.getTime()}`;
     const day = businessDay(ref.date);
-    if (!seen.has(key)) {
+    const known = seen.get(key);
+    if (!known) {
       lockChecked.add(day);
-      seen.set(key, reopenWindowOf(await assertPeriodOpen(tx, ref, label)));
+      seen.set(key, await assertPeriodOpen(tx, ref, label));
     } else if (!lockChecked.has(day)) {
       lockChecked.add(day);
-      await assertNotLocked(tx, day, label, seen.get(key) ?? null);
+      await assertNotLocked(tx, day, label, known);
     }
   }
 }

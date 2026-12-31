@@ -1,6 +1,9 @@
 // Reopening a closed fiscal year for corrections (rule 22): by a Super Admin, with a reason, up to the
-// deadline of services/reopenDeadline.ts. The lock date does not move: the days the year was opened for
-// pass it (utils/periodGuard.ts) until the year closes again.
+// deadline of services/reopenDeadline.ts. The lock date does not move: only the days the year was opened for
+// can be posted, whatever the lock date (utils/periodGuard.ts), until the year closes again.
+//
+// A year that has not ended yet was closed by mistake. It opens again as it was before the close: no chosen
+// days and no deadline, so the daily work and the automatic journals go on under the lock date.
 
 import type { FiscalYear, Prisma } from '@prisma/client';
 import { logger } from '../lib/logger';
@@ -23,7 +26,7 @@ export interface ReopenYearInput {
   fiscalYearId: string;
   userId: string;
   reason: string;
-  /** Days (YYYY-MM-DD) of the year to open; left out, its first and last day. */
+  /** Days (YYYY-MM-DD) of the year to open; left out, its first and last day. Not for a running year. */
   fromDay?: string;
   untilDay?: string;
   now?: Date;
@@ -77,14 +80,22 @@ function assertBeforeDeadline(year: FiscalYear, today: string): string {
   );
 }
 
-function daysToOpen(year: FiscalYear, input: ReopenYearInput): { from: string; until: string } {
+type WindowData = Pick<FiscalYear, 'reopenedFrom' | 'reopenedUntilDay' | 'reopenDeadline'>;
+
+function windowOf(year: FiscalYear, input: ReopenYearInput, today: string, deadline: string): WindowData {
   const { startDay, endDay } = fiscalYearRange(year);
+  if (today <= endDay) {
+    if (input.fromDay || input.untilDay) {
+      throw new BusinessError(`Tahun buku ${year.name} masih berjalan, jadi dibuka kembali seluruhnya. Kosongkan hari yang dibuka.`, FY_REOPEN_WINDOW);
+    }
+    return { reopenedFrom: null, reopenedUntilDay: null, reopenDeadline: null };
+  }
   const from = input.fromDay ?? startDay;
   const until = input.untilDay ?? endDay;
   if (from < startDay || until > endDay || from > until) {
     throw new BusinessError(`Hari yang dibuka harus di dalam tahun buku ${year.name} (${startDay} s.d. ${endDay}) dan berurutan.`, FY_REOPEN_WINDOW);
   }
-  return { from, until };
+  return { reopenedFrom: dateOf(from), reopenedUntilDay: dateOf(until), reopenDeadline: dateOf(deadline) };
 }
 
 /** Cancels the active CLOSE journals (kept, with the reason); those of earlier reopens stay as they are. */
@@ -108,17 +119,14 @@ export async function reopenFiscalYearInTx(tx: Tx, input: ReopenYearInput): Prom
   const year = await tx.fiscalYear.findUnique({ where: { id: input.fiscalYearId } });
   if (!year) throw new BusinessError('Tahun buku tidak ditemukan.');
   if (!year.isClosed) throw new BusinessError('Tahun buku belum ditutup.');
-  const deadline = assertBeforeDeadline(year, businessToday(input.now));
-  const days = daysToOpen(year, input);
+  const today = businessToday(input.now);
+  const window = windowOf(year, input, today, assertBeforeDeadline(year, today));
   await assertLaterYearsOpen(tx, year);
 
   // Open the year first: voidJournalInTx checks the journal's own year (PERIOD_CLOSED otherwise).
   const reopened = await tx.fiscalYear.update({
     where: { id: year.id },
-    data: {
-      isClosed: false, closedAt: null, closedBy: null,
-      reopenedFrom: dateOf(days.from), reopenedUntilDay: dateOf(days.until), reopenDeadline: dateOf(deadline),
-    },
+    data: { isClosed: false, closedAt: null, closedBy: null, ...window },
   });
   const closeJournalId = await voidCloseJournals(tx, year, input.userId, input.reason);
   await tx.fiscalYearEvent.create({

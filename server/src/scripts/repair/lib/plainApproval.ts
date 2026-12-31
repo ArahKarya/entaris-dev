@@ -8,8 +8,9 @@
 
 import { createHash } from 'node:crypto';
 import { prisma } from '../../../lib/prisma';
-import { requireRepairApproval, type RepairPermit } from '../../../services/repair/repairPermit';
+import { REPAIR_APPROVAL_MISMATCH, requireRepairApproval, type RepairPermit } from '../../../services/repair/repairPermit';
 import { canonicalJson, type Tx } from '../../../services/repair/repairPlan';
+import { BusinessError } from '../../../utils/errors';
 import { requestApproval, requestManifest, type RequestRow } from './approvalRequest';
 
 export interface PlainApproval {
@@ -65,6 +66,15 @@ export function plainPlanHash({ script, options = {}, rows }: Pick<PlainPlan<unk
   return createHash('sha256').update(canonicalJson([script, options, rows.map(canonicalJson).sort()])).digest('hex');
 }
 
+/**
+ * For a script that measures again in the transaction that writes, instead of writing the rows of its plan:
+ * throws REPAIR_APPROVAL_MISMATCH, which rolls the run back, when those rows are not the approved ones.
+ */
+export function assertApprovedRows<R>(approved: PlainPlan<R>, written: PlainPlan<R>): void {
+  if (plainPlanHash(approved) === plainPlanHash(written)) return;
+  throw new BusinessError('Daftar perbaikan berbeda dengan yang disetujui. Buat dry run baru dan minta persetujuan baru.', REPAIR_APPROVAL_MISMATCH);
+}
+
 /** With --request-approval: stores the request. Returns whether it did. */
 export async function requestPlainApproval<R>(approval: PlainApproval, plan: PlainPlan<R>, log: (line: string) => void = console.log): Promise<boolean> {
   if (!approval.requestApproval) return false;
@@ -78,7 +88,7 @@ export async function requestPlainApproval<R>(approval: PlainApproval, plan: Pla
 
 /**
  * Uses the approval up and runs `write` in one transaction: refused (REPAIR_APPROVAL_*) before anything is
- * written. `approvedBy` names the approver and the memo, for the audit rows and the CSV.
+ * written. A `write` that measures again passes its rows to assertApprovedRows. `approvedBy` names the approver and the memo, for the audit rows and the CSV.
  */
 export async function withPlainApproval<R, T>(
   approval: PlainApproval, plan: PlainPlan<R>, write: (tx: Tx, approvedBy: string, permit: RepairPermit) => Promise<T>, timeout = 120_000,

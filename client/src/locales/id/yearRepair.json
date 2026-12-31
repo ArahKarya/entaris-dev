@@ -7,6 +7,8 @@
     "reopenTitle": "Buka kembali tahun buku {{name}}?",
     "reopenDescription": "Jurnal penutup dibatalkan dan tetap tersimpan sebagai riwayat. Tahun ini bisa dikoreksi sampai {{date}}, lalu harus ditutup lagi.",
     "lockStays": "Tanggal kunci periode tidak berubah. Hanya hari yang dipilih di bawah yang dibuka; hari terkunci di tahun sesudahnya tetap terkunci.",
+    "runningDescription": "Jurnal penutup dibatalkan dan tetap tersimpan sebagai riwayat. Tahun ini terbuka lagi untuk transaksi harian.",
+    "runningLock": "Tahun ini masih berjalan, jadi dibuka kembali seperti sebelum ditutup, tanpa batas hari. Tanggal kunci periode tidak berubah.",
     "fromDay": "Dibuka dari",
     "untilDay": "Dibuka sampai",
     "daysInvalid": "Pilih hari di dalam tahun buku, berurutan.",
@@ -77,6 +79,7 @@
       "Pending": "Menunggu persetujuan",
       "Approved": "Disetujui",
       "Rejected": "Ditolak",
+      "Revoked": "Dicabut",
       "Used": "Sudah dipakai",
       "Expired": "Kedaluwarsa",
       "unconfirmed": "Perlu dikonfirmasi"

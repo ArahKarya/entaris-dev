@@ -35,7 +35,7 @@ import {
   type OpeningAuditReport,
 } from '../../services/ledger/openingBalanceAudit';
 import { openingAuditExitCode, parseOpeningAuditArgs } from '../../services/ledger/openingBalanceAuditArgs';
-import { legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { assertApprovedRows, legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'section', 'class', 'journal_id', 'entry_number', 'date', 'status', 'source_type', 'detection', 'narration',
@@ -116,9 +116,11 @@ async function main() {
   if (out) writeCsv(out, report, new Set(), null);
 
   if (opts.apply) {
-    const result = await withPlainApproval(approval, toWrite(planned), async (tx, by) => (
-      { by, ...(await applyOpeningKeys(tx, { approvedBy: by, keyJournals: opts.keyJournals, write: true })) }
-    ));
+    const result = await withPlainApproval(approval, toWrite(planned), async (tx, by) => {
+      const written = await applyOpeningKeys(tx, { approvedBy: by, keyJournals: opts.keyJournals, write: true });
+      assertApprovedRows(toWrite(planned), toWrite(written.keyed));
+      return { by, ...written };
+    });
     console.log(`Keyed ${result.keyed.length} journal(s), approved by ${result.by}.`);
     if (out) writeCsv(out, result.report, new Set(result.keyed.map((k) => k.journalId)), result.by);
     process.exitCode = openingAuditExitCode(result.report.duplicates);

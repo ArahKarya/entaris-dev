@@ -77,7 +77,7 @@ export interface BaselineScope {
   checkIds?: readonly string[];
   /** Only these rows; name all rows of a group. */
   itemKeys?: readonly string[];
-  /** Only what this year measures: its own keys, the balances of today, and the accounts at its end. */
+  /** Of the keys that name a year only those of this one. A key without a year is still measured over every open year. */
   yearId?: string;
 }
 
@@ -281,7 +281,7 @@ export async function currentBaselineAmounts(tx: Tx, { checkIds, itemKeys, yearI
     where: { ...(checkIds && { checkId: { in: [...checkIds] } }), ...(itemKeys && { itemKey: { in: [...itemKeys] } }) },
     orderBy: [{ checkId: 'asc' }, { capturedAt: 'desc' }, { itemKey: 'asc' }],
   });
-  const years = await tx.fiscalYear.findMany({ where: yearId ? { id: yearId } : {}, orderBy: { startDate: 'asc' } });
+  const years = await tx.fiscalYear.findMany({ orderBy: { startDate: 'asc' } });
   const ofYear = (r: BaselineRow & { checkId: string }): boolean => yearId === undefined || [null, yearId].includes(yearIdOf(r.checkId, r.itemKey));
   const out: CurrentBaselineAmount[] = [];
   for (const checkId of new Set(stored.map((r) => r.checkId))) {

@@ -39,6 +39,7 @@ import {
   assertBaselineCaptureAllowed,
   BASELINE_REASON_MIN,
   baselineCaptureChecks,
+  baselineKeysOf,
   captureCloseBaseline,
   skippedInCapture,
   type BaselineAcceptance,
@@ -49,7 +50,7 @@ import {
 import '../../services/closeCheckPlugins';
 import { assertNeverPruned, baselinePruneStep, baselinePruneUndo, planBaselinePrune } from '../../services/repair/baselinePrune';
 import type { BaselineScope } from '../../services/repair/baselineAmounts';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 import { repairMain, type RepairScript } from './lib/repairCli';
 
 const TIMEOUT_MS = 600_000;
@@ -109,12 +110,28 @@ const toWrite = (rows: readonly Row[], reason: string) => ({
   show: (r) => ({ key: r.key, action: r.checkId, document: `${r.fiscalYear} ${r.label}`, amount: r.amount, detail: reason }),
 }) satisfies PlainPlan<{ fiscalYear: string; checkId: string; key: string; label: string; amount: string }>;
 
-async function captureYears(tx: Prisma.TransactionClient, years: readonly FiscalYear[], checks: string[] | undefined, acceptance?: BaselineAcceptance): Promise<Row[]> {
+/**
+ * The differences of the years; with `acceptance` they are stored. An item of an earlier year keeps its key, so
+ * the same key in a later year is not added, in a dry run either: the approved list is what gets written.
+ */
+export async function captureYears(tx: Prisma.TransactionClient, years: readonly FiscalYear[], checks: string[] | undefined, acceptance?: BaselineAcceptance): Promise<Row[]> {
   const rows: Row[] = [];
+  const taken = new Set<string>();
+  const idsOf = (c: BaselineCapture): string[] => baselineKeysOf(c.item).map((key) => `${c.checkId}/${key}`);
   for (const y of years) {
     const captured = await captureCloseBaseline(tx, y, acceptance !== undefined, checks, acceptance);
-    rows.push(...captured.map((c) => ({ ...c, fiscalYear: y.name })));
+    rows.push(...captured.map((c) => ({ ...c, fiscalYear: y.name, added: c.added && !idsOf(c).some((id) => taken.has(id)) })));
+    for (const c of captured) if (c.added) taken.add(`${c.checkId}/${c.item.key}`);
   }
+  return rows;
+}
+
+/** Stores what the approval of `preview` stands for: a difference that came up or changed since then rolls the run back. */
+export async function captureApproved(
+  tx: Prisma.TransactionClient, years: readonly FiscalYear[], checks: string[] | undefined, preview: readonly Row[], acceptance: BaselineAcceptance,
+): Promise<Row[]> {
+  const rows = await captureYears(tx, years, checks, acceptance);
+  assertApprovedRows(toWrite(preview, acceptance.reason), toWrite(rows, acceptance.reason));
   return rows;
 }
 
@@ -141,7 +158,7 @@ async function main() {
 
   const preview = await prisma.$transaction((tx) => captureYears(tx, years, opts.checks), { timeout: TIMEOUT_MS });
   const rows = !opts.apply ? preview : await withPlainApproval(approval, toWrite(preview, reason), (tx, _by, permit) => (
-    captureYears(tx, years, opts.checks, { reason, approvedById: permit.approvedById, memoNumber: permit.memoNumber })
+    captureApproved(tx, years, opts.checks, preview, { reason, approvedById: permit.approvedById, memoNumber: permit.memoNumber })
   ), TIMEOUT_MS);
 
   if (opts.out) {

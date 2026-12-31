@@ -5,6 +5,7 @@
  *   account in the inventory group that no item and no mapping names counts as inventory.
  * - Closed to everybody: deposits, guarantee, employee advance and 1.2.6.
  * - A line on 3.2 names a closed year that can no longer be reopened (the example of the plan: Dr 3.2 / Cr 1.4.x).
+ * - The cash book still takes a row on 3.2, so who posted one may cancel it; a manual journal there takes the right.
  * - Reason and year are kept on the journal and served by the list, the detail and the filter controlOnly.
  *
  * Fixture years 2535-2537 (unique to this file), rolled back; only the Date clock is moved.
@@ -18,6 +19,7 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import coaRouter from '../../routes/coa';
 import journalsRouter from '../../routes/journals';
 import { assertPostableAccounts, TEMPLATE_RULE } from '../../services/ledger/accountGuard';
@@ -144,6 +146,33 @@ d('hand-made journals on control accounts', () => {
       // On 1 May the year before last cannot be reopened any more either.
       vi.setSystemTime(new Date(`${Y + 2}-04-30T17:00:00Z`));
       expect((await send(w.years.last.id)).status).toBe(201);
+    });
+  }, 120_000);
+
+  it('a cash book row on 3.2 is cancelled by the user who posted it, without journal.control; a manual one is not', async () => {
+    await inWorld(async (w) => {
+      const retained = await w.of('RETAINED_EARNINGS');
+      const balances = async () => (await w.tx.account.findMany({ where: { id: { in: [retained, w.cash] } }, orderBy: { id: 'asc' } })).map((a) => a.balance.toFixed(2));
+      const before = await balances();
+      await w.tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: w.cash, sortOrder: 99 } });
+      const day = new Date(`${Y + 2}-02-01`);
+      const draft = await w.tx.cashBookDraft.create({
+        data: { draftNumber: `IT-CJ-${Date.now()}`, title: 'IT-CJ', entryDate: day, cashAccountId: w.cash, createdById: w.accountant.userId },
+      });
+      const row = await w.tx.cashBookDraftRow.create({ data: {
+        draftId: draft.id, idx: 1, rowDate: day, description: 'IT-CJ dividen', amount: '5000000', direction: 'keluar', txnType: 'pengeluaran', accountId: retained,
+      } });
+      const posted = await callRoute(cashBookDraftsRouter, 'post', '/:id/post', { ...w.accountant, params: { id: draft.id }, body: {} });
+      expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+      const { journalEntryId } = await w.tx.cashBookDraftRow.findUniqueOrThrow({ where: { id: row.id } });
+      expect(await balances()).not.toEqual(before);
+
+      const cancel = (id: string) => callRoute(journalsRouter, 'patch', '/:id/cancel', { params: { id }, body: { reason: 'salah akun lawan' }, ...w.accountant });
+      const undone = await cancel(journalEntryId!);
+      expect(undone.status, JSON.stringify(undone.body)).toBe(200);
+      expect(await balances()).toEqual(before);
+      const manual = (await post(w, retained, w.admin, { controlReason: REASON, originFiscalYearId: w.years.old.id })).body;
+      expect(brief(await cancel(manual.id))).toEqual([400, 'ACCOUNT_CONTROL']);
     });
   }, 120_000);
 

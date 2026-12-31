@@ -196,14 +196,17 @@ export function manualJournalRule(canControl: boolean): PostableRule {
  * too. With it every kind may be reversed, deposit accounts included: an old manual or imported
  * journal (before E2-R4) may hold deposit lines, and undoing them is the correction. The employee
  * advance line of a cash book journal needs no such right: the Journal menu is the only way to undo
- * a mistyped advance row.
+ * a mistyped advance row. Retained earnings and the unmapped accounts of the inventory group are left
+ * out for a cash book journal, because cashBookRule does not count them as control accounts either:
+ * who may post a row may undo it.
  */
 export function manualCancelRule(canControl: boolean, sourceType: JournalSourceType | null): PostableRule {
+  const fromCashBook = sourceType === 'CASH_BOOK';
   return {
     label: 'Batal jurnal',
-    allowControl: canControl || (sourceType === 'CASH_BOOK' ? ['EMPLOYEE_ADVANCE'] : false),
-    alsoRestrict: HAND_MADE_RESTRICTED,
-    inventoryGroup: true,
+    allowControl: canControl || (fromCashBook ? ['EMPLOYEE_ADVANCE'] : false),
+    alsoRestrict: fromCashBook ? PICKED_ACCOUNT_RESTRICTED : HAND_MADE_RESTRICTED,
+    inventoryGroup: !fromCashBook,
     controlHint: CANCEL_CONTROL_HINT,
   };
 }

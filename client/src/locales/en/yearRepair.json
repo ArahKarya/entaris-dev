@@ -7,6 +7,8 @@
     "reopenTitle": "Reopen fiscal year {{name}}?",
     "reopenDescription": "The closing journal is cancelled and kept as history. This year can be corrected until {{date}} and must then be closed again.",
     "lockStays": "The period lock date does not change. Only the days chosen below open; locked days in the next year stay locked.",
+    "runningDescription": "The closing journal is cancelled and kept as history. The year is open again for daily transactions.",
+    "runningLock": "This year is still running, so it reopens as it was before it was closed, with no limit on days. The period lock date does not change.",
     "fromDay": "Open from",
     "untilDay": "Open until",
     "daysInvalid": "Choose days within the fiscal year, in order.",
@@ -77,6 +79,7 @@
       "Pending": "Waiting for approval",
       "Approved": "Approved",
       "Rejected": "Rejected",
+      "Revoked": "Revoked",
       "Used": "Used",
       "Expired": "Expired",
       "unconfirmed": "To be confirmed"

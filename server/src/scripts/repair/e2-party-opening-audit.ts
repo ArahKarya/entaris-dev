@@ -18,6 +18,7 @@
 //   (or `npx tsx src/scripts/repair/e2-party-opening-audit.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import {
@@ -28,7 +29,7 @@ import {
   type PartyOpeningSide,
 } from '../../services/ledger/partyOpeningAudit';
 import { legacyUnassignedOf } from '../../services/ledger/partySides';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const TIMEOUT_MS = 600_000;
 
@@ -81,7 +82,7 @@ function writeCsv(file: string, plan: readonly PartyOpeningAuditRow[], applied: 
 }
 
 /** What an approval stands for: the new opening columns per party. */
-const toWrite = (plan: readonly PartyOpeningAuditRow[]) => ({
+export const toWrite = (plan: readonly PartyOpeningAuditRow[]) => ({
   script: 'e2-party-opening-audit',
   rows: plan.filter((r) => PARTY_OPENING_APPLY_CLASSES.has(r.verdict.cls)).map(({ figures: f, verdict: v }) => ({
     partyId: f.partyId, name: f.name, cls: v.cls, from: `${f.openingReceivable.toFixed(2)}/${f.openingPayable.toFixed(2)}`,
@@ -89,6 +90,14 @@ const toWrite = (plan: readonly PartyOpeningAuditRow[]) => ({
   })),
   show: (r) => ({ key: r.partyId, action: r.cls, document: r.name, detail: `${r.from} -> ${r.to}` }),
 }) satisfies PlainPlan<{ partyId: string; name: string; cls: string; from: string; to: string }>;
+
+/** applyPartyOpeningAudit works the targets out again, so the locked parties are compared with the approved list first. */
+export async function applyApproved(tx: Prisma.TransactionClient, approved: ReturnType<typeof toWrite>, approvedBy: string) {
+  const ids = approved.rows.map((r) => r.partyId);
+  await tx.$queryRaw`SELECT id FROM parties WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+  assertApprovedRows(approved, toWrite(await planPartyOpeningAudit(tx, ids)));
+  return applyPartyOpeningAudit(tx, ids, { approvedBy });
+}
 
 async function main() {
   const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
@@ -111,9 +120,7 @@ async function main() {
   const write = toWrite(plan);
   if (opts.apply) {
     if (out) writeCsv(out, plan, applied, null);
-    const result = await withPlainApproval(approval, write, async (tx, by) => (
-      { by, done: await applyPartyOpeningAudit(tx, write.rows.map((r) => r.partyId), { approvedBy: by }) }
-    ), TIMEOUT_MS);
+    const result = await withPlainApproval(approval, write, async (tx, by) => ({ by, done: await applyApproved(tx, write, by) }), TIMEOUT_MS);
     applied = new Set(result.done.map((d) => d.partyId));
     approvedBy = result.by;
     console.log(`Corrected the opening columns of ${applied.size} party(ies), approved by ${approvedBy}.`);
@@ -124,9 +131,11 @@ async function main() {
   if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
-main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (typeof require !== 'undefined' && require.main === module) {
+  main()
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

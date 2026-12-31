@@ -1,6 +1,7 @@
 /**
  * Reopening a closed fiscal year for corrections (Super Admin): a reason and the days to open. The lock date
  * stays; the year can be corrected and closed again until its last day (lastReopenDay of GET /fiscal-years).
+ * A year that has not ended was closed by mistake: it opens as a whole, so no days are asked.
  */
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,7 +9,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Unlock } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { toLocalIsoDate } from '@/lib/date';
+import { todayLocal, toLocalIsoDate } from '@/lib/date';
 import { showDay } from '@/lib/periodLock';
 import { DateInput, Field } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -36,13 +37,14 @@ function ReopenForm({ year, onClose }: { year: ReopenableYear; onClose: () => vo
   const queryClient = useQueryClient();
   const first = toLocalIsoDate(new Date(year.startDate));
   const last = toLocalIsoDate(new Date(year.endDate));
+  const running = todayLocal() <= last;
   const [fromDay, setFromDay] = useState(first);
   const [untilDay, setUntilDay] = useState(last);
   const [reason, setReason] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: () => api.post(`/fiscal-years/${year.id}/reopen`, { reason: reason.trim(), fromDay, untilDay }),
+    mutationFn: () => api.post(`/fiscal-years/${year.id}/reopen`, { reason: reason.trim(), ...(running ? {} : { fromDay, untilDay }) }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['fiscal-years'] });
       toast.success(t('year.reopened'));
@@ -51,7 +53,7 @@ function ReopenForm({ year, onClose }: { year: ReopenableYear; onClose: () => vo
     onError: (err: { response?: { data?: { error?: string } } }) => toast.error(err.response?.data?.error || t('year.reopenFailed')),
   });
 
-  const daysValid = fromDay >= first && fromDay <= untilDay && untilDay <= last;
+  const daysValid = running || (fromDay >= first && fromDay <= untilDay && untilDay <= last);
   const reasonValid = reason.trim().length >= REASON_MIN;
   const submit = () => {
     setSubmitted(true);
@@ -63,18 +65,20 @@ function ReopenForm({ year, onClose }: { year: ReopenableYear; onClose: () => vo
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t('year.reopenTitle', { name: year.name })}</DialogTitle>
-          <DialogDescription>{t('year.reopenDescription', { date: showDay(year.lastReopenDay, '') })}</DialogDescription>
+          <DialogDescription>{running ? t('year.runningDescription') : t('year.reopenDescription', { date: showDay(year.lastReopenDay, '') })}</DialogDescription>
         </DialogHeader>
         <form id="reopen-year-form" noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <p className="text-sm text-muted-foreground">{t('year.lockStays')}</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label={t('year.fromDay')} required error={submitted && !daysValid ? t('year.daysInvalid') : undefined}>
-              <DateInput value={fromDay} onChange={setFromDay} min={first} max={last} />
-            </Field>
-            <Field label={t('year.untilDay')} required>
-              <DateInput value={untilDay} onChange={setUntilDay} min={first} max={last} />
-            </Field>
-          </div>
+          <p className="text-sm text-muted-foreground">{t(running ? 'year.runningLock' : 'year.lockStays')}</p>
+          {!running && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label={t('year.fromDay')} required error={submitted && !daysValid ? t('year.daysInvalid') : undefined}>
+                <DateInput value={fromDay} onChange={setFromDay} min={first} max={last} />
+              </Field>
+              <Field label={t('year.untilDay')} required>
+                <DateInput value={untilDay} onChange={setUntilDay} min={first} max={last} />
+              </Field>
+            </div>
+          )}
           <Field label={t('year.reason')} required error={submitted && !reasonValid ? t('year.reasonShort') : undefined}>
             <Textarea value={reason} rows={2} maxLength={REASON_MAX} placeholder={t('year.reasonPlaceholder')} onChange={(e) => setReason(e.target.value)} />
           </Field>

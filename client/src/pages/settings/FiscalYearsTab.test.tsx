@@ -56,6 +56,18 @@ describe('reopening a year', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/fiscal-years/y26/reopen', { reason: 'Tagihan Desember terlambat', fromDay: '2026-01-01', untilDay: '2026-12-31' }));
   });
 
+  it('a year that is still running opens as a whole: no days are asked or sent', async () => {
+    onDay('2026-12-21T12:00:00');
+    show(closed);
+    fireEvent.click(await screen.findByRole('button', { name: 'Buka Kembali' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/masih berjalan/)).toBeInTheDocument();
+    expect(dialog.queryByText('Dibuka dari')).toBeNull();
+    fireEvent.change(dialog.getByLabelText(/Alasan/), { target: { value: 'Salah klik tutup buku' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Buka Kembali' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/fiscal-years/y26/reopen', { reason: 'Salah klik tutup buku' }));
+  });
+
   it('after its last day the button is off and tells where corrections go', async () => {
     onDay('2027-05-01T12:00:00');
     show(closed);

@@ -18,10 +18,11 @@
 //   (or `npx tsx src/scripts/repair/e2-party-side-recalc.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { applyPartySideRecalc, planPartySideRecalc, type PartySideRecalcRow } from '../../services/ledger/partySides';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const TIMEOUT_MS = 600_000;
 
@@ -64,7 +65,7 @@ function writeCsv(file: string, plan: readonly PartySideRecalcRow[], applied: Re
 }
 
 /** What an approval stands for: how much each side column moves (a posting in between moves stored and computed alike). */
-const toWrite = (rows: readonly PartySideRecalcRow[]) => ({
+export const toWrite = (rows: readonly PartySideRecalcRow[]) => ({
   script: 'e2-party-side-recalc',
   rows: rows.map((r) => ({
     partyId: r.partyId, name: r.name, receivable: r.computed.receivable.minus(r.stored.receivable).toFixed(2),
@@ -72,6 +73,14 @@ const toWrite = (rows: readonly PartySideRecalcRow[]) => ({
   })),
   show: (r) => ({ key: r.partyId, action: 'recalc', document: r.name, amount: r.outstanding, detail: `receivable ${r.receivable}, payable ${r.payable}` }),
 }) satisfies PlainPlan<{ partyId: string; name: string; receivable: string; payable: string; outstanding: string }>;
+
+/** applyPartySideRecalc works the columns out again, so the locked parties are compared with the approved list first. */
+export async function applyApproved(tx: Prisma.TransactionClient, approved: readonly PartySideRecalcRow[], approvedBy: string): Promise<string[]> {
+  const ids = approved.map((r) => r.partyId);
+  await tx.$queryRaw`SELECT id FROM parties WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+  assertApprovedRows(toWrite(approved), toWrite((await planPartySideRecalc(tx, ids)).filter((r) => r.changes)));
+  return applyPartySideRecalc(tx, ids, { approvedBy });
+}
 
 async function main() {
   const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
@@ -95,9 +104,7 @@ async function main() {
   let approvedBy: string | null = null;
   if (opts.apply) {
     if (out) writeCsv(out, plan, applied, null);
-    const result = await withPlainApproval(approval, toWrite(toChange), async (tx, by) => (
-      { by, changed: await applyPartySideRecalc(tx, toChange.map((r) => r.partyId), { approvedBy: by }) }
-    ), TIMEOUT_MS);
+    const result = await withPlainApproval(approval, toWrite(toChange), async (tx, by) => ({ by, changed: await applyApproved(tx, toChange, by) }), TIMEOUT_MS);
     applied = new Set(result.changed);
     approvedBy = result.by;
     console.log(`Rewrote the side columns of ${applied.size} party(ies), approved by ${approvedBy}.`);
@@ -108,9 +115,11 @@ async function main() {
   if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
-main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (typeof require !== 'undefined' && require.main === module) {
+  main()
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

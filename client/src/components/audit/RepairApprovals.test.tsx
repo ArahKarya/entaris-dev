@@ -7,6 +7,7 @@ const { get, post, user } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), use
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('@/lib/permissions', () => ({ isSuperAdmin: () => user.role === 'Super Admin', can: () => true, cap: () => true }));
 
+import i18n from '@/i18n';
 import RepairApprovals from './RepairApprovals';
 
 const request = {
@@ -75,6 +76,17 @@ describe('repair approvals', () => {
     await openRow();
     await screen.findByText('SJ-7');
     for (const name of ['Setujui', 'Tolak', 'Cabut persetujuan', 'Konfirmasi']) expect(button(name)).toBeNull();
+  });
+
+  it.each([['id', 'Dicabut'], ['en', 'Revoked']])('a revoked request says so in %s', async (language, label) => {
+    await i18n.changeLanguage(language);
+    try {
+      show({ status: 'Revoked', memoNumber: 'M-1', note: 'Ditunda' });
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toContain('approvals.status');
+    } finally {
+      await i18n.changeLanguage('id');
+    }
   });
 
   it('an Accountant sees the request but cannot decide', async () => {

@@ -4,9 +4,10 @@
  * - The example of the plan: a year closed at a profit of 500 jt, lock date 28 February, a bill of 12 jt
  *   for 31 December. The Super Admin opens December, posts the bill, and the year closes again at 488 jt
  *   as -R2 with the profit before and after in the event; retained earnings of the next year follow.
- * - The window: only the days opened pass the lock date, the next year's locked days stay locked, and the
- *   deadline is the end of 30 April in WIB; closing again is always possible.
- * - Automatic postings go to the first open day of the running year, window or not.
+ * - The window: only the days opened can be posted, whatever the lock date, the next year's locked days stay
+ *   locked, and the deadline is the end of 30 April in WIB; closing again is always possible.
+ * - Automatic postings go to the first open day of the running year, window or not; one a person starts stays in
+ *   the reopened year. A year reopened before its last day is simply open again.
  * - correctionTarget: every row of the table in plan section 1.8.
  *
  * Rollback transactions in years of their own; only the Date clock is moved. The close checklist is stubbed.
@@ -37,7 +38,8 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { confirmUpgradeRepair } from '../../services/repair/repairApprovalRequests';
 import { yearCorrectionChecks } from '../../services/step12Checks/yearCorrectionChecks';
 import { systemAccounts } from '../../services/systemAccounts';
-import { FISCAL_YEAR_MISSING, FY_REOPEN_DEADLINE, PERIOD_LOCKED, assertPeriodsOpen } from '../../utils/periodGuard';
+import { translateMessage } from '../../i18n/translateMessage';
+import { FISCAL_YEAR_MISSING, FY_REOPEN_DEADLINE, PERIOD_CLOSED, PERIOD_LOCKED, assertPeriodsOpen } from '../../utils/periodGuard';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -211,6 +213,56 @@ d('correcting a closed year', () => {
     });
   });
 
+  it('opened for December only: the other days stay shut without a lock date and with one in the middle of the year', async () => {
+    await inRollback(async (tx) => {
+      const b = await closedYear(tx);
+      expect((await reopen(b.fy.id, { fromDay: `${Y}-12-01` })).status).toBe(200);
+      for (const lockDate of [null, `${Y}-06-30`]) {
+        await lock(tx, lockDate);
+        for (const day of [`${Y}-03-15`, `${Y}-08-15`]) expect(await codeOf(post(tx, day, b.expense, b.payable, JT)), `${lockDate} ${day}`).toBe(PERIOD_LOCKED);
+        expect(await codeOf(post(tx, `${Y}-12-15`, b.expense, b.payable, JT)), String(lockDate)).toBe('OK');
+        expect(await codeOf(post(tx, `${NEXT}-01-15`, b.expense, b.payable, JT)), String(lockDate)).toBe('OK');
+        // A document of the next year with a stale year id is judged by the lock date.
+        expect(await codeOf(assertPeriodsOpen(tx, [{ date: new Date(`${NEXT}-01-15`), fiscalYearId: b.fy.id }], 'invoice'))).toBe('OK');
+        expect(await correctionTarget(tx, `${Y}-08-15`, new Date())).toMatchObject({ kind: 'POST', day: `${Y}-12-01` });
+      }
+      const refused = await post(tx, `${Y}-03-15`, b.expense, b.payable, JT).then(() => '', (e: Error) => e.message);
+      expect(refused).toContain(`dibuka untuk koreksi hanya ${Y}-12-01 s.d. ${Y}-12-31; jurnal bertanggal ${Y}-03-15`);
+      expect(translateMessage(refused, 'en')).toContain(`is open for corrections only from ${Y}-12-01 to ${Y}-12-31; this journal dated ${Y}-03-15`);
+    });
+  });
+
+  it('a correction after the opened days is refused and names them', async () => {
+    await inRollback(async (tx) => {
+      const b = await closedYear(tx);
+      expect((await reopen(b.fy.id, { untilDay: `${Y}-03-31` })).status).toBe(200);
+      const target = await correctionTarget(tx, `${Y}-12-15`, new Date());
+      expect(target).toMatchObject({ kind: 'REFUSED', code: CORRECTION_LOCKED });
+      expect((target as { message: string }).message).toContain(`${Y}-01-01 s.d. ${Y}-03-31`);
+    });
+  });
+
+  it('a year closed by mistake before its last day opens as it was: every day, and automatic postings stay in it', async () => {
+    await inRollback(async (tx) => {
+      clock(`${Y}-12-20T03:00:00Z`);
+      const b = await books(tx);
+      await lock(tx, `${Y}-11-30`);
+      expect((await act('close', b.fy.id)).status).toBe(200);
+      clock(`${Y}-12-22T03:00:00Z`);
+      expect((await reopen(b.fy.id, { fromDay: `${Y}-12-01` })).body.code).toBe(FY_REOPEN_WINDOW);
+      const opened = await reopen(b.fy.id);
+      expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+      expect(opened.body).toMatchObject({ isClosed: false, reopenedFrom: null, reopenedUntilDay: null, reopenDeadline: null });
+
+      const stays = { day: `${Y}-12-20`, moved: false };
+      expect(await postingDayFor(tx, `${Y}-12-20`, { now: new Date() })).toMatchObject(stays);
+      await tx.fiscalYear.delete({ where: { id: b.next.id } });
+      expect(await postingDayFor(tx, `${Y}-12-20`, { now: new Date() })).toMatchObject(stays);
+      expect(await codeOf(post(tx, `${Y}-12-22`, b.expense, b.payable, JT))).toBe('OK');
+      expect(await codeOf(post(tx, `${Y}-11-30`, b.expense, b.payable, JT))).toBe(PERIOD_LOCKED);
+    });
+  });
+
   it('refuses days outside the year or in the wrong order', async () => {
     await inRollback(async (tx) => {
       const b = await closedYear(tx);
@@ -225,9 +277,24 @@ d('correcting a closed year', () => {
     await inRollback(async (tx) => {
       const b = await closedYear(tx);
       expect((await reopen(b.fy.id)).status).toBe(200);
-      expect(await postingDayFor(tx, `${Y}-12-31`, { now: new Date() })).toMatchObject({ day: `${NEXT}-02-29`, moved: true, crossesOpenYear: false });
+      // The year of origin is open, so a caller that must keep the year (depreciation) can refuse.
+      const moved = { moved: true, reason: PERIOD_CLOSED, crossesOpenYear: true };
+      expect(await postingDayFor(tx, `${Y}-12-31`, { now: new Date() })).toMatchObject({ day: `${NEXT}-02-29`, ...moved });
       await lock(tx, null);
-      expect(await postingDayFor(tx, `${Y}-12-31`, { now: new Date() })).toMatchObject({ day: `${NEXT}-01-01`, moved: true, crossesOpenYear: false });
+      expect(await postingDayFor(tx, `${Y}-12-31`, { now: new Date() })).toMatchObject({ day: `${NEXT}-01-01`, ...moved });
+    });
+  });
+
+  it('a posting a person starts stays in the reopened year, on the opened days, until its deadline', async () => {
+    await inRollback(async (tx) => {
+      const b = await closedYear(tx);
+      expect((await reopen(b.fy.id, { fromDay: `${Y}-11-01`, untilDay: `${Y}-11-30` })).status).toBe(200);
+      const on = (day: string) => postingDayFor(tx, day, { now: new Date(), byPerson: true });
+      expect(await on(`${Y}-11-15`)).toMatchObject({ day: `${Y}-11-15`, moved: false, crossesOpenYear: false });
+      expect(await on(`${Y}-06-01`)).toMatchObject({ day: `${Y}-11-01`, moved: true, crossesOpenYear: false });
+      expect(await codeOf(on(`${Y}-12-01`))).toBe(PERIOD_LOCKED);
+      clock(`${NEXT}-04-30T17:00:00Z`);
+      expect(await codeOf(on(`${Y}-11-15`))).toBe(FY_REOPEN_DEADLINE);
     });
   });
 

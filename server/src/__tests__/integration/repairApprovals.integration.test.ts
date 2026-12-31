@@ -18,7 +18,11 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { requirePerm } from '../../middleware/auth';
 import auditRouter from '../../routes/audit';
+import { applyApproved as applySideRecalc } from '../../scripts/repair/e2-party-side-recalc';
+import { applyApproved as applyPartyOpening, toWrite as openingRows } from '../../scripts/repair/e2-party-opening-audit';
 import { plainPlanHash, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from '../../scripts/repair/lib/plainApproval';
+import { planPartyOpeningAudit } from '../../services/ledger/partyOpeningAudit';
+import { planPartySideRecalc } from '../../services/ledger/partySides';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { APPROVAL_TTL_MS, requestRepairApproval } from '../../services/repair/repairApprovalRequests';
 import { requireRepairApproval } from '../../services/repair/repairPermit';
@@ -172,6 +176,29 @@ d('approval of a data repair', () => {
       await call('POST', `/${third}/approve`, { memoNumber: 'MEMO-3' });
       expect((await call('POST', `/${third}/revoke`, { note: 'ditunda' })).body.status).toBe('Revoked');
       await refused('REPAIR_APPROVAL_NOT_APPROVED', rows, third);
+    });
+  }, 60_000);
+
+  it('a script that measures again writes only what was approved: a party that changed since is refused', async () => {
+    await inWorld(async (w) => {
+      const { id } = await w.tx.party.create({ data: { name: 'IT-RA Customer', partyType: 'Customer', receivableOutstanding: 500, outstandingAmount: 500 } });
+      const stored = () => w.tx.party.findUniqueOrThrow({ where: { id }, select: { receivableOutstanding: true, openingReceivable: true, openingOutstanding: true } });
+      const set = (data: object) => w.tx.party.update({ where: { id }, data });
+
+      const sides = (await planPartySideRecalc(w.tx, [id])).filter((r) => r.changes);
+      expect(sides).toHaveLength(1);
+      await set({ receivableOutstanding: 700, outstandingAmount: 700 });
+      const changed = await stored();
+      await expect(applySideRecalc(w.tx, sides, 'Uji (M-1)')).rejects.toMatchObject({ code: 'REPAIR_APPROVAL_MISMATCH' });
+      expect(await stored()).toEqual(changed);
+      await set({ receivableOutstanding: 500, outstandingAmount: 500 });
+      expect(await applySideRecalc(w.tx, sides, 'Uji (M-1)')).toEqual([id]);
+
+      const opening = openingRows(await planPartyOpeningAudit(w.tx, [id]));
+      const list = { ...opening, rows: [{ partyId: id, name: 'IT-RA Customer', cls: 'opening-from-single-journal', from: '0.00/0.00', to: '900.00/0.00' }] };
+      const before = await stored();
+      await expect(applyPartyOpening(w.tx, list, 'Uji (M-1)')).rejects.toMatchObject({ code: 'REPAIR_APPROVAL_MISMATCH' });
+      expect(await stored()).toEqual(before);
     });
   }, 60_000);
 
