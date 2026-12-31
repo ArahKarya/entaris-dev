@@ -108,7 +108,8 @@
       "closed": "Sisa Surat Jalan ditutup.",
       "reopened": "Sisa Surat Jalan dibuka lagi.",
       "failed": "Gagal memproses sisa Surat Jalan."
-    }
+    },
+    "bill": "Tagih Sisa"
   },
   "return": {
     "action": "Retur"

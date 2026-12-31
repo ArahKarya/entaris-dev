@@ -108,7 +108,8 @@
       "closed": "The rest of the Delivery Order is closed.",
       "reopened": "The rest of the Delivery Order is reopened.",
       "failed": "Failed to process the rest of the Delivery Order."
-    }
+    },
+    "bill": "Bill Rest"
   },
   "return": {
     "action": "Return"

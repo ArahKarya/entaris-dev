@@ -23,6 +23,7 @@ import { priceDeliveryLines, setNotePricesInTx } from '../../services/deliveryPr
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
 import { checkMonthAccrual, runMonthAccrual } from '../../services/revenueAccrual';
 import { activePairs, expectNothingUnbilled, inAccrualWorld, monthFigures, pairsOf, pricedNote, setToday, type AccrualWorld } from '../helpers/accrualWorld';
+import { businessDay } from '../../utils/periodGuard';
 import { expectBookInLedger } from '../helpers/deliveryCostWorld';
 import { glBalance, invoiceDelivery } from '../helpers/salesFlowFixture';
 
@@ -195,6 +196,34 @@ d('month-end accrual', () => {
     expect(await activePairs(tx, note.id)).toEqual([`${NOV} #1 3600000 396000`]);
     expect((await checkMonthAccrual(tx, NOV)).map((r) => r.code)).toEqual(['ACCRUAL_STALE']);
   }));
+
+  it('a December change in a reopened year adds a delta pair, reversed on the first open day; January is untouched', () => inWorld(async (tx, w) => {
+    const FEB = `${Y + 1}-02`;
+    const note = await pricedNote(tx, w, `${DEC}-20`, 40, null);
+    const setPrice = (price: number) => setNotePricesInTx(tx, note.id, [{ deliveryOrderItemId: note.items[0].id, price }], w.userId);
+    await setPrice(90_000);
+    expect(await activePairs(tx, note.id)).toEqual([`${DEC} #1 3600000 396000`, `${JAN} #1 3600000 396000`]);
+    const january = await monthFigures(tx, w, JAN);
+    await tx.periodLock.updateMany({ data: { lockDate: new Date(`${JAN}-31`) } });
+    await tx.fiscalYear.update({
+      where: { id: w.fyId }, data: { reopenedFrom: new Date(`${DEC}-01`), reopenedUntilDay: new Date(`${DEC}-31`), reopenDeadline: new Date(`${Y + 1}-06-30`) },
+    });
+
+    await setPrice(100_000);
+    expect(await activePairs(tx, note.id)).toEqual([`${DEC} #1 3600000 396000`, `${DEC} #2 400000 44000`, `${JAN} #1 3600000 396000`]);
+    const delta = (await pairsOf(tx, note.id)).find((p) => p.seq === 2)!;
+    expect([delta.accrualJournal.date, delta.reversalJournal.date].map(businessDay)).toEqual([`${DEC}-31`, `${FEB}-01`]);
+    expect(await monthFigures(tx, w, DEC)).toMatchObject({ revenue: 4_000_000, vat: 440_000 });
+    expect(await monthFigures(tx, w, JAN)).toEqual({ ...january, unbilled: january.unbilled + 444_000 });
+    expect(await monthFigures(tx, w, FEB)).toMatchObject({ revenue: -4_000_000, vat: -440_000, unbilled: 0 });
+    expect(await checkMonthAccrual(tx, DEC)).toEqual([]);
+
+    expect(await accrue(w, DEC)).toEqual({ posted: 0, refused: [] });
+    await setPrice(80_000);
+    expect((await activePairs(tx, note.id)).filter((p) => p.startsWith(DEC))).toEqual([`${DEC} #1 3600000 396000`, `${DEC} #2 400000 44000`, `${DEC} #3 -800000 -88000`]);
+    expect(await monthFigures(tx, w, DEC)).toMatchObject({ revenue: 3_200_000, vat: 352_000 });
+    await expectBookInLedger(tx, w);
+  }, { today: `${Y + 1}-02-05` }));
 
   it('has no VAT line at a Non PKP company, and does nothing while it is off', () => inWorld(async (tx, w) => {
     const note = await pricedNote(tx, w, `${NOV}-20`, 40);

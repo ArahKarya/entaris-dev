@@ -378,7 +378,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                       <Button variant="outline" className={footBtn} onClick={handleRetur}>{t('delivery:return.action')}</Button>
                     )}
                     {billable && can('sales_invoice', 'edit') && (
-                      <Button className={footBtn} onClick={handleBuatInvoice}>{t('deliveryOrderDetailDrawer.createInvoice')}</Button>
+                      <Button className={footBtn} onClick={handleBuatInvoice}>{t(doc.billingStatus === 'Partial' ? 'delivery:rest.bill' : 'deliveryOrderDetailDrawer.createInvoice')}</Button>
                     )}
                   </>
                 )}

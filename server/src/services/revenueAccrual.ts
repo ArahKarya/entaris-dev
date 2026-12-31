@@ -12,7 +12,6 @@ import { applyAccruals, needsPosting } from './accrual/accrualPost';
 type Tx = Prisma.TransactionClient;
 
 export { ACCRUAL_ROLE, accrualJournalNumbers } from './accrual/accrualIdentity';
-export { ACCRUAL_REVERSAL_LOCKED } from './accrual/accrualPost';
 
 /** The only reasons a month cannot be accrued, and so cannot be locked. */
 export const ACCRUAL_REFUSAL_CODES = ['DO_PRICE_MISSING', 'DO_VAT_MISSING', 'DO_COST_PENDING', 'ACCRUAL_STALE', 'FISCAL_YEAR_MISSING'] as const;

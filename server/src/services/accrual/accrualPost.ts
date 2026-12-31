@@ -3,7 +3,6 @@
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { BusinessError } from '../../utils/errors';
 import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import type { JournalLineInput } from '../../utils/journalLineRules';
 import { businessDay } from '../../utils/periodGuard';
@@ -13,15 +12,12 @@ import { postJournal } from '../ledger/postJournal';
 import { lockPostingAccounts } from '../ledger/postingLocks';
 import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import { ACCRUAL_ROLE, accrualJournalNumbers } from './accrualIdentity';
-import { linesDiffer, pairLines, type AccrualLine } from './accrualAmounts';
+import { difference, linesDiffer, moneyDiffers, pairLines, type AccrualLine } from './accrualAmounts';
 import { accrualAccountIds } from './accrualLocks';
 import { dayIsOpen, holdYears, monthEnd, reversalDayOf } from './accrualMonths';
 import type { NoteAccrual } from './accrualPlan';
 
 type Tx = Prisma.TransactionClient;
-
-/** Error code (400): the pair of a reopened month has its reversal on a locked day. */
-export const ACCRUAL_REVERSAL_LOCKED = 'ACCRUAL_REVERSAL_LOCKED';
 
 export interface AccrualPostContext {
   month: string;
@@ -115,14 +111,33 @@ async function pairsAreOpen(tx: Tx, note: NoteAccrual, byPerson: boolean): Promi
 
 export const needsPosting = (note: NoteAccrual): boolean => linesDiffer(note.expected, note.active.flatMap(pairLines));
 
-const reversalLocked = (note: NoteAccrual, month: string): BusinessError => new BusinessError(
-  `Akrual Surat Jalan ${note.doNumber} bulan ${month} tidak bisa diubah: jurnal pembaliknya ada di periode yang dikunci.`, ACCRUAL_REVERSAL_LOCKED,
-);
+type Days = PairInput['days'];
+
+/** Voids what the note has in the month and posts what it should have. */
+async function replacePairs(tx: Tx, note: NoteAccrual, days: Days, ctx: AccrualPostContext): Promise<boolean> {
+  await voidPairs(tx, note);
+  const lines = note.expected.filter((l) => !l.net.isZero() || !l.vat.isZero());
+  if (lines.length > 0) await postPair(tx, { note, partyId: lines[0].partyId, lines, seq: await nextSeq(tx, note, ctx.month), days }, ctx);
+  return true;
+}
+
+/**
+ * The pairs in force stay, because a day of theirs is locked; the difference gets a pair of its own, one per
+ * Customer. Its reversal is on the first open day, so the locked months keep their figures.
+ */
+async function postDelta(tx: Tx, note: NoteAccrual, days: Days, ctx: AccrualPostContext): Promise<boolean> {
+  const delta = difference(note.expected, note.active.flatMap(pairLines));
+  const parties = [...new Set(delta.map((l) => l.partyId))]
+    .map((partyId) => ({ partyId, lines: delta.filter((l) => l.partyId === partyId) }))
+    .filter(({ lines }) => moneyDiffers(lines, []));
+  for (const { partyId, lines } of parties) await postPair(tx, { note, partyId, lines, seq: await nextSeq(tx, note, ctx.month), days }, ctx);
+  return parties.length > 0;
+}
 
 /**
  * Brings the pairs of the notes in line, those that need it only, and returns how many notes changed. The caller
- * holds the note rows and has planned them after taking them. Nothing when the month or the year after it does
- * not take a posting.
+ * holds the note rows and has planned them after taking them. Pairs whose days are all open are replaced; else
+ * the difference is added (postDelta). Nothing when the month or the year after it does not take a posting.
  */
 export async function applyAccruals(tx: Tx, planned: readonly NoteAccrual[], ctx: AccrualPostContext): Promise<number> {
   const changed = planned.filter(needsPosting);
@@ -133,13 +148,11 @@ export async function applyAccruals(tx: Tx, planned: readonly NoteAccrual[], ctx
   await holdYears(tx, [accrual, reversal.day]);
   if (!(await dayIsOpen(tx, accrual, ctx.byPerson))) return 0;
   await lockPostingAccounts(tx, { accountIds: await accrualAccountIds(tx, changed.flatMap((n) => n.active.map((p) => p.accrualJournalId))) });
+  const days = { accrual, reversal: reversal.day };
+  let posted = 0;
   for (const note of changed) {
-    if (reversal.moved || !(await pairsAreOpen(tx, note, ctx.byPerson))) throw reversalLocked(note, ctx.month);
-    await voidPairs(tx, note);
-    const lines = note.expected.filter((l) => !l.net.isZero() || !l.vat.isZero());
-    if (lines.length > 0) {
-      await postPair(tx, { note, partyId: lines[0].partyId, lines, seq: await nextSeq(tx, note, ctx.month), days: { accrual, reversal: reversal.day } }, ctx);
-    }
+    const replace = !reversal.moved && await pairsAreOpen(tx, note, ctx.byPerson);
+    if (await (replace ? replacePairs : postDelta)(tx, note, days, ctx)) posted += 1;
   }
-  return changed.length;
+  return posted;
 }
