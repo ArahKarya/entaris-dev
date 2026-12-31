@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { APPROVAL_TONE, isUnconfirmed, REPAIR_APPROVALS_ENDPOINT, statusKey, type RepairApprovalDetail, type RepairManifest } from './repairRequests';
+import { APPROVAL_TONE, isUnconfirmed, readableCode, REPAIR_APPROVALS_ENDPOINT, statusKey, type RepairApprovalDetail, type RepairManifest } from './repairRequests';
 
 type Decision = 'approve' | 'reject' | 'revoke' | 'confirm';
 
@@ -90,6 +90,7 @@ function PlainTable({ label, heads, rows }: { label: string; heads: { text: stri
 function Manifest({ manifest: { rows = [], omitted = 0, accounts = [] } }: { manifest: RepairManifest }) {
   const { t } = useTranslation('yearRepair');
   const money = (value?: string | null) => (value ? formatRupiah(value) : '—');
+  const code = (value: string) => readableCode(value, (key, fallback) => t(key, { defaultValue: fallback }), formatDateTime);
   return (
     <div className="space-y-3">
       {accounts.length > 0 && (
@@ -103,7 +104,9 @@ function Manifest({ manifest: { rows = [], omitted = 0, accounts = [] } }: { man
         <PlainTable
           label={t('approvals.list')}
           heads={[{ text: t('approvals.document') }, { text: t('approvals.step') }, { text: t('approvals.decision') }, { text: t('approvals.columns.amount'), right: true }]}
-          rows={rows.map((r, i) => ({ key: `${r.key} ${i}`, cells: [[r.document ?? r.key, r.detail].filter(Boolean).join(' · '), r.action, r.decision ?? '—', money(r.amount)] }))}
+          rows={rows.map((r, i) => ({ key: `${r.key} ${i}`, cells: [
+            [r.document ?? r.key, r.detail].filter((v): v is string => !!v).map(code).join(' · '), code(r.action), r.decision ? code(r.decision) : '—', money(r.amount),
+          ] }))}
         />
       )}
       {omitted > 0 && <p className="text-xs text-muted-foreground">{t('approvals.omitted', { count: omitted })}</p>}

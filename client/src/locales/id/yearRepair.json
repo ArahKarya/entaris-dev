@@ -118,6 +118,31 @@
     "confirm": "Konfirmasi",
     "close": "Tutup",
     "saved": "Keputusan disimpan.",
-    "saveFailed": "Gagal menyimpan keputusan."
+    "saveFailed": "Gagal menyimpan keputusan.",
+    "codes": {
+      "post-note-cost": "Jurnal HPP Surat Jalan",
+      "restate-invoice-cost": "Pindahkan HPP Invoice ke tahun pengiriman",
+      "set-accrual-start": "Isi bulan awal akrual",
+      "list": "Hanya daftar",
+      "assign": "Catat ke gudang",
+      "undo": "Batalkan perbaikan",
+      "close": "Tutup perbaikan",
+      "waiting": "HPP belum pernah dijurnal",
+      "accepted-rest": "Sisa yang tidak ditagih Invoice-nya",
+      "no-open-day": "Belum ada tanggal terbuka",
+      "invoice-own-goods": "Invoice juga mengeluarkan barang sendiri",
+      "rest-not-accepted": "Sisa Surat Jalan dilewati",
+      "billed-more-than-delivered": "Ditagih lebih dari yang dikirim",
+      "cost-in-later-year": "HPP dijurnal di tahun sesudah pengiriman",
+      "accrual-not-started": "Akrual belum dimulai",
+      "accrual-start-differs": "Bulan awal akrual berbeda",
+      "delivery_accrual_from": "Bulan awal akrual Surat Jalan",
+      "ACCRUAL-FROM": "Bulan awal akrual Surat Jalan",
+      "apply": "Jalankan",
+      "skip": "Lewati",
+      "accept": "Terima apa adanya",
+      "leave": "Biarkan",
+      "split-today": "Pisahkan hari ini"
+    }
   }
 }

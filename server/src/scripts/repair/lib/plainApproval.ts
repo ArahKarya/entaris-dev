@@ -81,7 +81,7 @@ export async function requestPlainApproval<R>(approval: PlainApproval, plan: Pla
   if (plan.rows.length === 0) throw new Error(`${plan.script} has nothing to write, so there is nothing to approve.`);
   await requestApproval(approval.operatorUser ?? '', {
     script: plan.script, action: 'run', planHash: plainPlanHash(plan), rowCount: plan.rows.length,
-    summary: `${plan.rows.length} baris ditulis`, manifest: requestManifest(plan.rows.map(plan.show)),
+    summary: `${plan.rows.length} baris akan ditulis`, manifest: requestManifest(plan.rows.map(plan.show)),
   }, { now: new Date(), log });
   return true;
 }

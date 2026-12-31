@@ -69,7 +69,7 @@ export function requestOfPlan({ plan, approvalHash, decisions, effective }: {
   const skipped = decisions.filter((d) => d.decision === 'skip').length;
   return {
     script: plan.script, action: 'run', planHash: plan.planHash, approvalHash, rowCount: rows.length, totalAmount: total,
-    summary: `${rows.length} baris ditulis${skipped > 0 ? `, ${skipped} dilewati` : ''}`, manifest: requestManifest(rows, accountTotals(effective)),
+    summary: `${rows.length} baris akan ditulis${skipped > 0 ? `, ${skipped} dilewati` : ''}`, manifest: requestManifest(rows, accountTotals(effective)),
   };
 }
 

@@ -96,6 +96,12 @@ async function call(method: 'GET' | 'POST', path = '', body?: unknown, as: Actor
   }
 }
 
+/** GET as an English reader. */
+async function english(path: string): Promise<any> {
+  const res = await fetch(`${base}${path}`, { headers: { 'x-entaris-lang': 'en' } });
+  return res.json();
+}
+
 type Row = { id: string; to: string };
 const planOf = (rows: readonly Row[]): PlainPlan<Row> => ({ script: SCRIPT, rows, show: (r) => ({ key: r.id, action: 'rename', detail: r.to }) });
 
@@ -129,6 +135,8 @@ d('approval of a data repair', () => {
       expect(await ask(w, [...rowsOf(w)].reverse())).toBe(id);
       const listed = await call('GET', '?status=open');
       expect(listed.body.data).toContainEqual(expect.objectContaining({ id, script: SCRIPT, action: 'run', status: 'Pending', rowCount: 2, requestedBy: `Uji ${w.accountant.role}` }));
+      expect(listed.body.data.find((r: { id: string }) => r.id === id).summary).toBe('2 baris akan ditulis');
+      expect(await english(`/${id}`)).toMatchObject({ summary: '2 rows will be written' });
       const detail = await call('GET', `/${id}`);
       expect(detail.body.manifest).toEqual({ rows: rowsOf(w).map((r) => ({ key: r.id, action: 'rename', detail: r.to })), omitted: 0, accounts: [] });
 
@@ -142,6 +150,9 @@ d('approval of a data repair', () => {
       const used = await w.tx.repairApproval.findUniqueOrThrow({ where: { id } });
       expect(used).toMatchObject({ status: 'Used', runId: expect.any(String), usedAt: expect.any(Date) });
       await expect(apply(id, rowsOf(w))).rejects.toMatchObject({ code: 'REPAIR_APPROVAL_USED' });
+      // Screen check M3: once used it says what was written, in the reader's language.
+      expect((await call('GET', `/${id}`)).body.summary).toBe('2 baris ditulis');
+      expect((await english('')).data.find((r: { id: string }) => r.id === id).summary).toBe('2 rows written');
     });
   }, 60_000);
 
