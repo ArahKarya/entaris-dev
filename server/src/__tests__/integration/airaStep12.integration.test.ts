@@ -19,7 +19,7 @@ import { mappedAccount } from '../../services/systemAccounts';
 import { recalcPartyOutstanding } from '../../utils/accountBalance';
 import { mapOwn, setToday } from '../helpers/accrualWorld';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken } from '../helpers/mcpHarness';
+import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice } from '../helpers/paymentFlowFixture';
 import { createProductionWorld, HPP_REASON, seedWorldStock, worldDate, type ProductionWorld } from '../helpers/productionFixture';
 import { setCompanyVat } from '../helpers/purchaseVatFixture';
