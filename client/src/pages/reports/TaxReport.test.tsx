@@ -123,6 +123,21 @@ describe('TaxReport: a month opens to its documents', () => {
     expect(within(drawer).getByRole('link', { name: 'JV-2611-0009' }).closest('tr')).toHaveTextContent('1.650.000');
   });
 
+  it('shows two equal events of one document on one day as two rows', async () => {
+    const revision = row({ side: 'input', kind: 'PURCHASE_REVISION', documentType: 'PurchaseInvoice', documentId: 'pi1', number: 'PI-1', base: 100_000, vat: 11_000 });
+    answer(REPORT, { rows: [revision, revision], manualJournals: [] });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Lihat rincian Nov 2026' }));
+      const drawer = await screen.findByRole('dialog', { name: 'Rincian PPN Nov 2026' });
+      expect(await within(drawer).findAllByRole('link', { name: 'PI-1' })).toHaveLength(2);
+      expect(error.mock.calls.flat().join(' ')).not.toMatch(/same key/);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('a failed load offers a retry', async () => {
     get.mockImplementation(async (url: string) => { if (url === '/tax/report/rows') throw new Error('x'); return { data: REPORT }; });
     show();

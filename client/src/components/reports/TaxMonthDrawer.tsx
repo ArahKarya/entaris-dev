@@ -101,8 +101,9 @@ export function TaxMonthDrawer({ month, onClose }: { month: TaxMonthRange | null
           { label: t('report.rows.base'), right: true }, { label: t('report.rows.vat'), right: true }, ...last,
         ]}
       >
-        {rows.map((r) => (
-          <tr key={`${r.kind}-${r.documentId}-${r.day}-${r.vat}`} className="border-t border-border align-top">
+        {/* One document can have equal events on one day (two price revisions, two closings); the list is fixed per load. */}
+        {rows.map((r, i) => (
+          <tr key={`${i}-${r.kind}-${r.documentId}`} className="border-t border-border align-top">
             <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{formatDate(r.day)}</td>
             <td className="px-3 py-2.5">
               <DocumentNumber type={r.documentType} id={r.documentId} number={r.number} />
