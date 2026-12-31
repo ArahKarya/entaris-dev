@@ -3,6 +3,9 @@
 // gain/loss account in the same period of the profit and loss. The reconciliation below the list compares
 // the two for the whole company and names each other journal on that account.
 //
+// A sale whose money was booked before the disposal journal (a catch-up: a price, but no proceeds account) has
+// the price in its journal as what it takes from the old income account, so the gain is the rest plus the price.
+//
 // A disposal whose difference went to another account (retained earnings for a closed year, a role mapped
 // elsewhere at the time) is listed apart and is in no total. An asset disposed of without an active journal
 // has no gain or loss in the books: listed apart too, by its disposal date.
@@ -50,20 +53,25 @@ const JOURNAL_SELECT = {
 const SELECT = { ...ASSET_SELECT, disposalJournalEntry: { select: JOURNAL_SELECT } } satisfies Prisma.FixedAssetSelect;
 type AssetRow = Prisma.FixedAssetGetPayload<{ select: typeof SELECT }>;
 
-/** What the disposal journal says about one asset. Its other lines all belong to the difference. */
+/**
+ * What the disposal journal says about one asset. Its other lines are the difference, less the price when the
+ * money was booked before: DR income 40 (net), or DR income 50 / CR gain 10, for a book value of 40 sold for 50.
+ */
 function figuresOf(asset: AssetRow, journal: NonNullable<AssetRow['disposalJournalEntry']>, gainLossAccountId: string) {
   const onAsset = journal.items.filter((l) => l.accountId === asset.assetAccountId);
   const onContra = journal.items.filter((l) => l.accountId === asset.accumulatedDepAccountId);
   const rest = journal.items.filter((l) => ![asset.assetAccountId, asset.accumulatedDepAccountId, asset.proceedsAccountId].includes(l.accountId));
   const cost = sumBy(onAsset, (l) => l.credit.minus(l.debit));
   const accumulated = sumBy(onContra, (l) => l.debit.minus(l.credit));
+  const proceeds = asset.disposalAmount ?? ZERO;
+  const gainLoss = sumBy(rest, (l) => l.credit.minus(l.debit)).plus(asset.proceedsAccountId ? ZERO : proceeds);
   return {
     cost,
     accumulated,
     bookValue: cost.minus(accumulated),
-    proceeds: asset.disposalAmount ?? ZERO,
-    gainLoss: sumBy(rest, (l) => l.credit.minus(l.debit)),
-    elsewhere: rest.some((l) => l.accountId !== gainLossAccountId),
+    proceeds,
+    gainLoss,
+    elsewhere: !gainLoss.isZero() && !rest.some((l) => l.accountId === gainLossAccountId),
   };
 }
 
@@ -96,16 +104,20 @@ function totalsOf(rows: readonly DecimalRow[]) {
     proceeds: sumBy(rows, (r) => r.proceeds),
     gain: sumBy(gains, (r) => r.gainLoss),
     /** Positive. */
-    loss: sumBy(losses, (r) => r.gainLoss).negated(),
+    loss: ZERO.minus(sumBy(losses, (r) => r.gainLoss)),
     net: sumBy(rows, (r) => r.gainLoss),
   };
 }
 
-/** Every other journal on the gain/loss account in the period, credit positive. */
-async function otherEntries(tx: Tx, range: { start: string; end: string }, scope: LedgerFilter, disposalJournalIds: readonly string[]) {
+/**
+ * What else moved the gain/loss account in the period, credit positive: the other journals, and what a disposal
+ * journal holds there beyond its own gain or loss (a price booked on this account before and given back).
+ */
+async function otherEntries(tx: Tx, range: { start: string; end: string }, scope: LedgerFilter, counted: ReadonlyMap<string, Prisma.Decimal>) {
   const nets = await tx.$queryRaw<Array<{ reference_type: string; reference_id: string; net: Prisma.Decimal }>>(documentNetsSql(rangeBounds(range), scope));
-  const own = new Set(disposalJournalIds);
-  const others = nets.filter((n) => !own.has(n.reference_id) && !n.net.isZero());
+  const others = nets
+    .map((n) => ({ ...n, amount: n.net.negated().minus(counted.get(n.reference_id) ?? ZERO) }))
+    .filter((n) => !n.amount.isZero());
   const journals = await tx.journalEntry.findMany({
     where: { id: { in: others.map((n) => n.reference_id) } }, select: { id: true, entryNumber: true, date: true, narration: true },
   });
@@ -117,7 +129,7 @@ async function otherEntries(tx: Tx, range: { start: string; end: string }, scope
       entryNumber: journal?.entryNumber ?? null,
       date: journal ? businessDayOf(journal.date) : null,
       narration: journal?.narration ?? null,
-      amount: n.net.negated(),
+      amount: n.amount,
     };
   }).sort((a, b) => `${a.date} ${a.entryNumber}`.localeCompare(`${b.date} ${b.entryNumber}`));
 }
@@ -166,7 +178,7 @@ export async function disposalReport(tx: Tx, { start, end, category, kind }: Dis
       movement,
       disposalsNet,
       difference: movement.minus(disposalsNet),
-      otherEntries: await otherEntries(tx, { start, end }, scope, onAccount.map((b) => b.row.journalEntryId)),
+      otherEntries: await otherEntries(tx, { start, end }, scope, new Map(onAccount.map((b) => [b.row.journalEntryId, b.row.gainLoss]))),
     },
   });
 }

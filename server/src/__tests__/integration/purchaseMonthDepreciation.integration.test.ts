@@ -20,9 +20,11 @@ import { disposalExportRows, disposalReport } from '../../services/assets/dispos
 import {
   DISPOSAL_FINAL_TAX, DISPOSAL_FINAL_TAX_UNKNOWN, DISPOSAL_VAT_PKP, DISPOSAL_VAT_UNSET,
 } from '../../services/assets/disposalWarnings';
+import { cancelDisposalInTx, disposeFixedAssetInTx } from '../../services/assets/fixedAssetDisposal';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
+import { cancelTrail } from '../../utils/cancelClaim';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
@@ -242,6 +244,55 @@ d('report of disposals (32)', () => {
       expect(cars.reconciliation).toMatchObject({ movement: -21.5 * JT, disposalsNet: -18.5 * JT, difference: -3 * JT, otherEntries: [{ narration: 'Koreksi manual', date: `${Y}-07-20`, amount: -3 * JT }] });
       expect((await report(w, { ...july, kind: 'SCRAP' })).rows).toEqual([]);
       expect(await callRoute(fixedAssetsRouter, 'get', '/disposals', { ...w.actor, query: { kind: 'GIFT' } })).toMatchObject({ status: 400 });
+    });
+  });
+
+  // Design J7: cost 100, accumulated 60, sold for 50, the money booked as income on the day of the sale. Gain 10.
+  it('a catch-up of a sale whose money was booked before shows the true gain, wherever the journal puts it', async () => {
+    await inWorld(`${Y}-09-10`, null, async (tx, w) => {
+      const day = `${Y}-08-20`;
+      const income = await leaf(tx, 'PENDAPATAN-LAIN', 'REVENUE', 'OTHER_INCOME', 'OPERATING');
+      const caughtUp = async (bookedTo: string) => {
+        const id = await bought(w, `${Y}-03-15`, { acquisitionCost: 100 * JT, usefulLifeMonths: 10 });
+        await postReportJournal(tx, w, { at: day, narration: 'Terima uang truk', lines: [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: bookedTo, credit: 50 * JT }] });
+        await tx.fixedAsset.update({ where: { id }, data: { status: 'Disposed', disposalDate: new Date(day), disposalAmount: 50 * JT } });
+        await disposeFixedAssetInTx(tx, {
+          assetId: id, kind: 'SALE', disposalDate: day, proceeds: 50 * JT, actorId: w.userId, now: new Date(),
+          catchUp: { journalDate: day, gainLossAccountId: bookedTo, proceedsAlreadyBooked: true },
+        });
+        return { id };
+      };
+      const august = { startDate: `${Y}-08-01`, endDate: `${Y}-08-31` };
+      const figures = { bookValue: 40 * JT, proceeds: 50 * JT, gainLoss: 10 * JT };
+
+      // The book value on the old income account: that account is left with the gain, 8.6 is not touched.
+      const net = await caughtUp(income.id);
+      const first = await report(w, august);
+      expect(first).toMatchObject({ rows: [], elsewhere: [{ assetId: net.id, ...figures }], reconciliation: { movement: 0, disposalsNet: 0, difference: 0, otherEntries: [] } });
+
+      // J7: the old income account gives the price back, the gain goes to 8.6.
+      const split = await caughtUp(income.id);
+      await cancelDisposalInTx(tx, split.id, cancelTrail(w.userId, 'Bentuk J7'), { restoreTo: { disposalDate: day, disposalAmount: 50 * JT } });
+      const { journal } = await postReportJournal(tx, w, {
+        at: day,
+        lines: [
+          { accountId: income.id, debit: 50 * JT }, { accountId: w.registers.accumulated.id, debit: 60 * JT },
+          { accountId: w.registers.fixedAsset.id, credit: 100 * JT }, { accountId: w.registers.disposal.id, credit: 10 * JT },
+        ],
+      });
+      await tx.fixedAsset.update({ where: { id: split.id }, data: { disposalJournalEntryId: journal.id, disposalKind: 'SALE' } });
+      const second = await report(w, august);
+      expect(second).toMatchObject({
+        rows: [{ assetId: split.id, ...figures }], totals: { count: 1, gain: 10 * JT, loss: 0, net: 10 * JT },
+        elsewhere: [{ assetId: net.id }], reconciliation: { movement: 10 * JT, disposalsNet: 10 * JT, difference: 0, otherEntries: [] },
+      });
+
+      // The money was booked on 8.6 itself: the price it got and gives back stand apart and cancel out.
+      const same = await caughtUp(w.registers.disposal.id);
+      const third = await report(w, august);
+      expect(third.rows.find((r: { assetId: string }) => r.assetId === same.id)).toMatchObject(figures);
+      expect(third.reconciliation).toMatchObject({ movement: 20 * JT, disposalsNet: 20 * JT, difference: 0 });
+      expect(third.reconciliation.otherEntries.map((e: { amount: number }) => e.amount).sort((a: number, b: number) => a - b)).toEqual([-50 * JT, 50 * JT]);
     });
   });
 
