@@ -4,7 +4,7 @@
 // database. Live journal = status other than Draft and Cancelled; live ledger row = not is_cancelled.
 
 import { Prisma } from '@prisma/client';
-import { bday, money, ordered } from './salesPaymentAuditSql';
+import { BILLED_WHOLE, bday, money, ordered } from './salesPaymentAuditSql';
 import {
   BY_ROOT, CASH_ACCOUNT_USERS, CASH_NUMBER_PREFIX, GROUPS_OF_ROOT, REPORT_GROUP_PROPOSAL, type ColumnRef,
 } from './reportsAuditTypes';
@@ -160,7 +160,8 @@ export function reconDuplicatesSql(): Prisma.Sql {
  * (the Surat Jalan line's movement, or the invoice's own legacy Out movement); lines without
  * unit_cost_loaded (the backfill 9.H1 does not do: it reads the movement); and loaded cost
  * (qty x unit_cost_loaded) differing from the posted movement value (-value_delta). An invoice that
- * bills a part of a note line carries that part of its movement.
+ * bills a part of a note line carries that part of its movement, at most all of it; an old Invoice that billed its
+ * note whole carries the whole movement, so billing more than was delivered still shows as a difference.
  */
 export function salesCostSql(): Prisma.Sql {
   return ordered([Prisma.sql`
@@ -173,9 +174,10 @@ export function salesCostSql(): Prisma.Sql {
     ),
     owned AS (
       SELECT sii.sales_invoice_id AS invoice_id, sii.inventory_item_id AS item_id, doi.stock_movement_id AS movement_id,
-             SUM(sii.quantity / NULLIF(doi.quantity, 0)) AS part
+             CASE WHEN bool_or(${BILLED_WHOLE}) THEN 1 ELSE LEAST(SUM(sii.quantity / NULLIF(doi.quantity, 0)), 1) END AS part
         FROM sales_invoice_items sii
         JOIN delivery_order_items doi ON doi.id = sii.delivery_order_item_id
+        JOIN delivery_orders dn ON dn.id = doi.delivery_order_id
         JOIN stock_movements dm ON dm.id = doi.stock_movement_id AND dm.reference_type <> 'SalesInvoice'
        WHERE sii.inventory_item_id IS NOT NULL
        GROUP BY 1, 2, 3

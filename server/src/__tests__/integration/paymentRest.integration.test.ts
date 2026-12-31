@@ -273,12 +273,17 @@ d('decisions about the rest of an overpayment', () => {
       expect.objectContaining({ decision: 'leave', amount: '2000000.00', reason: 'Milik pihak lain, tahun ditutup' }),
     ]));
     // A rest that was left is not moved after all while the decision stands.
-    // The month-end check names it in the month of the payment only: a rest may stay where it is for good.
+    // The month-end check names it once, in the month of the later of the payment and the decision: the
+    // payment's month is closed by now, and a rest may stay where it is for good.
     const left = async (month: string) => (await runMonthEndCheck(tx, { month, today: TODAY, checkId: 'payment-rest-left' })).checks[0]!;
     const { paymentNumber } = await tx.payment.findUniqueOrThrow({ where: { id: old.id } });
-    expect(await left(OLD.slice(0, 7))).toMatchObject({ count: 1, items: [{ kind: 'Payment', label: `${paymentNumber} ${side === 'sales' ? w.customerA.name : w.supplierA.name}`, date: OLD, amount: '2000000.00' }] });
-    expect(await left(RECENT.slice(0, 7))).toMatchObject({ count: 0 });
-    expect(await left(`${Y}-02`)).toMatchObject({ count: 0 });
+    const named = { count: 1, items: [{ kind: 'Payment', label: `${paymentNumber} ${side === 'sales' ? w.customerA.name : w.supplierA.name}`, date: OLD, amount: '2000000.00' }] };
+    expect(await left(TODAY.slice(0, 7))).toMatchObject(named);
+    for (const month of [OLD.slice(0, 7), RECENT.slice(0, 7), `${Y}-10`]) expect(await left(month)).toMatchObject({ count: 0 });
+    // A payment dated after the decision (a date typed ahead) is named in its own month.
+    await tx.paymentRestDecision.updateMany({ where: { paymentId: old.id }, data: { decidedAt: new Date(`${Y}-02-20T03:00:00Z`) } });
+    expect(await left(OLD.slice(0, 7))).toMatchObject(named);
+    for (const month of [`${Y}-02`, TODAY.slice(0, 7)]) expect(await left(month)).toMatchObject({ count: 0 });
     expect((await decide(w, old.id, { decision: 'deposit', amount: 2 * JT })).body).toMatchObject({ code: PAYMENT_REST_NONE });
     dirty.add(partyOf(w, side));
   }));
