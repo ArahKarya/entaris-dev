@@ -73,7 +73,7 @@ d('tax report: purchases', () => {
         expect.objectContaining({ side: 'input', kind: 'PURCHASE_INVOICE', number: invoice.invoiceNumber, base: 1_000_000, vat: credited, inCost }),
       ]);
       expect((await report(tx)).totals.net).toBe(0 - credited);
-      await cancelPurchaseInvoiceInTx(tx, invoice.id, w.userId);
+      await cancelPurchaseInvoiceInTx(tx, invoice.id);
       expect(await vat(tx)).toEqual([[0, 0], [0, 0], [0, 0]]);
     }),
   );

@@ -11,11 +11,13 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTit
 import { TableScroll } from '@/components/ui/scroll-box';
 
 type Side = 'output' | 'input';
+type Kind = 'INVOICE' | 'DELIVERY_ACCRUAL' | 'DELIVERY_ACCRUAL_BACK' | 'FREE_GOODS' | 'REST_NOT_CHARGED' | 'REST_REOPENED' | 'SALES_RETURN'
+  | 'PURCHASE_INVOICE' | 'PURCHASE_REVISION' | 'PURCHASE_RETURN' | 'ASSET';
 
 /** A document of GET /tax/report/rows. */
 interface TaxRow {
   side: Side;
-  kind: string;
+  kind: Kind;
   day: string;
   documentType: string;
   documentId: string;

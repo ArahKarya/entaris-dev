@@ -70,7 +70,7 @@ d('tax report: the month of the delivery (C1)', () => {
     expect(rows).toEqual([expect.objectContaining({ kind: 'DELIVERY_ACCRUAL', day: `${NOV}-30`, number: note.doNumber, base: 10_000_000, vat: 1_100_000 })]);
     expect(await kinds(tx, DEC)).toEqual([['DELIVERY_ACCRUAL_BACK', `${DEC}-01`, -10_000_000, -1_100_000], ['INVOICE', `${DEC}-05`, 10_000_000, 1_100_000]]);
     // A cancelled Invoice is no event any more; the delivery is due again.
-    await cancelSalesInvoiceInTx(tx, invoice.id, w.userId);
+    await cancelSalesInvoiceInTx(tx, invoice.id);
     expect(await vat(tx, w)).toEqual([1_100_000, -1_100_000, 0, 0]);
     await goTo(w, `${JAN}-05`);
     expect(await vat(tx, w)).toEqual([1_100_000, 0, -1_100_000, 0]);
