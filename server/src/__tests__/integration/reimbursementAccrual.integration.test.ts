@@ -30,6 +30,7 @@ import systemAccountsRouter from '../../routes/systemAccounts';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { postJournal } from '../../services/ledger/postJournal';
+import { findExpenseCutoff } from '../../services/paymentRequest/expenseCutoff';
 import { findReimbursePayableDiffs } from '../../services/paymentRequest/reimbursePayableCheck';
 import { setPeriodLockInTx } from '../../services/periodLock';
 import type { Actor } from '../../services/paymentRequestRules';
@@ -43,6 +44,7 @@ import {
 } from '../../services/paymentRequestService';
 import { postSettlementInTx } from '../../services/paymentRequestSettlementService';
 import { systemAccounts } from '../../services/systemAccounts';
+import { startOfBusinessDay } from '../../utils/businessDate';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import { createFiscalYear } from '../helpers/periodFixture';
@@ -368,6 +370,23 @@ d('locked, closed and missing periods', () => {
       await pay(tx, w, r, `${NEXT}-01-05`);
       await expectBalances(tx, w, `${Y}-12-31`, { expense: 0, payable: 0, cash: 0 });
       await expectBalances(tx, w, `${NEXT}-01-05`, { expense: 3, payable: 0, cash: -3 });
+    });
+  });
+
+  it('a receipt of a closed year booked after a newer one: the close of the newer year does not name the claim', async () => {
+    await inWorld(async (tx, w) => {
+      const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: utc(`${NEXT}-01-01`) } });
+      await createFiscalYear(tx, { year: NEXT + 1 });
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
+      const r = await pendingReimbursement(tx, w, [[`${Y}-12-28`, 0.7], [`${NEXT}-11-20`, 0.3]]);
+      await approve(tx, r, `${NEXT + 1}-01-05`);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ day: `${NEXT + 1}-01-05` }, { day: `${NEXT}-11-20` }]);
+      const cutoff = async (year: number, fy: typeof next) => (await findExpenseCutoff(tx, {
+        id: fy.id, name: fy.name, startDate: fy.startDate, endDate: fy.endDate, startDay: `${year}-01-01`, endDay: `${year}-12-31`,
+        gte: startOfBusinessDay(`${year}-01-01`), lt: startOfBusinessDay(`${year + 1}-01-01`),
+      })).filter((row) => row.requestId === r.id).map((row) => [row.firstDay, Number(row.amount) / JT]);
+      expect(await cutoff(NEXT, next)).toEqual([]);
+      expect(await cutoff(Y, await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fy.id } }))).toEqual([[`${Y}-12-28`, 0.7]]);
     });
   });
 

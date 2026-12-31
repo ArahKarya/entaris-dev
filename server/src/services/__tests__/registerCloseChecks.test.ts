@@ -75,4 +75,16 @@ describe('bookedOutsideYear', () => {
     // December of the year before was booked in January of this year: that does not make up for this December.
     expect(outside(rows(['2025-12-30', 4], ['2026-12-28', 5]), rows(['2026-01-05', 4], ['2027-01-05', 5]))).toEqual(['2026-12-28', 5]);
   });
+
+  it('follows the receipt day of a journal, not its date: a receipt of a closed year is booked on the approval day, after newer ones', () => {
+    // Approved 5 January 2027: 28 December 2025 (closed) went to that day, 20 November 2026 stayed on its own.
+    const spent = rows(['2025-12-28', 700_000], ['2026-11-20', 300_000]);
+    const booked = [
+      { day: '2026-11-20', originDay: '2026-11-20', amount: new Prisma.Decimal(300_000) },
+      { day: '2027-01-05', originDay: '2025-12-28', amount: new Prisma.Decimal(700_000) },
+    ];
+    expect(outside(spent, booked)).toBeNull();
+    const missing = bookedOutsideYear(spent, booked, { startDay: '2025-01-01', endDay: '2025-12-31' });
+    expect([missing?.firstDay, Number(missing?.amount)]).toEqual(['2025-12-28', 700_000]);
+  });
 });
