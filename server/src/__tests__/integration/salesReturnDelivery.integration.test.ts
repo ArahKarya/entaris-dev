@@ -17,6 +17,7 @@ import router from '../../routes/salesReturns';
 import { createCapUser } from '../helpers/rbacFixture';
 import { expectBookInLedger, inCostWorld, refusalOf, type CostWorld } from '../helpers/deliveryCostWorld';
 import { addItem, bookOf, deliver, glBalance, invoiceDelivery, receiveStock } from '../helpers/salesFlowFixture';
+import { legacyJournal } from '../helpers/repairFixture';
 import { partlyBilledNote, v425Note } from '../helpers/v425SalesFixture';
 import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { cancelDeliveryOrderInTx } from '../../services/deliveryOrderCancel';
@@ -70,6 +71,8 @@ const bodyOf = (sj: Note, qty: number, more: { date?: string } & LineMore = {}) 
   return { deliveryOrderId: sj.id, date, items: [{ deliveryOrderItemId: sj.items[0].id, quantity: qty, ...line }] };
 };
 const giveBack = async (tx: Tx, w: CostWorld, sj: Note, qty: number, more: { date?: string } & LineMore = {}) => (await submitSalesReturnInTx(tx, bodyOf(sj, qty, more), w.userId))!;
+const addAccount = async (tx: Tx, name: string, rootType: 'ASSET' | 'REVENUE') =>
+  (await tx.account.create({ data: { name: `IT ${name}`, accountNumber: `IT-RD-${name}`, accountType: rootType, rootType } })).id;
 const lineOf = (tx: Tx, sj: Note) => tx.deliveryOrderItem.findUniqueOrThrow({ where: { id: sj.items[0].id } });
 const statusOf = async (tx: Tx, sj: Note) => (await tx.deliveryOrder.findUniqueOrThrow({ where: { id: sj.id } })).billingStatus;
 
@@ -221,12 +224,27 @@ d('return of a Surat Jalan that is not billed yet', () => {
 
   it('the rest of a note that an old Invoice billed in part waits for the decision of the transition', () => inWorld(async (tx, w) => {
     await stock(tx, w, 100, 1000);
-    const [receivable, revenue] = [await tx.account.create({ data: { name: 'IT AR', accountNumber: 'IT-RD-AR', accountType: 'ASSET', rootType: 'ASSET' } }), await tx.account.create({ data: { name: 'IT REV', accountNumber: 'IT-RD-REV', accountType: 'REVENUE', rootType: 'REVENUE' } })];
+    const [receivable, revenue] = [await addAccount(tx, 'AR', 'ASSET'), await addAccount(tx, 'REV', 'REVENUE')];
     const old = await partlyBilledNote(tx, { fyId: w.fyId, userId: w.userId }, {
       partyId: w.customer.id, day: DAY, itemId: w.item.id, warehouseId: w.warehouseA.id, billedQty: 6, unbilledQty: 4, unitCost: 1000, rate: 2000,
-      accounts: { receivable: receivable.id, revenue: revenue.id, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id },
+      accounts: { receivable, revenue, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id },
     });
     expect(await refusalOf(tx, () => giveBack(tx, w, { id: old.deliveryOrderId, items: [{ id: old.unbilledLineId }] }, 1))).toMatchObject({ code: DELIVERY_BILLING_OLD_REST });
+  }));
+
+  it('the rest of such a note goes back to the account the transition gave its cost, not to HPP', () => inWorld(async (tx, w) => {
+    await stock(tx, w, 100, 1000);
+    const [receivable, revenue] = [await addAccount(tx, 'AR', 'ASSET'), await addAccount(tx, 'REV', 'REVENUE')];
+    const old = await partlyBilledNote(tx, { fyId: w.fyId, userId: w.userId }, {
+      partyId: w.customer.id, day: DAY, itemId: w.item.id, warehouseId: w.warehouseA.id, billedQty: 6, unbilledQty: 4, unitCost: 1000, rate: 2000,
+      accounts: { receivable, revenue, cogs: w.accounts.cogs.id, inventory: w.accounts.inventory.id },
+    });
+    const { id: cogsJournalId } = await legacyJournal(tx, { fyId: w.fyId, userId: w.userId }, {
+      day: DAY, entryNumber: 'JV-PERALIHAN-UJI', lines: [{ accountId: w.openingEquity, debit: 4000 }, { accountId: w.accounts.inventory.id, credit: 4000 }],
+    });
+    await tx.deliveryOrder.update({ where: { id: old.deliveryOrderId }, data: { cogsJournalId } });
+    const ret = await giveBack(tx, w, { id: old.deliveryOrderId, items: [{ id: old.unbilledLineId }] }, 1);
+    expect((await journalOf(tx, ret.returnNumber)).net).toEqual({ [w.accounts.inventory.id]: 1000, [w.openingEquity]: -1000 });
   }));
 
   it('goods back into negative stock settle it, and book stays equal to the ledger', () => inWorld(async (tx, w) => {

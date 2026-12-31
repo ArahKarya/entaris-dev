@@ -42,6 +42,11 @@ describe('requestPartyName', () => {
     expect(await withPartyAndDate(db as never, [waiting] as never, reader)).toEqual([{ ...waiting, partyName: 'PT Customer' }]);
   });
 
+  it('reads the Customer of a waiting return before billing from its Surat Jalan', async () => {
+    expect(await ask({ documentType: 'SalesReturn', documentId: null, payload: { deliveryOrderId: 'sj-1' } })).toBe('PT Customer');
+    expect(db.deliveryOrder.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'sj-1' } }));
+  });
+
   it('is null without a document, for a type without a party, and for an unknown type', async () => {
     expect(await ask({ documentId: null })).toBeNull();
     expect(await ask({ documentType: 'ProductionRunEdit' })).toBeNull();

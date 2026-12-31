@@ -121,6 +121,13 @@ export async function cancelSalesReturnInTx(
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Retur ${ret.returnNumber}` });
   for (const journal of journals) await voidJournalInTx(tx, journal, 'retur', trail);
 
+  // The goods of a return before billing are open on their Surat Jalan again. Before the party row, which comes
+  // after every account in the lock order.
+  if (ret.deliveryOrderId) {
+    await syncDeliveryBillingInTx(tx, [ret.deliveryOrderId]);
+    await refreshDeliveryAccrualInTx(tx, [ret.deliveryOrderId], { fromDay: businessDay(ret.date), byPerson: true, actorId: userId });
+  }
+
   // Restore invoice outstanding by the AR portion that was reduced. A Cancelled invoice keeps 0:
   // cancelling the return is how legacy data (invoice cancelled while a return was active) is fixed.
   const arReduced = Number(ret.arReducedAmount);
@@ -135,12 +142,6 @@ export async function cancelSalesReturnInTx(
   }
 
   await recalcPartyOutstanding(tx, ret.partyId);
-
-  // The goods of a return before billing are open on their Surat Jalan again.
-  if (ret.deliveryOrderId) {
-    await syncDeliveryBillingInTx(tx, [ret.deliveryOrderId]);
-    await refreshDeliveryAccrualInTx(tx, [ret.deliveryOrderId], { fromDay: businessDay(ret.date), byPerson: true, actorId: userId });
-  }
 
   return { id: ret.id, status: 'Cancelled' };
 }

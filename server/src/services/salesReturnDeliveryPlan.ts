@@ -170,7 +170,7 @@ export async function planDeliveryReturnInTx(tx: Tx, body: DeliveryReturnInput, 
 
   const ids = note.items.map((l) => l.id);
   const [stock, vat, costAccountId] = await Promise.all([
-    returnedFromDelivery(tx, ids.map((id) => ({ id, deliveryOrderItemId: id }))), returnedVat(tx, ids), noteCostAccount(tx, note.id),
+    returnedFromDelivery(tx, ids.map((id) => ({ id, deliveryOrderItemId: id }))), returnedVat(tx, ids), noteCostAccount(tx, note.id, { unbilled: true }),
   ]);
   const lines = body.items.map((l) => planLine(note, l, { stock, vat }, costAccountId));
   const taxAmount = sum(lines.map((l) => l.taxAmount));

@@ -1,7 +1,7 @@
 /**
  * What tells one request from another before it is opened: the party, for a request whose payload does not
  * name one (partyId is resolved by approvalContextLookups.ts), and the date of the document it is about.
- * That is a request about an existing document, or a return, which names only the invoice (or STT) it comes from.
+ * That is a request about an existing document, or a return, which names only the invoice (or STT, or Surat Jalan) it comes from.
  */
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
@@ -51,7 +51,7 @@ const DOCUMENT_FACTS: Readonly<Record<string, FactsReader>> = {
 /** Per type, the payload fields that name the document it comes from; the first one filled in counts. */
 const SOURCE_FACTS: Readonly<Record<string, readonly (readonly [field: string, read: FactsReader])[]>> = {
   PurchaseReturn: [['purchaseInvoiceId', invoice], ['goodsReceiptId', receipt]],
-  SalesReturn: [['salesInvoiceId', salesInvoice]],
+  SalesReturn: [['salesInvoiceId', salesInvoice], ['deliveryOrderId', deliveryOrder]],
 };
 
 type PartyRow = Pick<ApprovalRequest, 'documentType' | 'documentId' | 'payload' | 'requestedBy'>;
