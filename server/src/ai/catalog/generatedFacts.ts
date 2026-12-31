@@ -38,7 +38,7 @@ const APPROVAL_FACTS: Record<DescribedType, ApprovalFact> = {
   ProductionRun: { tools: ['prod_draft_post'], when: OR_LOWERED_HPP, effect: 'Produksi diposting (stok bahan keluar, hasil masuk, nilai persediaan)', resubmit: true },
   SalesReturn: { tools: ['sret_create'], effect: 'Retur diposting (stok masuk, pembalikan HPP, dan pembalikan penjualan bila sudah ditagih)', resubmit: false },
   DeliveryOrder: {
-    tools: ['do_create'], when: 'oleh peran tanpa `approval.bypass`, hanya untuk barang tanpa ditagih (sampel, sumbangan, pengganti) atau stok minus (`allowNegativeStock`)',
+    tools: ['do_create'], when: 'hanya untuk barang tanpa ditagih (sampel, sumbangan, pengganti) oleh peran tanpa `approval.bypass`, dan untuk stok minus (`allowNegativeStock`) oleh peran tanpa `inventory.negative_stock`, juga bila ia memegang `approval.bypass`',
     effect: 'Surat Jalan dibuat (stok keluar, HPP atau bebannya dijurnal)', resubmit: false,
   },
   PurchaseReturn: { tools: ['pret_create'], effect: 'Retur diposting seperti `pret_create` (stok keluar, hutang turun); nilainya dihitung ulang saat disetujui', resubmit: true },

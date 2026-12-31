@@ -164,6 +164,33 @@ d('what an approver reads', () => {
     expect((await comparisonOf({ price: 9_000 })).next).toEqual([{ nama: 'Beras', qty: '8', satuan: 'Kg', harga: '9000.00', differs: true }]);
   });
 
+  it2('a Surat Jalan line keeps the price of the line the route pairs it with, and a new line has none', async (tx) => {
+    const boss = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit', delivery_order: 'view' } });
+    const party = await tx.party.create({ data: { name: `Toko Uji ${tag()}`, partyType: 'Customer' } });
+    const [a, b] = [await tx.warehouse.create({ data: { code: `UJA${tag()}`, name: 'Gudang A' } }), await tx.warehouse.create({ data: { code: `UJB${tag()}`, name: 'Gudang B' } })];
+    const note = await tx.deliveryOrder.create({
+      data: {
+        doNumber: `SJ-UJI-${tag()}`, date: new Date('2641-02-03T00:00:00.000Z'), partyId: party.id, createdBy: boss.userId, fiscalYearId: (await fiscalYear(tx)).id,
+        items: { create: [{ itemName: 'Ongkos', quantity: 1, unit: 'Ls', price: 50_000 }, { itemName: 'Beras', quantity: 10, unit: 'Kg', warehouseId: a.id, price: 12_000 }] },
+      },
+    });
+    const items = [
+      { itemName: 'Ongkos', quantity: 1, unit: 'Ls' }, { itemName: 'Palet', quantity: 2, unit: 'Ls' },
+      { itemName: 'Beras', quantity: 10, unit: 'Kg', warehouseId: b.id }, { itemName: 'Beras', quantity: 5, unit: 'Kg', warehouseId: b.id },
+    ];
+    const request = await tx.approvalRequest.create({
+      data: { documentType: 'ai_tool:do_update', payload: { tool: 'do_update', args: { id: note.id, items } }, requestedBy: boss.userId, status: 'Pending' },
+    });
+    const { body } = await callRoute(approvals, 'get', '/requests/:id/context', { ...boss, params: { id: request.id } });
+    const { next } = (body as { lineComparison: { lines: { next: object[] } } }).lineComparison.lines;
+    expect(next).toEqual([
+      { nama: 'Ongkos', qty: '1', satuan: 'Ls', harga: '50000.00' },
+      { nama: 'Palet', qty: '2', satuan: 'Ls', differs: true },
+      { nama: 'Beras', qty: '10', satuan: 'Kg', harga: '12000.00', gudang: 'Gudang B', differs: true },
+      { nama: 'Beras', qty: '5', satuan: 'Kg', gudang: 'Gudang B', differs: true },
+    ]);
+  });
+
   it2('the audit trail finds a row by the number of its document (45)', async (tx) => {
     const { userId } = await createCapUser(tx, []);
     const number = `PI-UJI-${tag()}`;

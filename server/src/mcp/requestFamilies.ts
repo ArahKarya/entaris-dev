@@ -11,7 +11,6 @@ import { loadApprovalLookups, type AccountLabel } from '../services/approvalCont
 import { dayString } from '../services/cashBookDraft';
 import { isAdvanceRow } from '../services/cashBookEmployee';
 import { isFreeGoodsNote } from '../services/deliveryCost';
-import { estimateNoteCost } from '../services/deliveryOrderRules';
 import { estimateGoodsReceipt, type EstimatedReceiptLine } from '../services/goodsReceiptEstimate';
 import { unconfirmedVendorBills } from '../services/paymentRequest/vendorBillDuplicate';
 import { canViewRequest } from '../services/paymentRequestRules';
@@ -28,6 +27,7 @@ import {
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { ArgsError, buildRequest } from './execute';
+import { givenAwayValue } from './givenAwayValue';
 import type { AmountState, Requester, RequestSummary, SummaryLine, WarningCode } from './requestSummary';
 
 export interface FamilySummary extends Partial<Omit<RequestSummary, 'judul' | 'baris' | 'barisLain' | 'total' | 'kolom' | 'peringatan' | 'teksAgen'>> {
@@ -283,7 +283,16 @@ function notePrice(line: { price?: number | null; priceDiscount?: number | null;
   return { ...(line.price === undefined || line.price === null ? {} : { harga: money(line.price) }), terms };
 }
 
-/** A sale has no value until its Invoice; goods given away are decided on what they cost, as in their own approval. */
+/** Goods given away are worth what their journal debits: the cost, and the output VAT of a PKP company on it. */
+async function givenAwayTotal(items: Parameters<typeof givenAwayValue>[0], date: string): Promise<Pick<FamilySummary, 'state' | 'total' | 'rincian'>> {
+  const day = postingDay(date);
+  if (!day) throw new BusinessError('Format tanggal tidak valid.');
+  const { cost, vat } = await givenAwayValue(items, day);
+  const rincian = vat.isZero() ? [] : [{ kode: 'subtotal' as const, jumlah: money(cost) }, { kode: 'ppn' as const, jumlah: money(vat) }];
+  return { state: 'rupiah', total: cost.plus(vat), ...(rincian.length ? { rincian } : {}) };
+}
+
+/** A sale has no value until its Invoice; goods given away are decided on what their delivery posts. */
 async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
   const body = parseBody(CreateDeliveryOrderSchema, input);
   const givenAway = isFreeGoodsNote(body.noteType ?? 'SALES');
@@ -291,7 +300,7 @@ async function deliveryNote(input: FamilyInput): Promise<FamilySummary> {
   const [names, warehouses] = await Promise.all([namesOf(body.partyId, ids(body.items.map((l) => l.inventoryItemId)), []), warehouseNames(ids(from))]);
   const shown = body.items.map((l) => goodsLine(names, l));
   return {
-    ...(givenAway ? { state: 'rupiah', total: new Decimal(await estimateNoteCost(prisma, body.items)) } : { state: 'tanpa_nilai' }),
+    ...(givenAway ? await givenAwayTotal(body.items, body.date) : { state: 'tanpa_nilai' as const }),
     pihak: names.party,
     efekStok: 'keluar',
     lines: shown.map(({ line }, i) => {

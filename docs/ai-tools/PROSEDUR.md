@@ -75,7 +75,7 @@ Customer memesan barang, barang dikirim, ditagih, lalu dibayar. Tanpa pesanan: m
 **Persetujuan**
 
 - Level Standar: `so_generate_do` (atau `do_create`), `si_create`, `pay_record`, dan `cdep_apply`, masing-masing satu persetujuan.
-- Level Langsung: tidak ada. Pengecualian, satu persetujuan dokumen: `do_create` barang yang diberikan dan `do_close_remainder` untuk peran tanpa `approval.bypass`, serta `do_create` dengan `allowNegativeStock` untuk peran tanpa hak stok minus.
+- Level Langsung: tidak ada. Pengecualian, satu persetujuan dokumen: `do_create` barang yang diberikan, `do_close_remainder` dan `do_reopen_remainder` untuk peran tanpa `approval.bypass`, serta `do_create` dengan `allowNegativeStock` untuk peran tanpa hak stok minus.
 
 **Cara lanjut**
 

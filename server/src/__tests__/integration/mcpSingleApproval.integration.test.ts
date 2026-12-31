@@ -89,6 +89,8 @@ d('An Accountant on level Standar: one request per document', () => {
     const invoice = await c.tx.purchaseInvoice.findUniqueOrThrow({ where: { id: piId }, include: { items: true } });
     expect([invoice.partyId, Number(invoice.grandTotal), invoice.createdBy]).toEqual([w.supplierA.id, 600_000, c.person.userId]);
 
+    // A revision posts on today, so today is in the fixture year.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day('02-03')}T05:00:00Z`) });
     expect(await oneApproval(c, 'pi_revise_price', { id: piId, lines: [{ itemId: invoice.items[0].id, newRate: 6_100 }], reason: 'IT-13K2 harga dikoreksi Supplier' }, 'PurchaseInvoiceRevisePrice')).toBe(piId);
     expect(Number((await c.tx.purchaseInvoice.findUniqueOrThrow({ where: { id: piId } })).grandTotal)).toBe(610_000);
 

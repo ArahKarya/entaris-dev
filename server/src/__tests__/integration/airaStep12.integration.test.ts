@@ -87,10 +87,17 @@ function ran({ body, text }: McpAnswer): any {
 d('what an approver reads about the documents of step 12', () => {
   it('goods given away: what their delivery books as an expense; a sale tells its price and no value', withAdmin('standard', async (c) => {
     const w = await salesWorld(c.tx);
-    await setCompanyVat(c.tx, Y, { taxStatus: 'NON_PKP' });
+    // PKP and a taxable item: the journal also books the output VAT on the cost, 11% of 60.000.
     const sample = await ask(c, 'do_create', noteOf(w, 10, { noteType: 'SAMPLE' }));
-    expect(sample.summary).toMatchObject({ efekStok: 'keluar', peringatan: [{ code: 'nilai_perkiraan' }] });
+    expect(sample.summary).toMatchObject({
+      total: '66600.00', rincian: [{ kode: 'subtotal', jumlah: '60000.00' }, { kode: 'ppn', jumlah: '6600.00' }], efekStok: 'keluar', peringatan: [{ code: 'nilai_perkiraan' }],
+    });
     await posts(c, sample);
+    await setCompanyVat(c.tx, Y, { taxStatus: 'NON_PKP' });
+    const donation = await ask(c, 'do_create', noteOf(w, 5, { noteType: 'DONATION' }));
+    expect(donation.summary.total).toBe('30000.00');
+    expect(donation.summary.rincian).toBeUndefined();
+    await posts(c, donation);
     const sale = await ask(c, 'do_create', noteOf(w, 10, {}, { price: 9_000, priceDiscount: 5 }));
     expect(sale).toMatchObject({ amountState: 'tanpa_nilai', amount: null, summary: { baris: [{ harga: '9000.00' }] } });
     expect(sale.summary.baris[0].teks).toContain('diskon 5%');
@@ -106,8 +113,20 @@ d('what an approver reads about the documents of step 12', () => {
     });
     expect(back.summary).toMatchObject({ efekStok: 'masuk', rujukan: [{ jenis: 'Surat Jalan', nomor: kept.doNumber }] });
     await posts(c, back);
+    // Damaged and not taken back: nothing comes off the cost, so nothing is posted and the request has no value.
+    const kept2 = ran(await mcp.call(person, 'do_create', noteOf(w, 100)));
+    const left = await ask(c, 'sret_create', {
+      date: day('11-06'), deliveryOrderId: kept2.id, reason: REASON, items: [{ deliveryOrderItemId: kept2.items[0].id, quantity: 20, restock: false }],
+    });
+    expect(left).toMatchObject({ amountState: 'tanpa_nilai', amount: null });
+    expect(left.summary.total).toBeUndefined();
+    expect(left.summary.baris[0].jumlah).toBe('0.00');
+    const journals = await c.tx.journalEntry.count();
+    const { body } = await mcp.api(c.approver, 'POST', `/approvals/requests/${left.id}/approve`, {});
+    expect(body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(await c.tx.journalEntry.count()).toBe(journals);
     await posts(c, await ask(c, 'do_cancel', { id: dropped.id, reason: REASON }), 'cancelled');
-    expect((await bookOf(c.tx, w.item.id)).stock).toBe('920.000');
+    expect((await bookOf(c.tx, w.item.id)).stock).toBe('820.000');
     await assertLedgerInvariant(c.tx, [w.item.id]);
   }), TIMEOUT);
 
@@ -118,11 +137,16 @@ d('what an approver reads about the documents of step 12', () => {
     expect(close.summary).toMatchObject({ tanggal: day('11-20'), rujukan: [{ jenis: 'Surat Jalan', nomor: note.doNumber, jumlah: '110000.00' }], baris: [{ qty: '100', satuan: 'kg' }] });
     expect(close.notes).not.toContain(REASON);
     expect(close.summary.teksAgen).toContainEqual({ kolom: 'reason', isi: REASON });
-    const { status, body } = await mcp.api(c.approver, 'POST', `/approvals/requests/${close.id}/approve`, {});
-    expect(body, `HTTP ${status}`).toMatchObject({ ok: true, status: 'Approved' });
+    await posts(c, close);
     const { closures } = ran(await mcp.call(c.token, 'do_get', { id: note.id })).rest;
     const reopen = await ask(c, 'do_reopen_remainder', { id: note.id, closureId: closures[0].id, reason: REASON });
-    expect(reopen.summary).toMatchObject({ total: '110000.00', rujukan: [{ nomor: note.doNumber }] });
+    expect(reopen).toMatchObject({ amountState: 'rupiah', summary: { total: '110000.00', rujukan: [{ nomor: note.doNumber }] } });
+    expect(reopen.amount?.toFixed(2)).toBe('110000.00');
+    // Short: less was received, so no VAT is due and nothing is posted.
+    const other = ran(await mcp.call(await mcpToken(await airaAdmin(c.tx, 'direct')), 'do_create', noteOf(w, 50, {}, { price: 10_000 })));
+    const short = await ask(c, 'do_close_remainder', { id: other.id, kind: 'SHORT', reason: REASON, date: day('11-20') });
+    expect(short).toMatchObject({ amountState: 'tanpa_nilai', amount: null });
+    expect(short.summary.total).toBeUndefined();
   }), TIMEOUT);
 
   it('an overpayment: refunded, moved to an Invoice that is partly paid, and the decision taken back', withAdmin('standard', async (c) => {

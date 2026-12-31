@@ -13,10 +13,11 @@ import type { BoundFamily, BoundSummary } from './requestFamilyTable';
 
 const deliveryRest = (request: (input: CallInput) => RestRequest) => async (input: CallInput): Promise<BoundSummary> => {
   const wanted = request(input);
-  const { number, amount, before } = await prepareDeliveryRestApproval(prisma, String(input.args.id), wanted);
+  const { number, before } = await prepareDeliveryRestApproval(prisma, String(input.args.id), wanted);
+  // Only VAT is posted (deliveryClose.ts): a rest not charged posts it, its reopening takes it back, a short one posts nothing.
+  const vat = new Decimal(before.vat);
   return {
-    // A reopening is worth the VAT it takes back, so one without VAT has no value.
-    ...(amount === 0 ? { state: 'tanpa_nilai' } : { state: 'rupiah', total: new Decimal(amount) }),
+    ...(vat.isZero() ? { state: 'tanpa_nilai' } : { state: 'rupiah', total: vat }),
     pihak: oneLine(before.customerName),
     ...(wanted.date ? { tanggal: wanted.date } : {}),
     rujukan: [{ jenis: 'Surat Jalan', nomor: number, ...(Number(before.vat) ? { jumlah: money(before.vat) } : {}) }],

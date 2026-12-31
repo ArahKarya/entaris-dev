@@ -5,6 +5,7 @@
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { linesWithUnsurePrice, pairNoteLines, type NoteLineData } from '../services/deliveryOrderLines';
 import { resolveLinePph, type PphLine } from '../services/salesOrderPph';
 import { mayCompare, updateCall, type Call, type UpdateCall } from './presentValues';
 import { ids, oneLine, warehouseNames } from './requestFamilies';
@@ -70,19 +71,33 @@ function toLine(row: Row, priceColumn: string, warehouses: Map<string, string>, 
 }
 
 const NOTE_PRICE = ['price', 'priceDiscount', 'priceTaxPct'] as const;
+type PricedLine = Parameters<typeof linesWithUnsurePrice>[0][number];
 
-/** A Surat Jalan line sent without a price keeps the one it has (deliveryOrderLines.ts); between two prices of the same goods nothing is shown. */
-function withKeptPrice(now: readonly Row[], line: Row): Row {
-  if (NOTE_PRICE.some((column) => line[column] !== undefined)) return line;
-  const same = (old: Row, column: 'inventoryItemId' | 'warehouseId'): boolean => (old[column] ?? null) === (line[column] ?? null);
-  const prices = now.filter((old) => same(old, 'inventoryItemId') && same(old, 'warehouseId'))
-    .map((old) => Object.fromEntries(NOTE_PRICE.map((column) => [column, old[column]])));
-  return new Set(prices.map((price) => JSON.stringify(price))).size === 1 ? { ...line, ...prices[0] } : line;
+const noteLine = (row: Row): NoteLineData => ({
+  inventoryItemId: idOf(row.inventoryItemId) ?? null, warehouseId: idOf(row.warehouseId) ?? null, itemName: String(row.itemName ?? ''),
+  quantity: Number(row.quantity), unit: String(row.unit ?? ''), description: null, stockMovementId: null, salesOrderItemId: null,
+});
+
+/**
+ * A Surat Jalan line sent without a price keeps the price of the line the route pairs it with
+ * (deliveryOrderLines.ts), unless the route cannot tell which price that was; a new line gets none.
+ */
+function withKeptPrices(now: readonly Row[], next: readonly Row[]): Row[] {
+  const olds = now as unknown as PricedLine[];
+  const news = next.map(noteLine);
+  const pairs = pairNoteLines(olds, news, new Map());
+  const unsure = linesWithUnsurePrice(olds, news, pairs);
+  const byId = new Map(now.map((row) => [row.id, row]));
+  return next.map((line, index) => {
+    const old = byId.get(pairs.get(index));
+    if (NOTE_PRICE.some((column) => line[column] !== undefined) || !old || unsure.has(index)) return line;
+    return { ...line, ...Object.fromEntries(NOTE_PRICE.map((column) => [column, old[column]])) };
+  });
 }
 
 /** The requested lines as the route will store them: an order line without pphPct keeps the PPh it has, a Surat Jalan line its price. */
 function asStored(resource: string, now: readonly Row[], next: readonly Row[]): Row[] {
-  if (resource === 'delivery-orders') return next.map((line) => withKeptPrice(now, line));
+  if (resource === 'delivery-orders') return withKeptPrices(now, next);
   if (resource !== 'sales-orders') return [...next];
   try {
     return resolveLinePph(next.map((row) => ({ ...row, itemName: words(row.itemName) ?? '' }) as Row & PphLine), now as unknown as (Row & PphLine)[]);

@@ -144,14 +144,16 @@ async function movementEdit(input: CallInput): Promise<BoundSummary> {
 async function deliveryReturn(body: DeliveryReturnInput): Promise<BoundSummary> {
   const plan = await planDeliveryReturnInTx(prisma, body, { lock: false });
   const [names, warehouses] = await Promise.all([namesOf(plan.note.partyId, ids(plan.lines.map((l) => l.inventoryItemId)), []), warehouseNames(ids(plan.lines.map((l) => l.warehouseId)))]);
+  // Only goods taken back into stock come off the cost, with the VAT of each line (salesReturnDeliverySubmit.ts).
+  const total = plan.stockValue.plus(plan.taxAmount);
   return {
-    state: 'rupiah',
-    total: plan.goodsValue,
+    ...(total.isZero() ? { state: 'tanpa_nilai' as const } : { state: 'rupiah' as const, total }),
     pihak: names.party,
     ...(plan.lines.some((l) => l.restock) ? { efekStok: 'masuk' as const } : {}),
     rujukan: [{ jenis: 'Surat Jalan', nomor: plan.note.doNumber }],
     lines: plan.lines.map((l) => ({
-      ...goodsLine(names, l).line, jumlah: money(l.value.plus(l.taxAmount)), ...(l.restock ? { arah: 'masuk' as const, gudang: warehouses.get(l.warehouseId ?? '') } : {}),
+      ...goodsLine(names, l).line, jumlah: money((l.restock ? l.value : new Decimal(0)).plus(l.taxAmount)),
+      ...(l.restock ? { arah: 'masuk' as const, gudang: warehouses.get(l.warehouseId ?? '') } : {}),
     })),
     states: ['date', 'deliveryOrderId', 'items'],
   };
