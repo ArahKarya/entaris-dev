@@ -19,6 +19,7 @@ const MAX_WAITING = 500;
 
 interface ReturnBody {
   salesInvoiceId?: unknown;
+  deliveryOrderId?: unknown;
   date?: unknown;
   reason?: unknown;
   items?: unknown;
@@ -40,6 +41,8 @@ export interface WaitingSalesReturn {
   totalReturn: number;
   customer: { id: string; name: string } | null;
   salesInvoice: { id: string; invoiceNumber: string } | null;
+  /** The source of a return before billing. */
+  deliveryOrder: { id: string; doNumber: string; noteType: string } | null;
   items: { itemName: string; quantity: number; unit: string }[];
 }
 
@@ -50,7 +53,7 @@ function bodyOf(documentType: string, payload: unknown): ReturnBody {
   return ((documentType === RETURN_TOOL_TYPE ? p.args : p) ?? {}) as ReturnBody;
 }
 
-const linesOf = (body: ReturnBody): { salesInvoiceItemId?: unknown; quantity?: unknown }[] => (Array.isArray(body.items) ? body.items : []);
+const linesOf = (body: ReturnBody): { salesInvoiceItemId?: unknown; deliveryOrderItemId?: unknown; quantity?: unknown }[] => (Array.isArray(body.items) ? body.items : []);
 
 async function readWaiting(db: Db, viewer: { userId: string; ownOnly: boolean }, now: Date): Promise<WaitingSalesReturn[]> {
   const requests = await db.approvalRequest.findMany({
@@ -74,11 +77,21 @@ async function readWaiting(db: Db, viewer: { userId: string; ownOnly: boolean },
       items: { select: { id: true, itemName: true, unit: true } },
     },
   });
+  const noteIds = [...new Set(bodies.map((b) => text(b.deliveryOrderId)).filter((id): id is string => id !== null))];
+  const notes = noteIds.length === 0 ? [] : await db.deliveryOrder.findMany({
+    where: { id: { in: noteIds } },
+    select: {
+      id: true, doNumber: true, noteType: true, customer: { select: { id: true, name: true } },
+      items: { select: { id: true, itemName: true, unit: true } },
+    },
+  });
   const byId = new Map(invoices.map((i) => [i.id, i]));
+  const noteById = new Map(notes.map((n) => [n.id, n]));
   return requests.map((r, i) => {
     const body = bodies[i];
     const invoice = byId.get(text(body.salesInvoiceId) ?? '');
-    const lines = new Map((invoice?.items ?? []).map((l) => [l.id, l]));
+    const note = noteById.get(text(body.deliveryOrderId) ?? '');
+    const lines = new Map((invoice?.items ?? note?.items ?? []).map((l) => [l.id, l]));
     return {
       id: r.id,
       returnNumber: null,
@@ -90,10 +103,11 @@ async function readWaiting(db: Db, viewer: { userId: string; ownOnly: boolean },
       date: text(body.date)?.slice(0, 10) ?? null,
       reason: text(body.reason),
       totalReturn: Number(r.amount ?? 0),
-      customer: invoice?.customer ?? null,
+      customer: invoice?.customer ?? note?.customer ?? null,
       salesInvoice: invoice ? { id: invoice.id, invoiceNumber: invoice.invoiceNumber } : null,
+      deliveryOrder: note ? { id: note.id, doNumber: note.doNumber, noteType: note.noteType } : null,
       items: linesOf(body).flatMap((l) => {
-        const line = lines.get(text(l.salesInvoiceItemId) ?? '');
+        const line = lines.get(text(l.salesInvoiceItemId) ?? text(l.deliveryOrderItemId) ?? '');
         return line ? [{ itemName: line.itemName, quantity: Number(l.quantity ?? 0), unit: line.unit }] : [];
       }),
     };
@@ -119,6 +133,6 @@ export async function listWaitingSalesReturns(
     && (!invoiceId || r.salesInvoice?.id === invoiceId)
     && (!from || (r.date ?? '') >= from)
     && (!to || (r.date !== null && r.date <= to))
-    && (!search || [r.customer?.name, r.salesInvoice?.invoiceNumber].some((v) => v?.toLowerCase().includes(search))));
+    && (!search || [r.customer?.name, r.salesInvoice?.invoiceNumber, r.deliveryOrder?.doNumber].some((v) => v?.toLowerCase().includes(search))));
   return { data: rows.slice(skip, skip + limit), total: rows.length };
 }

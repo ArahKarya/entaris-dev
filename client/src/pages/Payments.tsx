@@ -1,9 +1,10 @@
 /**
  * Cash and bank ledger (/payments): payments plus cash/bank journal lines not linked to a payment.
  * Nothing is edited here: a payment is cancelled and re-entered; deposits and journals link to their module.
+ * ?tab=rests shows the overpayments that wait for a decision.
  */
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -83,6 +84,8 @@ import {
   type CashLedgerRow,
   type CashLedgerSummary,
 } from '@/components/payments/cash-ledger';
+import { PaymentRestsTab } from '@/components/payments/PaymentRestsTab';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import PaymentModal from '@/components/PaymentModal';
 import TransferModal from '@/components/TransferModal';
 import ExpenseModal from '@/components/ExpenseModal';
@@ -222,6 +225,12 @@ export const Payments = () => {
   const [journalDetailId, setJournalDetailId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const { t } = useTranslation('finance');
+  const { t: tr } = useTranslation('paymentRest');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'rests' ? 'rests' : 'ledger';
+  const onLedger = tab === 'ledger';
+  // The tabs share the names of their list params, so a change of tab starts without any.
+  const changeTab = (next: string) => setSearchParams(next === 'rests' ? { tab: next } : {}, { replace: true });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canCreate = can('payment', 'edit');
@@ -230,12 +239,14 @@ export const Payments = () => {
   const ledgerQuery = useQuery({
     queryKey: ['payments', 'ledger', list.params],
     queryFn: async () => (await api.get<Paginated<CashLedgerRow>>(ENDPOINT, { params: list.params })).data,
+    enabled: onLedger,
     placeholderData: keepPreviousData,
   });
 
   const summaryQuery = useQuery({
     queryKey: ['payments', 'ledger-summary', list.filterParams],
     queryFn: async () => (await api.get<CashLedgerSummary>(`${ENDPOINT}/summary`, { params: list.filterParams })).data,
+    enabled: onLedger,
     placeholderData: keepPreviousData,
   });
 
@@ -425,16 +436,18 @@ export const Payments = () => {
   const kpiMoney = (v: number | undefined) => (v === undefined ? '—' : formatRupiah(v, { compact: true }));
 
   return (
-    <div className="space-y-5 pb-8">
+    <Tabs value={tab} onValueChange={changeTab} activationMode="manual" className="pb-8">
       <PageHeader
         title={t('payments.title')}
         description={t('payments.description')}
         actions={
           <>
-            <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
-              <Download aria-hidden />
-              <span className="sr-only sm:not-sr-only">{t('payments.exportExcel')}</span>
-            </Button>
+            {onLedger && (
+              <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
+                <Download aria-hidden />
+                <span className="sr-only sm:not-sr-only">{t('payments.exportExcel')}</span>
+              </Button>
+            )}
             {canCreate && (
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
@@ -479,149 +492,157 @@ export const Payments = () => {
             )}
           </>
         }
-      />
+      >
+        <TabsList variant="underline" aria-label={tr('tabs.label')}>
+          <TabsTrigger value="ledger">{tr('tabs.ledger')}</TabsTrigger>
+          <TabsTrigger value="rests">{tr('tabs.rests')}</TabsTrigger>
+        </TabsList>
+      </PageHeader>
 
-      <section aria-label={t('payments.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label={t('payments.summary.count')}
-          icon={Receipt}
-          loading={summaryLoading}
-          value={summary ? formatNumber(summary.count) : '—'}
-          hint={summary && summary.cancelledCount > 0 ? t('payments.summary.cancelled', { count: summary.cancelledCount }) : undefined}
-        />
-        <StatCard
-          label={t('payments.summary.cashIn')}
-          icon={ArrowDownLeft}
-          loading={summaryLoading}
-          value={kpiMoney(summary?.inTotal)}
-          valueTitle={summary ? formatRupiah(summary.inTotal) : undefined}
-          hint={summary ? t('payments.summary.transactions', { count: summary.inCount }) : undefined}
-        />
-        <StatCard
-          label={t('payments.summary.cashOut')}
-          icon={ArrowUpRight}
-          loading={summaryLoading}
-          value={kpiMoney(summary?.outTotal)}
-          valueTitle={summary ? formatRupiah(summary.outTotal) : undefined}
-          hint={summary ? t('payments.summary.transactions', { count: summary.outCount }) : undefined}
-        />
-        <StatCard
-          label={t('payments.summary.net')}
-          icon={Scale}
-          loading={summaryLoading}
-          value={kpiMoney(summary?.net)}
-          valueTitle={summary ? formatRupiah(summary.net) : undefined}
-          hint={t('payments.summary.netHint')}
-        />
-      </section>
-
-      <details className="group rounded-md border border-border bg-muted/40 px-4 py-2.5 text-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground [&::-webkit-details-marker]:hidden">
-          <Info className="size-4 text-muted-foreground" aria-hidden />
-          {t('payments.help.title')}
-          <ChevronDown className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-        <p className="mt-2 leading-relaxed text-muted-foreground">
-          <Trans
-            t={t}
-            i18nKey="payments.help.body"
-            components={{ b: <b className="font-semibold text-foreground" /> }}
+      <TabsContent value="rests" className="mt-4"><PaymentRestsTab /></TabsContent>
+      <TabsContent value="ledger" className="mt-4 space-y-5">
+        <section aria-label={t('payments.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatCard
+            label={t('payments.summary.count')}
+            icon={Receipt}
+            loading={summaryLoading}
+            value={summary ? formatNumber(summary.count) : '—'}
+            hint={summary && summary.cancelledCount > 0 ? t('payments.summary.cancelled', { count: summary.cancelledCount }) : undefined}
           />
-        </p>
-      </details>
+          <StatCard
+            label={t('payments.summary.cashIn')}
+            icon={ArrowDownLeft}
+            loading={summaryLoading}
+            value={kpiMoney(summary?.inTotal)}
+            valueTitle={summary ? formatRupiah(summary.inTotal) : undefined}
+            hint={summary ? t('payments.summary.transactions', { count: summary.inCount }) : undefined}
+          />
+          <StatCard
+            label={t('payments.summary.cashOut')}
+            icon={ArrowUpRight}
+            loading={summaryLoading}
+            value={kpiMoney(summary?.outTotal)}
+            valueTitle={summary ? formatRupiah(summary.outTotal) : undefined}
+            hint={summary ? t('payments.summary.transactions', { count: summary.outCount }) : undefined}
+          />
+          <StatCard
+            label={t('payments.summary.net')}
+            icon={Scale}
+            loading={summaryLoading}
+            value={kpiMoney(summary?.net)}
+            valueTitle={summary ? formatRupiah(summary.net) : undefined}
+            hint={t('payments.summary.netHint')}
+          />
+        </section>
 
-      <div className="space-y-3">
-        <FilterBar
-          list={list}
-          searchLabel={t('payments.filters.searchLabel')}
-          searchPlaceholder={t('payments.filters.searchPlaceholder')}
-          status={{ options: STATUS_FILTER }}
-          dateRange
-        >
-          <SelectFilter
-            label={t('payments.filters.type')}
-            allLabel={t('payments.filters.allTypes')}
-            value={list.filters.type}
-            onChange={(v) => list.setFilter('type', v)}
-            className="w-[calc(50%-0.25rem)] sm:w-48"
+        <details className="group rounded-md border border-border bg-muted/40 px-4 py-2.5 text-sm">
+          <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground [&::-webkit-details-marker]:hidden">
+            <Info className="size-4 text-muted-foreground" aria-hidden />
+            {t('payments.help.title')}
+            <ChevronDown className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <p className="mt-2 leading-relaxed text-muted-foreground">
+            <Trans
+              t={t}
+              i18nKey="payments.help.body"
+              components={{ b: <b className="font-semibold text-foreground" /> }}
+            />
+          </p>
+        </details>
+
+        <div className="space-y-3">
+          <FilterBar
+            list={list}
+            searchLabel={t('payments.filters.searchLabel')}
+            searchPlaceholder={t('payments.filters.searchPlaceholder')}
+            status={{ options: STATUS_FILTER }}
+            dateRange
           >
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>{t('payments.filters.paymentGroup')}</SelectLabel>
-              {PAYMENT_KINDS.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {KIND_LABEL[k]}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>{t('payments.filters.journalGroup')}</SelectLabel>
-              {JOURNAL_KINDS.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {KIND_LABEL[k]}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectFilter>
-          <SelectFilter
-            label={t('payments.filters.direction')}
-            allLabel={t('payments.filters.allDirections')}
-            value={list.filters.direction}
-            onChange={(v) => list.setFilter('direction', v)}
-            className="w-[calc(50%-0.25rem)] sm:w-40"
-          >
-            <SelectItem value="in">{t('payments.filters.in')}</SelectItem>
-            <SelectItem value="out">{t('payments.filters.out')}</SelectItem>
-          </SelectFilter>
-          <ComboboxFilter
-            label={t('payments.filters.party')}
-            allLabel={t('payments.filters.allParties')}
-            searchPlaceholder={t('payments.filters.partySearch')}
-            value={list.filters.partyId}
-            onChange={(v) => list.setFilter('partyId', v)}
-            {...partyPicker.pickerProps}
-            className="w-[calc(50%-0.25rem)] sm:w-52"
-          />
-          <ComboboxFilter
-            label={t('payments.filters.account')}
-            allLabel={t('payments.filters.allAccounts')}
-            searchPlaceholder={t('payments.filters.accountSearch')}
-            value={list.filters.accountId}
-            onChange={(v) => list.setFilter('accountId', v)}
-            options={accountOptions}
-            loading={accountsQuery.isLoading}
-            className="w-[calc(50%-0.25rem)] sm:w-52"
-          />
-        </FilterBar>
+            <SelectFilter
+              label={t('payments.filters.type')}
+              allLabel={t('payments.filters.allTypes')}
+              value={list.filters.type}
+              onChange={(v) => list.setFilter('type', v)}
+              className="w-[calc(50%-0.25rem)] sm:w-48"
+            >
+              <SelectSeparator />
+              <SelectGroup>
+                <SelectLabel>{t('payments.filters.paymentGroup')}</SelectLabel>
+                {PAYMENT_KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {KIND_LABEL[k]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+              <SelectSeparator />
+              <SelectGroup>
+                <SelectLabel>{t('payments.filters.journalGroup')}</SelectLabel>
+                {JOURNAL_KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {KIND_LABEL[k]}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectFilter>
+            <SelectFilter
+              label={t('payments.filters.direction')}
+              allLabel={t('payments.filters.allDirections')}
+              value={list.filters.direction}
+              onChange={(v) => list.setFilter('direction', v)}
+              className="w-[calc(50%-0.25rem)] sm:w-40"
+            >
+              <SelectItem value="in">{t('payments.filters.in')}</SelectItem>
+              <SelectItem value="out">{t('payments.filters.out')}</SelectItem>
+            </SelectFilter>
+            <ComboboxFilter
+              label={t('payments.filters.party')}
+              allLabel={t('payments.filters.allParties')}
+              searchPlaceholder={t('payments.filters.partySearch')}
+              value={list.filters.partyId}
+              onChange={(v) => list.setFilter('partyId', v)}
+              {...partyPicker.pickerProps}
+              className="w-[calc(50%-0.25rem)] sm:w-52"
+            />
+            <ComboboxFilter
+              label={t('payments.filters.account')}
+              allLabel={t('payments.filters.allAccounts')}
+              searchPlaceholder={t('payments.filters.accountSearch')}
+              value={list.filters.accountId}
+              onChange={(v) => list.setFilter('accountId', v)}
+              options={accountOptions}
+              loading={accountsQuery.isLoading}
+              className="w-[calc(50%-0.25rem)] sm:w-52"
+            />
+          </FilterBar>
 
-        <DataTable
-          {...listTableProps(list, total)}
-          label={t('payments.table.label')}
-          itemLabel={t('payments.table.itemLabel')}
-          columns={columns}
-          data={ledgerQuery.data?.data}
-          getRowId={(row) => `${row.source}-${row.id}`}
-          loading={ledgerQuery.isLoading}
-          fetching={ledgerQuery.isFetching && ledgerQuery.isPlaceholderData}
-          error={ledgerQuery.error}
-          onRetry={() => ledgerQuery.refetch()}
-          onRowClick={openDetail}
-          rowClassName={(row) => (row.status === 'Cancelled' ? 'text-muted-foreground' : undefined)}
-          density={density}
-          onDensityChange={setDensity}
-          empty={{
-            title: t('payments.empty.title'),
-            description: t('payments.empty.description'),
-            action: canCreate ? (
-              <Button size="sm" onClick={() => setModal('receive')}>
-                <Plus aria-hidden />
-                {t('payments.empty.action')}
-              </Button>
-            ) : undefined,
-          }}
-        />
-      </div>
+          <DataTable
+            {...listTableProps(list, total)}
+            label={t('payments.table.label')}
+            itemLabel={t('payments.table.itemLabel')}
+            columns={columns}
+            data={ledgerQuery.data?.data}
+            getRowId={(row) => `${row.source}-${row.id}`}
+            loading={ledgerQuery.isLoading}
+            fetching={ledgerQuery.isFetching && ledgerQuery.isPlaceholderData}
+            error={ledgerQuery.error}
+            onRetry={() => ledgerQuery.refetch()}
+            onRowClick={openDetail}
+            rowClassName={(row) => (row.status === 'Cancelled' ? 'text-muted-foreground' : undefined)}
+            density={density}
+            onDensityChange={setDensity}
+            empty={{
+              title: t('payments.empty.title'),
+              description: t('payments.empty.description'),
+              action: canCreate ? (
+                <Button size="sm" onClick={() => setModal('receive')}>
+                  <Plus aria-hidden />
+                  {t('payments.empty.action')}
+                </Button>
+              ) : undefined,
+            }}
+          />
+        </div>
+      </TabsContent>
 
       <PaymentModal isOpen={modal === 'receive'} onClose={() => setModal(null)} defaultType="Receive" />
       <PaymentModal isOpen={modal === 'pay'} onClose={() => setModal(null)} defaultType="Pay" />
@@ -649,6 +670,6 @@ export const Payments = () => {
       {journalDetailId && (
         <JournalDetailDrawer journalEntryId={journalDetailId} onClose={() => setJournalDetailId(null)} />
       )}
-    </div>
+    </Tabs>
   );
 };

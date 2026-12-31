@@ -9,7 +9,9 @@ import { SalesReturnPreviewPanel } from '../sales-return/SalesReturnPreviewPanel
 import type { SalesReturnFigures } from '../sales-return/useSalesReturnPreview';
 
 interface SalesReturnView {
+  /** Number of the source: the Invoice, or with `deliveryReturn` the Surat Jalan that is not billed yet. */
   invoiceNumber: string;
+  deliveryReturn?: true;
   customerName: string;
   reason: string | null;
   /** `deliveredFrom`: the warehouse the goods left, when they would go back into another one. */
@@ -27,7 +29,7 @@ interface Props {
 }
 
 export function SalesReturnApprovalSummary({ view, loading, amount }: Props) {
-  const { t } = useTranslation('approvals');
+  const { t } = useTranslation(['approvals', 'deliveryReturn']);
   if (!view) return <p className="text-xs text-muted-foreground">{t(loading ? 'detail.salesReturn.loading' : 'detail.salesReturn.unavailable')}</p>;
   const valueMoved = view.values !== null && amount !== null && Number(view.values.totalReturn) !== amount;
 
@@ -35,7 +37,7 @@ export function SalesReturnApprovalSummary({ view, loading, amount }: Props) {
     <div className="space-y-2 text-xs">
       <p>
         <span className="text-muted-foreground">{t('detail.fields.customer')}</span> <span className="font-medium text-foreground">{view.customerName}</span>
-        <span className="text-muted-foreground"> · {t('detail.salesReturn.invoice')}</span> <span className="font-mono font-medium text-foreground">{view.invoiceNumber}</span>
+        <span className="text-muted-foreground"> · {t(view.deliveryReturn ? 'deliveryReturn:form.note' : 'detail.salesReturn.invoice')}</span> <span className="font-mono font-medium text-foreground">{view.invoiceNumber}</span>
       </p>
       {view.reason && <p><span className="text-muted-foreground">{t('detail.salesReturn.reason')}</span> {view.reason}</p>}
       <ul className="divide-y divide-border rounded-lg border border-border" aria-label={t('detail.salesReturn.items')}>

@@ -1,1 +1,130 @@
-{}
+{
+  "form": {
+    "label": "Overpayment",
+    "title": "An overpayment of {{amount}} goes to no Invoice and no opening balance.",
+    "titleServer": "Part of this payment goes to no Invoice and no opening balance. Save again to make it a deposit.",
+    "deposit": "Save as a deposit",
+    "depositCustomer": "Recorded as a Customer deposit with its own PAY number. Use it on a later Invoice or give it back.",
+    "depositSupplier": "Recorded as a Supplier deposit with its own PAY number. Use it on a later Invoice or get it back.",
+    "other": "Or:",
+    "spread": "Spread over other invoices",
+    "changeAmount": "Change the amount"
+  },
+  "tabs": {
+    "label": "Payment views",
+    "ledger": "All transactions",
+    "rests": "Overpayments"
+  },
+  "list": {
+    "label": "List of overpayments",
+    "itemLabel": "overpayments",
+    "intro": "Payments above what was billed. Choose one way to settle each overpayment. Total shown: {{amount}}.",
+    "search": "Search payment number or party name",
+    "view": "State",
+    "open": "Waiting for a decision",
+    "decided": "Decided",
+    "side": "Side",
+    "allSides": "Customers and Suppliers",
+    "sales": "From Customers",
+    "purchase": "To Suppliers",
+    "emptyOpen": "No overpayments",
+    "emptyOpenHint": "Every overpayment has a decision.",
+    "emptyDecided": "No decisions yet",
+    "emptyDecidedHint": "Decisions saved here appear in this list."
+  },
+  "columns": {
+    "party": "Party",
+    "payment": "Payment",
+    "rest": "Overpaid",
+    "period": "Fiscal year",
+    "decision": "Decision",
+    "amount": "Amount",
+    "by": "Decided",
+    "actions": "Actions"
+  },
+  "period": {
+    "open": "Open",
+    "locked": "Locked",
+    "closed": "Closed",
+    "missing": "No fiscal year"
+  },
+  "decide": "Decide",
+  "rowActions": "Actions for {{number}}",
+  "usable": "{{amount}} can be used",
+  "viewPayment": "View payment",
+  "cancelDecision": "Cancel decision",
+  "fromRepair": "From a repair of old data",
+  "decisions": {
+    "deposit": "Make it a deposit",
+    "move": "Move to another invoice",
+    "refund": "Give the money back",
+    "correct": "Amount typed wrong",
+    "leave": "Leave it"
+  },
+  "hints": {
+    "deposit": "The money stays with this party and can be used on a later Invoice. The journal is dated today.",
+    "move": "Lowers an open Invoice of the same party. No new journal, the old year does not change.",
+    "refundSales": "Money goes out to the Customer, dated the bank mutation.",
+    "refundPurchase": "Money comes in from the Supplier, dated the bank mutation.",
+    "correctOpen": "The period is still open: the old payment is cancelled and recorded again without the overpayment.",
+    "correctClosed": "The period is closed or locked: the difference is corrected today on account {{account}}. The old payment does not change.",
+    "correctSplitOpen": "This payment is split over several accounts. Cancel the payment, then record it again with the right split.",
+    "correctSplitClosed": "This payment is split over several accounts. Use \"Give the money back\" and choose the account that was typed wrong.",
+    "correctDecided": "Part of the overpayment was already left or moved. First cancel that decision under \"Decided\".",
+    "leave": "Nothing is moved. Choose this when the money belongs to another party and one of the years is closed. The reason is recorded."
+  },
+  "cause": {
+    "journal": "The journal of this payment is missing or does not match, so the overpayment cannot be used yet. Repair the journal first.",
+    "repaired": "Part of this overpayment was already made a deposit by a repair of old data.",
+    "refund": "A refund does not name its payment. This overpayment may already have been given back.",
+    "opening": "This party has an opening balance that this payment may have settled. Until that balance is settled, the overpayment can only be left.",
+    "partyless": "The receivables or payables hold a balance without a party, which this payment may have settled. Until that balance is settled, the overpayment can only be left.",
+    "offset": "There once was a receivable or payable balance without a party. Make sure this payment did not settle it.",
+    "used": "According to the ledger this money is already used, in part or in full."
+  },
+  "dialog": {
+    "title": "Overpayment of {{number}}",
+    "description": "{{party}}, paid on {{date}} for {{total}}. Overpaid by {{rest}}.",
+    "choose": "How to settle it",
+    "amount": "Amount (Rp)",
+    "amountHint": "At most {{amount}}. If you use a part, the rest stays in the list.",
+    "amountWhole": "The payment is recorded again without its whole overpayment.",
+    "target": "Invoice to move it to",
+    "targetPlaceholder": "Choose an Invoice",
+    "targetOption": "{{amount}} open",
+    "noTarget": "This party has no open Invoice.",
+    "targetsFailed": "The Invoices could not be loaded.",
+    "retry": "Try again",
+    "account": "Cash/bank account",
+    "accountPlaceholder": "Choose an account",
+    "bankDate": "Bank mutation date",
+    "bankReference": "Bank mutation reference",
+    "bankHint": "Compare it with the bank statement before you save.",
+    "reason": "Reason",
+    "notes": "Notes",
+    "reasonPlaceholder": "Example: transfer of another party, 2025 is closed",
+    "needsCancel": "Needs the right to cancel documents.",
+    "save": "Save decision",
+    "cancel": "Cancel"
+  },
+  "errors": {
+    "amount": "Enter an amount above 0 and within the limit.",
+    "target": "Choose the Invoice to move it to.",
+    "account": "Choose a cash/bank account.",
+    "bankDate": "Enter the bank mutation date.",
+    "bankReference": "Enter the bank mutation reference.",
+    "reason": "Write the reason."
+  },
+  "cancelDialog": {
+    "title": "Cancel this decision?",
+    "description": "The document this decision made is cancelled too, and the overpayment of {{number}} waits for a decision again.",
+    "confirm": "Cancel decision"
+  },
+  "toast": {
+    "saved": "Decision saved.",
+    "savedDocument": "Decision saved, document {{number}} was made.",
+    "failed": "The decision could not be saved.",
+    "cancelled": "Decision cancelled.",
+    "cancelFailed": "The decision could not be cancelled."
+  }
+}

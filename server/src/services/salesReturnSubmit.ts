@@ -1,19 +1,17 @@
 import type { Prisma } from '@prisma/client';
-import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
-import { generateDocumentNumber, lockDocumentSeries } from '../utils/documentNumber';
-import { businessDay } from '../utils/periodGuard';
+import { generateDocumentNumber } from '../utils/documentNumber';
 import { systemAccounts } from './systemAccounts';
-import { lockPostingAccounts } from './ledger/postingLocks';
-import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts';
+import { salesReturnAccount } from './ledger/systemRoleAccounts';
 import { logger } from '../lib/logger';
 import { setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { createDepositCreditInTx } from './depositCredit';
-import { postInbound } from './inventory/inventoryLedger';
-import { inventoryAccountFor } from './inventory/itemAccount';
-import { planSalesReturnInTx, type SalesReturnPlanLine, type SubmitSalesReturnInput } from './salesReturnPlan';
+import { isDeliveryReturn, planSalesReturnInTx, type InvoiceReturnInput, type SubmitSalesReturnInput } from './salesReturnPlan';
+import { planDeliveryReturnInTx } from './salesReturnDeliveryPlan';
+import { submitDeliveryReturnInTx } from './salesReturnDeliverySubmit';
+import { lockReturnAccounts, restockReturnLinesInTx } from './salesReturnRestock';
 
 export { SALES_RETURN_DUPLICATE_LINE, type SubmitSalesReturnInput } from './salesReturnPlan';
 
@@ -22,12 +20,13 @@ type Tx = Prisma.TransactionClient;
 /**
  * Value of a return queued for approval: the total the submit would post now (planSalesReturnInTx,
  * the preview's numbers), so the approver sees the posted amount. A return the submit would refuse
- * is refused here too.
+ * is refused here too. Goods that are not billed yet count at their cost and PPN.
  */
 export async function estimateSalesReturnAmount(
   tx: Prisma.TransactionClient,
   body: SubmitSalesReturnInput,
 ): Promise<number> {
+  if (isDeliveryReturn(body)) return (await planDeliveryReturnInTx(tx, body, { lock: false })).goodsValue.toNumber();
   return (await planSalesReturnInTx(tx, body, { lock: false })).totalReturn.toNumber();
 }
 
@@ -40,25 +39,12 @@ async function pphAccountId(tx: Tx): Promise<string> {
   return account.id;
 }
 
-/**
- * Locks once, in id order, every account the return posts to: its two journals and, when goods come back into
- * stock below 0, the settlement journal of the value ledger. A Surat Jalan posts cost and inventory without AR,
- * so rows taken in line order here could wait for it in a circle. The number series come before the accounts
- * (services/inventory/stockLocks.ts): PAY for a Customer credit, SM, and JV for a settlement. Call it before the
- * first row that names an account (services/ledger/postingLocks.ts).
- */
-async function lockReturnAccounts(
-  tx: Tx, input: { date: Date; accountIds: readonly string[]; restocked: readonly SalesReturnPlanLine[]; givesCredit: boolean; settles: boolean },
-): Promise<void> {
-  if (input.givesCredit) await lockDocumentSeries(tx, 'PAY', input.date);
-  if (input.restocked.length > 0) await lockDocumentSeries(tx, 'SM', input.date);
-  const inventory = await Promise.all(input.restocked.map((r) => inventoryAccountFor(tx, { accountId: r.itemAccountId })));
-  await lockPostingAccounts(tx, {
-    seriesDay: input.settles ? businessDay(input.date) : undefined,
-    accountIds: [
-      ...input.accountIds, ...inventory.flatMap((id) => id ?? []), ...input.restocked.flatMap((r) => r.costAccountId ?? []),
-      ...(input.settles ? [(await cogsAccountFor(tx)).id] : []),
-    ],
+/** Submits a return of an Invoice, or of a Surat Jalan before billing (services/salesReturnDeliverySubmit.ts). */
+export async function submitSalesReturnInTx(tx: Tx, body: SubmitSalesReturnInput, userId: string) {
+  const id = isDeliveryReturn(body) ? await submitDeliveryReturnInTx(tx, body, userId) : await submitInvoiceReturnInTx(tx, body, userId);
+  return tx.salesReturn.findUnique({
+    where: { id },
+    include: { customer: true, items: true, salesInvoice: { select: { invoiceNumber: true } }, deliveryOrder: { select: { doNumber: true } } },
   });
 }
 
@@ -78,11 +64,7 @@ async function lockReturnAccounts(
  *   - a CustomerDeposit Payment row for the credit portion (no own JE — the
  *     liability is already CR'd by the main JE)
  */
-export async function submitSalesReturnInTx(
-  tx: Tx,
-  body: SubmitSalesReturnInput,
-  userId: string,
-) {
+async function submitInvoiceReturnInTx(tx: Tx, body: InvoiceReturnInput, userId: string): Promise<string> {
   // AR row and invoice locked inside the plan, before its reads (stockLocks.ts step 1).
   const plan = await planSalesReturnInTx(tx, body, { lock: true });
   const { date: parsedDate, invoice, lines: resolved } = plan;
@@ -156,6 +138,7 @@ export async function submitSalesReturnInTx(
       totalReturn: totalReturnNum,
       arReducedAmount: arReduceNum,
       creditCreatedAmount: creditPortionNum,
+      buyerNoteNumber: body.buyerNoteNumber || null,
       reason: body.reason || null,
       notes: body.notes || null,
       fiscalYearId: fiscalYear.id,
@@ -227,61 +210,25 @@ export async function submitSalesReturnInTx(
   }
 
   // Stock-in + COGS reversal for restock lines
-  const createdReturnItems = await tx.salesReturnItem.findMany({ where: { salesReturnId: salesReturn.id } });
-  const returnItemByInvLine = new Map(createdReturnItems.map((ri) => [ri.salesInvoiceItemId, ri]));
-
-  let totalCogsReversal = new Decimal(0);
-  const cogsCreditByAccount = new Map<string, { amount: Decimal; names: string[] }>();
-  const costByAccount = new Map<string, Decimal>();
-
-  for (const r of resolved) {
-    if (!r.restock || !r.inventoryItemId) continue;
-    const ri = returnItemByInvLine.get(r.salesInvoiceItemId);
-    const acctId = await inventoryAccountFor(tx, { accountId: r.itemAccountId });
-    if (!acctId) throw new BusinessError('Akun Persediaan belum dipetakan di Akun Sistem.');
-
-    // In through the value ledger at the line's value: it blends into the average (E3-R7), and the
-    // COGS reversal below debits the same amount to the item's inventory account (book = GL).
-    const { movement } = await postInbound(tx, {
-      movementType: 'In',
-      itemId: r.inventoryItemId,
-      warehouseId: r.warehouseId!,
-      quantity: r.quantity,
-      value: r.value,
-      date: parsedDate,
-      fiscalYearId: fiscalYear.id,
-      createdById: userId,
-      referenceType: 'SalesReturn',
-      referenceId: salesReturn.id,
-      referenceNumber: returnNumber,
-      offsetAccountId: r.costAccountId,
-    });
-    if (ri) {
-      await tx.salesReturnItem.update({ where: { id: ri.id }, data: { stockMovementId: movement.id } });
-    }
-
-    if (r.value.gt(0)) {
-      totalCogsReversal = totalCogsReversal.plus(r.value);
-      costByAccount.set(r.costAccountId!, (costByAccount.get(r.costAccountId!) ?? new Decimal(0)).plus(r.value));
-      const ex = cogsCreditByAccount.get(acctId);
-      if (ex) { ex.amount = ex.amount.plus(r.value); ex.names.push(r.itemName); }
-      else cogsCreditByAccount.set(acctId, { amount: r.value, names: [r.itemName] });
-    }
-  }
+  const createdItems = await tx.salesReturnItem.findMany({ where: { salesReturnId: salesReturn.id } });
+  const itemByInvoiceLine = new Map(createdItems.map((ri) => [ri.salesInvoiceItemId, ri.id]));
+  const back = await restockReturnLinesInTx(tx, restocked.map((r) => ({ ...r, returnItemId: itemByInvoiceLine.get(r.salesInvoiceItemId)! })), {
+    id: salesReturn.id, returnNumber, date: parsedDate, fiscalYearId: fiscalYear.id, userId,
+  });
 
   for (const j of jeItems) {
     await updateAccountBalance(tx, j.accountId, j.debit, j.credit);
   }
 
   // Cost reversal JE: DR Persediaan / CR the account the cost was debited to
-  const totalCogsNum = totalCogsReversal.toDecimalPlaces(2).toNumber();
+  const totalCogsNum = back.total.toNumber();
   if (totalCogsNum > 0) {
     const cogsJv = `JV-COGS-${returnNumber}`;
     const cogsItems: Array<{ accountId: string; debit: number; credit: number; description: string }> = [];
-    for (const [acctId, data] of cogsCreditByAccount) {
+    for (const [acctId, data] of back.inventory) {
       cogsItems.push({ accountId: acctId, debit: data.amount.toNumber(), credit: 0, description: `Persediaan masuk (retur) ${data.names.join(', ')}: ${returnNumber}` });
     }
-    for (const [accountId, amount] of costByAccount) {
+    for (const [accountId, amount] of back.cost) {
       cogsItems.push({ accountId, debit: 0, credit: amount.toNumber(), description: `Balik HPP (retur): ${returnNumber}` });
     }
 
@@ -313,8 +260,5 @@ export async function submitSalesReturnInTx(
     'Sales return submitted',
   );
 
-  return tx.salesReturn.findUnique({
-    where: { id: salesReturn.id },
-    include: { customer: true, items: true, salesInvoice: { select: { invoiceNumber: true } } },
-  });
+  return salesReturn.id;
 }

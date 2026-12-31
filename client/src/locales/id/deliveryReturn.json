@@ -1,1 +1,41 @@
-{}
+{
+  "form": {
+    "description": "Pilih asal barang, lalu isi qty yang dikembalikan.",
+    "source": "Asal retur",
+    "sources": {
+      "invoice": "Dari Invoice",
+      "delivery": "Dari Surat Jalan (belum ditagih)"
+    },
+    "sourceHints": {
+      "invoice": "Barang sudah ditagih. Piutang Customer berkurang, atau menjadi kredit.",
+      "delivery": "Barang belum ditagih, sampel, sumbangan, pengganti atau titipan. Piutang tidak berubah."
+    },
+    "note": "Surat Jalan",
+    "notePlaceholder": "Pilih Surat Jalan",
+    "noteNone": "Belum ada Surat Jalan dengan sisa yang belum ditagih.",
+    "noteInfo": "{{customer}} · {{type}} · dikirim {{date}}",
+    "linesLabel": "Baris Surat Jalan yang dapat diretur",
+    "delivered": "Dikirim",
+    "used": {
+      "billed": "ditagih {{qty}} {{unit}}",
+      "returned": "diretur {{qty}} {{unit}}",
+      "closed": "ditutup {{qty}} {{unit}}"
+    },
+    "buyerNote": "Nomor nota retur Customer (opsional)",
+    "buyerNoteHint": "Nomor pada nota retur yang dibuat Customer. Bila kosong, laporan pajak memakai nomor retur kita."
+  },
+  "preview": {
+    "title": "Nilai retur Surat Jalan",
+    "loading": "Menghitung…",
+    "stockValue": "Nilai barang kembali ke persediaan",
+    "taxAmount": "PPN Keluaran yang dibalik",
+    "note": "Biaya barang dikembalikan ke akun yang dipakai Surat Jalan ini. Tidak ada retur penjualan dan piutang tidak berubah; sisa yang bisa ditagih berkurang.",
+    "noteFree": "Biaya barang dan PPN dikembalikan ke akun yang dipakai Surat Jalan ini. Piutang tidak berubah."
+  },
+  "detail": {
+    "source": "Surat Jalan asal",
+    "sourceColumn": "Dokumen asal",
+    "buyerNote": "Nota retur Customer",
+    "noReceivable": "Retur sebelum ditagih: piutang tidak berubah. Nilai barang yang kembali ada di jurnal."
+  }
+}

@@ -1,1 +1,130 @@
-{}
+{
+  "form": {
+    "label": "Kelebihan bayar",
+    "title": "Ada kelebihan bayar {{amount}} yang tidak masuk ke Invoice maupun saldo awal.",
+    "titleServer": "Ada sisa pembayaran yang tidak masuk ke Invoice maupun saldo awal. Simpan lagi untuk menjadikannya uang muka.",
+    "deposit": "Simpan sebagai uang muka",
+    "depositCustomer": "Dicatat sebagai Uang Muka Customer dengan nomor PAY sendiri. Bisa dipakai di Invoice berikutnya atau dikembalikan.",
+    "depositSupplier": "Dicatat sebagai Uang Muka Supplier dengan nomor PAY sendiri. Bisa dipakai di Invoice berikutnya atau dikembalikan.",
+    "other": "Atau:",
+    "spread": "Bagi ke tagihan lain",
+    "changeAmount": "Ubah nominal"
+  },
+  "tabs": {
+    "label": "Tampilan pembayaran",
+    "ledger": "Semua transaksi",
+    "rests": "Kelebihan Bayar"
+  },
+  "list": {
+    "label": "Daftar kelebihan bayar",
+    "itemLabel": "kelebihan bayar",
+    "intro": "Pembayaran yang jumlahnya lebih besar dari tagihannya. Pilih satu penyelesaian per kelebihan. Total yang tampil: {{amount}}.",
+    "search": "Cari nomor pembayaran atau nama pihak",
+    "view": "Keadaan",
+    "open": "Belum diputuskan",
+    "decided": "Sudah diputuskan",
+    "side": "Sisi",
+    "allSides": "Customer dan Supplier",
+    "sales": "Dari Customer",
+    "purchase": "Ke Supplier",
+    "emptyOpen": "Tidak ada kelebihan bayar",
+    "emptyOpenHint": "Semua kelebihan bayar sudah punya keputusan.",
+    "emptyDecided": "Belum ada keputusan",
+    "emptyDecidedHint": "Keputusan yang disimpan di sini akan tampil di daftar ini."
+  },
+  "columns": {
+    "party": "Pihak",
+    "payment": "Pembayaran",
+    "rest": "Kelebihan",
+    "period": "Tahun buku",
+    "decision": "Keputusan",
+    "amount": "Jumlah",
+    "by": "Diputuskan",
+    "actions": "Aksi"
+  },
+  "period": {
+    "open": "Terbuka",
+    "locked": "Terkunci",
+    "closed": "Sudah tutup buku",
+    "missing": "Tanpa tahun buku"
+  },
+  "decide": "Putuskan",
+  "rowActions": "Aksi untuk {{number}}",
+  "usable": "Bisa dipakai {{amount}}",
+  "viewPayment": "Lihat pembayaran",
+  "cancelDecision": "Batalkan keputusan",
+  "fromRepair": "Dari perbaikan data lama",
+  "decisions": {
+    "deposit": "Jadikan uang muka",
+    "move": "Pindahkan ke tagihan lain",
+    "refund": "Kembalikan uangnya",
+    "correct": "Salah ketik nominal",
+    "leave": "Biarkan"
+  },
+  "hints": {
+    "deposit": "Uangnya tetap milik pihak ini dan bisa dipakai di Invoice berikutnya. Jurnalnya bertanggal hari ini.",
+    "move": "Mengurangi Invoice terbuka milik pihak yang sama. Tidak ada jurnal baru, tahun lama tidak berubah.",
+    "refundSales": "Uang keluar ke Customer, bertanggal mutasi bank.",
+    "refundPurchase": "Uang masuk dari Supplier, bertanggal mutasi bank.",
+    "correctOpen": "Periodenya masih terbuka: pembayaran lama dibatalkan dan dicatat lagi tanpa kelebihannya.",
+    "correctClosed": "Periodenya sudah ditutup atau dikunci: selisihnya dikoreksi hari ini di akun {{account}}. Pembayaran lama tidak berubah.",
+    "correctSplitOpen": "Pembayaran ini dibagi ke beberapa akun. Batalkan pembayarannya, lalu catat lagi dengan pembagian yang benar.",
+    "correctSplitClosed": "Pembayaran ini dibagi ke beberapa akun. Pakai \"Kembalikan uangnya\" dan pilih akun yang salah ketik.",
+    "correctDecided": "Sebagian kelebihannya sudah dibiarkan atau dipindahkan. Batalkan dulu keputusan itu di \"Sudah diputuskan\".",
+    "leave": "Tidak ada yang dipindahkan. Pilih ini kalau uangnya milik pihak lain dan salah satu tahunnya sudah ditutup. Alasannya tercatat."
+  },
+  "cause": {
+    "journal": "Jurnal pembayaran ini tidak ada atau tidak cocok, jadi kelebihannya belum bisa dipakai. Perbaiki jurnalnya dulu.",
+    "repaired": "Sebagian kelebihan ini sudah dijadikan uang muka oleh perbaikan data lama.",
+    "refund": "Ada refund yang tidak menyebut pembayarannya. Mungkin kelebihan ini sudah dikembalikan.",
+    "opening": "Ada saldo awal pihak ini yang mungkin dilunasi pembayaran ini. Sebelum saldo itu dibereskan, kelebihannya hanya bisa dibiarkan.",
+    "partyless": "Ada saldo piutang atau hutang tanpa nama pihak, mungkin itu yang dilunasi pembayaran ini. Sebelum saldo itu dibereskan, kelebihannya hanya bisa dibiarkan.",
+    "offset": "Pernah ada saldo piutang atau hutang tanpa nama pihak. Pastikan bukan itu yang dilunasi pembayaran ini.",
+    "used": "Menurut buku besar, uang ini sudah terpakai sebagian atau seluruhnya."
+  },
+  "dialog": {
+    "title": "Kelebihan bayar {{number}}",
+    "description": "{{party}}, dibayar {{date}} sebesar {{total}}. Kelebihannya {{rest}}.",
+    "choose": "Penyelesaian",
+    "amount": "Jumlah (Rp)",
+    "amountHint": "Paling banyak {{amount}}. Kalau hanya sebagian, sisanya tetap di daftar.",
+    "amountWhole": "Pembayaran dicatat lagi tanpa seluruh kelebihannya.",
+    "target": "Tagihan tujuan",
+    "targetPlaceholder": "Pilih Invoice",
+    "targetOption": "sisa {{amount}}",
+    "noTarget": "Pihak ini tidak punya Invoice terbuka.",
+    "targetsFailed": "Daftar Invoice gagal dimuat.",
+    "retry": "Coba lagi",
+    "account": "Akun kas/bank",
+    "accountPlaceholder": "Pilih akun",
+    "bankDate": "Tanggal mutasi bank",
+    "bankReference": "Referensi mutasi bank",
+    "bankHint": "Cocokkan dengan rekening koran sebelum menyimpan.",
+    "reason": "Alasan",
+    "notes": "Catatan",
+    "reasonPlaceholder": "Contoh: transfer milik pihak lain, tahun 2025 sudah ditutup",
+    "needsCancel": "Perlu hak membatalkan dokumen.",
+    "save": "Simpan keputusan",
+    "cancel": "Batal"
+  },
+  "errors": {
+    "amount": "Isi jumlah lebih dari 0 dan tidak melebihi batasnya.",
+    "target": "Pilih tagihan tujuan.",
+    "account": "Pilih akun kas/bank.",
+    "bankDate": "Isi tanggal mutasi bank.",
+    "bankReference": "Isi referensi mutasi bank.",
+    "reason": "Tulis alasannya."
+  },
+  "cancelDialog": {
+    "title": "Batalkan keputusan ini?",
+    "description": "Dokumen dari keputusan ini ikut dibatalkan dan kelebihan bayar {{number}} kembali menunggu keputusan.",
+    "confirm": "Batalkan keputusan"
+  },
+  "toast": {
+    "saved": "Keputusan tersimpan.",
+    "savedDocument": "Keputusan tersimpan, dokumen {{number}} dibuat.",
+    "failed": "Keputusan gagal disimpan.",
+    "cancelled": "Keputusan dibatalkan.",
+    "cancelFailed": "Keputusan gagal dibatalkan."
+  }
+}

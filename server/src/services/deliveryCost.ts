@@ -335,14 +335,15 @@ export async function releaseInvoiceCostInTx(tx: Tx, invoiceId: string, trail: C
 
 /**
  * Account the cost of the note was debited to; a return credits it. Read from the journal, not from today's
- * mapping. A note whose cost an old Invoice posted, or that has none, answers cost of goods sold.
+ * mapping. A note whose cost an old Invoice posted, or that has none, answers cost of goods sold. `unbilled`: for
+ * the goods no Invoice bills; the note's own journal then holds the cost of that rest, also beside an old Invoice.
  */
-export async function noteCostAccount(tx: Tx, noteId: string): Promise<string> {
+export async function noteCostAccount(tx: Tx, noteId: string, { unbilled = false } = {}): Promise<string> {
   const note = await tx.deliveryOrder.findUniqueOrThrow({
     where: { id: noteId },
     select: { costPostedBy: true, cogsJournal: { select: { items: { select: { accountId: true, debit: true } } } } },
   });
-  const debits = note.costPostedBy === 'INVOICE' ? [] : (note.cogsJournal?.items ?? []).filter((l) => l.debit.gt(0));
+  const debits = note.costPostedBy === 'INVOICE' && !unbilled ? [] : (note.cogsJournal?.items ?? []).filter((l) => l.debit.gt(0));
   const [largest] = [...debits].sort((a, b) => b.debit.comparedTo(a.debit));
   return largest?.accountId ?? (await cogsAccountFor(tx)).id;
 }

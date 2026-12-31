@@ -1,8 +1,7 @@
 // Allocation picker of the payment form (E4-R9 / E5-R5, PR-8.P7): every open Invoice of the party
 // on the payment's side, pre-filled oldest first (lib/paymentAllocation.ts) and editable. The form
-// sends the full list as `allocations`, so the server allocates exactly what is shown here. A rest
-// the party's balance without an Invoice cannot take is refused unless the user makes it a deposit
-// (decision #12): OverpaymentChoice.
+// sends the full list as `allocations`, so the server allocates exactly what is shown here. What is
+// left over: OverpaymentChoice.tsx.
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { formatDate, formatRupiah } from '@/lib/format';
@@ -155,62 +154,5 @@ function SummaryRow({ label, value, tone = 'default' }: { label: string; value: 
         {formatRupiah(value)}
       </dd>
     </div>
-  );
-}
-
-interface OverpaymentChoiceProps {
-  /** The rest the Invoices and the opening balance leave (client estimate, or the server's refusal). */
-  excess: number;
-  side: AllocationSide;
-  depositChosen: boolean;
-  onChange: (depositChosen: boolean) => void;
-}
-
-/** "Make it a deposit" for a rest that would otherwise be refused (PAYMENT_OVERPAYMENT). */
-export function OverpaymentChoice({ excess, side, depositChosen, onChange }: OverpaymentChoiceProps) {
-  const { t } = useTranslation('finance');
-  const options = [
-    {
-      value: false,
-      title: t('paymentModal.overpayment.reject'),
-      description: t('paymentModal.overpayment.rejectHint'),
-    },
-    {
-      value: true,
-      title: side === 'receivable' ? t('paymentModal.overpayment.depositCustomer') : t('paymentModal.overpayment.depositSupplier'),
-      description: side === 'receivable'
-        ? t('paymentModal.overpayment.depositHintCustomer', { amount: formatRupiah(excess) })
-        : t('paymentModal.overpayment.depositHintSupplier', { amount: formatRupiah(excess) }),
-    },
-  ];
-  return (
-    <fieldset className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3">
-      <legend className="sr-only">{t('paymentModal.overpayment.legend')}</legend>
-      <p className="text-sm font-medium text-warning-text">
-        {excess > ALLOCATION_TOLERANCE
-          ? t('paymentModal.overpayment.title', { amount: formatRupiah(excess) })
-          : t('paymentModal.overpayment.titleServer')}
-      </p>
-      {options.map((o) => (
-        <label
-          key={String(o.value)}
-          className={cn(
-            'grid cursor-pointer grid-cols-[auto_1fr] items-start gap-x-2.5 rounded-md border bg-background px-3 py-2.5 transition-colors',
-            'focus-within:ring-2 focus-within:ring-ring',
-            depositChosen === o.value ? 'border-primary' : 'border-border hover:bg-accent',
-          )}
-        >
-          <input
-            type="radio"
-            name="payment-overpayment"
-            checked={depositChosen === o.value}
-            onChange={() => onChange(o.value)}
-            className="row-span-2 mt-1 size-4 accent-primary"
-          />
-          <span className="text-sm font-medium text-foreground">{o.title}</span>
-          <span className="text-xs text-muted-foreground">{o.description}</span>
-        </label>
-      ))}
-    </fieldset>
   );
 }

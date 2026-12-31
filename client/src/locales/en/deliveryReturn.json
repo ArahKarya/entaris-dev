@@ -1,1 +1,41 @@
-{}
+{
+  "form": {
+    "description": "Choose where the goods come from, then enter the quantity that comes back.",
+    "source": "Source of the return",
+    "sources": {
+      "invoice": "From an Invoice",
+      "delivery": "From a Delivery Order (not billed yet)"
+    },
+    "sourceHints": {
+      "invoice": "The goods are billed. The Customer's receivable goes down, or becomes a credit.",
+      "delivery": "Goods not billed yet, samples, donations, replacements or consigned goods. The receivable does not change."
+    },
+    "note": "Delivery Order",
+    "notePlaceholder": "Choose a Delivery Order",
+    "noteNone": "No Delivery Order has goods that are not billed yet.",
+    "noteInfo": "{{customer}} · {{type}} · delivered {{date}}",
+    "linesLabel": "Delivery Order lines that can be returned",
+    "delivered": "Delivered",
+    "used": {
+      "billed": "billed {{qty}} {{unit}}",
+      "returned": "returned {{qty}} {{unit}}",
+      "closed": "closed {{qty}} {{unit}}"
+    },
+    "buyerNote": "Customer's return note number (optional)",
+    "buyerNoteHint": "The number on the return note the Customer made. When empty, the tax report uses our return number."
+  },
+  "preview": {
+    "title": "Value of the Delivery Order return",
+    "loading": "Calculating…",
+    "stockValue": "Value back into inventory",
+    "taxAmount": "Output VAT reversed",
+    "note": "The cost goes back to the account this Delivery Order used. No sales return is posted and the receivable does not change; less is left to bill.",
+    "noteFree": "The cost and the VAT go back to the account this Delivery Order used. The receivable does not change."
+  },
+  "detail": {
+    "source": "Source Delivery Order",
+    "sourceColumn": "Source document",
+    "buyerNote": "Customer's return note",
+    "noReceivable": "Returned before billing: the receivable does not change. The value of the returned goods is in the journal."
+  }
+}

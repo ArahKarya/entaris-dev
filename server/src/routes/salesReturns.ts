@@ -6,7 +6,9 @@ import { CancelReasonSchema, CreateSalesReturnSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { estimateSalesReturnAmount, submitSalesReturnInTx } from '../services/salesReturnSubmit';
-import { invoiceReturn, planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesReturnPlan';
+import { invoiceReturn, isDeliveryReturn, planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesReturnPlan';
+import { deliveryReturnPreviewBody, planDeliveryReturnInTx } from '../services/salesReturnDeliveryPlan';
+import { deliveryReturnEligible, deliveryReturnSources } from '../services/salesReturnDeliveryList';
 import { cancelSalesReturnInTx } from '../services/salesReturnCancel';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
@@ -28,7 +30,7 @@ const router = Router();
 
 // GET /api/sales-returns — list
 // Query: page, limit (default 50, ≤200), status, partyId, salesInvoiceId,
-// startDate/endDate (YYYY-MM-DD), search (return / customer / invoice number),
+// startDate/endDate (YYYY-MM-DD), search (return / customer / invoice / Surat Jalan number),
 // sort (date | returnNumber | customer | totalReturn, "-" = desc; default -date)
 // → { data, total, page, limit }
 // status=PendingApproval: returns still waiting for a decision (services/salesReturnWaiting.ts), without a number.
@@ -53,6 +55,7 @@ router.get('/', async (req: AuthRequest, res) => {
         include: {
           customer: { select: { id: true, name: true } },
           salesInvoice: { select: { id: true, invoiceNumber: true } },
+          deliveryOrder: { select: { id: true, doNumber: true, noteType: true } },
           items: true,
         },
         orderBy: salesReturnOrderBy(sort),
@@ -70,10 +73,12 @@ router.get('/', async (req: AuthRequest, res) => {
 
 // GET /api/sales-returns/invoices — invoices a return can come from (not Draft or Cancelled).
 // Query: search (invoice number / customer), page, limit (default 50, ≤200)
+// source=delivery: Surat Jalan with goods no Invoice bills yet instead; status is null, noteType is added.
 // → { data: [{ id, number, date, status, party }], total, page, limit }
 router.get('/invoices', async (req, res) => {
   try {
-    return res.json(await salesReturnSources(prisma, req.query as Record<string, unknown>));
+    const query = req.query as Record<string, unknown>;
+    return res.json(await (query.source === 'delivery' ? deliveryReturnSources(prisma, query) : salesReturnSources(prisma, query)));
   } catch (error) {
     logger.error({ error }, 'GET /sales-returns/invoices error');
     return res.status(500).json({ error: 'Gagal mengambil daftar Invoice untuk retur.' });
@@ -144,7 +149,19 @@ router.get('/eligible/:invoiceId', async (req, res) => {
   }
 });
 
-// GET /api/sales-returns/:id — detail
+// GET /api/sales-returns/eligible-delivery/:deliveryOrderId — note lines + quantity not billed, returned or closed yet
+router.get('/eligible-delivery/:deliveryOrderId', async (req, res) => {
+  try {
+    const eligible = await deliveryReturnEligible(prisma, req.params.deliveryOrderId as string);
+    if (!eligible) return res.status(404).json({ error: 'Surat Jalan tidak ditemukan.' });
+    return res.json(eligible);
+  } catch (error) {
+    logger.error({ error }, 'GET /sales-returns/eligible-delivery error');
+    return res.status(500).json({ error: 'Gagal mengambil baris Surat Jalan untuk retur.' });
+  }
+});
+
+// GET /api/sales-returns/:id — detail. A return before billing has only a cost journal, so that one is `journal`.
 router.get('/:id', async (req, res) => {
   try {
     const ret = await prisma.salesReturn.findUnique({
@@ -152,13 +169,14 @@ router.get('/:id', async (req, res) => {
       include: {
         customer: true,
         salesInvoice: { select: { id: true, invoiceNumber: true, date: true, grandTotal: true, outstanding: true } },
+        deliveryOrder: { select: { id: true, doNumber: true, date: true, noteType: true } },
         items: { orderBy: { id: 'asc' } },
       },
     });
     if (!ret) return res.status(404).json({ error: 'Retur tidak ditemukan.' });
 
-    const journal = await prisma.journalEntry.findUnique({
-      where: { entryNumber: `JV-${ret.returnNumber}` },
+    const journal = await prisma.journalEntry.findFirst({
+      where: { entryNumber: { in: [`JV-${ret.returnNumber}`, ...(ret.deliveryOrderId ? [`JV-COGS-${ret.returnNumber}`] : [])] } },
       include: { items: { include: { account: { select: { id: true, accountNumber: true, name: true } } } } },
     });
     return res.json({ ...ret, journal: journal || null });
@@ -179,7 +197,7 @@ router.post('/', async (req: AuthRequest, res) => {
         queueApproval(tx, {
           documentType: 'SalesReturn',
           payload: req.body,
-          // Shown to the approver: the preview's total; the posted value is recomputed at approval.
+          // Shown to the approver: the preview's total, or the cost of goods not billed yet; recomputed at approval.
           amount: await estimateSalesReturnAmount(tx, invoiceReturn(body)),
           requestedBy: req.user!.userId,
           session: req.user,
@@ -207,12 +225,15 @@ router.post('/', async (req: AuthRequest, res) => {
 
 // POST /api/sales-returns/preview: the values a return would post now (E4-R5), nothing saved.
 // Same body and refusals as POST /; the values of a return queued for approval come from the same plan.
+// A return of a Surat Jalan answers { deliveryOrder, freeGoods, lines, stockValue, taxAmount }.
 router.post('/preview', async (req: AuthRequest, res) => {
   const body = validateBody(CreateSalesReturnSchema, req.body, res);
   if (!body) return;
   try {
-    const plan = await prisma.$transaction((tx) => planSalesReturnInTx(tx, invoiceReturn(body), { lock: false }));
-    return res.json(salesReturnPreviewBody(plan));
+    const input = invoiceReturn(body);
+    return res.json(await prisma.$transaction<unknown>(async (tx) => (isDeliveryReturn(input)
+      ? deliveryReturnPreviewBody(await planDeliveryReturnInTx(tx, input, { lock: false }))
+      : salesReturnPreviewBody(await planSalesReturnInTx(tx, input, { lock: false })))));
   } catch (error: unknown) {
     return handleRouteError(res, error, 'POST /sales-returns/preview', 'Gagal menghitung pratinjau retur penjualan.');
   }

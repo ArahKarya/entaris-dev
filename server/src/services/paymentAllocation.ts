@@ -440,6 +440,56 @@ export async function reversePaymentAllocationInTx(
   return reversed;
 }
 
+/** Locks the Invoices a rest is moved to or taken back from: AR first on the Customer side (lock order step 1). */
+export async function lockRestTargetsInTx(tx: Tx, side: AllocationSide, invoiceIds: readonly string[]): Promise<void> {
+  if (side === 'RECEIVABLE') {
+    await lockArThenSalesInvoiceInTx(tx, [...invoiceIds].sort());
+    return;
+  }
+  if (invoiceIds.length > 0) await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id IN (${Prisma.join([...invoiceIds].sort())}) ORDER BY id FOR UPDATE`;
+}
+
+/**
+ * Moves a part of the unallocated rest of a Receive / Pay to another open Invoice of the same party (step
+ * 12 number 27): one more allocation row, dated `day`. No journal: rest and Invoice are in the same
+ * receivable or payable, so the year of the payment stays as it is. The Invoice is checked as one the
+ * user chose on a payment of that day. Call after the source payment and lockRestTargetsInTx; the caller
+ * checked that the payment has the rest. Returns the id of the row.
+ */
+export async function moveRestToInvoiceInTx(
+  tx: Tx, i: { paymentId: string; side: AllocationSide; partyId: string; invoiceId: string; amount: Decimal; day: Date },
+): Promise<string> {
+  const { lines: [line] } = await planPaymentAllocationInTx(tx, {
+    side: i.side, partyId: i.partyId, paymentDate: i.day, amount: i.amount, explicit: [{ invoiceId: i.invoiceId, amount: i.amount }],
+  });
+  if (i.side === 'RECEIVABLE') await setSalesInvoiceOutstandingInTx(tx, line.invoiceId, { delta: line.amount.neg() });
+  else await setPurchaseInvoiceOutstandingInTx(tx, line.invoiceId, { delta: line.amount.neg() });
+  const { id } = await tx.paymentAllocation.create({
+    data: { paymentId: i.paymentId, invoiceType: INVOICE_TYPE[i.side], invoiceId: line.invoiceId, allocatedAmount: line.amount.toFixed(2), allocationDate: i.day },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** A moved rest a refund already gave back from its Invoice, HTTP 400. */
+export const PAYMENT_REST_MOVE_REFUNDED = 'PAYMENT_REST_MOVE_REFUNDED';
+
+/** Takes a row of moveRestToInvoiceInTx back; the caller holds the source payment and the Invoice. */
+export async function takeBackMovedRestInTx(
+  tx: Tx, row: { id: string; paymentId: string; invoiceType: string; invoiceId: string; allocatedAmount: { toString(): string } }, trail: CancelTrail,
+): Promise<void> {
+  const amount = new Decimal(row.allocatedAmount.toString());
+  const held = (await netPaymentAllocationsInTx(tx, row.paymentId)).find((a) => a.invoiceType === row.invoiceType && a.invoiceId === row.invoiceId);
+  if (!held || held.amount.lt(amount)) {
+    throw new BusinessError('Sebagian nilai yang dipindahkan sudah dikembalikan dengan refund. Batalkan refund itu dulu.', PAYMENT_REST_MOVE_REFUNDED);
+  }
+  if (row.invoiceType === 'SalesInvoice') await setSalesInvoiceOutstandingInTx(tx, row.invoiceId, { delta: amount });
+  else await setPurchaseInvoiceOutstandingInTx(tx, row.invoiceId, { delta: amount });
+  await tx.paymentAllocation.updateMany({
+    where: { id: row.id, isCancelled: false }, data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
+  });
+}
+
 /**
  * The negative row of a price revision credit (PR-8.P9, plan step 8 §2.4): a revision that lowers a
  * purchase invoice below what was paid on it keeps the payments' rows and records the part beyond

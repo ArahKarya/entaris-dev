@@ -8,11 +8,12 @@
 // balance (partyOpeningTrace.ts), been refunded or been moved by a journal. So a party gets no more than its
 // balances show (question #8, partyBudget), the oldest payment first. Only a journal of today is written, on
 // balance sheet accounts; a payment of a closed year is repaired the same way and keeps its own journal, ledger
-// rows and year.
+// rows and year. Moving the rest to another Invoice of the party (step 12 number 27) writes no journal at all.
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessToday } from '../../utils/businessDate';
+import { recalcPartyOutstanding } from '../../utils/accountBalance';
 import { cancelTrail } from '../../utils/cancelClaim';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { assertPeriodOpen, businessDay } from '../../utils/periodGuard';
@@ -23,19 +24,19 @@ import { partyBalancesAsOf } from '../ledger/ledgerQueries';
 import { handMadePartyRaises, partylessRaises } from '../ledger/partyAdjustments';
 import { planOpeningConsumption, type OpeningColumns } from '../ledger/partyOpeningConsumption';
 import { roleAccountIds } from '../ledger/partyRules';
-import { sourceRestInTx } from '../paymentAllocation';
+import { lockRestTargetsInTx, moveRestToInvoiceInTx, sourceRestInTx, takeBackMovedRestInTx } from '../paymentAllocation';
 import { OVERPAYMENT_REPAIR, overpaymentRepairKey } from '../paymentCancel';
-import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
+import { closeRestDecisionsInTx, leftRestsOf, recordRestDecisionInTx } from '../paymentRestDecisions';
 import { mappedAccount, type MappedAccount } from '../systemAccounts';
 import {
-  OVERPAYMENT_NOTES, TOLERANCE, movesRest, ownCause, partyBudget, partyCause, partyHeadroom, shareBudget, usedUp,
-  type OpeningTrace, type OverpaymentCause, type PartyFigures,
+  isDecidable, movableBudget, movableHeadroom, movesRest, type OpeningTrace, OVERPAYMENT_NOTES, type OverpaymentCause, ownCause, partyBudget, partyCause, type PartyFigures, partyHeadroom, shareBudget, TOLERANCE, usedUp,
 } from './overpaymentBudget';
+import { isMove, MOVE, moveInvoices, type MoveTarget, moveTargets, staleMoves } from './overpaymentMove';
 import { loadOpeningTraces } from './partyOpeningTrace';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
-import type { RepairStep } from './repairBatch';
-import { loadPartyBaseline, partyImpactOf, worsens, type PartyBaseline, type PartyChange } from './repairImpact';
+import type { RepairRunContext, RepairStep } from './repairBatch';
+import { loadPartyBaseline, partyImpact, partyImpactOf, worsens, type PartyBaseline, type PartyChange } from './repairImpact';
 import { checkRepairJournal, postRepairJournal, repairDate, voidRepairJournal } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
 import { periodStatusNoLock, rowFingerprint, type ImpactRow, type RepairPlanRow, type Tx } from './repairPlan';
@@ -77,8 +78,10 @@ type Journal = Prisma.JournalEntryGetPayload<{ include: { items: true } }>;
 interface OverpaymentFacts {
   payment: SourcePayment;
   side: CreditSide;
-  /** What no invoice, opening, deposit or refund took. */
+  /** What no invoice, opening, deposit or refund took and no decision leaves where it is. */
   rest: Decimal;
+  /** The part of the rest a decision on the screen leaves in the receivable or payable. */
+  left: Decimal;
   /** The part of the rest a sourced refund gave back. */
   refunded: Decimal;
   /** The allocation as section overpayment of the sales audit words it. */
@@ -106,12 +109,15 @@ async function loadFacts(tx: Tx, { partyIds }: OverpaymentScope): Promise<Overpa
   const repaired = new Set((await tx.journalEntry.findMany({
     where: { sourceKey: { in: payments.map((p) => overpaymentRepairKey(p.id)) }, status: 'Submitted' }, select: { sourceKey: true },
   })).map((j) => j.sourceKey));
+  const leftRests = await leftRestsOf(tx, payments.map((p) => p.id));
   const facts: OverpaymentFacts[] = [];
   for (const payment of payments) {
     const finding = found.get(payment.id)!;
-    const { rest } = await sourceRestInTx(tx, payment.id);
+    const { rest: held } = await sourceRestInTx(tx, payment.id);
+    const left = Decimal.max(Decimal.min(leftRests.get(payment.id) ?? ZERO, held), 0);
+    const rest = held.minus(left);
     facts.push({
-      payment, side: sideOf(payment.paymentType), rest, refunded: dec(finding.amount).minus(rest), allocation: finding.detail,
+      payment, side: sideOf(payment.paymentType), rest, left, refunded: dec(finding.amount).minus(held), allocation: finding.detail,
       journal: journals.find((j) => (payment.journalEntryId ? j.id === payment.journalEntryId : j.entryNumber === `JV-${payment.paymentNumber}`)) ?? null,
       repaired: repaired.has(overpaymentRepairKey(payment.id)), unsourcedRefund: inPlace.has(payment.id),
     });
@@ -171,7 +177,7 @@ function settledBy({ payment, side, journal }: OverpaymentFacts, controlIds: Rea
 }
 
 const ownCauseOf = (f: OverpaymentFacts, { controlIds }: SideBook): OverpaymentCause | null => ownCause({
-  submitted: f.payment.status === 'Submitted', rest: f.rest, repaired: f.repaired, unsourcedRefund: f.unsourcedRefund,
+  submitted: f.payment.status === 'Submitted', rest: f.rest, left: f.left.gt(0), repaired: f.repaired, unsourcedRefund: f.unsourcedRefund,
   // A deposit the payment made itself is on the deposit account in its own journal.
   toSettle: dec(f.payment.amount).minus(sum(f.payment.derivedPayments.map((d) => dec(d.amount)))), settled: settledBy(f, controlIds),
 });
@@ -184,12 +190,14 @@ const NO_TRACE: OpeningTrace = { taken: ZERO, unbooked: ZERO };
 function figuresOf(partyId: string, group: readonly OverpaymentFacts[], book: SideBook): PartyFigures {
   const { control, deposit, opening: openingSide } = SIDES[book.side];
   const rests = sum(group.filter((f) => [null, 'repaired-before'].includes(ownCauseOf(f, book))).map((f) => f.rest));
+  // What a decision leaves is there, but not for the other payments of the party.
+  const left = sum(group.map((f) => f.left));
   const differences = partyImpactOf(book.baseline, changeOf(book.side, partyId, book, ZERO));
   const difference = (role: string): Decimal => dec(differences.find((i) => i.role === role)?.before);
   const opening = planOpeningConsumption(book.parties.get(partyId)!, openingSide, rests.toFixed(2));
   return {
     rests, opening: dec(opening.side.plus(opening.unassigned)), partyless: dec(book.balances.get(null)), partylessGross: dec(book.partylessGross),
-    credit: dec(book.balances.get(partyId)).neg(), gap: difference(control).neg(),
+    credit: dec(book.balances.get(partyId)).neg().minus(left), gap: difference(control).neg().minus(left),
     ...usedUp(book.traces.get(partyId) ?? NO_TRACE, dec(book.raises.get(partyId)), difference(deposit)),
   };
 }
@@ -197,23 +205,25 @@ function figuresOf(partyId: string, group: readonly OverpaymentFacts[], book: Si
 const asPlanned = (rows: ReturnType<typeof partyImpactOf>): ImpactRow[] =>
   rows.map((i) => ({ ...i, before: new Prisma.Decimal(i.before.toString()), after: new Prisma.Decimal(i.after.toString()) }));
 
-interface Verdict { facts: OverpaymentFacts; cause: OverpaymentCause; share: Decimal; figures: PartyFigures | null; impact: ImpactRow[]; refusal: string | null }
+interface Verdict { facts: OverpaymentFacts; cause: OverpaymentCause; share: Decimal; movable: Decimal; figures: PartyFigures | null; impact: ImpactRow[]; refusal: string | null }
 
 /** Judges the payments of one party on one side together: they share its budget, the oldest first. */
 async function judgeParty(tx: Tx, partyId: string, group: readonly OverpaymentFacts[], book: SideBook): Promise<Verdict[]> {
   const own = new Map(group.map((f) => [f, ownCauseOf(f, book)]));
   const counting = group.filter((f) => own.get(f) === null);
   const figures = figuresOf(partyId, group, book);
-  const shares = shareBudget(counting.map((f) => f.rest), partyBudget(figures));
+  const rests = counting.map((f) => f.rest);
+  const [shares, movables] = [partyBudget(figures), movableBudget(figures)].map((budget) => shareBudget(rests, budget));
   const verdicts: Verdict[] = [];
   for (const facts of group) {
     const stays = own.get(facts) ?? null;
-    const share = stays ? ZERO : shares[counting.indexOf(facts)];
-    const cause = stays ?? partyCause(figures, share);
+    const [reclass, movable] = stays ? [ZERO, ZERO] : [shares, movables].map((s) => s[counting.indexOf(facts)]);
+    const cause = stays ?? partyCause(figures, reclass, movable);
+    const share = cause === 'open-invoices' ? movable : reclass;
     const impact = movesRest(cause) ? asPlanned(partyImpactOf(book.baseline, changeOf(book.side, partyId, book, share))) : [];
     const refusal = movesRest(cause) ? await checkRepairJournal(tx, { lines: linesOf(book.side, book, partyId, share) }) : null;
     verdicts.push({
-      facts, share, impact, figures: stays ? null : figures, refusal: refusal?.code ?? null,
+      facts, share, movable, impact, figures: stays ? null : figures, refusal: refusal?.code ?? null,
       cause: refusal ? 'posting-refused' : worsens(impact) ? 'party-worse' : cause,
     });
   }
@@ -223,18 +233,18 @@ async function judgeParty(tx: Tx, partyId: string, group: readonly OverpaymentFa
 /** Everything the deposit of this payment rests on; repairing another payment of the party leaves it as it is. */
 function fingerprintOf({ facts, cause, share }: Verdict, { control, deposit }: Accounts): string {
   const { payment, rest, refunded, journal, allocation } = facts;
-  return rowFingerprint(movesRest(cause) ? 'repair' : 'review', ACTION, {
+  return rowFingerprint(isDecidable(cause) ? 'repair' : 'review', ACTION, {
     cause, share: share.toFixed(2), rest: rest.toFixed(2), refunded: refunded.toFixed(2), allocation, accounts: [control.id, deposit.id],
     payment: [payment.status, payment.paymentType, payment.partyId, payment.amount.toFixed(2), businessDay(payment.date)],
     journal: journal && [journal.id, journal.status, journal.items.map((l) => [l.accountId, l.partyId, l.debit.toFixed(2), l.credit.toFixed(2)].join()).sort()],
   });
 }
 
-function detailOf({ facts, cause, figures, refusal }: Verdict): RepairPlanRow['detail'] {
+function detailOf({ facts, cause, figures, movable, refusal }: Verdict): RepairPlanRow['detail'] {
   const { payment, rest, refunded, allocation } = facts;
   const party = figures && {
     party_rests: figures.rests.toFixed(2), party_moved: figures.moved.toFixed(2), party_credit: figures.credit.toFixed(2),
-    party_gap: figures.gap.toFixed(2), party_budget: partyBudget(figures).toFixed(2),
+    party_gap: figures.gap.toFixed(2), party_budget: partyBudget(figures).toFixed(2), movable: movable.toFixed(2),
     opening_untraced: figures.untraced.toFixed(2), balance_without_party: figures.partyless.toFixed(2),
     balance_without_party_gross: figures.partylessGross.toFixed(2),
   };
@@ -246,22 +256,27 @@ function detailOf({ facts, cause, figures, refusal }: Verdict): RepairPlanRow['d
 
 /** What the day of the run adds to a row that is sound otherwise. */
 function onDay({ facts, cause }: Verdict, today: { day: string; closed: boolean } | null): OverpaymentCause {
-  if (!movesRest(cause) || !today) return cause;
+  if (!isDecidable(cause) || !today) return cause;
   if (businessDay(facts.payment.date) > today.day) return 'after-today';
   return today.closed ? 'today-closed' : cause;
 }
 
+const choicesOf = (cause: OverpaymentCause): string[] => {
+  if (cause === 'overpaid') return [RECLASS, LEAVE, MOVE];
+  return cause === 'open-invoices' ? [LEAVE, MOVE] : [LEAVE, RECLASS, MOVE];
+};
+
 async function rowOf(tx: Tx, verdict: Verdict, book: SideBook, today: { day: string; closed: boolean } | null): Promise<RepairPlanRow> {
   const { facts: { payment, rest }, share, impact } = verdict;
   const cause = onDay(verdict, today);
-  const repair = movesRest(cause);
+  const repair = isDecidable(cause);
   const period = await periodStatusNoLock(tx, [{ date: payment.date, fiscalYearId: payment.fiscalYearId }]);
   return {
-    key: paymentKey(payment.id), cls: repair ? 'repair' : cause === 'refunded' ? 'handled-elsewhere' : 'review', action: ACTION, cause,
+    key: paymentKey(payment.id), cls: repair ? 'repair' : cause === 'refunded' || cause === 'left-by-decision' ? 'handled-elsewhere' : 'review', action: ACTION, cause,
     fingerprint: fingerprintOf(verdict, book), fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
     originFiscalYear: period.fiscalYear, originClosed: period.yearClosed,
-    amount: new Prisma.Decimal((movesRest(verdict.cause) ? share : Decimal.max(rest, 0)).toFixed(2)), impact,
-    detail: detailOf({ ...verdict, cause }), ...(repair ? { choices: cause === 'overpaid' ? [RECLASS, LEAVE] : [LEAVE, RECLASS] } : {}),
+    amount: new Prisma.Decimal((isDecidable(verdict.cause) ? share : Decimal.max(rest, 0)).toFixed(2)), impact,
+    detail: detailOf({ ...verdict, cause }), ...(repair ? { choices: choicesOf(cause) } : {}),
   };
 }
 
@@ -288,9 +303,36 @@ export async function planOverpaymentToDeposit(tx: Tx, now: Date | null, scope: 
   return rows;
 }
 
+// ---- impact ----
+
+/** Party of the payment behind each row. */
+async function partiesOf(tx: Tx, items: readonly ApprovedRow[]): Promise<(item: ApprovedRow) => string> {
+  const parties = new Map((await paymentsOf(tx, items)).map((p) => [p.id, p.partyId]));
+  return ({ row }) => parties.get(paymentIdOf(row.key))!;
+}
+
+/**
+ * Impact per row under its decision. A move takes the amount off the Invoice, so off the documents, and leaves the
+ * ledger. Together, because two moves can name one Invoice.
+ */
+async function impactTogether(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<string, readonly ImpactRow[]>> {
+  const partyOfRow = await partiesOf(tx, items);
+  const targets = await moveTargets(tx, items, partyOfRow);
+  const impacts = new Map<string, readonly ImpactRow[]>();
+  for (const item of items) {
+    const target = targets.get(item);
+    const planned = item.decision === LEAVE ? [] : item.row.impact ?? [];
+    impacts.set(item.row.key, target ? asPlanned(await partyImpact(tx, {
+      lines: [], documents: [{ role: SIDES[sideOf(item.row.detail.payment_type)].control, partyId: partyOfRow(item), delta: target.amount.neg() }],
+    })) : planned);
+  }
+  return impacts;
+}
+
 /** The journal of the row, for the effective CSV. */
-async function preview(tx: Tx, { row, decision }: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
-  if (decision === LEAVE) return [];
+async function preview(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
+  const { row, decision } = item;
+  if (decision === LEAVE || isMove(item)) return [];
   const side = sideOf(row.detail.payment_type);
   const accounts = await accountsOf(tx, side);
   const { fiscalYear } = await periodStatusNoLock(tx, [{ date: repairDate({ now }) }]);
@@ -306,12 +348,16 @@ async function preview(tx: Tx, { row, decision }: ApprovedRow, { now }: { now: D
 
 // ---- apply ----
 
-/** Source payments, then their deposits (0), then the receivable (1), as a payment cancel takes them. */
-async function lockPayments(tx: Tx, sourceIds: readonly string[], creditIds: readonly string[], receivable: boolean): Promise<void> {
+/** Source payments, then their deposits (0), then the receivable with its Invoices (1), as a payment cancel takes them, then the purchase invoices. */
+async function lockPayments(
+  tx: Tx, sourceIds: readonly string[], creditIds: readonly string[], receivable: boolean, targets: readonly Pick<MoveTarget, 'invoiceId' | 'invoiceType'>[] = [],
+): Promise<void> {
   for (const ids of [sourceIds, creditIds]) {
     if (ids.length > 0) await tx.$queryRaw`SELECT id FROM payments WHERE id = ANY(${[...ids]}::text[]) ORDER BY id FOR UPDATE`;
   }
-  if (receivable) await lockArThenSalesInvoiceInTx(tx, []);
+  const idsOf = (type: MoveTarget['invoiceType']) => targets.filter((t) => t.invoiceType === type).map((t) => t.invoiceId);
+  if (receivable) await lockRestTargetsInTx(tx, 'RECEIVABLE', idsOf('SalesInvoice'));
+  await lockRestTargetsInTx(tx, 'PAYABLE', idsOf('PurchaseInvoice'));
 }
 
 const paymentsOf = (tx: Tx, items: readonly ApprovedRow[]) => tx.payment.findMany({
@@ -327,6 +373,30 @@ async function depositState(tx: Tx, creditId: string, journalId: string) {
   };
 }
 
+async function moveState(tx: Tx, allocationId: string) {
+  const row = await tx.paymentAllocation.findUnique({ where: { id: allocationId } });
+  return row && { paymentId: row.paymentId, invoiceId: row.invoiceId, amount: row.allocatedAmount.toFixed(2), cancelled: row.isCancelled };
+}
+
+async function applyMove(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Promise<void> {
+  const source = await tx.payment.findUniqueOrThrow({ where: { id: paymentIdOf(item.row.key) } });
+  const day = repairDate({ now: ctx.now });
+  await assertPeriodOpen(tx, { date: day }, 'pembayaran');
+  const target = (await moveTargets(tx, [item], () => source.partyId)).get(item)!;
+  const allocationId = await moveRestToInvoiceInTx(tx, {
+    paymentId: source.id, side: SIDES[sideOf(source.paymentType)].opening, partyId: source.partyId, invoiceId: target.invoiceId, amount: target.amount, day,
+  });
+  await recalcPartyOutstanding(tx, source.partyId);
+  await recordRestDecisionInTx(tx, {
+    paymentId: source.id, decision: 'move', amount: target.amount, target, reason: ctx.approvalRef, decidedBy: ctx.operatorId, decidedAt: ctx.now, repairRunId: ctx.runId,
+  });
+  await recordRepairItem(tx, ctx, {
+    action: ACTION, entityType: 'PaymentAllocation', entityId: allocationId,
+    before: { reason: `rest of ${source.paymentNumber} to ${target.invoiceNumber}`, rest: item.row.detail.rest, allocation: item.row.detail.allocation },
+    after: await moveState(tx, allocationId), undo: { kind: 'restore-columns' },
+  });
+}
+
 const step: RepairStep = {
   ledger: true,
   lock: async (tx, items) => {
@@ -335,14 +405,22 @@ const step: RepairStep = {
     const siblings = await tx.payment.findMany({
       where: { partyId: { in: payments.map((p) => p.partyId) }, paymentType: { in: ['Receive', 'Pay'] }, status: { not: 'Cancelled' } }, select: { id: true },
     });
-    await lockPayments(tx, [...payments, ...siblings].map((p) => p.id), [], payments.some((p) => sideOf(p.paymentType) === 'CUSTOMER'));
+    await lockPayments(
+      tx, [...payments, ...siblings].map((p) => p.id), [], payments.some((p) => sideOf(p.paymentType) === 'CUSTOMER'), await moveInvoices(tx, items),
+    );
   },
   current: async (tx, items) => {
     const partyIds = [...new Set((await paymentsOf(tx, items)).map((p) => p.partyId))];
-    return new Map((await planOverpaymentToDeposit(tx, null, { partyIds })).map((r) => [r.key, r.fingerprint]));
+    const stale = await staleMoves(tx, items, await partiesOf(tx, items));
+    return new Map((await planOverpaymentToDeposit(tx, null, { partyIds })).filter((r) => !stale.has(r.key)).map((r) => [r.key, r.fingerprint]));
   },
-  apply: async (tx, { row, decision }, ctx) => {
+  apply: async (tx, item, ctx) => {
+    const { row, decision } = item;
     if (decision === LEAVE) return;
+    if (isMove(item)) {
+      await applyMove(tx, item, ctx);
+      return;
+    }
     const source = await tx.payment.findUniqueOrThrow({ where: { id: paymentIdOf(row.key) } });
     const side = sideOf(source.paymentType);
     const amount = row.amount!.toFixed(2);
@@ -361,6 +439,10 @@ const step: RepairStep = {
       side, source: { kind: 'Payment', sourcePaymentId: source.id }, partyId: source.partyId, amount, date, fiscalYearId: fiscalYear.id,
       referenceNo: source.paymentNumber, notes: `Perbaikan data lama (${ctx.script}): ${reason}`, userId: ctx.operatorId, paymentNumber,
     });
+    await recordRestDecisionInTx(tx, {
+      paymentId: source.id, decision: 'deposit', amount: dec(row.amount), resultPaymentId: credit.id, reason: ctx.approvalRef,
+      decidedBy: ctx.operatorId, decidedAt: ctx.now, repairRunId: ctx.runId,
+    });
     await recordRepairItem(tx, ctx, {
       action: ACTION, entityType: 'Payment', entityId: credit.id,
       before: { reason: `rest of ${source.paymentNumber}`, rest: row.detail.rest, allocation: row.detail.allocation },
@@ -372,13 +454,17 @@ const step: RepairStep = {
   // shows only here: a budget is never above what the party had, so what is left of it cannot be below zero.
   finish: async (tx, items) => {
     const written = await paymentsOf(tx, items.filter((i) => i.decision !== LEAVE));
+    // An open Invoice a rest was moved to may leave the party with a debit balance.
+    const moved = new Set((await paymentsOf(tx, items.filter(isMove))).map((p) => p.partyId));
     const above: string[] = [];
     for (const side of ['CUSTOMER', 'VENDOR'] as const) {
       const partyIds = [...new Set(written.filter((p) => sideOf(p.paymentType) === side).map((p) => p.partyId))];
       if (partyIds.length === 0) continue;
       const facts = (await loadFacts(tx, { partyIds })).filter((f) => f.side === side);
       const book = await loadSide(tx, side, partyIds);
-      const over = partyIds.filter((id) => partyHeadroom(figuresOf(id, facts.filter((f) => f.payment.partyId === id), book)).lt(TOLERANCE.neg()));
+      const headroom = (id: string) =>
+        (moved.has(id) ? movableHeadroom : partyHeadroom)(figuresOf(id, facts.filter((f) => f.payment.partyId === id), book));
+      const over = partyIds.filter((id) => headroom(id).lt(TOLERANCE.neg()));
       above.push(...over.map((id) => book.parties.get(id)!.name));
     }
     if (above.length > 0) throw new Error(`More was moved than the party had too much, the batch was rolled back: ${above.join(', ')}`);
@@ -404,6 +490,25 @@ const undo: UndoHandlers = {
       // The journal first: its accounts are locked before the party (paymentCancel.ts).
       await voidRepairJournal(tx, journalOf(item), trail);
       await releaseDepositCreditInTx(tx, item.entityId, { side: paymentType === 'CustomerDeposit' ? 'CUSTOMER' : 'VENDOR', trail });
+      await closeRestDecisionsInTx(tx, item.entityId, ctx.now);
+    },
+  },
+  // The allocation row of a move: marked cancelled, its Invoice open again by the amount.
+  'restore-columns': {
+    periods: async (tx, item) => (await tx.paymentAllocation.findMany({ where: { id: item.entityId } })).map((a) => ({ date: a.allocationDate })),
+    lock: async (tx, items) => {
+      const rows = await tx.paymentAllocation.findMany({ where: { id: { in: items.map((i) => i.entityId) } } });
+      const targets = rows.map((r) => ({ invoiceId: r.invoiceId, invoiceType: r.invoiceType as MoveTarget['invoiceType'] }));
+      await lockPayments(tx, rows.map((r) => r.paymentId), [], targets.some((t) => t.invoiceType === 'SalesInvoice'), targets);
+    },
+    current: (tx, item) => moveState(tx, item.entityId),
+    undo: async (tx, item, ctx) => {
+      const row = await tx.paymentAllocation.findUniqueOrThrow({ where: { id: item.entityId }, include: { payment: { select: { partyId: true } } } });
+      await takeBackMovedRestInTx(tx, row, cancelTrail(ctx.operatorId, `Undo perbaikan data lama (${ctx.script}, ${ctx.approvalRef})`));
+      await recalcPartyOutstanding(tx, row.payment.partyId);
+      await tx.paymentRestDecision.updateMany({
+        where: { paymentId: row.paymentId, decision: 'move', targetInvoiceId: row.invoiceId, repairRunId: ctx.runId, cancelledAt: null }, data: { cancelledAt: ctx.now },
+      });
     },
   },
 };
@@ -411,7 +516,6 @@ const undo: UndoHandlers = {
 /** Everything of the script but its name and version; `scope` limits the plan to a test's parties. */
 export function overpaymentToDepositRepair(scope: OverpaymentScope = {}) {
   return {
-    plan: (tx: Tx, { now }: { now: Date }) => planOverpaymentToDeposit(tx, now, scope), preview, step, undo,
-    impact: async (_tx: Tx, { row, decision }: ApprovedRow): Promise<ImpactRow[]> => (decision === LEAVE ? [] : row.impact ?? []),
+    plan: (tx: Tx, { now }: { now: Date }) => planOverpaymentToDeposit(tx, now, scope), preview, impactTogether, step, undo,
   };
 }
