@@ -29,6 +29,7 @@ export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
       'A fixed asset is recorded together with its acquisition journal, and its disposal posts the gain or loss journal. New assets depreciate from the month of purchase',
       'Payment Requests: the expense date is required, Supplier bill numbers are checked for duplicates, a reimbursement needs its receipt attached, and there is a PDF',
       'Balance Sheet, Profit & Loss, Trial Balance, Cash Flow, and the aging reports are calculated from the journals. Figures of past periods can differ from earlier printouts',
+      'Tax report: input VAT holds only the credited VAT, VAT that went into cost has its own column, and the documents of each month can be opened. New report Inventory vs General Ledger, with the list of Delivery Orders not yet billed',
       'Requesters cannot approve their own requests. They can withdraw them',
       'AIRA: tokens can be limited by person and end date, there is a Monitoring page, and requests expire after 7 days',
       'Data import, reset, and backups (listing, creating, downloading, uploading, restoring) are for super-admins only',

@@ -48,6 +48,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Aset tetap dicatat bersama jurnal perolehannya, dan pelepasannya memposting jurnal laba/rugi. Aset baru disusutkan mulai bulan belinya',
       'Pengajuan Pembayaran: tanggal belanja wajib, nomor tagihan Supplier diperiksa agar tidak dobel, reimbursement wajib melampirkan nota, dan ada PDF',
       'Neraca, Laba Rugi, Neraca Saldo, Arus Kas, Umur Piutang, dan Umur Hutang dihitung dari jurnal. Angka periode lama bisa berbeda dari cetakan sebelumnya',
+      'Laporan Pajak: PPN Masukan hanya berisi PPN yang dikreditkan, PPN yang masuk biaya punya kolom sendiri, dan dokumen tiap bulan bisa dibuka. Laporan baru Persediaan vs Buku Besar dengan daftar Surat Jalan yang belum ditagih',
       'Pengajuan tidak bisa disetujui oleh pengajunya sendiri. Pengaju bisa menarik pengajuannya',
       'AIRA: token bisa dibatasi per orang dan masa berlaku, ada halaman Pemantauan, dan permintaan kedaluwarsa sesudah 7 hari',
       'Impor data, reset, dan cadangan (melihat daftar, membuat, mengunduh, mengunggah, memulihkan) hanya untuk super-admin',

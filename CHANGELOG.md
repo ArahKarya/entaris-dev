@@ -17,6 +17,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - PPN Keluaran terutang sejak Surat Jalan. Barang yang dikirim dan belum ditagih di akhir bulan ikut di laporan pajak bulan itu; selisih dengan PPN Invoice-nya masuk bulan Invoice.
 - Retur penjualan mengurangi PPN di masa tanggal retur, dengan nomor nota retur Customer (boleh kosong).
 - Selama status pajak belum diisi, tarif tetap seperti yang diketik.
+- Laporan Pajak: kolom PPN Masukan hanya berisi PPN yang dikreditkan. PPN pembelian yang masuk biaya, termasuk semua PPN pembelian lama, ada di kolom "PPN di biaya". Dokumen di balik angka tiap bulan bisa dibuka.
 
 ### Akuntansi dan tutup buku
 **Ditambah**:
@@ -120,7 +121,11 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Umur Piutang dan Umur Hutang dihitung per tanggal dan cocok dengan Buku Besar.
 - Dasbor, Laporan Harian, dan HPP per Produk memakai angka yang sudah diposting.
 - Uang Jaminan Proyek (1.8) masuk aset lancar dan arus kas operasi.
-- Laporan Pajak membandingkan PPN dengan akun PPN di buku besar.
+- Laporan Pajak membandingkan PPN dengan akun PPN di buku besar. Pemeriksaan akhir bulan memperingatkan bila laporan ditambah jurnal manual tidak sama dengan buku besar.
+- HPP per Produk dan Profitabilitas per SKU: barang yang dikirim dan belum ditagih di akhir bulan dihitung sebagai pendapatan bulan itu, di samping HPP-nya. Laporan Harian menampilkan pendapatan akrual di baris sendiri.
+- Laporan baru Persediaan vs Buku Besar, per akun dan per tanggal, dengan daftar Surat Jalan Belum Ditagih.
+- Widget Surat Jalan Belum Ditagih menghitung sisa yang belum ditagih, juga dari Surat Jalan yang sebagian sudah ditagih.
+- Pemeriksaan akhir bulan memperingatkan kelebihan bayar yang sisanya dipilih dibiarkan, di bulan keputusan itu.
 
 ### Aset dan pemeliharaan
 **Diubah**:
