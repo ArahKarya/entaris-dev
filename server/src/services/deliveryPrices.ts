@@ -1,12 +1,11 @@
-// Prices of delivery note lines, for the month-end accrual and the Invoice prefill (rule 13; plan section 1.4).
-import type { Prisma, VatStatus } from '@prisma/client';
+// Prices typed on a delivery note without a Sales Order, for the accrual and the Invoice (rule 13; plan section 1.4).
+import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { isBillableNote, type NoteType } from './deliveryCost';
 import { deliveryDays } from './deliveryDays';
 import { assertPriceAboveZero, DO_PRICE_NOT_ALLOWED, storedDecimal } from './deliveryOrderRules';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
-import { pendingLane } from './step12Pending';
 import { resolveLineVat } from './vat/lineRate';
 import { loadVatSettings, regimeOf } from './vat/regime';
 
@@ -23,28 +22,8 @@ export interface NotePriceInput {
   taxPct?: Decimal.Value | null;
 }
 
-export interface PriceableLine {
-  deliveryOrderItemId: string;
-  /** The part of the line to price, usually its open rest. */
-  quantity: Decimal;
-}
-
-export type DeliveryPriceProblem = 'DO_PRICE_MISSING' | 'DO_VAT_MISSING';
-
-export interface PricedLine extends PriceableLine {
-  /** null: no price found; never guessed. */
-  priceSource: 'SALES_ORDER' | 'NOTE' | null;
-  problem: DeliveryPriceProblem | null;
-  price: Decimal | null;
-  /** Revenue after the line discount and its share of the order's header discount and charges. */
-  netAmount: Decimal;
-  /** VAT is on the amount before the header discount, as on the Invoice. */
-  vatBase: Decimal;
-  vatPct: Decimal;
-  vatAmount: Decimal;
-  vatStatus: VatStatus | null;
-  revenueAccountId: string | null;
-}
+export { priceDeliveryLines } from './deliveryLinePricing';
+export type { DeliveryPriceProblem, PriceableLine, PricedLine } from './deliveryLinePricing';
 
 const same = (a: Prisma.Decimal | null, b: Decimal | null): boolean => (a === null || b === null ? a === b : new Decimal(a.toString()).eq(b));
 const orNull = (v: Decimal.Value | null | undefined): Decimal | null => (v === undefined || v === null ? null : storedDecimal(v));
@@ -108,9 +87,4 @@ export async function setNotePricesInTx(tx: Tx, noteId: string, sent: readonly N
     });
   }
   if (changed) await refreshDeliveryAccrualInTx(tx, [noteId], { fromDay: day, byPerson: true, actorId });
-}
-
-/** The first match per line: the Sales Order line with its header share, then the price typed on the note. */
-export async function priceDeliveryLines(_db: Tx, _lines: readonly PriceableLine[]): Promise<PricedLine[]> {
-  return pendingLane('priceDeliveryLines', 'L6');
 }

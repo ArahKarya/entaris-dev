@@ -35,4 +35,10 @@ export const DELIVERY_MESSAGES: MessageDictionary = {
   "Harga hanya bisa diisi pada Surat Jalan yang sudah diposting.": "Prices can only be entered on a posted Delivery Order.",
   "Baris bukan milik Surat Jalan ini.": "The line does not belong to this Delivery Order.",
   "Harga '{0}' mengikuti Sales Order. Ubah harganya di Sales Order.": "The price of '{0}' follows the Sales Order. Change it on the Sales Order.",
+  "Harga Surat Jalan {0} belum diisi.": "Delivery Order {0} has no price yet.",
+  "Tarif PPN Surat Jalan {0} belum jelas. Isi status PPN barangnya atau tarif di Surat Jalan itu.": "The VAT rate of Delivery Order {0} is not known. Set the VAT status of its goods or the rate on that Delivery Order.",
+  "HPP Surat Jalan {0} belum diposting.": "The cost of Delivery Order {0} is not posted yet.",
+  "Akrual Surat Jalan {0} belum ada atau berubah.": "The accrual of Delivery Order {0} is missing or changed.",
+  "Tahun buku setelah {0} belum ada. Buat dulu, karena jurnal pembalik akrual masuk ke tahun itu.": "There is no fiscal year after {0}. Create it first, because the reversal of the accrual goes into that year.",
+  "Akrual Surat Jalan {0} bulan {1} tidak bisa diubah: jurnal pembaliknya ada di periode yang dikunci.": "The accrual of Delivery Order {0} for {1} cannot be changed: its reversal is in a locked period.",
 };
