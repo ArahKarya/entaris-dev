@@ -99,10 +99,17 @@ d('list exports', () => {
         { 'Total Invoice': 700, 'Sudah Dibayar': 0, 'Sisa Tagihan': 0 },
       ]);
 
-      await purchaseInvoice(tx, w, { day: `${Y}-03-05`, amount: 900 });
+      const purchase = await purchaseInvoice(tx, w, { day: `${Y}-03-05`, amount: 900 });
       await pay(tx, w, { day: `${Y}-03-06`, amount: 900 });
       const bought = await records(tx, purchaseInvoiceExport({ partyId: w.supplierA.id }, [{ date: 'asc' }, { id: 'asc' }], 'en'));
       expect(Object.values(bought[0])).toEqual(expect.arrayContaining([900, 'Paid', 'IT-PY jasa', w.supplierA.name]));
+      // Input VAT of a line: how it is treated and what of it is credited; empty on a line from before.
+      expect(bought[0]).toMatchObject({ 'VAT treatment': '', 'Credited VAT': 0 });
+      await tx.purchaseInvoiceItem.updateMany({
+        where: { purchaseInvoiceId: purchase.id }, data: { taxPct: 11, vatTreatment: 'SHARED', vatSharePct: 40, vatAmount: 89.19, vatCredited: 35.68 },
+      });
+      const [shared] = await records(tx, purchaseInvoiceExport({ partyId: w.supplierA.id }, [{ date: 'asc' }], 'id'));
+      expect(shared).toMatchObject({ 'PPN (%)': 11, 'Perlakuan PPN': 'Dipakai bersama (40%)', 'PPN dikreditkan': 35.68 });
     });
   }, 120_000);
 
@@ -190,9 +197,17 @@ d('list exports', () => {
         },
       });
       await asset(2);
+      await tx.fixedAsset.updateMany({
+        where: { category: 'Tanah IT' },
+        data: { purchasePrice: 1_000.5, vatPct: 11, vatAmount: 110, vatTreatment: 'CREDITABLE', vatCredited: 110, depreciationStart: 'PURCHASE_MONTH' },
+      });
       await asset(1);
       const rows = await records(tx, fixedAssetExport({ category: 'Tanah IT' }, [{ assetNumber: 'asc' }]));
       expect(rows.map((r) => r.asset_number)).toEqual([`FA-IT-${Y}-1`, `FA-IT-${Y}-2`]);
+      expect(rows[1]).toMatchObject({
+        depreciation_start: 'PURCHASE_MONTH', purchase_price: 1_000.5, vat_pct: 11, vat_amount: 110, vat_treatment: 'CREDITABLE', vat_credited: 110,
+      });
+      expect(rows[0]).toMatchObject({ depreciation_start: 'NEXT_MONTH', purchase_price: '', vat_pct: '', vat_amount: 0, vat_treatment: '', vat_credited: 0 });
       expect(rows[0]).toMatchObject({
         name: 'Tanah 1', acquisition_date: `${Y}-02-15`, acquisition_cost: 1_000.5, book_value: 1_000.5, status: 'Active',
         asset_account: `${accountNumber} ${name}`, depreciation_account: '', accumulated_dep_account: '',

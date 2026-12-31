@@ -72,8 +72,9 @@ export interface AgingSummary { totalOutstanding: number; totalOverdue: number; 
 
 export interface DailyData {
   sales: {
-    /** totalRevenue: DPP of the day's invoices less the DPP of the day's returns (returnRevenue). */
-    summary: { count: number; totalQty: number; totalRevenue: number; returnRevenue: number; totalNewReceivables: number };
+    /** totalRevenue: DPP of the day's invoices less the DPP of the day's returns (returnRevenue).
+     *  accruedRevenue: posted beside it by the month-end accrual, negative on the day it is taken back. */
+    summary: { count: number; totalQty: number; totalRevenue: number; returnRevenue: number; accruedRevenue?: number; totalNewReceivables: number };
     invoices: TradeInvoice[];
   };
   purchases: {

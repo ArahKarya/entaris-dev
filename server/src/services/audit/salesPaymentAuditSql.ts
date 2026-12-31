@@ -32,7 +32,7 @@ const lineAmount = (t: string): Prisma.Sql =>
  * The note was billed before notes were billed per line (step 12): one Invoice took all of it. Read through
  * to_jsonb, because the audit also runs on a database from before the column exists, where every note is one.
  */
-const BILLED_WHOLE = Prisma.sql`COALESCE(to_jsonb(dn) ->> 'cost_posted_by', 'INVOICE') = 'INVOICE'`;
+export const BILLED_WHOLE = Prisma.sql`COALESCE(to_jsonb(dn) ->> 'cost_posted_by', 'INVOICE') = 'INVOICE'`;
 
 /**
  * delivery-billing: lines of an old billed Surat Jalan that no invoice line picked up; invoice lines that

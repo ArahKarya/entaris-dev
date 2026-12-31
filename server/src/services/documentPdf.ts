@@ -11,6 +11,9 @@ export type DocumentPdfResult =
   | { ok: true; buffer: Buffer; fileName: string }
   | { ok: false; status: 400 | 404 | 403 | 501 | 502; error: string };
 
+/** A return before billing moves goods and cost only, so there is no credit note to give to the Customer. */
+export const RETURN_WITHOUT_NOTE = 'Retur Surat Jalan yang belum ditagih tidak punya nota retur untuk Customer.';
+
 export type PdfKind =
   | 'quotation'
   | 'proforma_invoice'
@@ -172,6 +175,9 @@ export async function resolveDocumentPdf(actor: AttachmentActor, ref: string): P
     if (doc.status === 403) return { ok: false, status: 403, error: 'Akses ditolak: Tidak memiliki izin.' };
     if (doc.status === 404) return { ok: false, status: 404, error: `${PDF_DOCS[kind].label} tidak ditemukan.` };
     if (doc.status !== 200 || !doc.body) return { ok: false, status: 502, error: 'Gagal mengambil data dokumen.' };
+    if (kind === 'sales_return' && (doc.body as { deliveryOrderId?: string | null }).deliveryOrderId) {
+      return { ok: false, status: 400, error: RETURN_WITHOUT_NOTE };
+    }
     const settings = await loopbackGet('/api/settings/company', actor);
     const b = loadBundle();
     const company = b.companyFromSettings(settings.status === 200 ? settings.body : null);

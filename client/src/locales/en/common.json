@@ -282,6 +282,7 @@
       "receiptWithoutItem": "Receive PO line without item",
       "matchOverride": "Accept variance with PO",
       "costAdhoc": "Production cost outside the standard",
+      "hppLowered": "Lower production cost",
       "mcpResolve": "Resolve AIRA call",
       "serviceAccount": "Create AIRA service account",
       "oauthApproved": "Approve AIRA connection"

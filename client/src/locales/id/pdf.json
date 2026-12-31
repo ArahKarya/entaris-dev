@@ -440,6 +440,7 @@
       "totalQty": "Total Qty",
       "returns": "Retur (DPP)",
       "revenue": "Pendapatan (DPP)",
+      "accrued": "Pendapatan belum ditagih",
       "newReceivables": "Piutang Baru",
       "outstanding": "Sisa Piutang",
       "empty": "Tidak ada penjualan hari ini",

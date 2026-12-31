@@ -218,6 +218,7 @@
     "deliveryOrders": "Delivery orders",
     "count_one": "{{count}} delivery order",
     "count_other": "{{count}} delivery orders",
+    "left": "{{quantity}} {{unit}} left",
     "empty": "All delivery orders are invoiced",
     "notice_one": "<b>{{count}} delivery order</b> has gone {{days}} days or more without an invoice. Bill the customer soon.",
     "notice_other": "<b>{{count}} delivery orders</b> have gone {{days}} days or more without an invoice. Bill the customers soon.",

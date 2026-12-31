@@ -162,12 +162,23 @@ async function buildWorld(tx: Tx) {
     billed.push(await invoiceDelivery(tx, w, `${Y}-02-1${i + 1}`, { items }, { rate: 9000 }));
   }
   const [raised, cleared, kept] = billed;
+  // One note billed by two Invoices, 6 and 4 of its 10 kg: each carries its part of the note's cost.
+  const split = await deliver(tx, w, `${Y}-02-05`, [{ qty: 10 }]);
+  const splitItems = await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: split.id } });
+  const parts = [];
+  for (const [i, qty] of [6, 4].entries()) parts.push(await invoiceDelivery(tx, w, `${Y}-02-1${i + 5}`, { items: splitItems }, { rate: 9000, qty }));
+  // An old note billed whole by an Invoice of 10,5 kg for its 10 kg (-CORR-QTY): the 0,5 kg of loaded cost left no stock.
+  const whole = await deliver(tx, w, `${Y}-02-08`, [{ qty: 10 }]);
+  const overBilled = await invoiceDelivery(tx, w, `${Y}-02-18`, { items: await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: whole.id } }) }, { rate: 9000 });
+  await tx.deliveryOrder.update({ where: { id: whole.id }, data: { costPostedBy: 'INVOICE' } });
+  const [overLine] = await tx.salesInvoiceItem.findMany({ where: { salesInvoiceId: overBilled.id } });
+  await tx.salesInvoiceItem.update({ where: { id: overLine!.id }, data: { quantity: 10.5, unitCostLoaded: Number(overLine!.unitCostLoaded) } });
   await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: raised!.id }, data: { unitCostLoaded: 6000 } });
   await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: cleared!.id }, data: { unitCostLoaded: null } });
 
   return {
     w, cash, under11, underCash, truck, wrongRoot, interest, group, opening, untagged, openingDeposit, customer, supplier, orphanInvoice,
-    cancelledReceive, reducedReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!,
+    cancelledReceive, reducedReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!, parts, overBilled,
   };
 }
 
@@ -247,6 +258,10 @@ d('reports audit (read-only)', () => {
       expect(rowOf(results, 'sales-cost', key(f.raised.id), 'unit-cost-differs')?.amount).toBe('10000.00');
       expect(rowOf(results, 'sales-cost', key(f.cleared.id), 'unit-cost-missing')?.amount).toBe('25000.00');
       expect(causesOf(results, 'sales-cost', key(f.kept.id))).toEqual([]);
+      expect(f.parts.map((part) => causesOf(results, 'sales-cost', key(part.id)))).toEqual([[], []]);
+      const over = rowOf(results, 'sales-cost', key(f.overBilled.id), 'unit-cost-differs');
+      expect(over).toBeDefined();
+      expect(Number(over?.amount)).toBeCloseTo(Number(over?.detail.match(/loaded cost ([\d.]+)/)![1]) / 21, 2);
 
       // perf: one plan per ledger query shape.
       const perf = sectionOf(results, 'perf').rows;

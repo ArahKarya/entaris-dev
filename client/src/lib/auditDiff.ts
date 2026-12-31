@@ -121,6 +121,7 @@ const ACTION_KEYS: Record<string, keyof (typeof commonId)['auditDiff']['actions'
   APPROVAL_WITHDRAW: 'withdraw', APPROVAL_RESOLVE_CHECK: 'resolveCheck', APPROVAL_SELF_DECISION: 'selfDecision', AIRA_SWITCH_CHANGED: 'airaSwitch',
   SET_CUTOVER_DATE: 'setCutover', OPENING_THROUGH_LOCK: 'openingThroughLock', CANCEL_ASSET_REGISTRATION: 'cancelAsset', CONFIRM_LEGACY_ASSET: 'confirmLegacyAsset',
   GR_OVER_RECEIPT_BYPASS: 'overReceipt', GR_PO_LINE_WITHOUT_ITEM: 'receiptWithoutItem', PI_MATCH_OVERRIDE: 'matchOverride', PRODUCTION_COST_ADHOC: 'costAdhoc',
+  PRODUCTION_HPP_LOWERED: 'hppLowered',
   MCP_CALL_RESOLVE: 'mcpResolve', SERVICE_ACCOUNT_CREATED: 'serviceAccount', OAUTH_CLIENT_APPROVED: 'oauthApproved',
 };
 

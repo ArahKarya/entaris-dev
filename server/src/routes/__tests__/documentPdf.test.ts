@@ -24,7 +24,8 @@ vi.mock('../../services/permissionService', async () => {
 });
 
 import { resetUsedJtiForTests, verifyFileTicket, fileTicketSecret } from '../../services/fileTicket';
-import { pdfBundlePath, resolveDocumentPdf, isPdfKind, PDF_DOCS, reportParamsOf } from '../../services/documentPdf';
+import { pdfBundlePath, resolveDocumentPdf, isPdfKind, PDF_DOCS, reportParamsOf, RETURN_WITHOUT_NOTE } from '../../services/documentPdf';
+import { translateMessage } from '../../i18n/translateMessage';
 import attachmentLinks from '../attachmentLinks';
 
 let server: Server;
@@ -87,6 +88,17 @@ describe('resolveDocumentPdf', () => {
   it('ref rusak → 404', async () => {
     expect(await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'tanpa-pemisah')).toMatchObject({ ok: false, status: 404 });
     expect(await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'invoice_x:1')).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('retur Surat Jalan yang belum ditagih tidak punya nota PDF', async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => (typeof url === 'string' && url.startsWith('http://127.0.0.1:')
+      ? new Response(JSON.stringify({ returnNumber: 'RN-T-2', salesInvoiceId: null, deliveryOrderId: 'do-1', totalReturn: 0, items: [] }), { status: 200 })
+      : realFetch(url as never, init))));
+    const result = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'sales_return:id-2');
+    vi.unstubAllGlobals();
+    expect(result).toEqual({ ok: false, status: 400, error: RETURN_WITHOUT_NOTE });
+    expect(translateMessage(RETURN_WITHOUT_NOTE, 'en')).not.toBe(RETURN_WITHOUT_NOTE);
   });
 
   const hasBundle = existsSync(pdfBundlePath());

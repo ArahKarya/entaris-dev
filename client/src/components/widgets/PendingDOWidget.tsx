@@ -17,6 +17,7 @@ interface PendingDO {
   date: string;
   customer: { id: string; name: string } | null;
   itemCount: number;
+  /** Left to bill, not what was delivered. */
   totalQty: number;
   unit: string;
   ageDays: number;
@@ -71,7 +72,7 @@ export default function PendingDOWidget() {
                 </div>
                 <p className="mt-0.5 truncate font-medium text-foreground">{it.customer?.name ?? '—'}</p>
                 <p className="num mt-0.5 text-[11px] text-muted-foreground">
-                  {formatNumber(it.totalQty, { maxDecimals: 3 })} {it.unit} - {t('widgetsShared.itemCount', { count: it.itemCount })}
+                  {t('pendingDo.left', { quantity: formatNumber(it.totalQty, { maxDecimals: 3 }), unit: it.unit })} - {t('widgetsShared.itemCount', { count: it.itemCount })}
                 </p>
               </div>
               <div className="shrink-0 text-right">

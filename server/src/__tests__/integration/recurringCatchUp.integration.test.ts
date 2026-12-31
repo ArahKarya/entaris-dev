@@ -20,6 +20,7 @@ import { PrismaClient, type Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
+import { translateMessage } from '../../i18n/translateMessage';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, mapWorldCash, type ReportWorld } from '../helpers/reportFixture';
@@ -259,6 +260,36 @@ d('locked and closed periods (open question #10)', () => {
       expect((await runDueTemplates(f.w.userId, cronAt(`${Y + 1}-01-10`)))[0]).toMatchObject({ outcome: 'posted', posted: 1 });
       expect(await posted(f.tx, t.id)).toEqual([[`${Y}-12-31`, `${Y + 1}-01-01`]]);
       expect((await notices(f, RECURRING_MOVED_NOTIFICATION, t.id))[0].message).not.toContain('masih terbuka');
+    });
+  });
+
+  it('a year reopened for corrections: the notice does not send the reader to the period lock', async () => {
+    await inWorld([Y + 1], async (f) => {
+      const t = await template(f, { nextRunDate: utc(`${Y}-12-31`) });
+      await f.tx.fiscalYear.update({ where: { id: f.w.fy.id }, data: { isClosed: false, reopenedFrom: utc(`${Y}-12-01`), reopenedUntilDay: utc(`${Y}-12-31`), reopenDeadline: utc(`${Y + 1}-04-30`) } });
+      expect((await runDueTemplates(f.w.userId, cronAt(`${Y + 1}-01-10`)))[0]).toMatchObject({ outcome: 'posted', posted: 1 });
+      expect(await posted(f.tx, t.id)).toEqual([[`${Y}-12-31`, `${Y + 1}-01-01`]]);
+      const [{ message }] = await notices(f, RECURRING_MOVED_NOTIFICATION, t.id);
+      expect(message).toContain('sedang dibuka kembali untuk koreksi');
+      expect(message).not.toContain('kunci periode,');
+      expect(translateMessage(message, 'en')).toContain('reopened for corrections');
+    });
+  });
+
+  it('one run moves journals of a reopened year and of an open one: each gets its own way back', async () => {
+    await inWorld([Y + 1, Y + 2], async (f) => {
+      const t = await template(f, { frequency: 'yearly', dayOfMonth: 31, nextRunDate: utc(`${Y}-12-31`) });
+      await f.tx.fiscalYear.update({ where: { id: f.w.fy.id }, data: { isClosed: false, reopenedFrom: utc(`${Y}-12-01`), reopenedUntilDay: utc(`${Y}-12-31`), reopenDeadline: utc(`${Y + 2}-04-30`) } });
+      await lock(f.tx, f.w, `${Y + 1}-12-31`);
+      expect((await runDueTemplates(f.w.userId, cronAt(`${Y + 2}-01-10`)))[0]).toMatchObject({ outcome: 'posted', posted: 2 });
+      expect(await posted(f.tx, t.id)).toEqual([[`${Y}-12-31`, `${Y + 2}-01-01`], [`${Y + 1}-12-31`, `${Y + 2}-01-01`]]);
+      const [inReopened, inOpen] = await journals(f.tx, t.id);
+      const [{ message }] = await notices(f, RECURRING_MOVED_NOTIFICATION, t.id);
+      expect(message).toContain(`Jurnal ${inReopened!.entryNumber} berasal dari tahun buku yang sedang dibuka kembali untuk koreksi`);
+      expect(message).toContain(`Jurnal ${inOpen!.entryNumber} berasal dari tahun buku yang masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode`);
+      const english = translateMessage(message, 'en');
+      expect(english).toContain(`Journals ${inReopened!.entryNumber} come from a fiscal year reopened for corrections`);
+      expect(english).toContain(`Journals ${inOpen!.entryNumber} come from a fiscal year that is still open`);
     });
   });
 

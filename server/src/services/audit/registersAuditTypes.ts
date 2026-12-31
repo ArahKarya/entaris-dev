@@ -85,6 +85,8 @@ export const REGISTER_ROLES = [
 export const DISPOSAL_JOURNAL: ColumnRef = { table: 'fixed_assets', column: 'disposal_journal_entry_id' };
 /** Accumulated depreciation an asset was registered with (10.A0); opening_as_of and acquisition_source came with it. */
 export const OPENING_ACCUMULATED: ColumnRef = { table: 'fixed_assets', column: 'opening_accumulated' };
+/** Whether an asset is depreciated from its purchase month or the month after (step 12). */
+export const DEPRECIATION_START: ColumnRef = { table: 'fixed_assets', column: 'depreciation_start' };
 /** Settlement and accrual journals of a payment request (10.P1a); before it only settlement_journal_id. */
 export const REQUEST_JOURNALS: ColumnRef = { table: 'payment_request_journals', column: 'journal_entry_id' };
 /** Guarantees registered without a journal (10.J2); opening_as_of and guarantee_account_id came with it. */

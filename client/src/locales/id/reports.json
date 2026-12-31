@@ -443,6 +443,7 @@
       "summary": "Ringkasan penjualan",
       "returns": "Retur (DPP)",
       "revenue": "Pendapatan (DPP)",
+      "accrued": "Pendapatan belum ditagih",
       "newAr": "Piutang Baru",
       "caption": "Invoice penjualan hari ini",
       "empty": "Tidak ada penjualan hari ini"
@@ -499,7 +500,7 @@
   },
   "hppReport": {
     "title": "HPP per Produk",
-    "description": "Pendapatan (DPP neto), HPP yang diposting, dan margin kotor per produk, sesudah retur periode ini",
+    "description": "Pendapatan (DPP neto), HPP yang diposting, dan margin kotor per produk, sesudah retur dan pendapatan belum ditagih periode ini",
     "cols": {
       "code": "Kode",
       "product": "Produk",
@@ -686,7 +687,7 @@
     "notice": {
       "title": "HPP diposting vs rata-rata sekarang",
       "material": "<b>Rata-rata sekarang</b> = qty neto x harga rata-rata barang hari ini. Hanya pembanding: angka ini berubah setiap kali harga rata-rata berubah.",
-      "loaded": "<b>Diposting</b> = nilai barang yang keluar lewat Surat Jalan (Invoice lama: barang keluar milik Invoice), sama dengan jurnal HPP Invoice, dikurangi nilai barang retur periode ini. Laporan bulan yang sudah lewat tidak berubah lagi.",
+      "loaded": "<b>Diposting</b> = nilai barang yang keluar lewat Surat Jalan (Invoice lama: barang keluar milik Invoice), dihitung di bulan pengirimannya dan sama dengan jurnal HPP-nya, dikurangi nilai barang retur periode ini. Laporan bulan yang sudah lewat tidak berubah lagi.",
       "coverage": "<b>Cakupan</b> = persentase baris Invoice yang mutasi barang keluarnya ditemukan. Di bawah 100% berarti ada baris tanpa HPP diposting."
     },
     "basis": "Dasar margin",
@@ -787,6 +788,10 @@
       "printedAt": "Dicetak pada"
     }
   },
+  "accrualNotice": {
+    "rule": "Sejak {{date}}, barang yang sudah dikirim tetapi belum ditagih pada akhir bulan dihitung sebagai pendapatan bulan itu, jadi pendapatan dan HPP suatu barang ada di bulan yang sama. Bulan sebelumnya mengikuti tanggal Invoice.",
+    "amount": "Termasuk di total pendapatan periode ini: {{amount}} pendapatan belum ditagih."
+  },
   "postedCogs": {
     "title": "Cek terhadap akun HPP",
     "reportCogs": "HPP di laporan ini",
@@ -812,6 +817,7 @@
       "StockTransfer": "Transfer stok",
       "OpeningBalance": "Saldo awal persediaan",
       "DeliveryOrder": "Surat Jalan",
+      "DeliveryRestVat": "PPN sisa Surat Jalan yang tidak ditagih",
       "Other": "Lainnya (jurnal manual, dll.)"
     }
   }

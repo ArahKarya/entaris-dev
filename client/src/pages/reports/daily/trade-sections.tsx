@@ -40,6 +40,7 @@ export function SalesSection({ data }: { data: DailyData['sales'] }) {
           { label: t('dailyReport.totalQty'), value: `${qty(s.totalQty)} kg` },
           { label: t('dailyReport.sales.returns'), value: rp(s.returnRevenue ?? 0) },
           { label: t('dailyReport.sales.revenue'), value: rp(s.totalRevenue) },
+          ...(s.accruedRevenue ? [{ label: t('dailyReport.sales.accrued'), value: rp(s.accruedRevenue) }] : []),
           { label: t('dailyReport.sales.newAr'), value: rp(s.totalNewReceivables) },
         ]}
       />

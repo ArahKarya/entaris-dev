@@ -102,9 +102,22 @@ describe('notifications in the language of the reader', () => {
   });
 
   it('the daily summary has English for everything it names', () => {
-    const labels = [...new Set([...Object.values(POSTING_TOOLS).map((t) => t.label), ...Object.values(DECISION_TEXT)])];
+    const labels = [...new Set([...Object.values(POSTING_TOOLS).map((t) => t.label), ...Object.values(GATED_LABELS), ...Object.values(DECISION_TEXT)])];
     expect(labels.filter((label) => summaryInEnglish(label) === label)).toEqual([]);
     expect(summaryInEnglish('9 Des 17:00 s.d. 10 Des 17:00 WIB. 3 diposting, 1 dibatalkan.\n\nDIPOSTING (3)\n- Ani: Pembayaran ke Supplier 2, Rp 5.000; 1 lewat persetujuan'))
       .toBe('9 Dec 17:00 to 10 Dec 17:00 WIB. 3 posted, 1 cancelled.\n\nPOSTED (3)\n- Ani: Payment to supplier 2, Rp 5.000; 1 through approval');
+  });
+});
+
+describe('a moved recurring journal', () => {
+  it('names the way back of each year in English when one run moved journals of a reopened and an open year', () => {
+    const message = 'Template "Sewa": 2 jurnal diposting di hari pertama periode terbuka karena periode jatuh temponya sudah dikunci atau ditutup: '
+      + '2026-12-31 -> 2028-01-01 (JV-1), 2027-12-31 -> 2028-01-01 (JV-2). Jurnal JV-1 berasal dari tahun buku yang sedang dibuka kembali untuk koreksi, '
+      + 'tempat transaksi berulang tidak pernah masuk: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, lalu catat jurnal manual bertanggal di masa koreksinya. '
+      + 'Jurnal JV-2 berasal dari tahun buku yang masih terbuka: bila jurnalnya harus masuk tahun itu, batalkan jurnalnya, mundurkan kunci periode, lalu jalankan ulang jatuh temponya.';
+    const text = english(message, 'Jurnal Berulang Pindah Tanggal');
+    expect(text).toContain('Journals JV-1 come from a fiscal year reopened for corrections');
+    expect(text).toContain('Journals JV-2 come from a fiscal year that is still open');
+    expect(text).not.toMatch(/berasal|tahun buku/);
   });
 });

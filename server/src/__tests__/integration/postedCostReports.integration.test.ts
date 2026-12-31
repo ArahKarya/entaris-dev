@@ -350,6 +350,8 @@ d('posted COGS reports (E3-R14)', () => {
   it('volume: 1,000 noted sales, 500 legacy direct sales and 1,500 other COGS postings (5,000 ledger rows) in one month', async () => {
     await inWorld(async (tx, w) => {
       await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1_500, avg: 600, date: day('05-02'), fiscalYearId: w.fyId, userId: w.userId });
+      // Statistics of nearly empty tables, as on a new installation: the plan must hold without fresh ones.
+      await tx.$executeRaw`ANALYZE sales_invoices, sales_invoice_items, delivery_orders, delivery_order_items, stock_movements, journal_entries, journal_entry_accounts, accounting_ledger_entries`;
       const t = tag();
       const date = new Date(day('05-15'));
       const sales = await systemAccounts.getAccount('SALES');

@@ -34,6 +34,16 @@ describe('aggregatePostedCost (E3-R14)', () => {
     expect([a.returnedQty.toFixed(3), a.returnRevenue.toFixed(2), a.returnCogs.toFixed(2)]).toEqual(['2.000', '200.00', '120.00']);
   });
 
+  it('adds the accrual beside the billed revenue, also for an item without an Invoice in the period', () => {
+    const { items } = aggregatePostedCost(
+      [line({ amount: '3600', grand_total: '3600', quantity: '40' })], [], [], [],
+      [{ item_id: 'item-a', quantity: '-40', revenue: '-3600' }, { item_id: 'item-b', quantity: '5', revenue: '450' }],
+    );
+    const [a, b] = [items.get('item-a')!, items.get('item-b')!];
+    expect([a.salesRevenue, a.accruedRevenue, a.accruedQty].map(Number)).toEqual([3600, -3600, -40]);
+    expect([b.salesRevenue, b.accruedRevenue, b.totalLines].map(Number)).toEqual([0, 450, 0]);
+  });
+
   it('lists an invoice whose lines do not add up to its total and still splits its revenue', () => {
     const { items, invoiceTotalMismatch } = aggregatePostedCost([line({ amount: '1000', grand_total: '900', quantity: '1' })], [], []);
     expect(invoiceTotalMismatch).toEqual(['SI-1']);

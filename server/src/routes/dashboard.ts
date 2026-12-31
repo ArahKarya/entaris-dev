@@ -9,6 +9,7 @@ import { asOfBound, businessToday, reportRange } from '../utils/businessDate';
 import {
   dashboardMetrics, expenseByAccount, financialRatios, profitByMonth, topCustomers, topVendors,
 } from '../services/reports/dashboardFinance';
+import { pendingDeliveries } from '../services/reports/pendingDeliveries';
 import { agingAsOf } from '../services/reports/agingAsOf';
 import { agingWidgetView, inAgingSnapshot, openDocumentsNow, overdueView, upcomingDueView } from '../services/reports/agingViews';
 
@@ -176,40 +177,11 @@ router.get('/stock-alerts', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/pending-do — Surat Jalan Submitted yang belum jadi
-// invoice. Dipakai widget Dashboard supaya DO lama tidak terlupa diinvoice
-// (kasus: DO nyangkut berhari-hari tanpa diinvoice).
+// GET /api/dashboard/pending-do: Submitted Surat Jalan with something left to bill, oldest first, with the
+// quantity that is left (services/reports/pendingDeliveries.ts).
 router.get('/pending-do', async (_req, res) => {
   try {
-    const rows = await prisma.deliveryOrder.findMany({
-      where: { status: 'Submitted', invoiceId: null },
-      include: {
-        customer: { select: { id: true, name: true } },
-        items: { select: { quantity: true, unit: true } },
-      },
-      orderBy: { date: 'asc' },
-      take: 50,
-    });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const result = rows.map((d) => {
-      const doDate = new Date(d.date);
-      doDate.setHours(0, 0, 0, 0);
-      const ageDays = Math.max(0, Math.floor((today.getTime() - doDate.getTime()) / 86400000));
-      const totalQty = d.items.reduce((s, it) => s + Number(it.quantity), 0);
-      const unit = d.items[0]?.unit ?? '';
-      return {
-        id: d.id,
-        doNumber: d.doNumber,
-        date: d.date,
-        customer: d.customer,
-        itemCount: d.items.length,
-        totalQty,
-        unit,
-        ageDays,
-      };
-    });
-    return res.json(result);
+    return res.json(await pendingDeliveries(prisma));
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/pending-do error');
     return res.status(500).json({ error: 'Gagal mengambil Surat Jalan yang belum ditagih.' });

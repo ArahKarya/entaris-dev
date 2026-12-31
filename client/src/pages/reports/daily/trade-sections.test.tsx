@@ -56,4 +56,12 @@ describe('daily report SalesSection (E2-R24, owner default #6)', () => {
     expect(screen.getByRole('columnheader', { name: 'DPP' })).toBeTruthy();
     expect(screen.getByText(/Rp\s?10[.,]000[.,]000/)).toBeTruthy();
   });
+
+  it('shows the accrual beside the revenue only on a day that has one, with its sign', () => {
+    const summary = { count: 0, totalQty: 0, totalRevenue: 0, returnRevenue: 0, totalNewReceivables: 0 };
+    const { rerender } = render(<SalesSection data={{ summary: { ...summary, accruedRevenue: 0 }, invoices: [] }} />);
+    expect(screen.queryByText('Pendapatan belum ditagih')).toBeNull();
+    rerender(<SalesSection data={{ summary: { ...summary, accruedRevenue: -3_600_000 }, invoices: [] }} />);
+    expect(screen.getByText('Pendapatan belum ditagih').parentElement?.textContent).toMatch(/-\s?Rp\s?3[.,]600[.,]000|Rp\s?-3[.,]600[.,]000|\(Rp\s?3[.,]600[.,]000\)/);
+  });
 });

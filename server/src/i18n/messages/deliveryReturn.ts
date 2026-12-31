@@ -13,5 +13,6 @@ export const DELIVERY_RETURN_MESSAGES: MessageDictionary = {
   "Baris \"{0}\" di Surat Jalan {1} tidak punya mutasi stok keluar aktif dari Surat Jalan itu, jadi tidak bisa diretur.": "Line \"{0}\" of Delivery Order {1} has no active stock-out movement of that Delivery Order, so it cannot be returned.",
   "HPP Surat Jalan {0} belum diposting dan tahun bukunya sudah tertutup atau terkunci. Jalankan Jurnal Peralihan dulu, lalu buat retur lagi.": "The cost of Delivery Order {0} is not posted yet and its fiscal year is closed or locked. Run the transition journal first, then make the return again.",
   "Gagal mengambil baris Surat Jalan untuk retur.": "Could not load the Delivery Order lines for the return.",
+  "Retur Surat Jalan yang belum ditagih tidak punya nota retur untuk Customer.": "A return of a Delivery Order that is not billed yet has no return note for the Customer.",
   "Nomor nota retur maksimal 100 karakter.": "The return note number may have at most 100 characters.",
 };

@@ -42,10 +42,11 @@ const ID = {
   purchase: {
     date: 'Tanggal', documentNumber: 'Nomor Dokumen', supplier: 'Supplier', phone: 'Telepon', dueDate: 'Jatuh Tempo',
     productName: 'Nama Produk', description: 'Deskripsi', qty: 'Qty', unit: 'Unit', unitPrice: 'Harga Satuan', discountPct: 'Diskon (%)',
-    vatPct: 'PPN (%)', pphPct: 'PPh (%)', itemDeduction: 'Potongan Item', itemSubtotal: 'Subtotal Item', quality: 'Kualitas',
+    vatPct: 'PPN (%)', vatTreatment: 'Perlakuan PPN', vatCredited: 'PPN dikreditkan', pphPct: 'PPh (%)', itemDeduction: 'Potongan Item', itemSubtotal: 'Subtotal Item', quality: 'Kualitas',
     refraction: 'Refaksi (Kg)', truckWeight: 'Timbangan Truk (Kg)', receivedWeight: 'Timbangan Diterima (Kg)', vehicleNo: 'Nomor Mobil',
     invoiceTotal: 'Total Invoice', paid: 'Sudah Dibayar', returned: 'Retur', outstanding: 'Sisa Tagihan', status: 'Status',
     notes: 'Catatan',
+    treatments: { CREDITABLE: 'Dikreditkan', NON_CREDITABLE: 'Tidak dikreditkan', SHARED: 'Dipakai bersama ({0}%)' },
   },
   quotation: {
     number: 'No. Penawaran', date: 'Tanggal', validUntil: 'Berlaku Sampai', customer: 'Customer', status: 'Status',
@@ -132,9 +133,10 @@ const EN: ExportText = {
   purchase: {
     date: 'Date', documentNumber: 'Document No.', supplier: 'Supplier', phone: 'Phone', dueDate: 'Due Date', productName: 'Product Name',
     description: 'Description', qty: 'Qty', unit: 'Unit', unitPrice: 'Unit Price', discountPct: 'Discount (%)', vatPct: 'VAT (%)',
-    pphPct: 'PPh (%)', itemDeduction: 'Item Deduction', itemSubtotal: 'Item Subtotal', quality: 'Quality', refraction: 'Refraction (Kg)',
+    vatTreatment: 'VAT treatment', vatCredited: 'Credited VAT', pphPct: 'PPh (%)', itemDeduction: 'Item Deduction', itemSubtotal: 'Item Subtotal', quality: 'Quality', refraction: 'Refraction (Kg)',
     truckWeight: 'Truck Weight (Kg)', receivedWeight: 'Received Weight (Kg)', vehicleNo: 'Vehicle No.', invoiceTotal: 'Invoice Total',
     paid: 'Paid', returned: 'Returned', outstanding: 'Outstanding', status: 'Status', notes: 'Notes',
+    treatments: { CREDITABLE: 'Credited', NON_CREDITABLE: 'Not credited', SHARED: 'Shared use ({0}%)' },
   },
   quotation: {
     number: 'Quotation No.', date: 'Date', validUntil: 'Valid until', customer: 'Customer', status: 'Status', productName: 'Product name',

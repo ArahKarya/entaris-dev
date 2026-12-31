@@ -443,6 +443,7 @@
       "summary": "Sales summary",
       "returns": "Returns (DPP)",
       "revenue": "Revenue (DPP)",
+      "accrued": "Unbilled revenue",
       "newAr": "New Receivables",
       "caption": "Today's sales invoices",
       "empty": "No sales today"
@@ -499,7 +500,7 @@
   },
   "hppReport": {
     "title": "COGS per Product",
-    "description": "Revenue (net DPP), posted cost of goods sold, and gross margin per product, after this period's returns",
+    "description": "Revenue (net DPP), posted cost of goods sold, and gross margin per product, after this period's returns and unbilled revenue",
     "cols": {
       "code": "Code",
       "product": "Product",
@@ -686,7 +687,7 @@
     "notice": {
       "title": "Posted COGS vs today's average",
       "material": "<b>Today's average</b> = net quantity x the item's average cost today. A comparator only: it changes whenever the average does.",
-      "loaded": "<b>Posted</b> = the value the delivery orders took out of stock (legacy invoices: the invoice's own stock-out), the same as the invoice COGS journal, less the value of this period's returns. Past months no longer change.",
+      "loaded": "<b>Posted</b> = the value the delivery orders took out of stock (legacy invoices: the invoice's own stock-out), counted in the month of delivery and the same as its COGS journal, less the value of this period's returns. Past months no longer change.",
       "coverage": "<b>Coverage</b> = share of invoice lines whose stock-out was found. Below 100% means some lines have no posted COGS."
     },
     "basis": "Margin basis",
@@ -787,6 +788,10 @@
       "printedAt": "Printed on"
     }
   },
+  "accrualNotice": {
+    "rule": "From {{date}}, goods delivered but not invoiced at the end of a month count as revenue of that month, so an item has its revenue and COGS in the same month. Earlier months follow the invoice date.",
+    "amount": "Included in the revenue of this period: {{amount}} unbilled revenue."
+  },
   "postedCogs": {
     "title": "Check against the COGS account",
     "reportCogs": "COGS in this report",
@@ -812,6 +817,7 @@
       "StockTransfer": "Stock transfer",
       "OpeningBalance": "Opening stock balance",
       "DeliveryOrder": "Delivery order",
+      "DeliveryRestVat": "VAT of a delivered rest that is not charged",
       "Other": "Other (manual journal, etc.)"
     }
   }

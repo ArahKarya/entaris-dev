@@ -18,7 +18,7 @@ const ID = {
     OPENING_THROUGH_LOCK: 'Saldo awal melewati kunci periode', CANCEL_ASSET_REGISTRATION: 'Batalkan pendaftaran aset',
     CONFIRM_LEGACY_ASSET: 'Konfirmasi aset lama', GR_OVER_RECEIPT_BYPASS: 'Terima melebihi PO',
     GR_PO_LINE_WITHOUT_ITEM: 'Terima baris PO tanpa barang', PI_MATCH_OVERRIDE: 'Setujui selisih dengan PO',
-    PRODUCTION_COST_ADHOC: 'Biaya produksi di luar standar', MCP_CALL_RESOLVE: 'Periksa panggilan AIRA',
+    PRODUCTION_COST_ADHOC: 'Biaya produksi di luar standar', PRODUCTION_HPP_LOWERED: 'Turunkan HPP produksi', MCP_CALL_RESOLVE: 'Periksa panggilan AIRA',
     SERVICE_ACCOUNT_CREATED: 'Buat akun layanan AIRA', OAUTH_CLIENT_APPROVED: 'Setujui sambungan AIRA',
   },
   entities: {
@@ -48,6 +48,7 @@ const EN: typeof ID = {
     CANCEL_ASSET_REGISTRATION: 'Cancel asset registration', CONFIRM_LEGACY_ASSET: 'Confirm legacy asset',
     GR_OVER_RECEIPT_BYPASS: 'Receive more than PO', GR_PO_LINE_WITHOUT_ITEM: 'Receive PO line without item',
     PI_MATCH_OVERRIDE: 'Accept variance with PO', PRODUCTION_COST_ADHOC: 'Production cost outside the standard',
+    PRODUCTION_HPP_LOWERED: 'Lower production cost',
     MCP_CALL_RESOLVE: 'Resolve AIRA call', SERVICE_ACCOUNT_CREATED: 'Create AIRA service account', OAUTH_CLIENT_APPROVED: 'Approve AIRA connection',
   },
   entities: {

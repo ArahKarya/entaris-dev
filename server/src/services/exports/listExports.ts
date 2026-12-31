@@ -98,7 +98,7 @@ export function purchaseInvoiceExport(where: Prisma.PurchaseInvoiceWhereInput, o
     fileName: 'purchase-invoices',
     headers: [
       x.date, x.documentNumber, x.supplier, x.phone, x.dueDate, x.productName, x.description, x.qty, x.unit, x.unitPrice, x.discountPct, x.vatPct,
-      x.pphPct, x.itemDeduction, x.itemSubtotal, x.quality, x.refraction, x.truckWeight, x.receivedWeight, x.vehicleNo, x.invoiceTotal, x.paid,
+      x.vatTreatment, x.vatCredited, x.pphPct, x.itemDeduction, x.itemSubtotal, x.quality, x.refraction, x.truckWeight, x.receivedWeight, x.vehicleNo, x.invoiceTotal, x.paid,
       x.returned, x.outstanding, x.status, x.notes,
     ],
     rows: (tx) => mapPages(offsetPages((skip, take) => tx.purchaseInvoice.findMany({
@@ -111,7 +111,8 @@ export function purchaseInvoiceExport(where: Prisma.PurchaseInvoiceWhereInput, o
       const returned = Number(sumMoney(inv.returns.map((r) => r.apReducedAmount)));
       return linesOf(inv.items).map((it): Row => [
         date(inv.date), inv.invoiceNumber, inv.supplier?.name ?? '', inv.supplier?.phone ?? '', date(inv.dueDate), it?.itemName ?? '', it?.description ?? '',
-        optional(it?.quantity), it?.unit ?? '', optional(it?.rate), it ? num(it.discount) : '', it ? num(it.taxPct) : '', it ? num(it.pphPct) : '',
+        optional(it?.quantity), it?.unit ?? '', optional(it?.rate), it ? num(it.discount) : '', it ? num(it.taxPct) : '',
+        fillText(labelOf(x.treatments, it?.vatTreatment), num(it?.vatSharePct)), it ? num(it.vatCredited) : '', it ? num(it.pphPct) : '',
         it ? num(it.potonganItem) : '', optional(it?.amount), it?.kualitas ?? '', optional(it?.refaksi), optional(it?.timbanganTruk),
         optional(it?.timbanganDiterima), it?.nomorMobil ?? '', num(inv.grandTotal), amountPaid(inv, returned), returned, num(inv.outstanding),
         statusOf(inv), inv.notes ?? '',
@@ -240,7 +241,7 @@ const FIXED_ASSET_INCLUDE = {
   accumulatedDepAccount: { select: { accountNumber: true, name: true } },
 } satisfies Prisma.FixedAssetInclude;
 
-/** Field names as headers, the same columns as the register file always had. */
+/** Field names as headers, the columns the register file always had first. */
 export function fixedAssetExport(where: Prisma.FixedAssetWhereInput, orderBy: Prisma.FixedAssetOrderByWithRelationInput[]): ExcelExport {
   // Empty for an asset without depreciation, which has no depreciation accounts.
   const account = (a: { accountNumber: string; name: string } | null): string => (a ? `${a.accountNumber} ${a.name}` : '');
@@ -249,11 +250,13 @@ export function fixedAssetExport(where: Prisma.FixedAssetWhereInput, orderBy: Pr
     headers: [
       'asset_number', 'name', 'category', 'description', 'acquisition_date', 'acquisition_cost', 'useful_life_months', 'salvage_value',
       'accumulated_depreciation', 'book_value', 'status', 'asset_account', 'depreciation_account', 'accumulated_dep_account', 'acquisition_source',
+      'depreciation_start', 'purchase_price', 'vat_pct', 'vat_amount', 'vat_treatment', 'vat_credited',
     ],
     rows: (tx) => mapPages(offsetPages((skip, take) => tx.fixedAsset.findMany({ where, orderBy, skip, take, include: FIXED_ASSET_INCLUDE })), (a): Row[] => [[
       a.assetNumber, a.name, a.category, a.description ?? '', a.acquisitionDate.toISOString().slice(0, 10), num(a.acquisitionCost), a.usefulLifeMonths,
       num(a.salvageValue), num(a.accumulatedDepreciation), num(a.bookValue), a.status, account(a.assetAccount), account(a.depreciationAccount),
-      account(a.accumulatedDepAccount), a.acquisitionSource,
+      account(a.accumulatedDepAccount), a.acquisitionSource, a.depreciationStart, optional(a.purchasePrice), optional(a.vatPct),
+      num(a.vatAmount), a.vatTreatment ?? '', num(a.vatCredited),
     ]]),
   };
 }

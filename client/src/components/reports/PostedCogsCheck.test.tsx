@@ -43,6 +43,12 @@ describe('PostedCogsCheck (E3-R14)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('SI-OLD-1 (110.000)');
   });
 
+  it('names the VAT of a delivered rest that is not charged as an origin', async () => {
+    await i18n.changeLanguage('id');
+    render(<PostedCogsCheck check={check({ sources: [{ source: 'DeliveryRestVat', amount: 396_000 }] })} />);
+    expect(screen.getByText('PPN sisa Surat Jalan yang tidak ditagih')).toBeInTheDocument();
+  });
+
   it('renders nothing before the report has loaded', () => {
     const { container } = render(<PostedCogsCheck check={undefined} />);
     expect(container).toBeEmptyDOMElement();

@@ -326,4 +326,26 @@ d('registers audit (read-only)', () => {
       expect(causesOf(results, 'asset-schedule', asset.id)).toEqual(['unposted-closed-year']);
     });
   });
+
+  it('expects the purchase month of an asset that is depreciated from it, and the month after on an older database', async () => {
+    await inRollback(async (tx) => {
+      const w = await createReportWorld(tx, Y);
+      const cost = await leaf(tx, 'ASET', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      const asset = (n: string, depreciationStart: string, months: string[]) => tx.fixedAsset.create({ data: {
+        assetNumber: `FA-RG-${tag}-${n}`, name: 'IT-RG', category: 'IT', acquisitionDate: at('10-15'), acquisitionCost: 300, usefulLifeMonths: 3, bookValue: 300, depreciationStart,
+        assetAccountId: cost.id, depreciationAccountId: w.accounts.expense.id, accumulatedDepAccountId: cost.id, fiscalYearId: w.fy.id, createdBy: w.userId,
+        depreciationEntries: { create: months.map((m, i) => ({ seq: i + 1, periodDate: at(`${m}-01`), amount: 100 })) },
+      } });
+      const purchase = await asset('PM', 'PURCHASE_MONTH', [`${Y}-10`, `${Y}-11`, `${Y}-12`]);
+      const late = await asset('PM-LATE', 'PURCHASE_MONTH', [`${Y}-11`, `${Y}-12`, `${Y + 1}-01`]);
+      const next = await asset('NM', 'NEXT_MONTH', [`${Y}-11`, `${Y}-12`, `${Y + 1}-01`]);
+      const months = async (id: string) => {
+        const results = await runRegistersAudit(tx, { only: ['asset-schedule'], now: NOW });
+        return causesOf(results, 'asset-schedule', id).filter((c) => c.includes('month') && !c.startsWith('unposted'));
+      };
+      expect([await months(purchase.id), await months(late.id), await months(next.id)]).toEqual([[], ['missing-month', 'month-out-of-range'], []]);
+      await tx.$executeRaw`ALTER TABLE fixed_assets DROP COLUMN depreciation_start`;
+      expect([await months(purchase.id), await months(next.id)]).toEqual([['missing-month', 'month-out-of-range'], []]);
+    });
+  });
 });

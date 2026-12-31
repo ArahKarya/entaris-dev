@@ -282,6 +282,7 @@
       "receiptWithoutItem": "Terima baris PO tanpa barang",
       "matchOverride": "Setujui selisih dengan PO",
       "costAdhoc": "Biaya produksi di luar standar",
+      "hppLowered": "Turunkan HPP produksi",
       "mcpResolve": "Periksa panggilan AIRA",
       "serviceAccount": "Buat akun layanan AIRA",
       "oauthApproved": "Setujui sambungan AIRA"
