@@ -56,11 +56,12 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
 
 ### Sebelum hari rilis
 
-1. **Tahun buku 2027.** Buat 1 Januari s.d. 31 Desember 2027 di Pengaturan > Tahun Buku, di v4.2.5 (atau sebagai
-   langkah pertama sesudah upgrade). Belum dibuat di instalasi mana pun.
+1. **Tahun buku 2027.** Menurut pemilik sudah dibuat. Periksa di kedua instalasi bahwa tahun 2027 ada, berjalan
+   1 Januari s.d. 31 Desember 2027, dan terbuka. `check-before-upgrade.mjs` menolak bila salah satunya tidak terpenuhi.
 2. **Gladi di salinan produksi terbaru**, termasuk langkah stok di bawah. Jalankan
    `check-before-upgrade.mjs --year 2026`. Baris `GAGAL` harus beres semua (exit code 0):
-   - tahun 2026 terbuka, tahun sebelumnya tertutup, tahun 2027 ada, Desember 2026 tidak terkunci;
+   - tahun 2026 terbuka, tahun sebelumnya tertutup, tahun 2027 ada (1 Januari s.d. 31 Desember 2027) dan terbuka,
+     Desember 2026 tidak terkunci;
    - ada Super Admin yang aktif;
    - tidak ada pengajuan Invoice Pembelian atau permintaan AIRA yang masih menunggu;
    - setiap akun yang dipakai Surat Jalan adalah akun rinci yang aktif. Bila HPP masih di akun grup 5, akuntan

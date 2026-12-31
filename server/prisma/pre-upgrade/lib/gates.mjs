@@ -13,7 +13,19 @@ async function fiscalYears(client, offset) {
   return rows;
 }
 
-function yearGates(years, year) {
+/** The year after must exist as one whole calendar year and be open (owner, 31 Dec 2026: it is made by hand, only checked here). */
+function nextYearGate(next, year) {
+  const first = `${year}-01-01`;
+  const last = `${year}-12-31`;
+  const whole = `1 Januari s.d. 31 Desember ${year}`;
+  if (!next) return bad(`Tahun buku ${year} belum ada. Buat ${whole} di Pengaturan > Tahun Buku.`);
+  const span = `${next.first} s.d. ${next.last}`;
+  if (next.first !== first || next.last !== last) return bad(`Tahun buku ${next.name} berjalan ${span}, seharusnya ${whole}. Perbaiki di Pengaturan > Tahun Buku.`);
+  if (next.closed) return bad(`Tahun buku ${next.name} (${span}) sudah ditutup. Buka kembali sebelum upgrade.`);
+  return ok(`Tahun buku sesudahnya (${next.name}, ${span}) ada dan terbuka.`);
+}
+
+export function yearGates(years, year) {
   const lastDay = `${year}-12-31`;
   const covering = (day) => years.find((y) => y.first <= day && y.last >= day);
   const current = covering(lastDay);
@@ -22,8 +34,7 @@ function yearGates(years, year) {
   return [
     current && !current.closed ? ok(`Tahun buku ${current.name} masih terbuka.`)
       : bad(current ? `Tahun buku ${current.name} sudah ditutup. Buka kembali di versi lama sebelum upgrade.` : `Belum ada tahun buku yang mencakup ${lastDay}.`),
-    next ? ok(`Tahun buku sesudahnya (${next.name}) sudah ada.`)
-      : bad(`Tahun buku ${year + 1} belum ada. Buat 1 Januari s.d. 31 Desember ${year + 1} di Pengaturan > Tahun Buku.`),
+    nextYearGate(next, year + 1),
     olderOpen.length === 0 ? ok(`Semua tahun buku sebelum ${year} sudah ditutup.`)
       : bad(`Tahun buku ${olderOpen.join(', ')} belum ditutup. Tutup dulu, supaya nilai awal stok tidak jatuh di tahun itu.`),
   ];
