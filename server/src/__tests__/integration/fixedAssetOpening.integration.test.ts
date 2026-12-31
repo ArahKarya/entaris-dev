@@ -51,7 +51,7 @@ import { createFiscalYear } from '../helpers/periodFixture';
 import { assertReportsAgree, createReportWorld, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 import {
   assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot,
-  type RegisterWorld,
+  type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -106,6 +106,7 @@ async function inWorld(
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       try {
         const base = await createRegisterWorld(tx, Y);

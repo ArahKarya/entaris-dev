@@ -4,6 +4,7 @@
 // only warns. Vendor payments and other requests are left out (plan step 10 §9.2).
 import { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
+import { businessDay } from '../../utils/periodGuard';
 import type { CloseCheckYear } from '../fiscalYearCloseTypes';
 import type { PrKind, PrStatus } from '../paymentRequestRules';
 
@@ -21,15 +22,24 @@ export interface DatedAmount {
   amount: Decimal;
 }
 
+export interface BookedAmount extends DatedAmount {
+  /**
+   * Business day the entry belongs to (payment_request_journals.origin_day): an accrual of a closed or locked
+   * month is dated on the approval day, after the journals of newer receipts. Absent = the journal's own day.
+   */
+  originDay?: string;
+}
+
 interface Span {
   day: string | null;
   from: Decimal;
   to: Decimal;
 }
 
-/** The amounts laid end to end, oldest day first, undated ones last. */
-function spans(rows: readonly DatedAmount[]): Span[] {
-  const sorted = [...rows].sort((a, b) => (a.day ?? '~').localeCompare(b.day ?? '~'));
+/** The amounts laid end to end, oldest origin first, undated ones last. */
+function spans(rows: readonly BookedAmount[]): Span[] {
+  const originOf = (r: BookedAmount): string => r.originDay ?? r.day ?? '~';
+  const sorted = [...rows].sort((a, b) => originOf(a).localeCompare(originOf(b)));
   return sorted.reduce<Span[]>((out, { day, amount }) => {
     const from = out[out.length - 1]?.to ?? ZERO;
     return [...out, { day, from, to: from.add(amount) }];
@@ -41,11 +51,11 @@ const overlap = (a: Span, b: Span): Decimal =>
 
 /**
  * What was spent in the year but is not booked in it, with the first such expense day; null when all of
- * it is. `booked` holds the expense journals of the same request. They are written per expense month,
- * oldest first (expensePeriods.ts), so the oldest expense is the one in the oldest journal.
+ * it is. `booked` holds the expense journals of the same request. They are written per receipt day or expense
+ * month (expensePeriods.ts), so the oldest expense is the one in the journal with the oldest origin day.
  */
 export function bookedOutsideYear(
-  spent: readonly DatedAmount[], booked: readonly DatedAmount[], fy: Pick<CloseCheckYear, 'startDay' | 'endDay'>,
+  spent: readonly DatedAmount[], booked: readonly BookedAmount[], fy: Pick<CloseCheckYear, 'startDay' | 'endDay'>,
 ): { amount: Decimal; firstDay: string } | null {
   const inYear = (s: Span): s is Span & { day: string } => s.day !== null && s.day >= fy.startDay && s.day <= fy.endDay;
   const journals = spans(booked).filter(inYear);
@@ -77,17 +87,19 @@ export async function findExpenseCutoff(tx: Tx, fy: CloseCheckYear): Promise<Exp
     ] },
     select: {
       id: true, number: true, payeeName: true, lines: LINE, settlementLines: LINE,
-      journalEntry: JOURNAL, settlementJournal: JOURNAL, journals: { select: { journalEntry: JOURNAL } },
+      journalEntry: JOURNAL, settlementJournal: JOURNAL, journals: { select: { originDay: true, journalEntry: JOURNAL } },
     },
   });
   return requests.flatMap((r): ExpenseCutoffRow[] => {
     // An advance is spent as its settlement says; the lines of the request are only the plan.
     const lines = r.settlementLines.length > 0 ? r.settlementLines : r.lines;
     const accounts = new Set(lines.map((l) => l.expenseAccountId));
+    const origins = new Map(r.journals.map((j) => [j.journalEntry.id, businessDay(j.originDay)]));
     const journals = [r.journalEntry, r.settlementJournal, ...r.journals.map((j) => j.journalEntry)]
       .flatMap((j) => (j && j.status !== 'Cancelled' ? [[j.id, j] as const] : []));
     const booked = [...new Map(journals).values()].map((j) => ({
       day: businessDayOf(j.date),
+      originDay: origins.get(j.id),
       amount: j.items.filter((i) => accounts.has(i.accountId)).reduce((sum, i) => sum.add(i.debit), ZERO),
     }));
     const outside = bookedOutsideYear(lines.map((l) => ({ day: l.expenseDate && businessDayOf(l.expenseDate), amount: l.amount })), booked, fy);

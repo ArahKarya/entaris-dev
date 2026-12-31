@@ -194,17 +194,14 @@ const hasAmount = (p: PeriodAmounts): boolean =>
   p.expenses.length > 0 || [p.advanceSpent, p.advanceReturned, p.payableRaised, p.payableCleared, p.cashPaid].some((a) => a.gt(0));
 
 /**
- * The journals of a reimbursement approved on `approvalDay`: the expenses of each month on its last day,
- * those of the approval's own month on the approval day. All of it is owed to the requester until paid.
+ * The journals of an approved reimbursement: one per receipt day, oldest first, with every receipt of that
+ * day (owner answer 45). All of it is owed to the requester until paid.
  */
-export function planAccrualPeriods(lines: readonly PeriodExpenseLine[], approvalDay: string): PeriodPosting[] {
-  const { groups } = monthGroups({ lines, advance: ZERO, paymentDay: approvalDay, settlementDay: approvalDay, payableMapped: true });
-  return groups.map((g) => ({
-    ...EMPTY,
-    originDay: g.month === monthOf(approvalDay) ? approvalDay : lastDayOf(g.month),
-    expenses: g.lines,
-    payableRaised: g.over,
-  }));
+export function planAccrualPeriods(lines: ReadonlyArray<PeriodExpenseLine & { expenseDay: string }>): PeriodPosting[] {
+  return [...new Set(lines.map((l) => l.expenseDay))].sort().map((day) => {
+    const expenses = lines.filter((l) => l.expenseDay === day);
+    return { ...EMPTY, originDay: day, expenses, payableRaised: totalOf(expenses) };
+  });
 }
 
 /** The journals of a settlement. Every posting balances, and together they credit the advance in full. */

@@ -71,7 +71,7 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { fiscalYear?: object 
       ]),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
-    paymentRequestAttachment: { count: vi.fn(async () => 0) },
+    paymentRequestAttachment: { count: vi.fn(async () => 1) },
     paymentRequestSettlementLine: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     paymentRequestHistory: { create: vi.fn(async () => ({})) },
     user: { findUnique: vi.fn(async () => ({ supervisor: null })) },

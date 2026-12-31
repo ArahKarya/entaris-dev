@@ -44,7 +44,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertReportsAgree, leaf, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld,
+  assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot, type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -93,6 +93,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, matchOn: readonl
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       try {
         const base = await createRegisterWorld(tx, Y);
@@ -133,7 +134,7 @@ async function legacy(tx: Tx, w: World, { acquisitionDate = `${Y - 3}-01-10`, ..
   const [[assetNumber]] = await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: new Date(), count: 1 }]);
   const { id } = await createFixedAssetInTx(tx, {
     name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionCost: 100 * JT, usefulLifeMonths: 60, salvageValue: 0, ...accountsOf(w), ...over,
-  }, { assetNumber, acquisitionDay: acquisitionDate, fiscalYearId: w.fy.id, createdBy: w.userId });
+  }, { assetNumber, acquisitionDay: acquisitionDate, fiscalYearId: w.fy.id, createdBy: w.userId, start: 'NEXT_MONTH' });
   expect((await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).acquisitionSource).toBe('LEGACY');
   return id;
 }

@@ -333,3 +333,22 @@ export async function assertRegistersMatchGl(
     throw new Error(`registers differ from the GL on ${asOf}: ${changed.map((c) => `${c.key} ${c.was.toFixed(2)} -> ${c.is.toFixed(2)}`).join('; ')}`);
   }
 }
+
+/**
+ * The company still registers its purchases under the older depreciation rule, first month = the month after
+ * the acquisition (company_settings.purchase_month_depreciation_from far ahead). Without this a test
+ * database is a new installation: every asset is depreciated from its purchase month.
+ */
+export async function depreciateFromNextMonth(tx: Prisma.TransactionClient): Promise<void> {
+  const purchaseMonthDepreciationFrom = new Date('9999-01-01T00:00:00.000Z');
+  await tx.companySettings.upsert({
+    where: { slug: 'default' }, update: { purchaseMonthDepreciationFrom }, create: { slug: 'default', companyName: '', purchaseMonthDepreciationFrom },
+  });
+}
+
+/** The proof a reimbursement needs before it is submitted or approved; no file stands behind it. */
+export async function attachReceipt(tx: Pick<Prisma.TransactionClient, 'paymentRequestAttachment'>, paymentRequestId: string, uploadedBy: string): Promise<void> {
+  await tx.paymentRequestAttachment.create({
+    data: { paymentRequestId, uploadedBy, fileName: 'nota.png', storedName: 'nota.png', mimeType: 'image/png', fileSize: 1, filePath: `it/${paymentRequestId}.png` },
+  });
+}

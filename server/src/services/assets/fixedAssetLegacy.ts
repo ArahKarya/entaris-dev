@@ -31,7 +31,7 @@ import {
   assertInLedger, assertLinkedCostUnclaimed, CLOSED_MONTHS_NOT_APPLICABLE, closedMonthsOf, openingOfClosedMonths, planArrears,
   resolveOpeningDay, rupiah, settleOpeningDay, undecidedMonthsError, type ArrearsMonth,
 } from './fixedAssetOpening';
-import { buildMonthlySchedule, firstDepreciationPeriod, firstPeriodFrom, spreadAmounts, type MonthlyScheduleRow } from './monthlySchedule';
+import { buildMonthlySchedule, firstPeriodFrom, monthAfter, spreadAmounts, type MonthlyScheduleRow } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -156,7 +156,7 @@ export function respreadSchedule(input: {
     throw new BusinessError('Masih ada nilai yang belum disusutkan, jadi sisa umur dalam bulan wajib diisi.', OPENING_REMAINING_MONTHS_REQUIRED);
   }
   const last = entries.filter((e) => e.isPosted).at(-1);
-  const [fromOpening, afterPosted] = [firstPeriodFrom(opening.asOf), last ? firstDepreciationPeriod(businessDay(last.periodDate)) : ''];
+  const [fromOpening, afterPosted] = [firstPeriodFrom(opening.asOf), last ? monthAfter(businessDay(last.periodDate)) : ''];
   const added = buildMonthlySchedule({ total: left, months: remainingMonths, firstPeriod: afterPosted > fromOpening ? afterPosted : fromOpening });
   return { dropped: unposted.map((e) => e.id), kept: [], added: added.map((row) => ({ ...row, seq: row.seq + (last?.seq ?? 0) })) };
 }

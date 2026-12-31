@@ -54,7 +54,7 @@ import { STALE_STATUS } from '../../utils/cancelClaim';
 import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { createRegisterWorld, mapRegisterRole, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
+import { createRegisterWorld, mapRegisterRole, registerAsset, type RegisterWorld, depreciateFromNextMonth } from '../helpers/registerFixture';
 import { assertReportsAgree, leaf, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -94,6 +94,7 @@ async function inWorld(today: string, fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       invalidatePermissionCache();
       systemAccounts.invalidateCache();
       const base = await createRegisterWorld(tx, Y);
@@ -149,7 +150,7 @@ const gl = async (tx: Tx, accountId: string, asOf: string) =>
 async function oldAsset(tx: Tx, w: World, day: string, months: number) {
   const { id } = await createFixedAssetInTx(tx, {
     name: 'IT-A1 Mesin lama', category: 'IT-A1', acquisitionCost: months * 1.2 * JT, usefulLifeMonths: months, salvageValue: 0, ...accountsOf(w),
-  }, { assetNumber: `IT-A1-${Math.random().toString(36).slice(2, 10)}`, acquisitionDay: day, fiscalYearId: w.fy.id, createdBy: w.userId });
+  }, { assetNumber: `IT-A1-${Math.random().toString(36).slice(2, 10)}`, acquisitionDay: day, fiscalYearId: w.fy.id, createdBy: w.userId, start: 'NEXT_MONTH' });
   return id;
 }
 
@@ -442,7 +443,7 @@ d('parallel posting (committed rows)', () => {
         const { id } = await prisma.$transaction((tx) => createFixedAssetInTx(tx, {
           name: `IT-A1P ${i}`, category: 'IT-A1P', acquisitionCost: 12 * 1.2 * JT, usefulLifeMonths: 12, salvageValue: 0,
           assetAccountId: cost.id, depreciationAccountId: expense.id, accumulatedDepAccountId: accum.id,
-        }, { assetNumber: `IT-A1P-${i}-${key}`, acquisitionDay: `${Y}-01-31`, fiscalYearId: fy.id, createdBy: user.id }));
+        }, { assetNumber: `IT-A1P-${i}-${key}`, acquisitionDay: `${Y}-01-31`, fiscalYearId: fy.id, createdBy: user.id, start: 'NEXT_MONTH' }));
         assetIds.push(id);
       }
       const entry = async (i: number, month: string) => (await schedule(prisma as unknown as Tx, assetIds[i]))[`${Y}-${month}`];

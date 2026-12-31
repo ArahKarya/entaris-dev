@@ -98,6 +98,7 @@ export function FixedAssetDetailSheet({
   onCancelRegistration,
 }: FixedAssetDetailSheetProps) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const detailQuery = useQuery({
     queryKey: ['fixed-asset', assetId],
     queryFn: async () => (await api.get<FixedAssetRow>(`/fixed-assets/${assetId}`)).data,
@@ -186,6 +187,12 @@ export function FixedAssetDetailSheet({
                 <Detail label={t('fixedAssetDetailSheet.fields.method')}>
                   {methodText(asset.depreciationMethod)}
                 </Detail>
+                {asset.depreciationMethod !== 'none' && (
+                  <Detail label={tTax('start.label')}>{tTax(asset.depreciationStart === 'PURCHASE_MONTH' ? 'start.PURCHASE_MONTH' : 'start.NEXT_MONTH')}</Detail>
+                )}
+                {asset.isLandOrBuilding != null && (
+                  <Detail label={tTax('landOrBuilding.label')}>{tTax(asset.isLandOrBuilding ? 'landOrBuilding.answers.YES' : 'landOrBuilding.answers.NO')}</Detail>
+                )}
                 <Detail label={t('fixedAssetDetailSheet.fields.createdBy')}>{asset.user?.fullName ?? '—'}</Detail>
                 <Detail label={t('assetAcquisition.source')}>{sourceLabel(t, asset.acquisitionSource)}</Detail>
                 {asset.acquisitionPurchaseInvoice && (

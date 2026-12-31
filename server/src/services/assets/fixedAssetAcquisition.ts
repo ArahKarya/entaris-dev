@@ -6,7 +6,8 @@
 //   LINK_JOURNAL  posts nothing: an existing journal already debits the asset account, and the assets
 //                 linked to it never claim more than that debit, nor a balance an alreadyInGl opening
 //                 took. Its day, from which the register counts the asset, is never after the first
-//                 depreciation entry. Months that can no longer be posted are decided at once
+//                 depreciation entry, or after its month for an asset depreciated from the purchase month
+//                 (lastCostJournalDay). Months that can no longer be posted are decided at once
 //                 (closedMonths);
 //   LINK_PI       the same for a Purchase Invoice with a line on the asset account: the journal is the
 //                 invoice's own, and its assets never cost more than the invoice booked there. See
@@ -22,7 +23,7 @@ import type { FiscalYear, JournalSourceType, Prisma } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { businessDayOf } from '../../utils/businessDate';
 import { reserveDocumentNumbers } from '../../utils/documentNumber';
-import { assertPeriodOpen, fiscalYearOn, PERIOD_CLOSED } from '../../utils/periodGuard';
+import { assertPeriodOpen, businessDay, fiscalYearOn, PERIOD_CLOSED } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import { assertPostableAccount, DOCUMENT_RULE, REGISTER_ACCOUNT_ROLES, TAX_ACCOUNT_ROLES, type PostableRule } from '../ledger/accountGuard';
 import { sourceKeys } from '../ledger/journalSource';
@@ -32,7 +33,7 @@ import { ASSET_CANCELLED } from './assetJournalLink';
 import { claimPurchaseInvoice } from './assetPurchaseInvoice';
 import type { AcquisitionSource } from './assetRegisterAsOf';
 import {
-  assetFigures, assetSchedule, createFixedAssetInTx, depreciationAccountsOf, type FixedAssetInput, type OpeningPosition,
+  assetFigures, assetSchedule, createFixedAssetInTx, depreciationAccountsOf, loadDepreciationStart, type FixedAssetInput, type OpeningPosition,
 } from './fixedAssetCreate';
 import {
   assertClaimsInLedger, assertLinkedCostUnclaimed, assertNotInLedger, checkTogether, CLOSED_MONTHS_NOT_APPLICABLE, closedMonthsOf,
@@ -40,6 +41,7 @@ import {
   type ArrearsMonth, type ClosedMonthsDecision, type LedgerClaim, type RowScope,
 } from './fixedAssetOpening';
 import { postDepreciationArrearsInTx } from './fixedAssetPosting';
+import { depreciationOriginDay, lastCostJournalDay, type DepreciationStart, type MonthlyScheduleRow } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -170,7 +172,7 @@ export function acquisitionInputOf(body: AcquisitionRequest): AcquisitionInput {
 }
 
 export interface RegisterFixedAssetInput extends FixedAssetInput {
-  /** Acquisition business day, `YYYY-MM-DD` (acquisitionDayOf); the schedule starts the month after. */
+  /** Acquisition business day, `YYYY-MM-DD` (acquisitionDayOf); it decides the first month (depreciationStartOf). */
   acquisitionDay: string;
   acquisition: AcquisitionInput;
 }
@@ -187,6 +189,8 @@ interface AcquisitionJournal {
 
 /** What a source decided before any number or account is locked. */
 interface RegistrationPlan {
+  /** Rule of the first depreciated month, stored on the asset. */
+  start: DepreciationStart;
   /** fixed_assets.fiscal_year_id. */
   fiscalYear: FiscalYear;
   /** null = nothing is posted. */
@@ -209,12 +213,25 @@ interface RegistrationPlan {
 const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 const money = (amount: number): Decimal => new Decimal(amount).toDecimalPlaces(2);
 
+/** What a source decides itself; planRegistration adds the rest. */
+type SourcePlan = Omit<RegistrationPlan, 'start'>;
+
+/**
+ * The months of `schedule` that can no longer be posted (closedMonthsOf), each on the day it would be
+ * journalled for an asset the register counts from `recognisedOn`.
+ */
+function closedMonths(tx: Tx, schedule: readonly MonthlyScheduleRow[], recognisedOn: string, start: DepreciationStart): Promise<MonthlyScheduleRow[]> {
+  return closedMonthsOf(tx, schedule.map((row) => ({
+    ...row, periodDate: dateOf(depreciationOriginDay(businessDay(row.periodDate), recognisedOn, start)),
+  })));
+}
+
 async function planNewJournal(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'NEW_JOURNAL' }>,
-): Promise<RegistrationPlan> {
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'NEW_JOURNAL' }>, start: DepreciationStart,
+): Promise<SourcePlan> {
   const date = dateOf(input.acquisitionDay);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'jurnal');
-  const closed = await closedMonthsOf(tx, assetSchedule(input, input.acquisitionDay));
+  const closed = await closedMonths(tx, assetSchedule(input, { acquisitionDay: input.acquisitionDay, start }), input.acquisitionDay, start);
   if (closed.length > 0) throw newJournalTooEarlyError(closed);
   return {
     fiscalYear,
@@ -230,11 +247,12 @@ async function planNewJournal(
 
 /** Claims `input`'s cost on the journal, or on the Purchase Invoice, it is linked to. */
 async function claimLink(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: LinkedAcquisition, firstEntryDay: string | null, earlier: readonly RegisterFixedAssetInput[],
-): Promise<Pick<RegistrationPlan, 'fiscalYear' | 'linkedJournalId' | 'purchaseInvoiceId' | 'linkedJournalDay'>> {
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: LinkedAcquisition,
+  { firstEntryDay, start, earlier }: { firstEntryDay: string | null; start: DepreciationStart; earlier: readonly RegisterFixedAssetInput[] },
+): Promise<Pick<RegistrationPlan, 'fiscalYear' | 'linkedJournalId' | 'purchaseInvoiceId'> & { linkedJournalDay: string }> {
   const date = dateOf(input.acquisitionDay);
   const claim = {
-    assetAccountId: input.assetAccountId, cost: assetFigures(input).cost, firstEntryDay,
+    assetAccountId: input.assetAccountId, cost: assetFigures(input).cost, firstEntryDay, start,
     alsoClaimed: linkedCostOf(earlier.filter((i) => sharesLink(i, input))),
   };
   if (acquisition.source === 'LINK_JOURNAL') {
@@ -248,12 +266,13 @@ async function claimLink(
 
 async function planLinked(
   tx: Tx, input: RegisterFixedAssetInput, acquisition: LinkedAcquisition,
-  { now, earlier }: { now: Date; earlier: readonly RegisterFixedAssetInput[] },
-): Promise<RegistrationPlan> {
-  const schedule = assetSchedule(input, input.acquisitionDay);
+  { now, start, earlier }: { now: Date; start: DepreciationStart; earlier: readonly RegisterFixedAssetInput[] },
+): Promise<SourcePlan> {
+  const schedule = assetSchedule(input, { acquisitionDay: input.acquisitionDay, start });
   const firstEntryDay = schedule.length > 0 ? businessDayOf(schedule[0].periodDate) : null;
-  const plan: RegistrationPlan = { ...(await claimLink(tx, input, acquisition, firstEntryDay, earlier)), journal: null };
-  const closed = await closedMonthsOf(tx, schedule);
+  const link = await claimLink(tx, input, acquisition, { firstEntryDay, start, earlier });
+  const plan: SourcePlan = { ...link, journal: null };
+  const closed = await closedMonths(tx, schedule, link.linkedJournalDay, start);
   assertClosedMonthsInput(acquisition, closed.length > 0);
   if (closed.length === 0) return plan;
   if (!acquisition.closedMonths) throw undecidedMonthsError(closed);
@@ -263,7 +282,8 @@ async function planLinked(
     const usesRetained = months.some((m) => m.counter === 'RETAINED_EARNINGS');
     return { ...plan, arrears: { months, retainedEarningsId: usesRetained ? (await mappedAccount(tx, 'RETAINED_EARNINGS')).id : null } };
   }
-  const opening = openingOfClosedMonths(closed, input.usefulLifeMonths ?? 0, {
+  // From the rows of the schedule: the opening starts the month after the 1st of the last one.
+  const opening = openingOfClosedMonths(schedule.slice(0, closed.length), input.usefulLifeMonths ?? 0, {
     accumulated: acquisition.openingAccumulated === undefined ? undefined : money(acquisition.openingAccumulated),
     months: acquisition.remainingMonths,
   });
@@ -308,15 +328,15 @@ export function assertClosedMonthsInput(acquisition: ClosedMonthsInput, hasClose
 }
 
 async function planOpening(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'OPENING' }>,
-): Promise<RegistrationPlan> {
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'OPENING' }>, start: DepreciationStart,
+): Promise<SourcePlan> {
   const { day, fiscalYear } = await resolveOpeningDay(tx, input.acquisitionDay, acquisition.alreadyInGl);
   const accumulated = money(acquisition.openingAccumulated);
   const { cost } = assetFigures(input);
   const accumulatedId = depreciationAccountsOf(input)?.accumulatedId;
   const opening: OpeningPosition = { accumulated, asOf: day, months: acquisition.remainingMonths ?? 0 };
   // Refuses bad figures before they become journal lines; createFixedAssetInTx builds the same rows again.
-  assetSchedule(input, input.acquisitionDay, opening);
+  assetSchedule(input, { acquisitionDay: input.acquisitionDay, start, opening });
 
   if (acquisition.alreadyInGl) {
     return {
@@ -347,15 +367,19 @@ async function planOpening(
 }
 
 /** `earlier` = the inputs registered before this one in the same call: what they link to a journal is taken. */
-function planRegistration(
-  tx: Tx, input: RegisterFixedAssetInput, ctx: { now: Date; earlier: readonly RegisterFixedAssetInput[] },
+async function planRegistration(
+  tx: Tx, input: RegisterFixedAssetInput, ctx: { now: Date; start: DepreciationStart; earlier: readonly RegisterFixedAssetInput[] },
 ): Promise<RegistrationPlan> {
+  return { start: ctx.start, ...(await planSource(tx, input, ctx)) };
+}
+
+function planSource(tx: Tx, input: RegisterFixedAssetInput, ctx: Parameters<typeof planRegistration>[2]): Promise<SourcePlan> {
   const { acquisition } = input;
   switch (acquisition.source) {
-    case 'NEW_JOURNAL': return planNewJournal(tx, input, acquisition);
+    case 'NEW_JOURNAL': return planNewJournal(tx, input, acquisition, ctx.start);
     case 'LINK_JOURNAL':
     case 'LINK_PI': return planLinked(tx, input, acquisition, ctx);
-    case 'OPENING': return planOpening(tx, input, acquisition);
+    case 'OPENING': return planOpening(tx, input, acquisition, ctx.start);
   }
 }
 
@@ -396,9 +420,12 @@ export async function registerFixedAssetsInTx(
   actorId: string,
   { now = new Date(), inRow = plainScope }: { now?: Date; inRow?: RowScope } = {},
 ): Promise<RegisteredAsset[]> {
+  const startOf = await loadDepreciationStart(tx);
   const plans: RegistrationPlan[] = [];
   for (const [index, input] of inputs.entries()) {
-    plans.push(await inRow(index, () => planRegistration(tx, input, { now, earlier: inputs.slice(0, index) })));
+    plans.push(await inRow(index, () => planRegistration(tx, input, {
+      now, start: startOf(input.acquisitionDay), earlier: inputs.slice(0, index),
+    })));
   }
 
   // The arrears take their DEP numbers again when they post; asking here takes those series before the accounts.
@@ -481,6 +508,7 @@ async function createRegistration(
   const { id, scheduleEntries } = await createFixedAssetInTx(tx, input, {
     assetNumber,
     acquisitionDay: input.acquisitionDay,
+    start: plan.start,
     fiscalYearId: plan.fiscalYear.id,
     createdBy: actorId,
     acquisition: { source: input.acquisition.source, journalEntryId: plan.linkedJournalId ?? null, purchaseInvoiceId: plan.purchaseInvoiceId ?? null },
@@ -558,6 +586,8 @@ interface LinkedJournalClaim {
   date: Date;
   /** Day of the asset's first depreciation entry, `YYYY-MM-DD`; null without a schedule. */
   firstEntryDay: string | null;
+  /** The asset's rule; left out = NEXT_MONTH, the rule of every asset confirmed or repaired later. */
+  start?: DepreciationStart;
   /** Cost that assets handled in the same transaction, but not stored yet, take from this journal and account. */
   alsoClaimed?: Decimal;
 }
@@ -579,7 +609,7 @@ export async function claimLinkedJournal(tx: Tx, claim: LinkedJournalClaim): Pro
  */
 export async function assertLinkableJournal(
   tx: Tx,
-  { journalEntryId, assetAccountId, cost, firstEntryDay, alsoClaimed }: Omit<LinkedJournalClaim, 'date'>,
+  { journalEntryId, assetAccountId, cost, firstEntryDay, start = 'NEXT_MONTH', alsoClaimed }: Omit<LinkedJournalClaim, 'date'>,
 ): Promise<{ entryNumber: string; journalDay: string }> {
   const journal = await tx.journalEntry.findUnique({
     where: { id: journalEntryId },
@@ -618,9 +648,11 @@ export async function assertLinkableJournal(
   }
   // The register counts the asset from the journal's day; an earlier entry would be in the ledger only.
   const journalDay = businessDayOf(journal.date);
-  if (firstEntryDay !== null && journalDay > firstEntryDay) {
+  if (firstEntryDay !== null && journalDay > lastCostJournalDay(firstEntryDay, start)) {
     throw new BusinessError(
-      `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`,
+      start === 'PURCHASE_MONTH'
+        ? `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah bulan pertama penyusutan aset ini (${firstEntryDay.slice(0, 7)}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`
+        : `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`,
       ACQUISITION_JOURNAL_TOO_LATE,
     );
   }

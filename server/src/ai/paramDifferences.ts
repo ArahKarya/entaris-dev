@@ -61,6 +61,7 @@ export const S12_PENDING_PARAMS: Reasons = {
   'fa_import.assets.vatAmount': 'L8',
   'fa_import.assets.vatPct': 'L8',
   'fa_import.assets.vatTreatment': 'L8',
+  'fa_update.isLandOrBuilding': 'L5',
   'fy_reopen.fromDay': 'L3',
   'fy_reopen.untilDay': 'L3',
   'inv_item_create.vatStatus': 'L7',

@@ -38,7 +38,7 @@ import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import {
   assertRegistersMatchGl, createAsset, createRegisterWorld, depreciate, registerAsset, registerDifferences, type AssetAccounts, type RegisterSnapshot,
-  type RegisterWorld,
+  type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 import { assertReportsAgree, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 
@@ -84,6 +84,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       const base = await createRegisterWorld(tx, Y);
       await createFiscalYear(tx, { year: NEXT });

@@ -7,7 +7,9 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
 import type { AcquisitionSource } from './assetRegisterAsOf';
-import { buildMonthlySchedule, firstDepreciationPeriod, firstPeriodFrom, type MonthlyScheduleRow } from './monthlySchedule';
+import {
+  buildMonthlySchedule, depreciationStartOf, firstDepreciationPeriod, firstPeriodFrom, type DepreciationStart, type MonthlyScheduleRow,
+} from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -35,6 +37,8 @@ export interface FixedAssetInput {
   assetAccountId: string;
   depreciationAccountId?: string | null;
   accumulatedDepAccountId?: string | null;
+  /** Left out: decided by the asset account when the asset is sold (disposalWarnings.ts). */
+  isLandOrBuilding?: boolean | null;
   gaAssetId?: string | null;
 }
 
@@ -53,11 +57,20 @@ export interface FixedAssetContext {
   assetNumber: string;
   /** Acquisition business day, `YYYY-MM-DD` (acquisitionDayOf). */
   acquisitionDay: string;
+  /** The rule of that day (loadDepreciationStart). */
+  start: DepreciationStart;
   fiscalYearId: string;
   createdBy: string;
   /** Left out: a LEGACY row, its cost not proven in the ledger. No route creates one any more. */
   acquisition?: { source: AcquisitionSource; journalEntryId: string | null; purchaseInvoiceId?: string | null };
   opening?: OpeningPosition;
+}
+
+/** The rule for the first depreciated month of an asset acquired on each day, by the company's start date. */
+export async function loadDepreciationStart(db: Pick<Tx, 'companySettings'>): Promise<(acquisitionDay: string) => DepreciationStart> {
+  const company = await db.companySettings.findFirst({ where: { slug: 'default' }, select: { purchaseMonthDepreciationFrom: true } });
+  const from = company?.purchaseMonthDepreciationFrom ? businessDay(company.purchaseMonthDepreciationFrom) : null;
+  return (acquisitionDay) => depreciationStartOf(acquisitionDay, from);
 }
 
 /** Years an acquisition may fall in; anything else is a typing error (0206, 9999). */
@@ -101,12 +114,14 @@ export function assetFigures(input: FixedAssetInput): { cost: Decimal; salvage: 
 }
 
 /**
- * The asset's schedule: one row per month from the month after the acquisition, or from its opening
+ * The asset's schedule: one row per month from the first month `start` gives, or from its opening
  * position, over what is left to depreciate. Empty when nothing is left (a salvage value equal to the
  * cost, a fully depreciated asset, method none). Rejects a salvage value above the cost, an opening
  * accumulated depreciation above cost less salvage, and an amount left without months to spread it over.
  */
-export function assetSchedule(input: FixedAssetInput, acquisitionDay: string, opening?: OpeningPosition): MonthlyScheduleRow[] {
+export function assetSchedule(
+  input: FixedAssetInput, { acquisitionDay, start, opening }: Pick<FixedAssetContext, 'acquisitionDay' | 'start' | 'opening'>,
+): MonthlyScheduleRow[] {
   const { cost, salvage } = assetFigures(input);
   const depreciable = input.depreciationMethod === 'none' ? new Decimal(0) : cost.minus(salvage);
   const total = depreciable.minus(opening?.accumulated ?? 0);
@@ -126,7 +141,7 @@ export function assetSchedule(input: FixedAssetInput, acquisitionDay: string, op
   return buildMonthlySchedule({
     total,
     months,
-    firstPeriod: opening ? firstPeriodFrom(opening.asOf) : firstDepreciationPeriod(acquisitionDay),
+    firstPeriod: opening ? firstPeriodFrom(opening.asOf) : firstDepreciationPeriod(acquisitionDay, start),
   });
 }
 
@@ -137,7 +152,7 @@ export async function createFixedAssetInTx(
   ctx: FixedAssetContext,
 ): Promise<{ id: string; scheduleEntries: number }> {
   const { cost, salvage } = assetFigures(input);
-  const schedule = assetSchedule(input, ctx.acquisitionDay, ctx.opening);
+  const schedule = assetSchedule(input, ctx);
   const accounts = depreciationAccountsOf(input);
   const accumulated = ctx.opening?.accumulated ?? new Decimal(0);
 
@@ -152,6 +167,8 @@ export async function createFixedAssetInTx(
       usefulLifeMonths: accounts ? input.usefulLifeMonths ?? 0 : 0,
       salvageValue: salvage,
       depreciationMethod: input.depreciationMethod ?? 'straight_line',
+      depreciationStart: ctx.start,
+      isLandOrBuilding: input.isLandOrBuilding ?? null,
       accumulatedDepreciation: accumulated,
       bookValue: cost.minus(accumulated),
       openingAccumulated: accumulated,

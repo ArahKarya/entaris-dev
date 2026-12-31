@@ -83,12 +83,15 @@ export interface AssetRegister {
 
 const accountSelect = { select: { id: true, accountNumber: true, name: true, rootType: true } } as const;
 const journalSelect = { select: { date: true, status: true } } as const;
+/** What recognisedOn reads of an asset. */
+export const RECOGNITION_SELECT = {
+  acquisitionSource: true, acquisitionDate: true, openingAsOf: true, acquisitionJournalEntry: journalSelect,
+} as const satisfies Prisma.FixedAssetSelect;
 const assetSelect = {
-  id: true, assetNumber: true, name: true, status: true,
-  acquisitionSource: true, acquisitionDate: true, acquisitionCost: true, accumulatedDepreciation: true,
-  openingAccumulated: true, openingAsOf: true, disposalDate: true,
-  assetAccount: accountSelect, accumulatedDepAccount: accountSelect,
-  acquisitionJournalEntry: journalSelect, disposalJournalEntry: journalSelect,
+  ...RECOGNITION_SELECT,
+  id: true, assetNumber: true, name: true, status: true, acquisitionCost: true, accumulatedDepreciation: true,
+  openingAccumulated: true, disposalDate: true,
+  assetAccount: accountSelect, accumulatedDepAccount: accountSelect, disposalJournalEntry: journalSelect,
 } satisfies Prisma.FixedAssetSelect;
 type AssetFacts = Prisma.FixedAssetGetPayload<{ select: typeof assetSelect }>;
 
@@ -142,7 +145,7 @@ async function legacyStartDay(db: Db): Promise<Day | null> {
  * First day the asset is in the register. An asset with a journal source whose journal is missing falls
  * back to its acquisition date, so it shows up as a difference instead of vanishing.
  */
-function recognisedOn(a: AssetFacts, legacyStart: Day | null): Day {
+export function recognisedOn(a: Prisma.FixedAssetGetPayload<{ select: typeof RECOGNITION_SELECT }>, legacyStart: Day | null): Day {
   const acquired = businessDay(a.acquisitionDate);
   if (a.acquisitionSource === LEGACY) return legacyStart !== null && legacyStart > acquired ? legacyStart : acquired;
   if (a.acquisitionSource === OPENING) return a.openingAsOf ? businessDay(a.openingAsOf) : acquired;

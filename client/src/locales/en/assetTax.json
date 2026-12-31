@@ -1,1 +1,80 @@
-{}
+{
+  "landOrBuilding": {
+    "label": "Land or building",
+    "hint": "Used when the asset is sold: the sale of land or a building is subject to 2.5% final income tax.",
+    "answers": {
+      "UNKNOWN": "Not confirmed",
+      "YES": "Yes, land or building",
+      "NO": "No"
+    }
+  },
+  "start": {
+    "label": "Depreciated from",
+    "hint": "Depreciated from {{month}}.",
+    "PURCHASE_MONTH": "Month of acquisition",
+    "NEXT_MONTH": "Month after acquisition"
+  },
+  "disposal": {
+    "proof": "Proof of disposal",
+    "proofHint": "Sales Invoice number, handover report, or a link to the file."
+  },
+  "reimbursement": {
+    "attachmentLocked": "A reimbursement always needs a proof attached."
+  },
+  "disposalReport": {
+    "title": "Asset Disposals",
+    "description": "Gain and loss on assets sold, scrapped or lost, by journal date.",
+    "kind": "Kind",
+    "allKinds": "All kinds",
+    "category": "Category",
+    "allCategories": "All categories",
+    "categorySearch": "Search categories",
+    "caption": "Assets disposed of",
+    "empty": "No assets were disposed of in this period.",
+    "total": "Total",
+    "assetCount_one": "{{count, number}} asset",
+    "assetCount_other": "{{count, number}} assets",
+    "columns": {
+      "asset": "Asset",
+      "date": "Disposal date",
+      "kind": "Kind",
+      "cost": "Acquisition cost (Rp)",
+      "accumulated": "Acc. depreciation (Rp)",
+      "bookValue": "Book value (Rp)",
+      "proceeds": "Selling price (Rp)",
+      "gain": "Gain (Rp)",
+      "loss": "Loss (Rp)",
+      "gainLoss": "Gain (loss) (Rp)",
+      "journal": "Journal",
+      "buyer": "Buyer",
+      "proof": "Proof",
+      "narration": "Description",
+      "amount": "Amount (Rp)",
+      "journalDate": "Journal date"
+    },
+    "summary": {
+      "gain": "Gain on disposal",
+      "loss": "Loss on disposal",
+      "net": "Net gain (loss)"
+    },
+    "ledger": {
+      "title": "Agrees with the ledger",
+      "description": "The whole company, whatever the category and kind filters.",
+      "movement": "Movement of account {{account}} in this period",
+      "disposals": "Gain (loss) on asset disposals",
+      "difference": "Difference"
+    },
+    "others": {
+      "title": "Not from an asset disposal",
+      "description": "Other journals on the same account. They add up to the difference above."
+    },
+    "elsewhere": {
+      "title": "Difference not on the disposal gain and loss account",
+      "description": "The disposal journal used another account, such as retained earnings. Not part of the total above."
+    },
+    "unjournaled": {
+      "title": "Not journalled",
+      "description": "Assets disposed of without a journal, so no gain or loss was recorded. Not part of the total above."
+    }
+  }
+}

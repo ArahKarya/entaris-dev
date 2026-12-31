@@ -13,7 +13,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessDay, fiscalYearRange } from '../../utils/periodGuard';
-import { firstDepreciationPeriod } from './monthlySchedule';
+import { firstDepreciationPeriod, type DepreciationStart } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaClient;
@@ -51,7 +51,7 @@ export const isScheduleRepairChange = (row: ScheduleRepairRow): boolean =>
 
 const assetSelect = {
   id: true, assetNumber: true, name: true, status: true, acquisitionDate: true, acquisitionCost: true, salvageValue: true,
-  usefulLifeMonths: true, depreciationMethod: true, accumulatedDepreciation: true, bookValue: true,
+  usefulLifeMonths: true, depreciationMethod: true, depreciationStart: true, accumulatedDepreciation: true, bookValue: true,
   openingAccumulated: true, openingAsOf: true,
   depreciationEntries: {
     orderBy: { seq: 'asc' },
@@ -67,6 +67,9 @@ const monthIndex = (day: string): number => Number(day.slice(0, 4)) * 12 + Numbe
 const monthStart = (index: number): string => `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-01`;
 const entryMonth = (e: Entry): number => monthIndex(businessDay(e.periodDate));
 const dec = (v: { toString(): string }): Decimal => new Decimal(v.toString());
+
+/** The asset's own rule for its first month (CHECK on fixed_assets.depreciation_start). */
+const startOf = (asset: ScheduleRepairAsset): DepreciationStart => (asset.depreciationStart === 'PURCHASE_MONTH' ? 'PURCHASE_MONTH' : 'NEXT_MONTH');
 
 /** Month the old code gave entry `seq`: the acquisition day `seq` months later, rolled over in a short month. */
 function oldMonth(acquisitionDay: string, seq: number): number {
@@ -93,15 +96,16 @@ interface Place { seq: number; month: number }
 /**
  * Right place per entry id, or null when the months follow neither the old nor the new rule. A schedule
  * with one entry per month from another first month (an opening asset) is right as it is. No entry
- * moves to before opening_as_of: those months are in opening_accumulated.
+ * moves to before opening_as_of: those months are in opening_accumulated. The old code never wrote a
+ * schedule that starts in the purchase month, so its months are no reason to move one.
  */
 function rightPlaces(asset: ScheduleRepairAsset): Map<string, Place> | null {
   const entries = asset.depreciationEntries;
   const acquired = businessDay(asset.acquisitionDate);
-  const first = monthIndex(firstDepreciationPeriod(acquired));
+  const first = monthIndex(firstDepreciationPeriod(acquired, startOf(asset)));
   const opening = asset.openingAsOf ? businessDay(asset.openingAsOf) : '';
   const right = (seq: number): number => first + seq - 1;
-  if (entries.every((e) => entryMonth(e) === right(e.seq) || entryMonth(e) === oldMonth(acquired, e.seq))) {
+  if (entries.every((e) => entryMonth(e) === right(e.seq) || (startOf(asset) === 'NEXT_MONTH' && entryMonth(e) === oldMonth(acquired, e.seq)))) {
     const numbers = scheduleNumbers(entries);
     return new Map(entries.map((e) => {
       const seq = numbers.get(e.id) ?? e.seq;

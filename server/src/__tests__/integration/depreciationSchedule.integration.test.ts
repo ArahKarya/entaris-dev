@@ -17,7 +17,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, mapCashAccount, type ReportWorld } from '../helpers/reportFixture';
-import { createAssetAccounts } from '../helpers/registerFixture';
+import { createAssetAccounts, depreciateFromNextMonth } from '../helpers/registerFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -69,6 +69,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       invalidatePermissionCache();
       systemAccounts.invalidateCache();
       try {

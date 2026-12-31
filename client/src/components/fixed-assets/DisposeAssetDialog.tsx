@@ -16,6 +16,7 @@ import { cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
@@ -41,6 +42,7 @@ import { FIXED_ASSET_ENDPOINT, type CoaOption, type FixedAssetRow } from './type
 
 const PREVIEW_DELAY_MS = 300;
 const NOTES_MAX = 500;
+const PROOF_MAX = 500;
 /** GET /coa/flat?rule=...: the accounts the server accepts for the proceeds. */
 const PROCEEDS_RULE = 'disposal_proceeds';
 
@@ -51,6 +53,7 @@ interface DisposeAssetDialogProps {
 
 export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const qc = useQueryClient();
   const [disposalDate, setDisposalDate] = useState(() => todayLocal());
   const [kind, setKind] = useState<DisposalKind | ''>('');
@@ -58,6 +61,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
   const [accountId, setAccountId] = useState('');
   const [buyerId, setBuyerId] = useState('');
   const [notes, setNotes] = useState('');
+  const [proof, setProof] = useState('');
   /** The months the user accepted as never charged; other months ask again. */
   const [acceptedMonths, setAcceptedMonths] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -127,6 +131,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
             proceedsAccountId,
             buyerPartyId: showBuyer && buyerId ? buyerId : null,
             notes: notes.trim() || null,
+            disposalProof: proof.trim() || null,
             acknowledgeUnposted: acknowledged,
           },
           { idempotencyKey },
@@ -209,6 +214,9 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
             )}
             <Field className="sm:col-span-2" label={t('disposeAssetDialog.notes')} required={kind === 'SCRAP' || kind === 'LOST'} hint={t('disposeAssetDialog.notesHint')} error={shown.notes}>
               <Textarea rows={2} maxLength={NOTES_MAX} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+            <Field className="sm:col-span-2" label={tTax('disposal.proof')} hint={tTax('disposal.proofHint')}>
+              <Input maxLength={PROOF_MAX} value={proof} onChange={(e) => setProof(e.target.value)} />
             </Field>
           </fieldset>
 

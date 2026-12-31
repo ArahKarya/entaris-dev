@@ -113,7 +113,7 @@ const assetAccounts = (w: World) => ({ asset: w.registers.fixedAsset, accum: w.r
 /** A machine of 100 jt bought with its own journal on 15 January, depreciated by 10 jt a month from February. */
 async function machine(tx: Tx, w: World, postedMonths: number): Promise<FixedAsset> {
   const asset = await buyAsset(tx, w, assetAccounts(w), { acquired: `${Y}-01-15`, cost: 100 * JT });
-  const rows = buildMonthlySchedule({ total: new Decimal(100 * JT), months: 10, firstPeriod: firstDepreciationPeriod(`${Y}-01-15`) });
+  const rows = buildMonthlySchedule({ total: new Decimal(100 * JT), months: 10, firstPeriod: firstDepreciationPeriod(`${Y}-01-15`, 'NEXT_MONTH') });
   await tx.depreciationEntry.createMany({ data: rows.map((r) => ({ fixedAssetId: asset.id, ...r })) });
   for (const { id: entryId } of await tx.depreciationEntry.findMany({ where: { fixedAssetId: asset.id }, orderBy: { seq: 'asc' }, take: postedMonths })) {
     const r = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', { params: { id: asset.id }, body: { entryId }, ...w.actor });

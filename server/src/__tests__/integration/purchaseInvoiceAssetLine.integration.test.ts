@@ -54,7 +54,7 @@ import { assertApClean, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, leaf, setCutoverDay } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, registerDifferences, type RegisterWorld,
+  assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, registerDifferences, type RegisterWorld, depreciateFromNextMonth,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -100,6 +100,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, { registered = t
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      await depreciateFromNextMonth(tx);
       reset();
       vi.useFakeTimers({ toFake: ['Date'], now: NOW });
       try {

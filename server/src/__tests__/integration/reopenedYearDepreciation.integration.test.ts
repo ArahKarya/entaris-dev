@@ -85,20 +85,20 @@ const december = (w: World, dryRun = false) => callRoute(fixedAssetsRouter, 'pos
 d('depreciation of a reopened year', () => {
   it('is posted in that year by a person, and nothing holds the close back', async () => {
     await inReopenedYear(async (w) => {
-      await registerAsset(w, { day: `${Y}-11-15`, cost: 1.2 * JT, months: 1 });
+      await registerAsset(w, { day: `${Y}-12-10`, cost: 1.2 * JT, months: 1 });
       const waiting = async () => {
         const list = await callRoute(fiscalYearsRouter, 'get', '/:id/close-checklist', { params: { id: w.fy.id }, ...w.actor });
         return list.body.checks.find((c: { id: string }) => c.id === 'depreciation-unposted').count;
       };
       expect(await waiting()).toBe(1);
-      expect((await december(w)).body).toMatchObject({ posted: 1, skipped: 0, items: [{ journalDate: `${Y}-12-01` }] });
+      expect((await december(w)).body).toMatchObject({ posted: 1, skipped: 0, items: [{ journalDate: `${Y}-12-10` }] });
       expect([await waiting(), await expense(w, `${Y}-12-31`), await expense(w, `${NEXT}-12-31`)]).toEqual([0, 1.2 * JT, 1.2 * JT]);
     });
   }, 120_000);
 
   it('never becomes an expense of the next year', async () => {
     await inReopenedYear(async (w) => {
-      await registerAsset(w, { day: `${Y}-11-15`, cost: 1.2 * JT, months: 1 });
+      await registerAsset(w, { day: `${Y}-12-10`, cost: 1.2 * JT, months: 1 });
       const run = await december(w);
       expect(run.status, JSON.stringify(run.body)).toBe(200);
       expect(await expense(w, `${NEXT}-12-31`)).toBe(await expense(w, `${Y}-12-31`));

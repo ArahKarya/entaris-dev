@@ -14,6 +14,7 @@ import { BusinessError } from '../../utils/errors';
 import { loadAllowedRoleAccounts, PURCHASE_ASSET_LINE_RULE } from '../ledger/accountGuard';
 import { ASSET_CANCELLED, assetNumbersText } from './assetJournalLink';
 import { rupiah } from './fixedAssetOpening';
+import { lastCostJournalDay, type DepreciationStart } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -65,6 +66,7 @@ interface PurchaseInvoiceClaim {
   cost: Decimal;
   /** Day of the asset's first depreciation entry, `YYYY-MM-DD`; null without a schedule. */
   firstEntryDay: string | null;
+  start: DepreciationStart;
   /** Cost that assets handled in the same transaction, but not stored yet, take from this invoice and account. */
   alsoClaimed: Decimal;
 }
@@ -75,7 +77,7 @@ interface PurchaseInvoiceClaim {
  * the invoice row first too, so whichever comes second sees the other committed.
  */
 export async function claimPurchaseInvoice(
-  tx: Tx, { purchaseInvoiceId, assetAccountId, cost, firstEntryDay, alsoClaimed }: PurchaseInvoiceClaim,
+  tx: Tx, { purchaseInvoiceId, assetAccountId, cost, firstEntryDay, start, alsoClaimed }: PurchaseInvoiceClaim,
 ): Promise<{ journalEntryId: string; journalDay: string }> {
   await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${purchaseInvoiceId} FOR UPDATE`;
   const invoice = await tx.purchaseInvoice.findUnique({ where: { id: purchaseInvoiceId }, select: { id: true, invoiceNumber: true, status: true } });
@@ -97,9 +99,11 @@ export async function claimPurchaseInvoice(
   }
   // The register counts the asset from the journal's day; an earlier entry would be in the ledger only.
   const journalDay = businessDayOf(journal.date);
-  if (firstEntryDay !== null && journalDay > firstEntryDay) {
+  if (firstEntryDay !== null && journalDay > lastCostJournalDay(firstEntryDay, start)) {
     throw new BusinessError(
-      `Invoice ${invoice.invoiceNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan Invoice itu atau sesudahnya.`,
+      start === 'PURCHASE_MONTH'
+        ? `Invoice ${invoice.invoiceNumber} bertanggal ${journalDay}, sesudah bulan pertama penyusutan aset ini (${firstEntryDay.slice(0, 7)}). Isi tanggal perolehan di bulan Invoice itu atau sesudahnya.`
+        : `Invoice ${invoice.invoiceNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan Invoice itu atau sesudahnya.`,
       ACQUISITION_INVOICE_TOO_LATE,
     );
   }

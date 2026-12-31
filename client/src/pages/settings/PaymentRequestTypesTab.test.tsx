@@ -17,7 +17,7 @@ const type = (over: object) => ({
 
 beforeEach(() => {
   get.mockReset().mockImplementation(async (url: string) => ({
-    data: url === '/payment-request-types' ? [type({}), type({ id: 't-2', code: 'LAIN', name: 'Lain-lain', kind: 'OTHER' })] : [],
+    data: url === '/payment-request-types' ? [type({}), type({ id: 't-2', code: 'LAIN', name: 'Lain-lain', kind: 'OTHER' }), type({ id: 't-3', code: 'RB', name: 'Penggantian', kind: 'REIMBURSEMENT' })] : [],
   }));
   put.mockReset().mockResolvedValue({ data: {} });
   render(
@@ -48,5 +48,24 @@ describe('PaymentRequestTypesTab: settlement of advance types', { timeout: 20_00
   it('sends it on when an advance type is only deactivated', async () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'Nonaktifkan Uang Muka' }));
     await waitFor(() => expect(put).toHaveBeenCalledWith('/payment-request-types/t-1', expect.objectContaining({ isActive: false, requiresSettlement: true })));
+  });
+});
+
+describe('PaymentRequestTypesTab: proof of a reimbursement', { timeout: 20_000 }, () => {
+  const attachmentSwitch = () => screen.getByRole('switch', { name: 'Wajib lampiran' });
+
+  it('locks the switch on for a reimbursement and saves it on', async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Ubah Penggantian' }));
+    expect(attachmentSwitch()).toBeChecked();
+    expect(attachmentSwitch()).toHaveAttribute('aria-disabled', 'true');
+    expect(attachmentSwitch()).toHaveAccessibleDescription('Reimbursement selalu wajib melampirkan bukti.');
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/payment-request-types/t-3', expect.objectContaining({ kind: 'REIMBURSEMENT', requiresAttachment: true })));
+  });
+
+  it('leaves the choice for the other kinds', async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Ubah Lain-lain' }));
+    expect(attachmentSwitch()).not.toBeChecked();
+    expect(attachmentSwitch()).not.toHaveAttribute('aria-disabled', 'true');
   });
 });

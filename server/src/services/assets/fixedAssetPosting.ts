@@ -4,7 +4,9 @@
 // through here.
 //
 // Month rule, by the fiscal year and lock date of the row's own month:
-//   open year, after the lock  dated the 1st of the month, in schedule order (DEPRECIATION_NOT_NEXT)
+//   open year, after the lock  dated the 1st of the month, in schedule order (DEPRECIATION_NOT_NEXT); the
+//                              purchase month of a PURCHASE_MONTH asset the day the register counts the
+//                              asset from (depreciationOriginDay), which is also its day in the rules below
 //   open year, locked          first open day of the same year, still counted in the order
 //   open year, locked up to    not posted (PERIOD_LOCKED): moving the lock back books the right year. The
 //     the year end             year cannot be closed before the month is posted
@@ -32,6 +34,8 @@ import { storedCutoverDay } from '../ledger/openingBalance';
 import { movedNarration, postingDayFor, type PostingDay } from '../ledger/postingDay';
 import { postJournal } from '../ledger/postJournal';
 import { mappedAccount } from '../systemAccounts';
+import { RECOGNITION_SELECT, recognisedOn } from './assetRegisterAsOf';
+import { depreciationOriginDay } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,8 +57,8 @@ export const DEPRECIATION_MAY_BE_IN_OPENING = 'DEPRECIATION_MAY_BE_IN_OPENING';
 const ALREADY_POSTED_MESSAGE = 'Depresiasi sudah diposting.';
 
 const ASSET_SELECT = {
-  id: true, assetNumber: true, name: true, category: true, status: true,
-  depreciationAccountId: true, accumulatedDepAccountId: true,
+  id: true, assetNumber: true, name: true, category: true, status: true, depreciationStart: true,
+  depreciationAccountId: true, accumulatedDepAccountId: true, ...RECOGNITION_SELECT,
 } as const satisfies Prisma.FixedAssetSelect;
 type AssetRow = Prisma.FixedAssetGetPayload<{ select: typeof ASSET_SELECT }>;
 
@@ -120,6 +124,12 @@ function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, 
 }
 
 const periodOf = (entry: Pick<EntryRow, 'periodDate'>): string => businessDay(entry.periodDate).slice(0, 7);
+
+/** The day the ledger should carry a month of this asset. The later start of a LEGACY asset never matters: it is NEXT_MONTH. */
+const originDayOf = (entry: EntryRow, asset: AssetRow): string => {
+  const periodDay = businessDay(entry.periodDate);
+  return asset.depreciationStart === 'PURCHASE_MONTH' ? depreciationOriginDay(periodDay, recognisedOn(asset, null), 'PURCHASE_MONTH') : periodDay;
+};
 
 const rowOf = (entry: EntryRow, asset: AssetRow): DepreciationRow => ({
   entryId: entry.id,
@@ -291,7 +301,7 @@ async function planAsset(
       if (isWanted) skipped.push(skip(entry, amountRefusal(entry)));
       continue;
     }
-    const ruling = await rule(businessDay(entry.periodDate));
+    const ruling = await rule(originDayOf(entry, asset));
     if (ruling.kind === 'refused') {
       if (isWanted) skipped.push(skip(entry, ruling.refusal));
       continue;
@@ -465,7 +475,7 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
       const refusal = amountRefusal(entry);
       throw new BusinessError(refusal.message, refusal.code);
     }
-    const originDay = businessDay(entry.periodDate);
+    const originDay = originDayOf(entry, asset);
     const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
     const beforeCutover = cutoverDay !== null && originDay < cutoverDay;
     if (year && !year.isClosed && !beforeCutover) {

@@ -114,7 +114,7 @@ export function checkEditable(pr: Pick<PrRef, 'status' | 'requesterId'>, actorId
 }
 
 export function checkSubmittable(
-  pr: Pick<PrRef, 'status' | 'requesterId'>,
+  pr: Pick<PrRef, 'status' | 'requesterId'> & { type: { kind: string } },
   actorId: string,
   facts: { lineCount: number; /** Pays a purchase invoice: no expense lines. */ paysInvoice?: boolean; totalAmount: number; attachmentCount: number; requiresAttachment: boolean; typeActive: boolean },
 ): Check {
@@ -123,6 +123,8 @@ export function checkSubmittable(
   if (!facts.typeActive) return fail('Jenis pengajuan sudah tidak aktif. Pilih jenis lain.');
   if (!facts.paysInvoice && facts.lineCount < 1) return fail('Tambahkan minimal satu rincian biaya.');
   if (!(facts.totalAmount > 0)) return fail('Total pengajuan harus lebih dari 0.');
+  // The proof of a reimbursement does not depend on the switch of its type (owner answer 45).
+  if (pr.type.kind === 'REIMBURSEMENT' && facts.attachmentCount < 1) return fail('Reimbursement wajib melampirkan bukti (nota atau kuitansi).');
   if (facts.requiresAttachment && facts.attachmentCount < 1) {
     return fail('Jenis pengajuan ini wajib melampirkan bukti (nota/kuitansi/tagihan).');
   }
