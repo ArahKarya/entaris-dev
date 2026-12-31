@@ -172,7 +172,7 @@
     "payables": "Hutang Usaha",
     "inventoryValue": "Persediaan (Buku Besar)",
     "supplierDeposit": "Uang Muka Supplier",
-    "inventoryValueHint": "saldo akhir periode, termasuk barang terkirim yang belum ditagih"
+    "inventoryValueHint": "saldo akhir periode; barang yang sudah dikirim dengan Surat Jalan tidak lagi termasuk"
   },
   "monthlyProfit": {
     "title": "Tren Laba Bulanan",

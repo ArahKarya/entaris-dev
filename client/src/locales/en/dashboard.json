@@ -172,7 +172,7 @@
     "payables": "Trade Payables",
     "inventoryValue": "Inventory (Ledger)",
     "supplierDeposit": "Supplier Deposits",
-    "inventoryValueHint": "period-end balance, goods delivered but not invoiced included"
+    "inventoryValueHint": "period-end balance; goods sent with a Delivery Order are no longer included"
   },
   "monthlyProfit": {
     "title": "Monthly Profit Trend",

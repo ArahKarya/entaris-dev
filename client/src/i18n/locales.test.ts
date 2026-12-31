@@ -49,4 +49,10 @@ describe('locale files', () => {
     const mixed = [...en].flatMap(([ns, texts]) => [...texts].filter(([, text]) => /surat jalan|delivery note/i.test(text)).map(([key]) => `${ns}:${key}`));
     expect(mixed).toEqual([]);
   });
+
+  it('the inventory KPI says goods leave inventory at the Surat Jalan (rule 13, screen check M5)', () => {
+    expect(id.get('dashboard')?.get('kpiCards.inventoryValueHint')).not.toMatch(/termasuk barang terkirim/);
+    expect(en.get('dashboard')?.get('kpiCards.inventoryValueHint')).not.toMatch(/not invoiced included/);
+    expect(id.get('dashboard')?.get('kpiCards.inventoryValueHint')).toMatch(/Surat Jalan tidak lagi termasuk/);
+  });
 });
