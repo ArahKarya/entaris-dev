@@ -70,8 +70,10 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
 3. **Daftar untuk pemilik dan akuntan**, dicetak skrip yang sama:
    - barang yang total stoknya berbeda dengan jumlah di gudang;
    - Surat Jalan yang belum ditagih, per tahun, dan yang harganya harus diisi;
-   - Surat Jalan 2026 yang Invoice-nya bertanggal 2027. HPP-nya pindah ke 31 Desember 2026 hanya lewat daftar yang
-     disetujui pemilik (tahap R5);
+   - Surat Jalan 2026 yang Invoice-nya bertanggal sesudah 2026. HPP-nya pindah ke 31 Desember 2026 hanya lewat daftar
+     yang disetujui pemilik (tahap R5);
+   - Surat Jalan sebelum 2026 yang Invoice-nya bertanggal sesudah 2026, sebagai daftar terpisah. Tahap R5 juga
+     memindahkan HPP-nya, tetapi ke 3.2 Laba Ditahan, bukan ke HPP 2026;
    - Sales Order dengan barang Rp 0. Surat Jalan penjualan Rp 0 ditolak di v5: pakai jenis Sampel, Sumbangan, atau
      Pengganti barang;
    - dokumen bertanggal 31 Desember 2026 yang dimasukkan sesudahnya. Mungkin aslinya Januari 2027 dan diberi tanggal

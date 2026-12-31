@@ -52,6 +52,36 @@ d('upgrade from v4.2.5 with stock that no warehouse holds', () => {
     expect(booksOf(old.url)).toEqual(before);
   });
 
+  it('lists notes billed after the year by the year of delivery: only those of the year move to its last day', () => {
+    const note = (n: number, delivered: string, billed: string) => `
+      INSERT INTO sales_invoices (id, invoice_number, date, party_id, grand_total, outstanding, status, fiscal_year_id, created_by, updated_at)
+        VALUES ('uji-inv-${n}', 'INV-UJI-${n}', '${billed}T03:00:00Z', 'uji-customer', 1000, 1000, 'Submitted', '${V425.yearId}', '${V425.adminId}', now());
+      INSERT INTO stock_movements (id, movement_number, date, item_id, warehouse_id, movement_type, quantity, unit_cost, total_value, fiscal_year_id, created_by_id, updated_at)
+        VALUES ('uji-sm-${n}', 'SM-SJ-UJI-${n}', '${delivered}T03:00:00Z', '${V425.clean}', '${V425.main}', 'Out', 1, 500, 500, '${V425.yearId}', '${V425.adminId}', now());
+      INSERT INTO delivery_orders (id, do_number, date, party_id, status, invoice_id, fiscal_year_id, created_by, updated_at)
+        VALUES ('uji-sj-${n}', 'SJ-UJI-${n}', '${delivered}T03:00:00Z', 'uji-customer', 'Submitted', 'uji-inv-${n}', '${V425.yearId}', '${V425.adminId}', now());
+      INSERT INTO delivery_order_items (id, delivery_order_id, item_name, quantity, unit, stock_movement_id)
+        VALUES ('uji-sji-${n}', 'uji-sj-${n}', 'Dedak', 1, 'kg', 'uji-sm-${n}');`;
+    one(`INSERT INTO parties (id, name, "partyType", updated_at) VALUES ('uji-customer', 'Customer Uji', 'Customer', now());
+      ${note(1, '2026-12-20', '2027-01-05')} ${note(2, '2025-12-15', '2027-01-05')} ${note(3, '2026-11-02', '2028-02-03')} ${note(4, '2026-12-01', '2026-12-28')}`);
+    try {
+      const r = node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026');
+      const section = (title: string) => r.output.split('\n\n').find((s) => s.startsWith(title)) ?? '';
+      const thisYear = section('Surat Jalan 2026 yang Invoice-nya bertanggal sesudah 2026');
+      expect(thisYear, r.output).toContain(': 2 (HPP-nya pindah ke 31 Desember 2026)');
+      expect(thisYear).toContain('2026-11-02 SJ-UJI-3 Customer Uji, INV-UJI-3 tanggal 2028-02-03');
+      expect(thisYear).toContain('2026-12-20 SJ-UJI-1 Customer Uji, INV-UJI-1 tanggal 2027-01-05');
+      const earlier = section('Surat Jalan sebelum 2026 yang Invoice-nya bertanggal sesudah 2026');
+      expect(earlier, r.output).toContain(': 1 (HPP-nya masuk 3.2 Laba Ditahan, bukan HPP 2026)');
+      expect(earlier).toContain('2025-12-15 SJ-UJI-2 Customer Uji, INV-UJI-2 tanggal 2027-01-05');
+      expect(r.output).not.toContain('SJ-UJI-4');
+    } finally {
+      one(`DELETE FROM delivery_order_items WHERE id LIKE 'uji-sji-%'; DELETE FROM delivery_orders WHERE id LIKE 'uji-sj-%';
+        DELETE FROM stock_movements WHERE id LIKE 'uji-sm-%'; DELETE FROM sales_invoices WHERE id LIKE 'uji-inv-%'; DELETE FROM parties WHERE id = 'uji-customer'`);
+    }
+    expect(booksOf(old.url)).toEqual(before);
+  });
+
   it('stops before anything is migrated', () => {
     one(`INSERT INTO accounts (id, "accountNumber", name, "accountType", "rootType", "isGroup", "parentId", "updatedAt")
       SELECT gen_random_uuid()::text, '6.18', 'Beban Sumbangan Sosial', 'EXPENSE', 'EXPENSE', false, id, now() FROM accounts WHERE "accountNumber" = '6'`);

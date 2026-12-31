@@ -29,17 +29,27 @@ async function waitingNotes(client, { offset }) {
   };
 }
 
-async function billedNextYear(client, { year, offset }) {
+/**
+ * Notes delivered up to the end of the year whose Invoice, and so its v4.2.5 cost journal, is dated after it.
+ * e12-delivery-cost-transition restates them by delivery day: a note of the year to its last day, an earlier one
+ * through 3.2 Laba Ditahan. `earlier` picks which of the two.
+ */
+async function billedAfterYear(client, { year, offset }, earlier) {
   const { rows } = await client.query(
     `SELECT n.number, n.party, n.day::text, n.cost, i.invoice_number AS invoice, (i.date + $1::interval)::date::text AS "invoiceDay"
        FROM (${NOTES}) n JOIN sales_invoices i ON i.id = n.invoice_id AND i.status NOT IN ('Draft', 'Cancelled')
-      WHERE n.day <= make_date($2, 12, 31) AND (i.date + $1::interval)::date > make_date($2, 12, 31) ORDER BY n.day, n.number`, [offset, year],
+      WHERE ${earlier ? 'n.day < make_date($2, 1, 1)' : 'n.day BETWEEN make_date($2, 1, 1) AND make_date($2, 12, 31)'}
+        AND (i.date + $1::interval)::date > make_date($2, 12, 31) ORDER BY n.day, n.number`, [offset, year],
   );
+  const where = earlier ? `HPP-nya masuk 3.2 Laba Ditahan, bukan HPP ${year}` : `HPP-nya pindah ke 31 Desember ${year}`;
   return {
-    title: `Surat Jalan ${year} yang Invoice-nya bertanggal ${year + 1}: ${rows.length}`,
+    title: `Surat Jalan ${earlier ? 'sebelum ' : ''}${year} yang Invoice-nya bertanggal sesudah ${year}: ${rows.length} (${where})`,
     lines: rows.map((r) => `${r.day} ${r.number} ${r.party}, ${r.invoice} tanggal ${r.invoiceDay}, HPP ${rupiah(r.cost)}`),
   };
 }
+
+const billedAfterInYear = (client, scope) => billedAfterYear(client, scope, false);
+const billedAfterFromEarlier = (client, scope) => billedAfterYear(client, scope, true);
 
 async function zeroPriceOrders(client, { offset }) {
   const { rows } = await client.query(
@@ -108,7 +118,7 @@ async function byHand(client) {
   return { title: `Akun sistem yang harus dipetakan dengan tangan segera setelah upgrade: ${lines.length}`, lines };
 }
 
-const LISTS = [drift, waitingNotes, billedNextYear, zeroPriceOrders, heldOnLastDay, typedHpp, numbers, byHand];
+const LISTS = [drift, waitingNotes, billedAfterInYear, billedAfterFromEarlier, zeroPriceOrders, heldOnLastDay, typedHpp, numbers, byHand];
 
 export async function lists(client, scope) {
   return LISTS.reduce(async (before, list) => [...(await before), await list(client, scope)], Promise.resolve([]));
