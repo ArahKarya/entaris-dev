@@ -255,6 +255,8 @@ export const ROUTES: readonly RouteEntry[] = [
   ).map(([path, labelKey, keywords]) =>
     r({ path, labelKey, section: 'reports', icon: FileBarChart, module: 'reports', parent: '/reports', nav: false, keywords: [...keywords] }),
   ),
+  // The figures of Aset Tetap, so it follows the right of that module.
+  r({ path: '/reports/asset-disposals', labelKey: 'nav.reportAssetDisposals', section: 'reports', icon: FileBarChart, module: 'fixed_assets', parent: '/reports', nav: false, keywords: ['pelepasan aset', 'jual aset', 'laba rugi aset', 'asset disposal'] }),
 
   // Data Induk
   r({ path: '/parties', labelKey: 'nav.parties', section: 'master', icon: Users, module: 'parties', keywords: ['mitra', 'customer', 'supplier', 'pelanggan', 'vendor', 'pemasok', 'kontak', 'party'] }),

@@ -68,6 +68,7 @@
     "reportAgingAr": "Receivables aging",
     "reportAgingAp": "Payables aging",
     "reportTax": "Tax report",
+    "reportAssetDisposals": "Asset disposals",
     "reportLedgerBook": "General ledger",
     "reportCogs": "COGS by product",
     "reportProfitabilitySku": "Profitability by SKU",

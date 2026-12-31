@@ -26,6 +26,7 @@
       "cashFlow": "Arus kas dari aktivitas operasi, investasi, dan pendanaan.",
       "ledgerBook": "Detail mutasi per akun dengan saldo berjalan (debit, kredit, saldo).",
       "tax": "Ringkasan PPN Keluaran, PPN Masukan, dan PPh berdasarkan periode.",
+      "assetDisposals": "Laba dan rugi setiap aset yang dijual, dibuang, atau hilang, dicocokkan dengan buku besar.",
       "agingAr": "Analisis umur piutang Customer berdasarkan tanggal jatuh tempo.",
       "receivableSchedule": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
       "profitabilityPerSku": "Margin per produk dari HPP yang diposting (nilai barang keluar Surat Jalan), dengan HPP rata-rata sekarang sebagai pembanding.",

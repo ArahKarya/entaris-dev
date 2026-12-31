@@ -22,7 +22,7 @@
     "attachmentLocked": "A reimbursement always needs a proof attached."
   },
   "disposalReport": {
-    "title": "Asset Disposals",
+    "title": "Asset disposals",
     "description": "Gain and loss on assets sold, scrapped or lost, by journal date.",
     "kind": "Kind",
     "allKinds": "All kinds",

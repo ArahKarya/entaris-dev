@@ -26,6 +26,7 @@
       "cashFlow": "Cash movement from operating, investing, and financing activities.",
       "ledgerBook": "Transactions per account with running balance (debit, credit, balance).",
       "tax": "Summary of output VAT, input VAT, and income tax (PPh) by period.",
+      "assetDisposals": "Gain and loss of each asset sold, scrapped, or lost, checked against the general ledger.",
       "agingAr": "Customer receivables aging by due date.",
       "receivableSchedule": "Receivables by due date and collection status.",
       "profitabilityPerSku": "Margin per product from posted COGS (the value delivery orders took out of stock), with today's average COGS as a comparator.",

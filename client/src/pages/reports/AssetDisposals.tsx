@@ -40,7 +40,7 @@ function useColumns() {
   const { t: tFinance } = useTranslation('finance');
   const figures: DataColumn<UnjournaledDisposal>[] = [
     {
-      key: 'asset', header: t('columns.asset'), rowHeader: true,
+      key: 'asset', header: t('columns.asset'), rowHeader: true, className: 'min-w-48',
       render: (r) => (
         <>
           <span>{r.name}</span>

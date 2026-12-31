@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpen,
   Banknote,
+  Building2,
   CalendarDays,
   ChevronRight,
   ClipboardList,
@@ -58,6 +59,7 @@ const GROUPS: readonly ReportGroup[] = [
       { path: '/reports/cash-flow', icon: Banknote, descriptionKey: 'reportsHub.descriptions.cashFlow' },
       { path: '/reports/ledger-book', icon: BookOpen, descriptionKey: 'reportsHub.descriptions.ledgerBook' },
       { path: '/reports/tax', icon: Receipt, descriptionKey: 'reportsHub.descriptions.tax' },
+      { path: '/reports/asset-disposals', icon: Building2, descriptionKey: 'reportsHub.descriptions.assetDisposals' },
     ],
   },
   {
