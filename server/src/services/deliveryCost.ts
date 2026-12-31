@@ -26,7 +26,11 @@ type Tx = Prisma.TransactionClient;
 export const NOTE_TYPES = ['SALES', 'SAMPLE', 'DONATION', 'REPLACEMENT', 'CONSIGNMENT_RETURN'] as const;
 export type NoteType = (typeof NOTE_TYPES)[number];
 
-/** Which path posted the cost of a note (delivery_orders.cost_posted_by); NULL = not posted yet. */
+/**
+ * Which path posted the cost of a note (delivery_orders.cost_posted_by); NULL = not posted yet. INVOICE together
+ * with a cogs_journal_id is one state, not a mix: an old Invoice posted the lines it billed, and the note's own
+ * journal (e12-delivery-cost-transition, after `accept` in e11-delivery-order-split) the rest it left out.
+ */
 export type CostPostedBy = 'NOTE' | 'TRANSITION' | 'BILLING' | 'INVOICE' | 'ZERO';
 
 /** The account each note type debits for its cost, by role. */

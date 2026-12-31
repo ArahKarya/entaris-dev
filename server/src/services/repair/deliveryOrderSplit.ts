@@ -12,6 +12,8 @@ import { assertPeriodOpen, businessDay, type PeriodRef } from '../../utils/perio
 import { resolveCogsAccountId } from '../cogsAccount';
 import { syncDeliveryBillingInTx } from '../deliveryBillingSync';
 import { findInventoryGlDiffs, INVENTORY_GL_TOLERANCE } from '../inventory/inventoryGlCheck';
+import { VALUATION_BASELINE_REFERENCE } from '../inventory/inventoryValueMath';
+import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { relinkDeliveryMovements } from '../inventory/inventoryLedger';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
 import { unlinkTemporaryNotesFromDoInTx } from '../temporaryDeliveryNote';
@@ -117,14 +119,33 @@ async function inventoryGaps(tx: Tx, candidates: readonly Candidate[]): Promise<
 }
 
 /**
+ * Effect of the valuation baseline rows on ledger minus value book, per inventory account: value the release set
+ * without a journal, which e11-inventory-gl-align posts later (its `unexplained-before`), never a posted cost.
+ */
+async function baselineEffects(tx: Tx, accountIds: readonly string[]): Promise<Map<string, Prisma.Decimal>> {
+  if (accountIds.length === 0) return new Map();
+  const role = await inventoryAccountFor(tx, { accountId: null });
+  const rows = await tx.$queryRaw<{ accountId: string; effect: string }[]>`
+    SELECT COALESCE(i.account_id, ${role}) AS "accountId", SUM(-m.value_delta)::text AS effect
+      FROM stock_movements m JOIN inventory_items i ON i.id = m.item_id
+     WHERE m.reference_type = ${VALUATION_BASELINE_REFERENCE} AND NOT m.is_cancelled AND m.value_delta <> 0
+       AND COALESCE(i.account_id, ${role}) = ANY(${[...accountIds]}::text[])
+     GROUP BY 1`;
+  return new Map(rows.map((r) => [r.accountId, new Prisma.Decimal(r.effect)]));
+}
+
+/**
  * Accounts whose gap does not cover the unposted cost of every partly billed note on them, whatever its
  * class. Past zero, some of that cost was already posted another way (a manual journal) and billing a new
  * note would post it again. Which note it was cannot be told, so all of them wait. A finished split lowers
- * both sides alike, so a resumed run finds the same accounts.
+ * both sides alike, so a resumed run finds the same accounts. A shortfall the valuation baseline explains is no
+ * posted cost (owner decision 22: the default decisions finish the runbook): the account is short only when the
+ * gap is short with and without that effect, so this never flags more than the gap alone.
  */
-function shortAccounts(candidates: readonly Candidate[], gaps: ReadonlyMap<string, Prisma.Decimal>): Set<string> {
+function shortAccounts(candidates: readonly Candidate[], gaps: ReadonlyMap<string, Prisma.Decimal>, effects: ReadonlyMap<string, Prisma.Decimal>): Set<string> {
   const unposted = (id: string): Prisma.Decimal => sum(candidates.flatMap((c) => c.costs.filter((a) => a.id === id).map((a) => a.cost)));
-  return new Set([...gaps].filter(([id, gap]) => gap.minus(unposted(id)).lt(INVENTORY_GL_TOLERANCE.negated())).map(([id]) => id));
+  const short = (gap: Prisma.Decimal, id: string): boolean => gap.minus(unposted(id)).lt(INVENTORY_GL_TOLERANCE.negated());
+  return new Set([...gaps].filter(([id, gap]) => short(gap, id) && short(gap.minus(effects.get(id) ?? zero), id)).map(([id]) => id));
 }
 
 /** Difference of Inventory vs GL per account of the note, before and after its decision, for the effective CSV; only a split changes it. */
@@ -222,7 +243,8 @@ export async function planDeliveryOrderSplit(tx: Tx, now: Date, { deliveryOrderI
   const accepted = await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT, { unfinished: 'ignore' });
   const todayOpen = (await periodStatusNoLock(tx, [{ date: todayOf(now) }])).cls === null;
   const gaps = await inventoryGaps(tx, candidates);
-  const judgement: Judgement = { todayOpen, accepted, short: shortAccounts(candidates, gaps) };
+  const effects = await baselineEffects(tx, [...gaps.keys()]);
+  const judgement: Judgement = { todayOpen, accepted, short: shortAccounts(candidates, gaps, effects) };
   const cogsId = await resolveCogsAccountId(tx);
   const cogs = cogsId ? await tx.account.findUnique({ where: { id: cogsId }, select: { accountNumber: true } }) : null;
   const rows: RepairPlanRow[] = [];

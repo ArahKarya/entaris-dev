@@ -15,8 +15,10 @@
 //
 // Every run also lists, read-only: live purchase invoices with a price revision whose delta the
 // baseline absorbed (no Revaluation row, see the migration's step 3), and items whose last baseline
-// is dated before movements that already existed when it was written (decision #19; must be empty on
-// the dump rehearsal, §8 7c).
+// is dated before movements that already existed when it was written. Since v5 is installed before the
+// 2026 close (owner decision 1, plan step 12 §5.1) the baseline is dated at the start of the earliest open
+// year, so every item that moved in that year before the upgrade is listed: expected, not a gate. Only an
+// install after a year close should leave it empty (old decision #19).
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e3-value-baseline.js [--out baseline.csv]
@@ -35,7 +37,7 @@ import {
   type ValueBaselineNotes,
   type ValueBaselineReport,
 } from '../../services/inventory/valueBaselineSql';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
@@ -92,7 +94,8 @@ function printNotes(notes: ValueBaselineNotes) {
     for (const r of notes.revisedInvoices) console.log(`  ${r.invoiceNumber} ${r.movementNumber} ${r.itemCode}: ${r.delta.toFixed(2)}`);
   }
   if (notes.movementsAfterBaseline.length > 0) {
-    console.log(`${notes.movementsAfterBaseline.length} item(s) whose baseline is dated before movements older than it (decision #19):`);
+    console.log(`${notes.movementsAfterBaseline.length} item(s) whose baseline is dated before movements older than it `
+      + '(expected after an upgrade before the year close: the baseline is dated at the start of the earliest open year):');
     for (const r of notes.movementsAfterBaseline) {
       console.log(`  ${r.itemCode} ${r.baselineNumber} ${r.baselineDate.toISOString().slice(0, 10)}: ${r.movements} movement(s) after it`);
     }
@@ -157,8 +160,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
+  .catch(failRepairScript)
   .finally(() => prisma.$disconnect());

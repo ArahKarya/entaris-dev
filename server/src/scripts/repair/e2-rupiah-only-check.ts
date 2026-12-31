@@ -18,7 +18,7 @@ import { writeFileSync } from 'node:fs';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { applyRupiahOnlyFixes, planRupiahOnlyFixes, type RupiahOnlyRow } from '../../services/rupiahOnlyRepair';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
@@ -78,8 +78,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
+  .catch(failRepairScript)
   .finally(() => prisma.$disconnect());

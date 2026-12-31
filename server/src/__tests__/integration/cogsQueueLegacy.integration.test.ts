@@ -397,9 +397,12 @@ d('open queue rows', () => {
       expect([await list({}), await list({ status: 'Pending' }), await summary(), await health(w)]).toEqual([[], [], [], ['error', 'cancelled-open']]);
       const valid = await queue(tx, w, `${Y}-02-11`);
       expect([await list({}), await summary()]).toMatchObject([[valid.queueId], [{ qtyPending: 100 }]]);
+      const [journals, movements, value] = [await tx.journalEntry.count(), await tx.stockMovement.count(), await valueOf(tx, w)];
       const { approved } = await repair(tx, w, { [`ITEM-${w.item.id}`]: 'skip' });
       expect(causes(approved)[`Q-${queueId}`]).toBe('repair cancelled-open');
       expect([await queueOf(tx, queueId), await queueOf(tx, valid.queueId), await list({ status: 'Cancelled' })]).toEqual(['Cancelled 100', 'Pending 100', [queueId]]);
+      // Row 13: the cancelled one is closed without a journal, a movement or a change of value.
+      expect([await tx.journalEntry.count() - journals, await tx.stockMovement.count() - movements, await valueOf(tx, w)]).toEqual([0, 0, value]);
       expect(await health(w)).toEqual(['warning', 'open']);
     });
   });

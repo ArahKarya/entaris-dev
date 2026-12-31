@@ -22,7 +22,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { applyPartySideRecalc, planPartySideRecalc, type PartySideRecalcRow } from '../../services/ledger/partySides';
-import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const TIMEOUT_MS = 600_000;
 
@@ -117,9 +117,6 @@ async function main() {
 
 if (typeof require !== 'undefined' && require.main === module) {
   main()
-    .catch((e) => {
-      console.error(e instanceof Error ? e.message : e);
-      process.exitCode = 1;
-    })
+    .catch(failRepairScript)
     .finally(() => prisma.$disconnect());
 }

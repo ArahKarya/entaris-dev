@@ -39,7 +39,8 @@ import {
   type LegacySttScope,
 } from '../../services/ledger/sttCancelLegacy';
 import { parseSttCancelArgs } from '../../services/ledger/sttCancelLegacyArgs';
-import { legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { RepairRefusal } from './lib/approvalRequest';
+import { failRepairScript, legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'stt_number', 'stt_status', 'class', 'reason', 'original_journal', 'original_status', 'original_date', 'original_year',
@@ -140,9 +141,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    if (e instanceof SttCancelRefusal) console.error(e.message);
-    else console.error(e);
-    process.exitCode = 1;
-  })
+  .catch((e) => failRepairScript(e instanceof SttCancelRefusal ? new RepairRefusal(e.message) : e))
   .finally(() => prisma.$disconnect());

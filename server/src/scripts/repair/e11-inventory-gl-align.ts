@@ -1,6 +1,7 @@
 // The inventory ledger brought to the value book, per account and component (E3-R15, E3-R13, E6-R3, E6-R10,
 // E5-R10; plan step 11, PR-11.I2). Dry run by default. Afterwards the balance sheet shows on every inventory
-// account the value of its items plus the goods delivered whose cost is not posted yet. Journals of today, no stock
+// account the value of its items plus the goods delivered whose cost is not posted yet. Journals on the day of
+// correctionTarget (rule 23: while 2026 is open, 31 December 2026 for a difference of 2026 or earlier), no stock
 // movement. One line per account and component in the CSV; the first decision listed is the default:
 //   repair             apply | skip | counter:<account number>. Default counter account: Retained Earnings for what
 //                      is from a closed year or has no known document from before the valuation baseline, otherwise

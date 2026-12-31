@@ -1,7 +1,7 @@
 /**
  * Integration test: hand-made journals on control accounts (rule 40).
  *
- * - right x reason x account kind: 403 without journal.control, 400 without a reason, 201 with both; an
+ * - right x reason x account kind (AR, AP, stock, VAT, GRNI): 403 without journal.control, 400 without a reason, 201 with both; an
  *   account in the inventory group that no item and no mapping names counts as inventory.
  * - Closed to everybody: deposits, guarantee, employee advance and 1.2.6.
  * - A line on 3.2 names a closed year that can no longer be reopened (the example of the plan: Dr 3.2 / Cr 1.4.x).
@@ -96,8 +96,9 @@ d('hand-made journals on control accounts', () => {
   it('right x reason x account: 403, 400, 201; an unmapped account of the inventory group is inventory', async () => {
     await inWorld(async (w) => {
       const customer = await w.tx.party.create({ data: { name: 'IT-CJ Customer', partyType: 'Customer' } });
+      const supplier = await w.tx.party.create({ data: { name: 'IT-CJ Supplier', partyType: 'Supplier' } });
       const cases: [string, string, string | null][] = [
-        ['AR', await w.of('AR'), customer.id], ['stock', await w.of('INVENTORY'), null], ['idle stock', w.idle, null],
+        ['AR', await w.of('AR'), customer.id], ['AP', await w.of('AP'), supplier.id], ['stock', await w.of('INVENTORY'), null], ['idle stock', w.idle, null],
         ['VAT', await w.of('TAX_INPUT'), null], ['GRNI', await w.of('ACCRUED_PAYABLE'), null],
       ];
       const count = await w.tx.journalEntry.count();

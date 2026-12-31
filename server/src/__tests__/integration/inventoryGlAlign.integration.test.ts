@@ -35,6 +35,7 @@ import {
 import {
   assertClosedYearUntouched, assertDryRunWritesNothing, assertImpactNotWorse, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions,
 } from '../helpers/repairRun';
+import { createFiscalYear } from '../helpers/periodFixture';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { addItem, createSalesFlowWorld, glBalance, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { partlyBilledNote, v425Invoice, v425Note, type V425Accounts } from '../helpers/v425SalesFixture';
@@ -331,6 +332,25 @@ d('e11-inventory-gl-align', () => {
     expect([await gap(tx, w), await gl(tx, other.id)]).toEqual([-75_000, 0]);
     // The next run waits for 11.I1: the journal now explains the whole gap.
     expect((await dryRun(tx, w)).blockers).toEqual([expect.stringContaining('run e11-cogs-queue-legacy first')]);
+  }), 180_000);
+
+  it('a run in the next year while this year is open dates both journals on its last day (rule 23), so the ledger equals the value book at that day', () => inWorld(async (tx, w) => {
+    await ledgerOnly(tx, w, OLD, 60_000);
+    await oldSettlement(tx, w, NEW, 30_000);
+    await run(tx, queue(w));
+    await createFiscalYear(tx, { year: Y + 1 });
+    const later = new Date(`${Y + 1}-01-20T03:00:00Z`);
+    const [before, settled] = [key(w, 'unexplained-before'), key(w, `cogs-journal-after-${w.fyId}`)];
+    const approved = await runRepairInTx(align(w), { mode: 'dry-run', now: later, decisions: { [before]: 'apply', [settled]: 'apply' } }, tx);
+    const { name } = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } });
+    expect(Object.fromEntries(approved.plan.rows.map((r) => [r.key, `${r.fiscalYear} ${r.detail.posting_day}`]))).toEqual({ [before]: `${name} ${Y}-12-31`, [settled]: `${name} ${Y}-12-31` });
+    await runRepairInTx(align(w), { mode: 'apply', now: later, approved }, tx);
+
+    const journals = await tx.journalEntry.findMany({ where: { sourceKey: { startsWith: 'REPAIR:e11-inventory-gl-align:' } }, include: { items: true } });
+    expect(journals.map((j) => j.date.toISOString().slice(0, 10))).toEqual([`${Y}-12-31`, `${Y}-12-31`]);
+    expect(await alignments(tx)).toEqual(expect.arrayContaining([{ [w.accounts.inventory.id]: -60_000, [w.retained]: 60_000 }, { [w.accounts.inventory.id]: 30_000, [w.accounts.cogs.id]: -30_000 }]));
+    const { total } = await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id], asOf: new Date(`${Y + 1}-01-01T00:00:00Z`) });
+    expect(total.difference.minus(total.doLeftOut).toNumber()).toBe(0);
   }), 180_000);
 
   it('(i) the later of two opposite parts alone is refused when it takes the account further off', () => inWorld(async (tx, w) => {
@@ -645,7 +665,10 @@ d('e11-inventory-gl-align', () => {
   it('(f) the undo is refused once its period is closed', () => inWorld(async (tx, w) => {
     await ledgerOnly(tx, w, OLD, JT);
     const { runId } = await run(tx, align(w));
-    await closeFixtureYear(tx, w.fyId);
+    // The first half-year is over and still open: the journal is on its last day (rule 23).
+    const [journal] = await tx.journalEntry.findMany({ where: { sourceKey: { startsWith: 'REPAIR:e11-inventory-gl-align:' } } });
+    expect([journal.date.toISOString().slice(0, 10), journal.fiscalYearId]).toEqual([`${Y}-06-30`, w.oldBook.fyId]);
+    await closeFixtureYear(tx, w.oldBook.fyId);
     await expect(runRepairInTx(align(w), { mode: 'undo', now: NOW, runId }, tx)).rejects.toMatchObject({ code: 'PERIOD_CLOSED' });
     expect(await alignments(tx)).toHaveLength(1);
   }), 180_000);

@@ -17,6 +17,7 @@ import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legac
 import { deliveryOrderSplitScript } from '../../scripts/repair/e11-delivery-order-split';
 import { inventoryGlAlignScript } from '../../scripts/repair/e11-inventory-gl-align';
 import { deliveryCostTransitionScript } from '../../scripts/repair/e12-delivery-cost-transition';
+import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal } from '../helpers/repairFixture';
 import { assertClosedYearUntouched, assertDryRunWritesNothing, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions } from '../helpers/repairRun';
@@ -93,7 +94,7 @@ d('e12-delivery-cost-transition', () => {
     const billed = await oldNote(tx, w, `${T}-09-01`, 20);
     await oldBill(tx, w, `${T}-09-05`, billed.id);
     const accepted = await oldNote(tx, w, `${T}-09-10`, 10, 2);
-    await oldBill(tx, w, `${T}-09-11`, accepted.id, [accepted.lines[0].id]);
+    const acceptedBill = await oldBill(tx, w, `${T}-09-11`, accepted.id, [accepted.lines[0].id]);
     const splitInYear = await oldNote(tx, w, `${T}-09-12`, 10, 8);
     await oldBill(tx, w, `${T}-09-13`, splitInYear.id, [splitInYear.lines[0].id]);
     const direct = await legacyDirectSaleWithNote(tx, w, { day: `${T}-10-01`, qty: 5, rate: 2000 });
@@ -137,6 +138,9 @@ d('e12-delivery-cost-transition', () => {
     expect(await invoiceCost(tx, nextInvoice.number)).toEqual(['Submitted 15000']);
     expect(await stamp(tx, billedLater.id)).toBe('TRANSITION Submitted Billed');
     expect(await stamp(tx, accepted.id)).toBe('INVOICE Submitted Partial');
+    // The old Invoice's cost journal and the note's own for the rest match their movements together.
+    const audit = (await findInventoryGlAuditRows(tx)).filter((f) => f.class === 'B' && [accepted.number, acceptedBill.number].some((n) => f.reference.includes(n)));
+    expect(audit.map((f) => `${f.kind} ${f.reference} ${f.amount.toFixed(2)}`)).toEqual([]);
     expect((await tx.cogsBackfillQueue.findUniqueOrThrow({ where: { id: queueId } })).status).toBe('Settled');
     expect(await accrualFrom(tx)).toBe(`${T}-12-01`);
     expect(posted.rows.find((r) => r.key === `DO-${closedYearWaiting.id}`)).toMatchObject({ originClosed: true, amount: expect.objectContaining({}) });
@@ -149,6 +153,29 @@ d('e12-delivery-cost-transition', () => {
     const before = await journals();
     const again = await runAll(tx, w);
     expect([again.posted.rows.filter((r) => r.cls === 'repair'), again.aligned.rows, await journals()]).toEqual([[], [], before]);
+  }), 180_000);
+
+  it('only default decisions, twice: a value baseline above the ledger does not hold the split back, and the second run writes nothing', () => inWorld(async (tx, w) => {
+    const { T, N } = w;
+    const partly = await oldNote(tx, w, `${T}-10-04`, 10, 1);
+    await oldBill(tx, w, `${T}-10-04`, partly.id, [partly.lines[0].id]);
+    // The release set the value book 1.134,20 above the ledger, without a journal (as on the v4.2.5 copy).
+    await insertRow(tx, 'stock_movements', {
+      movement_number: `SM-VB-${w.item.id.slice(0, 8)}`, date: `${T}-01-01`, item_id: w.item.id, movement_type: 'Revaluation', quantity: 0, value_delta: 1134.2,
+      reference_type: 'ValuationBaseline', fiscal_year_id: w.fyId, created_by_id: w.userId, updated_at: 'now',
+    });
+    await tx.$executeRaw`UPDATE inventory_items SET stock_value = stock_value + 1134.2, average_cost = (stock_value + 1134.2) / current_stock WHERE id = ${w.item.id}`;
+
+    const first = await runAll(tx, w);
+    const rest = (await tx.deliveryOrderItem.findUniqueOrThrow({ where: { id: partly.lines[1].id } })).deliveryOrderId;
+    expect(rest).not.toBe(partly.id);
+    expect(await costJournalsOf(tx, rest)).toEqual([{ day: `${T}-12-31`, fyId: w.fyId, lines: { [w.sales.cogs]: COST, [w.sales.inventory]: -COST } }]);
+    expect(first.aligned.rows.map((r) => [r.cause, r.amount?.toFixed(2), r.detail.posting_day])).toEqual([['unexplained-before', '-1134.20', `${T}-12-31`]]);
+    expect(await inventoryGap(tx, w, `${N}-01-01`)).toEqual({ difference: 0, doUninvoiced: 0, doLeftOut: 0, glMinusBook: 0 });
+
+    const journals = await tx.journalEntry.count();
+    const again = await runAll(tx, w);
+    expect([again.posted.rows.filter((r) => r.cls === 'repair'), again.aligned.rows, await tx.journalEntry.count()]).toEqual([[], [], journals]);
   }), 180_000);
 
   it('a waiting note and a real difference stay in their own columns, today and at a past date', () => inWorld(async (tx, w) => {

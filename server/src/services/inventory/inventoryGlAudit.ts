@@ -113,7 +113,7 @@ async function nonJournalRows(db: Db, ids: readonly string[]): Promise<RawRow[]>
  * Journals vs movements per document. A movement belongs to the journal it links, else to the
  * document whose journal family carries its number (JV-<number>, JV-COGS-<number> and their -R2,
  * -CORR, -CXL satellites; a delivery note's Out to the note's cost journal, or to the COGS journal of the old
- * invoice that posted it), else to the price
+ * invoice that posted it, except a line no active Invoice bills, whose cost the note's own journal holds), else to the price
  * revisions of its purchase invoice. Valuation baseline rows and notes whose cost waits are
  * classed elsewhere.
  */
@@ -138,6 +138,12 @@ async function documentRows(db: Db, ids: readonly string[], role: string | null)
              CASE
                WHEN m.journal_entry_id IS NOT NULL THEN 'je:' || m.journal_entry_id
                WHEN m.reference_type = 'PurchaseRevision' THEN 'rev:' || m.reference_id
+               -- The rest of a note an old Invoice billed in part: the note's own cost journal (transition) holds it.
+               WHEN m.reference_type = 'DeliveryOrder' AND dn.cost_posted_by = 'INVOICE' AND dn.cogs_journal_id IS NOT NULL AND NOT EXISTS (
+                      SELECT 1 FROM delivery_order_items di
+                        JOIN sales_invoice_items sl ON sl.delivery_order_item_id = di.id
+                        JOIN sales_invoices sb ON sb.id = sl.sales_invoice_id AND sb.status::text <> 'Cancelled'
+                       WHERE di.stock_movement_id = m.id) THEN 'num:' || dn.do_number
                WHEN m.reference_type = 'DeliveryOrder' AND dn.cost_posted_by = 'INVOICE' AND si.invoice_number IS NOT NULL THEN 'num:' || si.invoice_number
                WHEN m.reference_number IS NOT NULL THEN 'num:' || m.reference_number
                ELSE 'mv:' || m.id

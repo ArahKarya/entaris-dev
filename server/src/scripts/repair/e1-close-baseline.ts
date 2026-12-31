@@ -50,7 +50,7 @@ import {
 import '../../services/closeCheckPlugins';
 import { assertNeverPruned, baselinePruneStep, baselinePruneUndo, planBaselinePrune } from '../../services/repair/baselinePrune';
 import type { BaselineScope } from '../../services/repair/baselineAmounts';
-import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 import { repairMain, type RepairScript } from './lib/repairCli';
 
 const TIMEOUT_MS = 600_000;
@@ -199,10 +199,7 @@ if (typeof require !== 'undefined' && require.main === module) {
   if (isPrune(process.argv.slice(2))) void repairMain(pruneScript());
   else {
     main()
-      .catch((e) => {
-        console.error(e);
-        process.exitCode = 1;
-      })
+      .catch(failRepairScript)
       .finally(() => prisma.$disconnect());
   }
 }

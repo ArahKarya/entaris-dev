@@ -11,7 +11,7 @@ import { prisma } from '../../../lib/prisma';
 import { REPAIR_APPROVAL_MISMATCH, requireRepairApproval, type RepairPermit } from '../../../services/repair/repairPermit';
 import { canonicalJson, type Tx } from '../../../services/repair/repairPlan';
 import { BusinessError } from '../../../utils/errors';
-import { requestApproval, requestManifest, type RequestRow } from './approvalRequest';
+import { RepairRefusal, requestApproval, requestManifest, type RequestRow } from './approvalRequest';
 
 export interface PlainApproval {
   requestApproval: boolean;
@@ -26,21 +26,21 @@ export function takeApprovalFlags(all: readonly string[]): { argv: string[]; app
   let request = false;
   for (let i = 0; i < all.length; i++) {
     const flag = all[i];
-    if (flag === '--approved-by') throw new Error('--approved-by is gone: ask for an approval with --request-approval, then --apply --approval <id>.');
+    if (flag === '--approved-by') throw new RepairRefusal('--approved-by is gone: ask for an approval with --request-approval, then --apply --approval <id>.');
     if (flag === '--request-approval') request = true;
     else if (flag === '--approval' || flag === '--operator-user') {
       const value = all[++i]?.trim();
-      if (!value || value.startsWith('--')) throw new Error(`${flag} needs a value`);
+      if (!value || value.startsWith('--')) throw new RepairRefusal(`${flag} needs a value`);
       values.set(flag, value);
     } else argv.push(flag);
   }
   const approvalId = values.get('--approval') ?? null;
   const operatorUser = values.get('--operator-user') ?? null;
   const apply = argv.includes('--apply');
-  if (apply && request) throw new Error('Use either --request-approval or --apply.');
-  if (apply && !approvalId) throw new Error('--apply needs --approval <id>; ask for one with --request-approval.');
-  if (approvalId && !apply) throw new Error('--approval only goes with --apply');
-  if (request && !operatorUser) throw new Error('--request-approval needs --operator-user <username>');
+  if (apply && request) throw new RepairRefusal('Use either --request-approval or --apply.');
+  if (apply && !approvalId) throw new RepairRefusal('--apply needs --approval <id>; ask for one with --request-approval.');
+  if (approvalId && !apply) throw new RepairRefusal('--approval only goes with --apply');
+  if (request && !operatorUser) throw new RepairRefusal('--request-approval needs --operator-user <username>');
   return { argv, approval: { requestApproval: request, approvalId, operatorUser } };
 }
 
@@ -78,7 +78,7 @@ export function assertApprovedRows<R>(approved: PlainPlan<R>, written: PlainPlan
 /** With --request-approval: stores the request. Returns whether it did. */
 export async function requestPlainApproval<R>(approval: PlainApproval, plan: PlainPlan<R>, log: (line: string) => void = console.log): Promise<boolean> {
   if (!approval.requestApproval) return false;
-  if (plan.rows.length === 0) throw new Error(`${plan.script} has nothing to write, so there is nothing to approve.`);
+  if (plan.rows.length === 0) throw new RepairRefusal(`${plan.script} has nothing to write, so there is nothing to approve.`);
   await requestApproval(approval.operatorUser ?? '', {
     script: plan.script, action: 'run', planHash: plainPlanHash(plan), rowCount: plan.rows.length,
     summary: `${plan.rows.length} baris ditulis`, manifest: requestManifest(plan.rows.map(plan.show)),
@@ -99,4 +99,17 @@ export async function withPlainApproval<R, T>(
     });
     return write(tx, `${permit.approvedBy} (${permit.memoNumber})`, permit);
   }, { timeout });
+}
+
+/** What a script prints when it stops: a refusal or a business rule as one line, anything else with its stack. */
+export function repairErrorText(e: unknown): string {
+  if (e instanceof RepairRefusal) return e.message;
+  if (e instanceof BusinessError) return `${e.message}${e.code ? ` (${e.code})` : ''}`;
+  return e instanceof Error ? e.stack ?? String(e) : String(e);
+}
+
+/** The `.catch` of an older script: prints repairErrorText and sets exit code 1. */
+export function failRepairScript(e: unknown): void {
+  console.error(repairErrorText(e));
+  process.exitCode = 1;
 }

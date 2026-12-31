@@ -33,7 +33,7 @@ import {
   planDepreciationScheduleRepair,
   type ScheduleRepairRow,
 } from '../../services/assets/depreciationScheduleRepair';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 /** Rows printed on the console; the CSV has all of them. */
 const SHOWN = 50;
@@ -103,8 +103,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
+  .catch(failRepairScript)
   .finally(() => prisma.$disconnect());

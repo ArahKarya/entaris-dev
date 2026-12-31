@@ -26,6 +26,7 @@ import {
   type ApprovedImpact, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
 } from '../../../services/repair/repairPlan';
 import { checkRepairApproval, permitOfRun, requireRepairApproval, type RepairPermitInput } from '../../../services/repair/repairPermit';
+import { loadRepairDecisions } from '../../../services/repair/repairDecisions';
 import { closeRun, undoRun, type UndoHandlers } from '../../../services/repair/repairUndo';
 import { findOperator, requestApproval, requestOfPlan, requestOfRun } from './approvalRequest';
 import { impactId, standingApprovals, widenedBy, type PlanWidening, type WidenedDifference } from '../../../services/repair/repairWidening';
@@ -300,11 +301,28 @@ function logWidened(s: Session, when: string, rows: readonly RepairPlanRow[], wi
   }
 }
 
-/** Stores the request to approve this dry run; nothing else is written. */
+/** Rows the decisions skip; the apply records each skip (startRun), so a later script sees the row decided. */
+const skippedOf = (matches: readonly RowMatch[]): RowMatch[] => matches.filter((m) => m.row && m.status === 'skipped-by-decision' && m.decision !== '');
+
+/** Skips not on record with the same decision yet. */
+async function newSkips(script: string, skipped: readonly RowMatch[]): Promise<RowMatch[]> {
+  if (skipped.length === 0) return [];
+  const recorded = await readPlanTx((tx) => loadRepairDecisions(tx, script, { unfinished: 'ignore' }));
+  return skipped.filter((m) => recorded.get(m.key)?.decision !== m.decision);
+}
+
+/**
+ * Stores the request to approve this dry run; nothing else is written. A list of only skips is approved like
+ * any other (owner decision 22): its run records the decisions that the scripts after it wait for.
+ */
 async function requestPlanApproval(s: Session, { plan, matches, effective }: DryRunReading, approvalHash: string | null): Promise<void> {
   if (approvalHash === null) return refuse(['the plan has rows to decide: decide them and ask for the approval with --decisions']);
-  if (approvedOf(matches).length === 0) return refuse(['no row would be written, so there is nothing to approve']);
-  await requestApproval(s.args.operatorUser ?? '', requestOfPlan({ plan, approvalHash, decisions: s.decisions, effective }), s);
+  const skipped = skippedOf(matches);
+  if (approvedOf(matches).length === 0) {
+    if (skipped.length === 0) return refuse(['no row would be written, so there is nothing to approve']);
+    if ((await newSkips(s.script.name, skipped)).length === 0) return refuse(['no row would be written and every skip is recorded already, so there is nothing to approve']);
+  }
+  await requestApproval(s.args.operatorUser ?? '', requestOfPlan({ plan, approvalHash, skipped, effective }), s);
 }
 
 async function dryRun(s: Session): Promise<number> {
@@ -491,6 +509,14 @@ async function undoOrClose(s: Session, blockedBy: readonly string[]): Promise<nu
   }
 }
 
+async function runMode(session: Session, deps: RepairCliDeps): Promise<number> {
+  const { script, args } = session;
+  if (args.mode === 'dry-run') return dryRun(session);
+  const entry = registryEntry(script.name, deps.registry);
+  if (!entry) throw new Error(`${script.name} is not in services/repair/registry.ts; --${args.mode} is refused`);
+  return args.mode === 'apply' ? apply(session, deps.audit ?? { startRun, endRun }) : undoOrClose(session, entry.undoBlockedBy);
+}
+
 /** Exit code: 0 done, 1 done with rows left for review or skipped, 2 error, 3 every row approved for writing changed since the plan. */
 export async function runRepairCli(script: RepairScript, argv: readonly string[], deps: RepairCliDeps = {}): Promise<number> {
   const log = deps.log ?? console.log;
@@ -504,10 +530,9 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
       script, args, now: (deps.now ?? (() => new Date()))(), log,
       decisions: file === null ? [] : readDecisions(script, file, args.options), listed: file === null ? null : decisionKeys(file),
     };
-    if (args.mode === 'dry-run') return await dryRun(session);
-    const entry = registryEntry(script.name, deps.registry);
-    if (!entry) throw new Error(`${script.name} is not in services/repair/registry.ts; --${args.mode} is refused`);
-    return args.mode === 'apply' ? await apply(session, deps.audit ?? { startRun, endRun }) : await undoOrClose(session, entry.undoBlockedBy);
+    const code = await runMode(session, deps);
+    if (code === 1) log('Exit code 1: done, with rows skipped or left for review (see the CSV); not an error.');
+    return code;
   } catch (e) {
     const code = e instanceof BusinessError && e.code ? ` (${e.code})` : '';
     log(`Error: ${e instanceof Error ? e.message : String(e)}${code}`);

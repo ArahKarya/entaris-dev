@@ -58,7 +58,11 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
 
 1. **Tahun buku 2027.** Menurut pemilik sudah dibuat. Periksa di kedua instalasi bahwa tahun 2027 ada, berjalan
    1 Januari s.d. 31 Desember 2027, dan terbuka. `check-before-upgrade.mjs` menolak bila salah satunya tidak terpenuhi.
-2. **Gladi di salinan produksi terbaru**, termasuk langkah stok di bawah. Jalankan
+2. **Gladi di salinan produksi terbaru**, termasuk langkah stok di bawah. Langkah 0 gladi, di v4.2.5 sebelum upgrade:
+   bila salinannya belum punya tahun buku 2027 (salinan lama, atau berkas uji `v425.dump`), buat tahun 2027
+   (1 Januari s.d. 31 Desember 2027, terbuka); lalu kosongkan antrean persetujuan: setiap pengajuan Invoice Pembelian
+   dan permintaan AIRA yang masih menunggu disetujui atau ditolak di v4.2.5. Syarat pemeriksaan tidak dilonggarkan;
+   salinan yang belum melewati langkah 0 memang ditolak. Jalankan
    `check-before-upgrade.mjs --year 2026`. Baris `GAGAL` harus beres semua (exit code 0):
    - tahun 2026 terbuka, tahun sebelumnya tertutup, tahun 2027 ada (1 Januari s.d. 31 Desember 2027) dan terbuka,
      Desember 2026 tidak terkunci;
@@ -159,6 +163,21 @@ Urutannya:
 memindahkan HPP Surat Jalan 2026 yang ditagih Januari 2027 ke 31 Desember 2026, dan mengisi awal akrual Surat Jalan. Ia
 menolak jalan selama skrip sebelumnya masih punya baris yang belum diputus, dan Desember 2026 serta Januari 2027 harus
 belum dikunci. Sampai tahap ini selesai, Surat Jalan dari tahun sebelum 2026 yang belum ditagih belum bisa ditagih.
+
+Keputusan bawaan sudah cukup untuk menyelesaikan R5. Daftar yang semua barisnya `skip` (misalnya bawaan
+`e11-delivery-order-split` untuk Surat Jalan yang perlu diperiksa) tetap diminta persetujuannya
+(`--request-approval`) dan dijalankan dengan `--apply` seperti daftar lain, dengan memo dan Super Admin: run itu
+mencatat keputusannya, dan skrip sesudahnya menunggu catatan itu. Daftar yang sama untuk kedua kalinya ditolak ("every
+skip is recorded already"): tidak ada yang perlu disetujui lagi.
+
+`e11-inventory-gl-align` memberi tanggal jurnalnya menurut aturan koreksi (`correctionTarget`): selama 2026 masih
+terbuka, selisih dari 2026 atau sebelumnya dicatat 31 Desember 2026 (lawan 3.2 bila tahun asalnya sudah ditutup atau
+tidak diketahui), sehingga buku besar 2026 sama dengan buku nilai per 31 Desember tanpa titik awal selisih.
+
+Kode keluar skrip `e11-*`/`e12-*`: 0 selesai, 1 selesai dengan baris yang dilewati atau menunggu pemeriksaan (bukan
+galat, lihat CSV-nya), 2 galat atau ditolak, 3 semua baris yang disetujui berubah sejak dry run. Daftar
+`e3-value-baseline` "baseline is dated before movements older than it" memang berisi barang yang bergerak di 2026
+sebelum upgrade, karena titik awal nilai bertanggal 1 Januari 2026; daftar itu untuk diketahui, bukan syarat.
 
 Jurnal lama ke akun kontrol (Piutang, Hutang, Persediaan, Uang Muka) yang tidak punya alasan: Buku Besar, filter "Jurnal
 ke akun kontrol". Untuk diketahui akuntan, tidak diubah.

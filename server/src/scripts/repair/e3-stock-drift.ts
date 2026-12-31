@@ -23,7 +23,7 @@ import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { parseDriftPlanCsv, DRIFT_PLAN_COLUMNS, type DriftItemPlan } from '../../services/inventory/stockDriftPlan';
 import { applyStockDriftPlan, findStockDrift, type DriftApplyResult } from '../../services/inventory/stockDriftRepair';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
@@ -144,8 +144,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
+  .catch(failRepairScript)
   .finally(() => prisma.$disconnect());

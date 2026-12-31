@@ -25,7 +25,8 @@ import {
   planCoaStructureCheck,
   type CoaFindingRow,
 } from '../../services/coa/coaStructureRepair';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { RepairRefusal } from './lib/approvalRequest';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
@@ -102,9 +103,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    if (e instanceof CoaRepairRefusal) console.error(e.message);
-    else console.error(e);
-    process.exitCode = 1;
-  })
+  .catch((e) => failRepairScript(e instanceof CoaRepairRefusal ? new RepairRefusal(e.message) : e))
   .finally(() => prisma.$disconnect());

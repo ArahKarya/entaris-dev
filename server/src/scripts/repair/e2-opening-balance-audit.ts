@@ -35,7 +35,8 @@ import {
   type OpeningAuditReport,
 } from '../../services/ledger/openingBalanceAudit';
 import { openingAuditExitCode, parseOpeningAuditArgs } from '../../services/ledger/openingBalanceAuditArgs';
-import { assertApprovedRows, legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
+import { RepairRefusal } from './lib/approvalRequest';
+import { failRepairScript, assertApprovedRows, legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'section', 'class', 'journal_id', 'entry_number', 'date', 'status', 'source_type', 'detection', 'narration',
@@ -133,9 +134,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    if (e instanceof OpeningAuditRefusal) console.error(e.message);
-    else console.error(e);
-    process.exitCode = 1;
-  })
+  .catch((e) => failRepairScript(e instanceof OpeningAuditRefusal ? new RepairRefusal(e.message) : e))
   .finally(() => prisma.$disconnect());

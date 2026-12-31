@@ -13,8 +13,11 @@
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { businessToday } from '../../utils/businessDate';
 import { cancelTrail } from '../../utils/cancelClaim';
 import { BusinessError } from '../../utils/errors';
+import { FISCAL_YEAR_MISSING, fiscalYearRange } from '../../utils/periodGuard';
+import { CORRECTION_LOCKED, type CorrectionTarget } from '../correctionTarget';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import type { InventoryAccountGap } from '../audit/legacyInventoryComponents';
 import { INVENTORY_GL_TOLERANCE, type OutsideRows } from '../inventory/inventoryGlCheck';
@@ -23,6 +26,7 @@ import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import {
   ALIGN_KIND, EXPLAINED, MAY_BE_IN_BOOK, componentRef, loadAlignFacts, sideOf, type AlignFacts, type AlignPart, type AlignScope, type ComponentRef, type ExplainedCause, type Side,
 } from './inventoryGlAlignFacts';
+import { correctionTargetNoLock, retainedEarningsCorrectionNoLock } from './correctionDay';
 import { itemsOn } from './earlierRepairs';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
 import type { ApprovedRow } from './repairApproval';
@@ -155,8 +159,10 @@ export interface AlignVerdict { cls: RepairClass; choices?: readonly string[]; n
 /** Class and decisions of one component; the first rule that holds wins. */
 export function classifyComponent(f: {
   cause: AlignCause; side: Side | null; amount: Decimal;
-  /** Period of today, the day of the journal. */
+  /** Period of the day of the journal. */
   today: PeriodStatus['cls'];
+  /** Why the component has no day to be posted on (correctionTarget refused it). */
+  dayRefused?: string | null;
   /** Document-typed ledger rows on the account are decided first. */
   outsideFirst: boolean;
   /** The account would end further from its value book, by this component alone and by all it may write together. */
@@ -173,7 +179,8 @@ export function classifyComponent(f: {
   const named = ['skip', COUNTER];
   if (owner) return { cls: 'handled-elsewhere', note: owner };
   if (f.amount.isZero()) return { cls: 'review', note: 'nothing to post: the value book holds this amount as well' };
-  if (f.today) return { cls: f.today, note: 'today is in no open period: open one and run again' };
+  if (f.today) return { cls: f.today, note: 'the day of the journal is in no open period: open one and run again' };
+  if (f.dayRefused) return { cls: 'review', note: `no day to post it on: ${f.dayRefused}` };
   if (f.outsideFirst && f.side !== null) return { cls: 'review', note: 'ledger rows outside a journal are on the account: decide those first, then run again' };
   if (f.worse) return { cls: 'review', note: 'it would take the account further from its value book, also with the others that may be written: clear what other scripts own on it first' };
   if (f.side === null) return { cls: 'review', choices: named, note: `ledger rows outside a journal: clean them up separately, or ${COUNTER}<account number> takes them off the balance sheet. The other components of the account wait, unless they go the other way: decide those together` };
@@ -189,16 +196,44 @@ export function classifyComponent(f: {
 
 interface Counter { id: string; label: string }
 
+/**
+ * Where a component is posted (rule 23, plan 1.8, correctionTarget): one of an open year in that year, on its last
+ * day or today while it runs; one of a closed year or of no known year against Retained Earnings in the oldest
+ * year still open, on its last day once it has ended. So while 2026 is open, a difference of 2026 or earlier is
+ * dated 31 December 2026, and the 2026 ledger meets the value book at its year end. Asked once per origin year.
+ */
+function postingTargets(tx: Tx, now: Date): (c: Component) => Promise<CorrectionTarget> {
+  const asked = new Map<string, Promise<CorrectionTarget>>();
+  const today = businessToday(now);
+  const ask = async (fiscalYearId: string | null): Promise<CorrectionTarget> => {
+    if (fiscalYearId === null) return retainedEarningsCorrectionNoLock(tx, now);
+    const { endDay } = fiscalYearRange(await tx.fiscalYear.findUniqueOrThrow({ where: { id: fiscalYearId } }));
+    return correctionTargetNoLock(tx, endDay < today ? endDay : today, now);
+  };
+  return ({ origin }) => {
+    const fiscalYearId = origin && !origin.closed ? origin.fiscalYearId : null;
+    const key = fiscalYearId ?? '';
+    if (!asked.has(key)) asked.set(key, ask(fiscalYearId));
+    return asked.get(key)!;
+  };
+}
+
+const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
+
+/** Class of a refused day: a lock or a missing year as for a day of the plan, anything else is for the accountant. */
+const REFUSED_CLASS: Readonly<Record<string, PeriodStatus['cls']>> = { [CORRECTION_LOCKED]: 'period-locked', [FISCAL_YEAR_MISSING]: 'no-fiscal-year' };
+
 /** Default counter account per component, read once per role. */
-function defaultCounters(tx: Tx): (c: Component) => Promise<Counter | string> {
+function defaultCounters(tx: Tx): (c: Component, target: CorrectionTarget) => Promise<Counter | string> {
   const read = new Map<string, Promise<Counter | string>>();
   const load = (role: SystemAccountRole): Promise<Counter | string> => postableMappedAccount(tx, role).then(
     (a) => ({ id: a.id, label: `${a.accountNumber} ${a.name}` }),
     (e: unknown) => { if (e instanceof BusinessError) return e.code ?? e.message; throw e; },
   );
-  return async ({ cause, side, origin }) => {
+  return async ({ cause, side, origin }, target) => {
     if (side === null || (cause === 'unexplained' && side === 'after')) return 'the accountant names it';
-    const role = !origin || origin.closed ? 'RETAINED_EARNINGS' : OPEN_YEAR_ROLE[cause];
+    const retained = target.kind === 'POST' ? target.contra === 'RETAINED_EARNINGS' : !origin || origin.closed;
+    const role = retained ? 'RETAINED_EARNINGS' : OPEN_YEAR_ROLE[cause];
     if (!role) return 'the documents name no account for it';
     if (!read.has(role)) read.set(role, load(role));
     return read.get(role)!;
@@ -214,13 +249,22 @@ function journalOf(accountId: string, amount: Decimal, counterId: string, origin
   };
 }
 
-type Judged = Component & { counter: Counter | string; verdict: AlignVerdict };
+type Judged = Component & { counter: Counter | string; verdict: AlignVerdict; day: string | null; period: PeriodStatus };
 
 const impactOf = ({ gap, total }: AccountSplit, amount: Decimal): ImpactRow[] =>
   [{ scope: 'register', role: 'Inventory on the balance sheet', key: gap.accountId, label: gap.accountNumber, before: money(total), after: money(total.minus(amount)) }];
 
-/** Counter account, class and decisions of every component of the account, judged side by side. */
-async function judgeAccount(tx: Tx, split: AccountSplit, now: Date, today: PeriodStatus['cls'], mixedGroup: boolean, counterOf: ReturnType<typeof defaultCounters>): Promise<Judged[]> {
+interface Judging {
+  now: Date;
+  /** Period of today, for a component without a day. */
+  today: PeriodStatus;
+  mixedGroup: boolean;
+  counterOf: ReturnType<typeof defaultCounters>;
+  targetOf: ReturnType<typeof postingTargets>;
+}
+
+/** Counter account, day, class and decisions of every component of the account, judged side by side. */
+async function judgeAccount(tx: Tx, split: AccountSplit, { now, today, mixedGroup, counterOf, targetOf }: Judging): Promise<Judged[]> {
   const components = split.components.map((c) => ({ ...c, amount: c.amount.toDecimalPlaces(2) }));
   const furtherOff = (written: readonly Component[]): boolean => worsens(impactOf(split, sum(written.map((c) => c.amount))));
   const outside = components.filter((c) => c.side === null);
@@ -230,34 +274,39 @@ async function judgeAccount(tx: Tx, split: AccountSplit, now: Date, today: Perio
   const opposite = components.some((c) => c.amount.gt(0)) && components.some((c) => c.amount.lt(0));
   const judged: Judged[] = [];
   for (const c of components) {
-    const counter = await counterOf(c);
-    const refused = typeof counter === 'string' || c.amount.isZero() ? null : await checkRepairJournal(tx, { ...journalOf(split.gap.accountId, c.amount, counter.id, c.origin, false), now });
+    const target = await targetOf(c);
+    const day = target.kind === 'POST' ? target.day : null;
+    const period = day ? await periodStatusNoLock(tx, [{ date: dateOf(day) }]) : { ...today, cls: REFUSED_CLASS[target.kind === 'REFUSED' ? target.code : ''] ?? null };
+    const counter = await counterOf(c, target);
+    const refused = typeof counter === 'string' || c.amount.isZero() || !day
+      ? null : await checkRepairJournal(tx, { ...journalOf(split.gap.accountId, c.amount, counter.id, c.origin, false), date: dateOf(day), now });
     const verdict = classifyComponent({
-      cause: c.cause, side: c.side, amount: c.amount, today, outsideFirst, opposite, mixedGroup, worse: togetherWorse && furtherOff([c]), overAligned: c.overAligned ?? false,
+      cause: c.cause, side: c.side, amount: c.amount, today: period.cls, outsideFirst, opposite, mixedGroup, worse: togetherWorse && furtherOff([c]), overAligned: c.overAligned ?? false,
       refusal: typeof counter === 'string' ? counter : refused && (refused.code ?? refused.message),
+      dayRefused: target.kind === 'REFUSED' && !period.cls ? `${target.code}: ${target.message}` : null,
     });
-    judged.push({ ...c, counter, verdict });
+    judged.push({ ...c, counter, verdict, day, period });
   }
   return judged;
 }
 
 const counterIdOf = ({ counter }: Judged): string | null => (typeof counter === 'string' ? null : counter.id);
 
-async function accountRows(tx: Tx, split: AccountSplit, today: PeriodStatus, now: Date, mixedGroup: boolean, counterOf: ReturnType<typeof defaultCounters>): Promise<RepairPlanRow[]> {
+async function accountRows(tx: Tx, split: AccountSplit, judging: Judging): Promise<RepairPlanRow[]> {
   const { gap: { accountId, accountNumber, name, baselineDay, today: figures }, total, sides, repaired, revised } = split;
-  const judged = await judgeAccount(tx, split, now, today.cls, mixedGroup, counterOf);
+  const judged = await judgeAccount(tx, split, judging);
   // The decisions of an account were judged together, so any change to one component changes every row of it.
-  const account = judged.map((c) => [c.key, c.amount.toFixed(2), counterIdOf(c), c.origin?.closed ?? null, c.verdict.cls, c.verdict.choices ?? []]);
+  const account = judged.map((c) => [c.key, c.amount.toFixed(2), counterIdOf(c), c.origin?.closed ?? null, c.verdict.cls, c.verdict.choices ?? [], c.day]);
   return judged.map((c): RepairPlanRow => {
-    const { verdict, amount, counter } = c;
+    const { verdict, amount, counter, period } = c;
     return {
       key: c.key, cls: verdict.cls, action: 'align-account', cause: c.side ? `${c.cause}-${c.side}` : c.cause, choices: verdict.choices, amount: money(amount),
       fingerprint: rowFingerprint(verdict.cls, 'align-account', [c.key, account]),
-      fiscalYear: today.fiscalYear, yearClosed: today.yearClosed, originFiscalYear: c.origin?.name ?? null, originClosed: c.origin?.closed ?? false,
+      fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: c.origin?.name ?? null, originClosed: c.origin?.closed ?? false,
       ...(verdict.choices ? { impact: impactOf(split, amount) } : {}),
       detail: {
         document: c.documents || null, accounts: `${accountNumber} ${name}`, counter_default: typeof counter === 'string' ? null : counter.label,
-        account_id: accountId, counter_id: counterIdOf(c), origin_fy_id: c.origin?.fiscalYearId ?? null,
+        account_id: accountId, counter_id: counterIdOf(c), origin_fy_id: c.origin?.fiscalYearId ?? null, posting_day: c.day,
         found: c.found.toFixed(2), also_in_value_book: isNone(c.found.minus(c.amount)) ? null : c.found.minus(c.amount).toFixed(2),
         ledger_journals: figures.gl.toFixed(2), ledger_outside_journals: figures.nonJournalOther.toFixed(2), ledger_document_duplicates: figures.docTypedDuplicate.toFixed(2),
         value_book: figures.bookValue.toFixed(2), delivered_not_invoiced: figures.doUninvoiced.toFixed(2), gap_on_balance_sheet: total.toFixed(2),
@@ -272,9 +321,9 @@ async function accountRows(tx: Tx, split: AccountSplit, today: PeriodStatus, now
 export async function planInventoryGlAlign(tx: Tx, now: Date, scope: AlignScope = {}, loaded?: AlignFacts): Promise<RepairPlanRow[]> {
   const facts = loaded ?? await loadAlignFacts(tx, now, scope);
   const today = await periodStatusNoLock(tx, [{ date: repairDate({ now }) }]);
-  const counterOf = defaultCounters(tx);
+  const shared = { now, today, counterOf: defaultCounters(tx), targetOf: postingTargets(tx, now) };
   const rows: RepairPlanRow[] = [];
-  for (const gap of facts.gaps) rows.push(...await accountRows(tx, splitAccount(gap, facts), today, now, facts.mixedGroup.has(gap.accountId), counterOf));
+  for (const gap of facts.gaps) rows.push(...await accountRows(tx, splitAccount(gap, facts), { ...shared, mixedGroup: facts.mixedGroup.has(gap.accountId) }));
   return rows;
 }
 
@@ -282,14 +331,15 @@ export async function planInventoryGlAlign(tx: Tx, now: Date, scope: AlignScope 
 
 /** The journal the row posts under its decision; `counter:` in the decision or the counter column names another account. */
 async function decidedJournal(tx: Tx, { row, decision, counter }: ApprovedRow): Promise<RepairJournalShape> {
-  const { account_id: accountId, counter_id: byDefault, origin_fy_id: originId } = row.detail;
+  const { account_id: accountId, counter_id: byDefault, origin_fy_id: originId, posting_day: day } = row.detail;
+  if (typeof day !== 'string') throw new Error(`${row.key} has no day to post it on`);
   const accountNumber = decision.startsWith(COUNTER) ? decision.slice(COUNTER.length) : counter;
   const named = accountNumber ? await tx.account.findUnique({ where: { accountNumber }, select: { id: true, name: true } }) : null;
   if (accountNumber && !named) throw new Error(`"${accountNumber}" names no account of the chart`);
   // Stock on another inventory account would be off by the same amount.
   if (named && (await inventoryAccountsAmong(tx, [named.id])).size > 0) throw inventoryRefusal(`${accountNumber} ${named.name}`);
   const origin = originId === null ? null : { fiscalYearId: String(originId), closed: row.originClosed };
-  return journalOf(String(accountId), new Decimal(row.amount!.toFixed(2)), named?.id ?? String(byDefault), origin, named !== null);
+  return { ...journalOf(String(accountId), new Decimal(row.amount!.toFixed(2)), named?.id ?? String(byDefault), origin, named !== null), date: dateOf(day) };
 }
 
 /**

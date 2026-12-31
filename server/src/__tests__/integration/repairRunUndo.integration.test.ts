@@ -23,8 +23,9 @@ import { legacyRevisionsSql } from '../../services/purchasing/purchaseAuditSql';
 import type { RepairRegistryEntry } from '../../services/repair/registry';
 import { endRun, loadRun, loadRunItems, recordRepairItem, startRun } from '../../services/repair/repairAudit';
 import { acquireRunLock } from '../../services/repair/repairBatch';
+import { undecided } from '../../services/repair/earlierRepairs';
 import { loadRepairDecisions, recordRepairDecision } from '../../services/repair/repairDecisions';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type RepairClass, type RepairPlanRow, type Tx } from '../../services/repair/repairPlan';
+import { assertRepairPeriodsOpen, periodStatusNoLock, readPlanTx, rowFingerprint, type RepairClass, type RepairPlanRow, type Tx } from '../../services/repair/repairPlan';
 import { systemAccounts } from '../../services/systemAccounts';
 import { approvePrinted } from '../helpers/repairApprovalFixture';
 import { purgeAuditRows } from '../helpers/auditPurge';
@@ -59,6 +60,7 @@ const REGISTRY: RepairRegistryEntry[] = [{
 /** Class and choices by the old narration; 'biasa' is corrected without a decision. */
 const KINDS: Record<string, { cls: RepairClass; choices?: string[] }> = {
   biasa: { cls: 'repair' }, pilihan: { cls: 'repair', choices: ['accept', 'apply'] }, final: { cls: 'irreversible' },
+  lewati: { cls: 'review', choices: ['skip', 'apply'] },
 };
 
 interface ToyOptions {
@@ -293,6 +295,34 @@ d('run, resume and undo from the command line', () => {
     expect(undone.code, undone.text).toBe(0);
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa', 'pilihan', 'pilihan']);
     expect((await loadRepairDecisions(prisma, SCRIPT)).size).toBe(0);
+  });
+
+  it('a list of only skips, by default or by hand, is approved and recorded like any other; a later script sees it decided, and the same list again is refused', async () => {
+    const { prefix, ids } = await prisma.$transaction((tx) => journals(tx, book, `${Y}-04-14`, ['lewati', 'pilihan']));
+    const toy = toyScript(prefix);
+    const [byDefault, byHand] = ids.map((id) => `JE-${id}`);
+    const decided = `${byDefault},\n${byHand},skip\n`;
+    const args = await approve(toy, 'f', decided);
+    const request = await prisma.repairApproval.findUniqueOrThrow({ where: { id: args[args.indexOf('--approval') + 1] } });
+    expect(request).toMatchObject({ rowCount: 0, summary: '0 baris ditulis, 2 dilewati', memoNumber: 'MEMO-UJI-1', approvedBy: owner.userId });
+    const shown = (request.manifest as { rows: { key: string; decision: string }[] }).rows.map((r) => `${r.key} ${r.decision}`).sort();
+    expect(shown).toEqual([`${byDefault} skip`, `${byHand} skip`].sort());
+
+    const run = await cli(toy, [...args, '--out', file('f-hasil.csv')]);
+    expect(run.code, run.text).toBe(1);
+    expect(run.text).toContain('Exit code 1: done, with rows skipped or left for review (see the CSV); not an error.');
+    const runId = runIdIn(run.text);
+    expect((await auditOf(runId)).map((r) => r.action).sort()).toEqual(['REPAIR_DECISION', 'REPAIR_DECISION', 'REPAIR_RUN', 'REPAIR_RUN_END']);
+    expect(await notesOf(prisma, prefix)).toEqual(['lewati', 'pilihan']);
+    const decisions = await loadRepairDecisions(prisma, SCRIPT);
+    expect([byDefault, byHand].map((k) => [decisions.get(k)?.decision, decisions.get(k)?.runId])).toEqual([['skip', runId], ['skip', runId]]);
+    const rows = await readPlanTx((tx) => toy.plan(tx, { now: NOW, options: {} }));
+    expect(rows.map((r) => r.key).sort()).toEqual([byDefault, byHand].sort());
+    expect(undecided({ rows, decisions })).toEqual([]);
+
+    writeFileSync(file('g-keputusan.csv'), `key,decision\n${decided}`);
+    const again = await cli(toy, ['--out', file('g.csv'), '--decisions', file('g-keputusan.csv'), '--request-approval', ...by()]);
+    expect(again).toMatchObject({ code: 2, text: expect.stringContaining('every skip is recorded already') });
   });
 
   it('a run that never ended can be undone: it is closed as interrupted and cannot be resumed', async () => {

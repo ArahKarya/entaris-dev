@@ -48,6 +48,11 @@ async function retainedEarningsTarget(tx: Tx, origin: FiscalYear | null, today: 
   return { kind: 'POST', day, contra: 'RETAINED_EARNINGS', originFiscalYearId: origin?.id ?? null };
 }
 
+/** Where a correction of no known day goes: against 3.2, as one from before the first fiscal year. */
+export async function retainedEarningsCorrection(tx: Tx, now: Date): Promise<CorrectionTarget> {
+  return retainedEarningsTarget(tx, null, businessToday(now), await readLockDate(tx));
+}
+
 /**
  * Where the correction of something that belongs to `originDay` (YYYY-MM-DD) goes. The lock date row is
  * share-locked; the posting still passes assertPeriodOpen. A day without a fiscal year after the first

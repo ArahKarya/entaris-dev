@@ -135,8 +135,9 @@ export interface RevisedInvoiceDelta {
 /**
  * An item whose last baseline is dated before movements that already existed when it was written:
  * the baseline amount comes from the state at the run, so a replay from the baseline (6.5a) would
- * re-value those movements. Expected empty when the train is deployed right after the year close
- * (decision #19); checked on the dump rehearsal (§8 7c).
+ * re-value those movements. Listed for the reviewer, not a gate: with the install before the 2026 close
+ * (plan step 12 §5.1) the baseline is dated at the start of the earliest open year, so it holds every item
+ * that moved in that year before the upgrade. Empty only after an install right after a year close.
  */
 export interface MovementsAfterBaseline {
   itemCode: string;

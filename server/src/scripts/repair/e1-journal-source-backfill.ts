@@ -33,7 +33,7 @@ import {
   type LegacyClassification,
 } from '../../services/ledger/journalSource';
 import { parseReviewedSourceCsv, planReviewedRows } from '../../services/ledger/journalSourceReview';
-import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainApproval, type PlainPlan } from './lib/plainApproval';
+import { failRepairScript, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const PAGE = 500;
 const TIMEOUT_MS = 600_000;
@@ -290,8 +290,5 @@ async function main() {
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  })
+  .catch(failRepairScript)
   .finally(() => prisma.$disconnect());
