@@ -168,7 +168,7 @@ export const DENY_RULES: DenyRule[] = [
       'GET /api/payments/ledger/export', 'GET /api/sales/invoices/export', 'GET /api/purchase/invoices/export', 'GET /api/quotations/export',
       'GET /api/parties/export', 'GET /api/inventory/items/export', 'GET /api/payment-requests/export', 'GET /api/audit-logs/export',
       'GET /api/reports/ledger-book/export', 'GET /api/reports/receivable-schedule/export', 'GET /api/reports/payable-schedule/export',
-      'GET /api/fixed-assets/export', 'GET /api/project-guarantees/export', 'GET /api/journals/export',
+      'GET /api/fixed-assets/export', 'GET /api/fixed-assets/disposals/export', 'GET /api/project-guarantees/export', 'GET /api/journals/export',
     ],
     reason: 'Unduhan .xlsx (stream biner) dari daftar yang sama. Agen membaca datanya lewat tool daftar atau laporan masing-masing.',
   },
@@ -227,7 +227,10 @@ export const DENY_RULES: DenyRule[] = [
   {
     id: 'repair-run-history',
     category: 'destruktif-sistem',
-    exact: ['GET /api/audit-logs/repair-runs', 'GET /api/audit-logs/repair-runs/:runId'],
+    exact: [
+      'GET /api/audit-logs/repair-runs', 'GET /api/audit-logs/repair-runs/:runId',
+      'GET /api/audit-logs/repair-runs/approvals', 'GET /api/audit-logs/repair-runs/approvals/:id',
+    ],
     reason:
       'Riwayat run skrip perbaikan data lama: penyetuju, nomor memo dan hash persetujuannya. Hanya dibaca akuntan dan pemilik di Jejak Audit, tab Perbaikan Data; perbaikan data dijalankan operator dengan persetujuan per run, bukan urusan agen.',
   },
@@ -238,27 +241,20 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Memicu job pemeriksaan notifikasi manual (tugas penjadwal). Dijalankan scheduler, bukan agen.',
   },
   {
-    // Planned routes of step 12. A lane that adds another route adds its path here; lane L14 gives each a
-    // tool or a reason of its own, and removes this rule.
-    id: 'S12_PENDING',
-    category: 'infra',
+    id: 'repair-approval',
+    category: 'destruktif-sistem',
     exact: [
-      'GET /api/delivery-orders/unbilled', 'PUT /api/delivery-orders/:id/prices',
-      'POST /api/delivery-orders/:id/close-remainder', 'POST /api/delivery-orders/:id/reopen-remainder',
-      'GET /api/period-lock/accruals',
-      'GET /api/stock-opname/shrinkage', 'GET /api/stock-opname/by-warehouse',
-      'PUT /api/inventory/items/vat-status',
-      'GET /api/fixed-assets/disposals', 'GET /api/fixed-assets/disposals/export', 'POST /api/fixed-assets/import/check',
-      'GET /api/audit-logs/repair-runs/approvals', 'GET /api/audit-logs/repair-runs/approvals/:id',
       'POST /api/audit-logs/repair-runs/approvals/:id/approve', 'POST /api/audit-logs/repair-runs/approvals/:id/reject',
       'POST /api/audit-logs/repair-runs/approvals/:id/revoke', 'POST /api/audit-logs/repair-runs/approvals/:id/confirm',
-      'GET /api/fiscal-years/:id/baseline', 'POST /api/fiscal-years/:id/baseline',
-      'GET /api/journals/control-accounts',
-      'GET /api/payments/rests', 'POST /api/payments/:id/rest-decisions', 'POST /api/payments/rest-decisions/:id/cancel',
-      'GET /api/sales-returns/eligible-delivery/:deliveryOrderId',
-      'GET /api/reports/stock-ledger', 'GET /api/reports/stock-ledger/export',
     ],
-    reason: 'Rute langkah 12 yang tool-nya belum dibuat.',
+    reason: 'Menyetujui, menolak, mencabut, atau mengonfirmasi perbaikan data lama. Hanya Super Admin sendiri, di Jejak Audit; server menolak agen.',
+  },
+  {
+    id: 'closing-baseline',
+    category: 'destruktif-sistem',
+    exact: ['GET /api/fiscal-years/:id/baseline', 'POST /api/fiscal-years/:id/baseline'],
+    reason:
+      'Menerima selisih lama supaya tidak menahan tutup buku. Hanya Super Admin sendiri, dengan nomor memo; server menolak agen. Selisih yang sudah diterima terbaca di fy_close_checklist (accepted).',
   },
 ];
 

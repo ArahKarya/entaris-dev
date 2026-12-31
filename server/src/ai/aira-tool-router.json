@@ -1157,7 +1157,8 @@
         "400 ITEM_HAS_MOVEMENTS: item pernah punya mutasi stok (termasuk yang dibatalkan); nonaktifkan item lewat inv_item_update isActive=false",
         "400: ITEM_HAS_STOCK: item masih memiliki stok (termasuk negatif)",
         "400: item sudah dipakai di invoice",
-        "404: item tidak ditemukan"
+        "404: item tidak ditemukan",
+        "400 ITEM_HAS_CONSIGNED: ada barang titipan Customer yang memakai barang ini; nonaktifkan saja"
       ],
       "related": [
         "inv_item_update"
@@ -1920,7 +1921,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Memeriksa apakah sebuah dokumen sedang punya pengajuan perubahan yang Pending (untuk badge \"Menunggu persetujuan\" dan mengunci tombol ubah). Hanya untuk tipe perubahan ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder.",
+      "desc": "Memeriksa apakah sebuah dokumen sedang punya pengajuan perubahan yang Pending (untuk badge \"Menunggu persetujuan\" dan mengunci tombol ubah). Hanya untuk tipe perubahan ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder, atau DeliveryOrderCloseRemainder.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -1940,16 +1941,17 @@
           "enum": [
             "ProductionRunEdit",
             "PurchaseInvoiceRevisePrice",
-            "SalesInvoiceCloseRemainder"
+            "SalesInvoiceCloseRemainder",
+            "DeliveryOrderCloseRemainder"
           ],
-          "description": "ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder."
+          "description": "Jenis pengajuan perubahan."
         },
         {
           "name": "documentId",
           "in": "query",
           "type": "string",
           "required": true,
-          "description": "ID dokumen target (production run / purchase invoice / sales invoice)."
+          "description": "ID dokumen target (produksi, Invoice Pembelian, Invoice Penjualan, atau Surat Jalan)."
         }
       ],
       "output": {
@@ -7639,7 +7641,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Daftar master item persediaan dengan stok saat ini, HPP rata-rata, akun persediaan, dan minimum stok. Bila warehouseId diberikan, currentStock diganti saldo gudang itu. Mode halaman daftar (aktif bila sort/stockStatus/category dikirim) menambah status stok per baris.",
+      "desc": "Daftar master item persediaan dengan stok saat ini, HPP rata-rata, akun persediaan, dan minimum stok. Bila warehouseId diberikan, currentStock diganti saldo gudang itu. Barang titipan Customer punya item sendiri per Customer (\"<barang> (Titipan: <Customer>)\"); saring dengan ownerId. Mode halaman daftar (aktif bila sort/stockStatus/category dikirim) menambah status stok per baris.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7655,7 +7657,9 @@
         "warehouseId": "string",
         "category": "string",
         "stockStatus": "enum",
-        "sort": "string"
+        "sort": "string",
+        "ownerId": "string",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -7718,6 +7722,26 @@
           "type": "string",
           "required": false,
           "description": "Urutan: code|name|category|currentStock|minimumStock|stockValue; awali '-' untuk menurun."
+        },
+        {
+          "name": "ownerId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "'own' = barang milik perusahaan saja; ID Customer = barang titipan Customer itu; kosong = semua."
+        },
+        {
+          "name": "vatStatus",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE",
+            "empty"
+          ],
+          "description": "Saring status PPN; empty = belum diisi."
         }
       ],
       "output": {
@@ -7881,7 +7905,9 @@
         "isActive": "string",
         "warehouseId": "uuid",
         "category": "string",
-        "stockStatus": "enum"
+        "stockStatus": "enum",
+        "ownerId": "string",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -7922,6 +7948,26 @@
             "low",
             "ok"
           ]
+        },
+        {
+          "name": "ownerId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "'own' = barang milik perusahaan saja; ID Customer = barang titipan Customer itu; kosong = semua."
+        },
+        {
+          "name": "vatStatus",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE",
+            "empty"
+          ],
+          "description": "Saring status PPN; empty = belum diisi."
         }
       ],
       "output": {
@@ -8488,7 +8534,7 @@
       "output": {
         "run": "object"
       },
-      "outputSummary": "Objek run lengkap + journal (atau null) + glSummary.",
+      "outputSummary": "Objek run lengkap + journal (atau null) + glSummary. consignmentOwner { id, name } = Customer jasa olah, atau null.",
       "handler": "GET /api/inventory/production-runs/:id",
       "permAction": "view",
       "enabled": true,
@@ -8616,7 +8662,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek draft {id, draftNumber, status, date, payload, summary, lastError, postedRunId, postedRunNumber, createdBy}.",
+      "outputSummary": "Objek draft {id, draftNumber, status, date, payload, summary (consignmentOwner = nama Customer jasa olah), lastError, postedRunId, postedRunNumber, createdBy}.",
       "handler": "GET /api/inventory/production-runs/drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -12014,7 +12060,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{date, sales, purchases, production, finance, receivables, payables, vendorDeposits, customerDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. sales.summary.totalRevenue = DPP (jumlah baris − potongan + biaya lain, tanpa PPN/PPh) Invoice hari itu dikurangi DPP retur bertanggal hari itu (returnRevenue; retur Invoice lama ber-PPN header tanpa porsi PPN-nya, aturan yang sama dengan rpt_hpp); tiap invoice membawa dpp di samping grandTotal; outstanding tiap invoice (penjualan dan pembelian) dan totalNewReceivables/totalNewPayables = sisa per akhir tanggal laporan (dokumen aging yang sama), bukan sisa hari ini. finance: semua angka per AKHIR tanggal laporan dari jurnal aktif: cashBankBalances = saldo tiap akun kas (akun yang dipetakan ke peran Kas, per id) pada akhir hari itu (sama dengan Neraca tanggal itu); summary.totalIn/totalOut = debit/kredit akun kas hari itu tanpa jurnal saldo awal (OPENING) dan tanpa jurnal yang semua barisnya akun kas (transfer antarkas: menggeser saldo, bukan kas masuk/keluar); paymentsIn/paymentsOut = rincian Pembayaran di akun kas (tanpa saldo awal uang muka); summary.otherIn/otherOut = gerak kas jurnal yang tidak ada di daftar Pembayaran (jurnal manual, buku kas, pengajuan pembayaran, split non-kas); totalCash = jumlah saldo kas. receivables.byCustomer / payables.bySupplier: umur piutang/hutang per pihak (partyId) per tanggal laporan dari rekonstruksi aging yang sama dengan laporan aging, umur dari jatuh tempo atau tanggal Invoice; unaged = penyesuaian manual + selisih terhadap jurnal; total = saldo buku besar pihak; summary.totalOutstanding = buku besar piutang/hutang. vendorDeposits / customerDeposits: saldo uang muka Supplier / Customer per pihak per akhir tanggal dari jurnal (deposits[] = {partyId, supplierName|customerName, remaining}); summary totalDeposits (masuk, termasuk saldo awal), totalApplied (dipakai), totalRefunded (direfund), totalRemaining (= Σ baris).",
+      "outputSummary": "{date, sales, purchases, production, finance, receivables, payables, vendorDeposits, customerDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. sales.summary.totalRevenue = DPP (jumlah baris − potongan + biaya lain, tanpa PPN/PPh) Invoice hari itu dikurangi DPP retur bertanggal hari itu (returnRevenue; retur Invoice lama ber-PPN header tanpa porsi PPN-nya, aturan yang sama dengan rpt_hpp); accruedRevenue = pendapatan akrual akhir bulan yang dijurnal hari itu (minus di hari pembaliknya), di luar totalRevenue; tiap invoice membawa dpp di samping grandTotal; outstanding tiap invoice (penjualan dan pembelian) dan totalNewReceivables/totalNewPayables = sisa per akhir tanggal laporan (dokumen aging yang sama), bukan sisa hari ini. finance: semua angka per AKHIR tanggal laporan dari jurnal aktif: cashBankBalances = saldo tiap akun kas (akun yang dipetakan ke peran Kas, per id) pada akhir hari itu (sama dengan Neraca tanggal itu); summary.totalIn/totalOut = debit/kredit akun kas hari itu tanpa jurnal saldo awal (OPENING) dan tanpa jurnal yang semua barisnya akun kas (transfer antarkas: menggeser saldo, bukan kas masuk/keluar); paymentsIn/paymentsOut = rincian Pembayaran di akun kas (tanpa saldo awal uang muka); summary.otherIn/otherOut = gerak kas jurnal yang tidak ada di daftar Pembayaran (jurnal manual, buku kas, pengajuan pembayaran, split non-kas); totalCash = jumlah saldo kas. receivables.byCustomer / payables.bySupplier: umur piutang/hutang per pihak (partyId) per tanggal laporan dari rekonstruksi aging yang sama dengan laporan aging, umur dari jatuh tempo atau tanggal Invoice; unaged = penyesuaian manual + selisih terhadap jurnal; total = saldo buku besar pihak; summary.totalOutstanding = buku besar piutang/hutang. vendorDeposits / customerDeposits: saldo uang muka Supplier / Customer per pihak per akhir tanggal dari jurnal (deposits[] = {partyId, supplierName|customerName, remaining}); summary totalDeposits (masuk, termasuk saldo awal), totalApplied (dipakai), totalRefunded (direfund), totalRemaining (= Σ baris).",
       "handler": "GET /api/reports/daily",
       "permAction": "view",
       "enabled": true,
@@ -12029,7 +12075,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Bawaan awal tahun s.d. hari ini.",
+      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai barang keluar Surat Jalan di tanggal Surat Jalannya (jurnal JV-COGS-<nomor SJ>), ditagih atau belum (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (DeliveryOrder, DeliveryRestVat, SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Bawaan awal tahun s.d. hari ini. Akrual akhir bulan Surat Jalan yang belum ditagih ikut dihitung per barang di bulan jurnalnya (accruedQty, accruedRevenue), dan dikurangi lagi di bulan pembaliknya; meta.accrualFrom = hari pertama akrual, null bila tidak aktif. Barang sampel, sumbangan, dan pengganti ada di akun bebannya, bukan di laporan ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12499,7 +12545,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Bawaan awal tahun s.d. hari ini.",
+      "desc": "Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (barang keluar di tanggal Surat Jalan, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Bawaan awal tahun s.d. hari ini. Akrual akhir bulan Surat Jalan yang belum ditagih ikut dihitung per barang di bulan jurnalnya (accruedQty, accruedRevenue), dan dikurangi lagi di bulan pembaliknya; meta.accrualFrom = hari pertama akrual, null bila tidak aktif.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13854,6 +13900,31 @@
       ]
     },
     {
+      "name": "opn_by_warehouse",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Keadaan opname per gudang: kapan terakhir dihitung, draft yang masih terbuka, dan berapa barang yang belum pernah dihitung (barang titipan dihitung sendiri). Dipakai untuk menjawab gudang mana yang perlu dihitung.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {},
+      "params": [],
+      "output": {},
+      "outputSummary": "{ data: [{ warehouseId, code, name, itemsNeverCounted, consignedNeverCounted, lastCount, openDraft }] }.",
+      "handler": "GET /api/stock-opname/by-warehouse",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "opn_list",
+        "opn_draft_create"
+      ]
+    },
+    {
       "name": "opn_get",
       "group": "Stok & Produksi",
       "toolset": "persediaan",
@@ -13879,7 +13950,7 @@
       "output": {
         "opname": "object"
       },
-      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.",
+      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId, reason, dan bagian dalam serta di atas batas wajar), ownerParty (Customer pemilik titipan, null = milik perusahaan) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.",
       "handler": "GET /api/stock-opname/:id",
       "permAction": "view",
       "enabled": true,
@@ -13899,7 +13970,7 @@
       "toolset": "persediaan",
       "module": "stock_opname",
       "orModule": "stock_opname_draft",
-      "desc": "Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create.",
+      "desc": "Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create. Tanpa ownerPartyId barang titipan Customer tidak ikut.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13908,7 +13979,8 @@
       ],
       "input": {
         "warehouseId": "uuid",
-        "date": "date"
+        "date": "date",
+        "ownerPartyId": "uuid"
       },
       "params": [
         {
@@ -13924,12 +13996,19 @@
           "type": "date",
           "required": false,
           "description": "Tanggal opname (YYYY-MM-DD). Bawaan hari ini (WIB)."
+        },
+        {
+          "name": "ownerPartyId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "ID Customer untuk stok barang titipannya. Kosong = barang milik perusahaan saja."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "{warehouseId, date, items:[{itemId, code, name, unit, systemStock}]} urut kode item.",
+      "outputSummary": "{warehouseId, date, ownerPartyId, items:[{itemId, code, name, unit, systemStock}]} urut kode item.",
       "handler": "GET /api/stock-opname/system-stock",
       "permAction": "view",
       "enabled": true,
@@ -13942,6 +14021,62 @@
       "related": [
         "opn_create",
         "opn_list"
+      ]
+    },
+    {
+      "name": "opn_shrinkage",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Batas wajar selisih stok per barang di satu gudang: rata-rata susut produksi 12 bulan dikali qty yang diproses, dikurangi yang sudah dipakai opname lain di bulan itu. Dipakai sebelum opn_create atau opn_draft_post untuk tahu baris mana yang butuh alasan. Barang yang tidak muncul di items batasnya 0.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "warehouseId": "uuid",
+        "date": "date",
+        "itemId": "uuid"
+      },
+      "params": [
+        {
+          "name": "warehouseId",
+          "in": "query",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID gudang yang dihitung."
+        },
+        {
+          "name": "date",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal opname (YYYY-MM-DD). Bawaan hari ini (WIB)."
+        },
+        {
+          "name": "itemId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Hanya barang ini."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ warehouseId, date, months, reasonMin (panjang alasan minimal), items: [{ itemId, ratePct, basis ITEM (susut barang itu) atau COMPANY (rata-rata perusahaan), runCount, takenQty (sudah dipakai opname lain bulan itu), limitQty }] }.",
+      "handler": "GET /api/stock-opname/shrinkage",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "400: gudang kosong atau tidak ditemukan, atau tanggal tidak valid"
+      ],
+      "related": [
+        "opn_create",
+        "opn_draft_post",
+        "opn_system_stock"
       ]
     },
     {
@@ -14001,7 +14136,7 @@
       "output": {
         "data": "array"
       },
-      "outputSummary": "{data:[{id, draftNumber, date, warehouse, status, versi, jumlahBaris, createdBy, updatedBy, updatedAt, lewatAira}], total, page, limit}, terbaru dulu. `lewatAira`: ada baris yang dikirim lewat AIRA.",
+      "outputSummary": "{data:[{id, draftNumber, date, warehouse, status, versi, jumlahBaris, ownerParty, createdBy, updatedBy, updatedAt, lewatAira}], total, page, limit}, terbaru dulu. `lewatAira`: ada baris yang dikirim lewat AIRA.",
       "handler": "GET /api/stock-opname/drafts",
       "permAction": "view",
       "enabled": true,
@@ -14059,7 +14194,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, lewatAira, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, diubahOleh}], jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draft; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draft yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.",
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, lastError, postedOpnameId, createdBy, updatedBy, lewatAira, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, recheckedAt, notes, reason, limitQty (batas wajar), aboveQty (selisih di atasnya), diubahOleh}], ownerParty (Customer pemilik titipan, null = milik perusahaan), pengajuan { id, status, versi, notes, createdAt } atau null, jumlahRiwayat, riwayat:[{versi, barisDitambah, barisBerubah, barisDihapus, tanggalSebelumnya, oleh, pada}]}. `riwayat`: 20 perubahan terakhir pada baris atau tanggal draft; `versi` di situ bisa dikirim sebagai kembalikanVersi. `tanggalSebelumnya` hanya terisi bila tanggal opname diganti; tanggal tidak ikut dikembalikan. Baris `berubah` tampil paling atas. Draft yang sudah diposting tidak dibandingkan (systemStock null). `lastError`: sebab posting terakhir ditolak. `recheckedAt`: kapan hitungan yang stoknya bergerak dipastikan masih benar.",
       "handler": "GET /api/stock-opname/drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -14280,7 +14415,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "reports",
-      "desc": "Laporan pajak bulanan untuk rentang startDate-endDate (wajib): PPN keluaran dari Invoice Penjualan dan PPN masukan yang dikreditkan dari Invoice Pembelian berstatus Submitted/Paid/PartiallyPaid/Overdue, dikelompokkan per bulan. PPN dihitung dari jumlah sebelum pajak. PPh belum dihitung di laporan ini (pph selalu null, bukan nol): lihat taxSummary.pph per invoice (si_get, pi_get).",
+      "desc": "Laporan PPN per bulan untuk startDate-endDate (wajib), dari dokumennya: PPN keluaran menurut tanggal penyerahan (Surat Jalan, akrual akhir bulan, Invoice, retur, barang gratis) dan PPN masukan yang dikreditkan (pembelian, retur, aset), di samping jurnal manual dan saldo akun PPN di Buku Besar. PPh belum dihitung di laporan ini (pph selalu null, bukan nol): lihat taxSummary.pph per invoice (si_get, pi_get).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -14310,7 +14445,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{ months[] { month, ppnKeluaran, ppnMasukan, pph, net }, totals, glCheck { output, input } }. pph null = belum dihitung, jangan disebut Rp 0. glCheck = PPN laporan dibanding mutasi akun PPN di Buku Besar pada rentang yang sama ({ accounts[], report, gl, difference = report - gl }; null bila rentang tidak dapat dibandingkan). PPN masukan yang dikreditkan dibukukan ke 1.5.3; yang tidak dikreditkan ada di nilai barang atau biaya. Selisih biasanya dari dokumen lama atau jurnal manual.",
+      "outputSummary": "{ taxStatus, months[] { month, ppnKeluaran, ppnMasukan, ppnDiBiaya (PPN pembelian yang masuk harga barang), pph, net, jurnalManual { keluaran, masukan }, selisihBukuBesar { keluaran, masukan } }, totals (sama tanpa month), tanpaPpn { dibebaskan, tidakKena }, belumDiakrual[] (penyerahan yang PPN-nya belum diakrual), glCheck { output, input } { accounts[], report, manual, gl, difference = report + manual - gl } }. pph null = belum dihitung, jangan disebut Rp 0. Selisih bukan 0 berarti ada dokumen atau jurnal yang tidak cocok: sampaikan ke akuntan.",
       "handler": "GET /api/tax/report",
       "permAction": "view",
       "enabled": true,
@@ -14318,7 +14453,7 @@
       "phase": 1,
       "accessNote": "Butuh izin lihat modul Laporan (requirePerm reports), sama dengan laporan lain. Konfigurasi pajak (tax_get_config) tetap terbuka bagi semua pengguna login.",
       "errors": [
-        "400: startDate dan endDate wajib diisi",
+        "400: startDate dan endDate wajib diisi (YYYY-MM-DD), dan startDate tidak sesudah endDate",
         "403: tanpa izin lihat Laporan"
       ],
       "related": [
@@ -18175,7 +18310,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Membuat pengajuan generik untuk dokumen yang sudah ada (documentType, documentId, documentNumber, amount). Hanya dibuat bila ada aturan aktif yang cocok (jika tidak: required=false). Tidak ada payload dokumen; tidak menjalankan dokumen apa pun saat dibuat. Jalur utama (invoice pembelian, produksi, retur, surat jalan) membuat pengajuan otomatis dari endpoint dokumennya.",
+      "desc": "Membuat pengajuan generik untuk dokumen yang sudah ada (documentType, documentId, documentNumber, amount). Hanya dibuat bila ada aturan aktif yang cocok (jika tidak: required=false). Tidak ada payload dokumen; tidak menjalankan dokumen apa pun saat dibuat. Jalur utama (invoice pembelian, produksi, retur, Surat Jalan, stok opname) membuat pengajuan otomatis dari endpoint dokumennya.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -18244,7 +18379,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan (notes) opsional, kecuali Invoice Pembelian yang melanggar aturan lunak pencocokan (appr_request_context: piMatch.noteRequired): notes wajib minimal 10 karakter dan menjadi matchOverrideReason Invoice.",
+      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan (notes) opsional, kecuali Invoice Pembelian yang melanggar aturan lunak pencocokan (appr_request_context: piMatch.noteRequired): notes wajib minimal 10 karakter dan menjadi matchOverrideReason Invoice. Produksi dengan HPP di bawah hitungan sistem hanya bisa disetujui Super Admin atau peran di aturan ProductionRunHpp.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -18280,7 +18415,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tergantung documentType: PurchaseInvoice → Invoice Pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih (akun sistem ACCRUED_PAYABLE, bawaan 2.2.3) @ biaya STT, selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar, tidak pernah ke HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, HPP rata-rata/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa jurnal; ProductionRunEdit / PurchaseInvoiceRevisePrice → ubah/revisi dieksekusi (koreksi stok/jurnal); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).",
+      "postingEffect": "Tergantung documentType: PurchaseInvoice → Invoice Pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih (akun sistem ACCRUED_PAYABLE, bawaan 2.2.3) @ biaya STT, selisih harga ke Persediaan untuk barang yang masih di stok dan ke Selisih Harga Pembelian 5.11 untuk yang sudah keluar, tidak pernah ke HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, HPP rata-rata/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → Surat Jalan (stok keluar dan jurnal HPP atau beban menurut jenisnya); DeliveryOrderCloseRemainder → sisa Surat Jalan ditutup atau dibuka lagi (ditolak DO_REST_AMOUNT_CHANGED bila PPN-nya berubah); StockOpname → opname diposting seperti opn_create (ditolak bila stok sistemnya sudah berubah); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa jurnal; ProductionRunEdit / PurchaseInvoiceRevisePrice → ubah/revisi dieksekusi (koreksi stok/jurnal); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).",
       "confirm_template": "Setujui pengajuan[ {id}] dan jalankan dokumennya",
       "confirm_template_en": "Approve request[ {id}] and process its document",
       "prerequisites": [
@@ -18310,7 +18445,10 @@
         "400 PRODUCTION_COST_STANDARD_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena standar biaya di baris biaya sudah tidak aktif, pindah gudang, atau tidak cocok item run; minta pengaju memperbaiki baris biaya, pengajuan tetap Pending",
         "403 PRODUCTION_COST_ADHOC_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan baris biaya tanpa standar (ad-hoc) butuh capability production.cost_adhoc pada PENYETUJU (bukan pengaju); pengajuan tetap Pending",
         "400 PRODUCTION_HPP_ABOVE_COST / PRODUCTION_PRICE_ABOVE_COST / PRODUCTION_NRV_ABOVE_COST / PRODUCTION_HPP_REASON_REQUIRED: eksekusi ProductionRun/ProductionRunEdit ditolak karena HPP manual, harga output utama, atau NRV produk samping melebihi biaya, atau tanpa alasan; pengajuan tetap Pending",
-        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan HPP manual atau harga output utama diketik butuh capability production.hpp_override pada PENYETUJU (bukan pengaju); pengajuan tetap Pending"
+        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan HPP manual atau harga output utama diketik butuh capability production.hpp_override pada PENYETUJU (bukan pengaju); pengajuan tetap Pending",
+        "400 HPP_VARIANCE_CHANGED: selisih HPP membesar sejak diajukan; tolak, lalu pengaju mengirim lagi",
+        "400 HPP_APPROVAL_REQUIRED: HPP di bawah hitungan sistem butuh peran penyetujunya",
+        "400 DO_REST_AMOUNT_CHANGED: PPN sisa Surat Jalan berubah sejak diajukan; tolak lalu ajukan lagi"
       ],
       "related": [
         "appr_request_get",
@@ -18384,7 +18522,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, perubahan produksi, revisi harga, tutup sisa) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
+      "desc": "Meminta pengaju memperbaiki pengajuan; alasan (notes) WAJIB. Dokumen tidak dibuat. Invoice Pembelian, Retur Pembelian, Produksi, dan Purchase Order menjadi NeedsRevision dan bisa diajukan ulang. Jenis lain (permintaan AIRA, Retur Penjualan, Surat Jalan, perubahan produksi, revisi harga, tutup sisa, stok opname) tidak bisa diajukan ulang, jadi ditutup sebagai Rejected dengan alasannya dan pengaju membuat pengajuan baru (agen: panggil tool asalnya dengan idempotencyKey baru). Untuk produksi dari draft, draft dikembalikan ke Draft dan pengajuan menjadi Rejected.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -18462,7 +18600,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder, atau AiraRequest (semua permintaan AIRA yang menunggu, ai_tool:*)."
+          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice, SalesInvoiceCloseRemainder, DeliveryOrderCloseRemainder (tutup atau buka lagi sisa Surat Jalan), StockOpname, ProductionRunHpp (HPP di bawah hitungan sistem; minAmount = selisihnya dalam rupiah), atau AiraRequest (semua permintaan AIRA yang menunggu, ai_tool:*)."
         },
         {
           "name": "minAmount",
@@ -20473,7 +20611,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; LINK_PI menautkan Invoice Pembelian yang barisnya memakai akun aset itu (acquisitionPurchaseInvoiceId), juga tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal saldo awal: jurnal saldo awal di tanggal saldo awal, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan tanggal saldo awal. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal atau ada di Invoice Pembelian, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL atau LINK_PI menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak; untuk LINK_PI ikuti nilai yang dibukukan Invoice (pi_get fixedAssets.accounts.left).",
+      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan pembelian bila dibeli pada atau sesudah tanggal mulai aturan itu di Pengaturan > Perusahaan, selain itu bulan sesudahnya; sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; LINK_PI menautkan Invoice Pembelian yang barisnya memakai akun aset itu (acquisitionPurchaseInvoiceId), juga tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal saldo awal: jurnal saldo awal di tanggal saldo awal, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan tanggal saldo awal. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal atau ada di Invoice Pembelian, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL atau LINK_PI menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. PPN (hanya NEW_JOURNAL): isi purchasePrice (harga tanpa PPN) dengan vatPct atau vatAmount sebagai ganti acquisitionCost; di perusahaan PKP tanyakan vatTreatment ke pengguna. Jangan menambahkan PPN ke acquisitionCost sendiri. Untuk LINK_PI ikuti nilai yang dibukukan Invoice (pi_get fixedAssets.accounts.left). Tanyakan juga apakah aset itu tanah atau bangunan (isLandOrBuilding).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -20500,7 +20638,12 @@
         "alreadyInGl": "boolean",
         "confirmNotInGl": "boolean",
         "closedMonths": "enum",
-        "gaAssetId": "string"
+        "gaAssetId": "string",
+        "purchasePrice": "number",
+        "vatPct": "number",
+        "vatAmount": "number",
+        "vatTreatment": "string",
+        "isLandOrBuilding": "boolean"
       },
       "params": [
         {
@@ -20529,14 +20672,47 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal perolehan (YYYY-MM-DD). NEW_JOURNAL: menjadi tanggal jurnalnya, jadi harus di tahun buku terbuka dan bulannya tidak terkunci. LINK_JOURNAL: harus ada tahun buku yang mencakupnya (boleh tertutup), dan jurnalnya paling lambat bertanggal 1 bulan sesudah tanggal ini, kecuali aset tanpa jadwal penyusutan. OPENING: tanggal perolehan asli, harus sebelum tanggal saldo awal; tidak perlu ada tahun bukunya."
+          "description": "Tanggal perolehan (YYYY-MM-DD). NEW_JOURNAL: menjadi tanggal jurnalnya, jadi harus di tahun buku terbuka dan bulannya tidak terkunci. LINK_JOURNAL: harus ada tahun buku yang mencakupnya (boleh tertutup), dan jurnalnya tidak boleh sesudah penyusutan pertamanya, kecuali aset tanpa jadwal penyusutan. OPENING: tanggal perolehan asli, harus sebelum tanggal saldo awal; tidak perlu ada tahun bukunya."
         },
         {
           "name": "acquisitionCost",
           "in": "body",
           "type": "number",
-          "required": true,
-          "description": "Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut. LINK_PI: sama, terhadap nilai yang dibukukan Invoice di akun aset itu."
+          "required": false,
+          "description": "Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut. LINK_PI: sama, terhadap nilai yang dibukukan Invoice di akun aset itu. Wajib kecuali purchasePrice diisi."
+        },
+        {
+          "name": "purchasePrice",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "NEW_JOURNAL: harga beli tanpa PPN. Isi tepat satu: acquisitionCost atau purchasePrice."
+        },
+        {
+          "name": "vatPct",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "PPN % atas purchasePrice."
+        },
+        {
+          "name": "vatAmount",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "PPN dalam rupiah; menang atas vatPct, dan bila keduanya dikirim selisihnya paling banyak Rp 1."
+        },
+        {
+          "name": "vatTreatment",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "CREDITABLE",
+            "NON_CREDITABLE",
+            "SHARED"
+          ],
+          "description": "Perlakuan PPN aset: CREDITABLE = dikreditkan (1.5.3), NON_CREDITABLE = masuk harga perolehan, SHARED = dipakai bersama. Wajib di perusahaan PKP bila PPN lebih dari 0; tanyakan ke pengguna."
         },
         {
           "name": "usefulLifeMonths",
@@ -20663,6 +20839,13 @@
           "type": "string",
           "required": false,
           "description": "ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Kosong/null = tidak ditautkan."
+        },
+        {
+          "name": "isLandOrBuilding",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true = tanah atau bangunan (untuk pengingat pajak saat dilepas), false = bukan. Kosong = belum diisi; tanyakan, jangan ditebak."
         }
       ],
       "output": {
@@ -20675,7 +20858,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL dan LINK_PI: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum tanggal saldo awal di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal saldo awal, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan, dan Invoice Pembelian yang ditautkan, tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.",
+      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan; dengan purchasePrice: Dr akun aset (harga + PPN yang tidak dikreditkan) dan Dr PPN Masukan (peran TAX_INPUT, bawaan 1.5.3) / Cr akun lawan sebesar harga + PPN. LINK_JOURNAL dan LINK_PI: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum tanggal saldo awal di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal saldo awal, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan, dan Invoice Pembelian yang ditautkan, tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.",
       "confirm_template": "Catat aset tetap baru[ senilai Rp {acquisitionCost}][, sumber: {acquisitionSource}]",
       "confirm_template_en": "Record a new fixed asset[ of Rp {acquisitionCost}][, source: {acquisitionSource}]",
       "errors": [
@@ -20687,7 +20870,7 @@
         "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
         "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
         "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
-        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama; isi acquisitionDate di bulan jurnal itu atau sesudahnya",
         "400 ACQUISITION_EXCEEDS_JOURNAL: harga perolehan melebihi debit akun aset di jurnal itu yang belum tertaut ke aset lain",
         "400 ACQUISITION_INVOICE_NOT_FOUND / ACQUISITION_INVOICE_INACTIVE: Invoice Pembelian (LINK_PI) tidak ada, masih Draft, sudah dibatalkan, atau tidak punya jurnal aktif",
         "400 ACQUISITION_INVOICE_NO_ASSET_LINE: Invoice itu tidak punya baris di assetAccountId; pakai akun aset baris Invoice-nya (pi_get fixedAssets.accounts)",
@@ -20705,7 +20888,10 @@
         "409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga aset atau lebih; kemungkinan saldo awalnya sudah diimpor, jadi pakai alreadyInGl. confirmNotInGl=true hanya bila pengguna memastikan belum",
         "400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal melebihi harga dikurangi nilai sisa, atau diisi untuk aset tanpa penyusutan",
         "400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi remainingMonths kosong atau 0",
-        "403: closedMonths=ARREARS tanpa capability journal.control"
+        "403: closedMonths=ARREARS tanpa capability journal.control",
+        "400 VAT_TREATMENT_REQUIRED: PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna",
+        "400 ASSET_VAT_MISMATCH: vatAmount tidak cocok dengan vatPct",
+        "400 ASSET_VAT_STATUS_UNSET / VAT_SHARE_NOT_SET / VAT_CREDIT_NOT_PKP: status pajak atau persentase bersama belum diisi (orang mengisinya di Pengaturan > Perusahaan), atau perusahaan tidak PKP hari itu (kosongkan vatTreatment). Jangan membuang PPN atau menambahkannya ke harga untuk melewatinya"
       ],
       "related": [
         "fa_depreciate",
@@ -21026,6 +21212,71 @@
       ]
     },
     {
+      "name": "fa_disposals",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Laporan pelepasan aset tetap dalam satu rentang tanggal: laba atau rugi per aset (dijual, dibuang, hilang), jumlahnya, dan pencocokan dengan akun Laba/Rugi Pelepasan Aset di buku besar. Dipakai untuk pertanyaan laba rugi pelepasan aset.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "startDate": "date",
+        "endDate": "date",
+        "category": "string",
+        "kind": "string"
+      },
+      "params": [
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal awal (YYYY-MM-DD). Bawaan awal tahun ini."
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal akhir (YYYY-MM-DD). Bawaan hari ini."
+        },
+        {
+          "name": "category",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Hanya kategori ini."
+        },
+        {
+          "name": "kind",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "SALE",
+            "SCRAP",
+            "LOST"
+          ],
+          "description": "SALE = dijual, SCRAP = dibuang, LOST = hilang."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ rows[], totals { count, cost, accumulated, bookValue, proceeds, gain, loss, net }, elsewhere (hasilnya di akun lain), unjournaled (dilepas tanpa jurnal), reconciliation { movement, disposalsNet, difference, otherEntries } }.",
+      "handler": "GET /api/fixed-assets/disposals",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "related": [
+        "fa_get",
+        "fa_dispose"
+      ]
+    },
+    {
       "name": "fa_confirm_legacy",
       "group": "Akuntansi",
       "toolset": "akuntansi",
@@ -21206,7 +21457,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Melepas aset tetap (dijual, dibuang, atau hilang) beserta jurnalnya. Penyusutan sampai bulan pelepasan yang belum diposting ikut diposting, lalu satu jurnal menghapus harga dan akumulasi aset; selisihnya dengan nilai jual menjadi laba/rugi pelepasan (8.6). Nilai jual selalu tanpa PPN: PPN Keluaran tidak dihitung. Selalu panggil fa_dispose_preview dulu dan tunjukkan laba/ruginya. Bisa dibatalkan lewat fa_dispose_cancel.",
+      "desc": "Melepas aset tetap (dijual, dibuang, atau hilang) beserta jurnalnya. Penyusutan sampai bulan pelepasan yang belum diposting ikut diposting, lalu satu jurnal menghapus harga dan akumulasi aset; selisihnya dengan nilai jual menjadi laba/rugi pelepasan (8.6). Nilai jual selalu tanpa PPN: PPN Keluaran tidak dihitung. Selalu panggil fa_dispose_preview dulu dan tunjukkan laba/ruginya. Bisa dibatalkan lewat fa_dispose_cancel. warnings memuat pengingat pajak (perusahaan PKP, tanah atau bangunan): sampaikan ke pengguna, jangan memilih pajaknya sendiri.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -21220,7 +21471,8 @@
         "proceedsAccountId": "uuid",
         "buyerPartyId": "uuid",
         "notes": "string",
-        "acknowledgeUnposted": "boolean"
+        "acknowledgeUnposted": "boolean",
+        "disposalProof": "string"
       },
       "params": [
         {
@@ -21283,6 +21535,13 @@
           "type": "boolean",
           "required": false,
           "description": "true = pengguna setuju bulan penyusutan yang tidak pernah dibebankan masuk ke laba/rugi pelepasan. Jangan diisi tanpa konfirmasi pengguna."
+        },
+        {
+          "name": "disposalProof",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Bukti pelepasan: nomor kuitansi, berita acara, atau referensi mutasi bank (maks 500 karakter). Dari pengguna."
         }
       ],
       "output": {
@@ -21447,7 +21706,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Hanya super-admin yang dapat mengimpor data; peran lain mendaftarkan aset satu per satu dengan fa_create. Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum tanggal saldo awal memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
+      "desc": "Hanya super-admin yang dapat mengimpor data; peran lain mendaftarkan aset satu per satu dengan fa_create. Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 2.000 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum tanggal saldo awal memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna. Panggil fa_import_check dulu. OPENING yang belum ada di buku besar (alreadyInGl false) butuh controlTotals: jumlah per akun dari neraca akuntan, ditanyakan ke pengguna, tidak pernah dijumlahkan dari daftar asetnya.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -21459,7 +21718,8 @@
         "acquisitionPurchaseInvoiceId": "uuid",
         "alreadyInGl": "boolean",
         "confirmNotInGl": "boolean",
-        "assets": "array<object>"
+        "assets": "array<object>",
+        "controlTotals": "array"
       },
       "params": [
         {
@@ -21511,6 +21771,29 @@
           "description": "OPENING berjurnal: true hanya sesudah pengguna memastikan tidak satu pun aset di daftar sudah ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE); berlaku untuk seluruh daftar, bukan hanya aset yang disebut pesannya."
         },
         {
+          "name": "controlTotals",
+          "in": "body",
+          "type": "array<object>",
+          "required": false,
+          "description": "Jumlah kontrol per akun aset dan akumulasi dari neraca akuntan. Wajib untuk OPENING dengan alreadyInGl false. Akumulasi penyusutan ditulis positif. Tanyakan ke pengguna; jangan dijumlahkan dari daftar aset, karena pemeriksaannya jadi sia-sia.",
+          "fields": [
+            {
+              "name": "accountId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "Akun aset tetap atau akumulasi penyusutan."
+            },
+            {
+              "name": "amount",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Saldo akun itu di neraca akuntan."
+            }
+          ]
+        },
+        {
           "name": "assets",
           "in": "body",
           "type": "array<object>",
@@ -21548,8 +21831,41 @@
               "name": "acquisitionCost",
               "in": "body",
               "type": "number",
-              "required": true,
-              "description": "Harga perolehan."
+              "required": false,
+              "description": "Harga perolehan. Wajib kecuali purchasePrice diisi."
+            },
+            {
+              "name": "purchasePrice",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "NEW_JOURNAL: harga beli tanpa PPN. Isi tepat satu: acquisitionCost atau purchasePrice."
+            },
+            {
+              "name": "vatPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN % atas purchasePrice."
+            },
+            {
+              "name": "vatAmount",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN dalam rupiah; menang atas vatPct, dan bila keduanya dikirim selisihnya paling banyak Rp 1."
+            },
+            {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "Perlakuan PPN aset: CREDITABLE = dikreditkan (1.5.3), NON_CREDITABLE = masuk harga perolehan, SHARED = dipakai bersama. Wajib di perusahaan PKP bila PPN lebih dari 0; tanyakan ke pengguna."
             },
             {
               "name": "usefulLifeMonths",
@@ -21605,11 +21921,18 @@
               "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal saldo awal, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
             },
             {
+              "name": "bookValue",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "Nilai buku menurut daftar asal; hanya dibandingkan, tidak disimpan."
+            },
+            {
               "name": "remainingMonths",
               "in": "body",
               "type": "number",
               "required": false,
-              "description": "OPENING: sisa umur dalam bulan sejak tanggal saldo awal; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, bawaan sisa bulan jadwal. Selain itu jangan diisi."
+              "description": "OPENING: sisa umur dalam bulan sejak tanggal saldo awal; boleh kosong: server menghitungnya dari akumulasi, atau menolak IMPORT_REMAINING_MONTHS_REQUIRED. LINK_JOURNAL dengan IN_OPENING: opsional, bawaan sisa bulan jadwal. Selain itu jangan diisi."
             },
             {
               "name": "closedMonths",
@@ -21621,9 +21944,16 @@
                 "ARREARS"
               ],
               "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum tanggal saldo awal: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
+            },
+            {
+              "name": "isLandOrBuilding",
+              "in": "body",
+              "type": "boolean",
+              "required": false,
+              "description": "true = tanah atau bangunan (untuk pengingat pajak saat dilepas), false = bukan. Kosong = belum diisi; tanyakan, jangan ditebak."
             }
           ],
-          "description": "Daftar aset yang didaftarkan, 1 sampai 500."
+          "description": "Daftar aset yang didaftarkan, 1 sampai 2.000."
         }
       ],
       "output": {},
@@ -21648,7 +21978,7 @@
         "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
         "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
         "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
-        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama; isi acquisitionDate di bulan jurnal itu atau sesudahnya",
         "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); daftarkan dengan OPENING dan alreadyInGl=true",
         "400 ACQUISITION_EXCEEDS_JOURNAL: jumlah harga sampai aset itu melebihi debit akun aset di jurnal yang ditautkan",
         "400 ACQUISITION_INVOICE_NOT_FOUND / ACQUISITION_INVOICE_INACTIVE: Invoice Pembelian (LINK_PI) tidak ada, masih Draft, sudah dibatalkan, atau tidak punya jurnal aktif",
@@ -21666,12 +21996,291 @@
         "400: tanggal akuisisi tidak valid",
         "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum tanggal saldo awal (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths",
         "409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga satu aset atau lebih; kemungkinan saldo awalnya sudah diimpor. Pesan menyebut semua asetnya per akun (paling banyak 20 nama, sisanya jumlah). Tunjukkan semuanya ke pengguna; aset yang sudah ada di buku besar diimpor terpisah dengan alreadyInGl=true, dan confirmNotInGl=true hanya bila tidak satu pun sudah ada",
-        "403 IMPORT_SUPER_ADMIN_ONLY: pemanggil bukan super-admin; pakai fa_create untuk satu aset"
+        "403 IMPORT_SUPER_ADMIN_ONLY: pemanggil bukan super-admin; pakai fa_create untuk satu aset",
+        "400 VAT_TREATMENT_REQUIRED: PPN di perusahaan PKP tanpa vatTreatment; tanyakan ke pengguna",
+        "400 ASSET_VAT_MISMATCH: vatAmount tidak cocok dengan vatPct",
+        "400 ASSET_VAT_STATUS_UNSET / VAT_SHARE_NOT_SET / VAT_CREDIT_NOT_PKP: status pajak atau persentase bersama belum diisi (orang mengisinya di Pengaturan > Perusahaan), atau perusahaan tidak PKP hari itu (kosongkan vatTreatment). Jangan membuang PPN atau menambahkannya ke harga untuk melewatinya",
+        "400 IMPORT_TOTAL_MISMATCH: jumlah daftar berbeda dari buku besar atau jumlah kontrol; tidak ada jalan pintas, sampaikan akun dan selisihnya ke pengguna",
+        "400 IMPORT_REMAINING_MONTHS_REQUIRED: sisa umur sebuah aset tidak bisa dihitung; tanyakan ke pengguna"
       ],
       "related": [
         "fa_create",
         "coa_flat",
         "je_list",
+        "fa_list",
+        "fa_import_check"
+      ]
+    },
+    {
+      "name": "fa_import_check",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Memeriksa daftar impor aset tetap tanpa menyimpan apa pun: membandingkan jumlah per akun dengan buku besar dan jumlah kontrol, menyebut aset yang belum ada di daftar, dan menghitung sisa umur yang kosong. Isinya sama dengan fa_import; hanya Super Admin. fa_import hanya berhasil bila ready=true.",
+      "risk": "read",
+      "roles": [
+        "Admin"
+      ],
+      "input": {
+        "acquisitionSource": "string",
+        "counterAccountId": "uuid",
+        "acquisitionJournalEntryId": "uuid",
+        "acquisitionPurchaseInvoiceId": "uuid",
+        "alreadyInGl": "boolean",
+        "confirmNotInGl": "boolean",
+        "controlTotals": "array",
+        "assets": "array"
+      },
+      "params": [
+        {
+          "name": "acquisitionSource",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "NEW_JOURNAL",
+            "LINK_JOURNAL",
+            "LINK_PI",
+            "OPENING"
+          ],
+          "description": "Sumber perolehan untuk semua aset di daftar: NEW_JOURNAL = buat jurnal perolehan per aset; LINK_JOURNAL = tautkan semuanya ke satu jurnal pembelian yang sudah ada; LINK_PI = tautkan semuanya ke satu Invoice Pembelian; OPENING = saldo awal aset yang dimiliki sebelum tanggal saldo awal."
+        },
+        {
+          "name": "counterAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk NEW_JOURNAL, dipakai semua aset: akun Kas & Bank, atau akun hutang selain Hutang Usaha (leasing, bank). Ambil dari coa_flat rule=asset_acquisition_counter."
+        },
+        {
+          "name": "acquisitionJournalEntryId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_JOURNAL: ID satu jurnal Submitted yang mendebit akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi debit yang belum tertaut."
+        },
+        {
+          "name": "acquisitionPurchaseInvoiceId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_PI: ID satu Invoice Pembelian yang sudah diposting dengan baris di akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi nilai yang belum didaftarkan."
+        },
+        {
+          "name": "alreadyInGl",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "OPENING: true = harga dan akumulasi semua aset sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Jumlah per akun dibatasi saldo yang belum terdaftar, sekarang maupun di tanggal saldo awal. Bawaan false."
+        },
+        {
+          "name": "confirmNotInGl",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "OPENING berjurnal: true hanya sesudah pengguna memastikan tidak satu pun aset di daftar sudah ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE); berlaku untuk seluruh daftar, bukan hanya aset yang disebut pesannya."
+        },
+        {
+          "name": "controlTotals",
+          "in": "body",
+          "type": "array<object>",
+          "required": false,
+          "description": "Jumlah kontrol per akun aset dan akumulasi dari neraca akuntan. Wajib untuk OPENING dengan alreadyInGl false. Akumulasi penyusutan ditulis positif. Tanyakan ke pengguna; jangan dijumlahkan dari daftar aset, karena pemeriksaannya jadi sia-sia.",
+          "fields": [
+            {
+              "name": "accountId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "Akun aset tetap atau akumulasi penyusutan."
+            },
+            {
+              "name": "amount",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Saldo akun itu di neraca akuntan."
+            }
+          ]
+        },
+        {
+          "name": "assets",
+          "in": "body",
+          "type": "array<object>",
+          "required": true,
+          "fields": [
+            {
+              "name": "name",
+              "in": "body",
+              "type": "string",
+              "required": true,
+              "description": "Nama."
+            },
+            {
+              "name": "category",
+              "in": "body",
+              "type": "string",
+              "required": true,
+              "description": "Kategori aset tetap."
+            },
+            {
+              "name": "description",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Keterangan."
+            },
+            {
+              "name": "acquisitionDate",
+              "in": "body",
+              "type": "date",
+              "required": true,
+              "description": "Tanggal perolehan (YYYY-MM-DD). NEW_JOURNAL: menjadi tanggal jurnal aset itu; OPENING: tanggal perolehan asli, sebelum tanggal saldo awal."
+            },
+            {
+              "name": "acquisitionCost",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "Harga perolehan. Wajib kecuali purchasePrice diisi."
+            },
+            {
+              "name": "purchasePrice",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "NEW_JOURNAL: harga beli tanpa PPN. Isi tepat satu: acquisitionCost atau purchasePrice."
+            },
+            {
+              "name": "vatPct",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN % atas purchasePrice."
+            },
+            {
+              "name": "vatAmount",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "PPN dalam rupiah; menang atas vatPct, dan bila keduanya dikirim selisihnya paling banyak Rp 1."
+            },
+            {
+              "name": "vatTreatment",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "CREDITABLE",
+                "NON_CREDITABLE",
+                "SHARED"
+              ],
+              "description": "Perlakuan PPN aset: CREDITABLE = dikreditkan (1.5.3), NON_CREDITABLE = masuk harga perolehan, SHARED = dipakai bersama. Wajib di perusahaan PKP bila PPN lebih dari 0; tanyakan ke pengguna."
+            },
+            {
+              "name": "usefulLifeMonths",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "Masa manfaat dalam bulan, dihitung dari perolehan. Wajib kecuali depreciationMethod none."
+            },
+            {
+              "name": "salvageValue",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "Nilai sisa (bawaan 0); tidak boleh melebihi harga perolehan."
+            },
+            {
+              "name": "depreciationMethod",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "straight_line",
+                "none"
+              ],
+              "description": "straight_line (bawaan), atau none untuk aset tanpa penyusutan seperti tanah."
+            },
+            {
+              "name": "assetAccountId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "Akun aset tetap; harus dipetakan ke peran FIXED_ASSET di Akun Sistem."
+            },
+            {
+              "name": "depreciationAccountId",
+              "in": "body",
+              "type": "uuid",
+              "required": false,
+              "description": "Akun beban penyusutan; harus dipetakan ke peran DEPRECIATION_EXPENSE di Akun Sistem. Wajib kecuali depreciationMethod none."
+            },
+            {
+              "name": "accumulatedDepAccountId",
+              "in": "body",
+              "type": "uuid",
+              "required": false,
+              "description": "Akun akumulasi penyusutan; harus dipetakan ke peran ACCUM_DEPRECIATION di Akun Sistem. Wajib kecuali depreciationMethod none."
+            },
+            {
+              "name": "openingAccumulated",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal saldo awal, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
+            },
+            {
+              "name": "bookValue",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "Nilai buku menurut daftar asal; hanya dibandingkan, tidak disimpan."
+            },
+            {
+              "name": "remainingMonths",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "OPENING: sisa umur dalam bulan sejak tanggal saldo awal; boleh kosong: server menghitungnya dari akumulasi, atau menolak IMPORT_REMAINING_MONTHS_REQUIRED. LINK_JOURNAL dengan IN_OPENING: opsional, bawaan sisa bulan jadwal. Selain itu jangan diisi."
+            },
+            {
+              "name": "closedMonths",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "IN_OPENING",
+                "ARREARS"
+              ],
+              "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum tanggal saldo awal: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
+            },
+            {
+              "name": "isLandOrBuilding",
+              "in": "body",
+              "type": "boolean",
+              "required": false,
+              "description": "true = tanah atau bangunan (untuk pengingat pajak saat dilepas), false = bukan. Kosong = belum diisi; tanyakan, jangan ditebak."
+            }
+          ],
+          "description": "Daftar aset yang didaftarkan, 1 sampai 2.000."
+        }
+      ],
+      "output": {},
+      "outputSummary": "{ ready, count, openingDay, accounts[] { ledger, registered, disposedWithoutJournal, controlTotal, inFile, difference }, notInFile[], openDisposals[] (aset yang dilepas tanpa jurnal; dibereskan operator), derivedMonths[] (sisa umur yang dihitung server), warnings[] }.",
+      "handler": "POST /api/fixed-assets/import/check",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 6,
+      "safeNonGet": true,
+      "requiresSuperAdmin": true,
+      "errors": [
+        "403 IMPORT_SUPER_ADMIN_ONLY: pemanggil bukan super-admin",
+        "400: daftar tidak valid; pesannya menyebut urutan dan nama aset"
+      ],
+      "related": [
+        "fa_import",
         "fa_list"
       ]
     },
@@ -25149,7 +25758,8 @@
         "category": "string",
         "description": "string",
         "minimumStock": "number",
-        "accountId": "string"
+        "accountId": "string",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -25200,6 +25810,18 @@
           "type": "string",
           "required": false,
           "description": "Opsional: UUID akun persediaan khusus item; kosong = akun Persediaan Umum 1.4.0."
+        },
+        {
+          "name": "vatStatus",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE"
+          ],
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak. Kosong = belum diisi."
         }
       ],
       "output": {
@@ -25458,7 +26080,8 @@
         "400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun aset tetap, akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif",
         "400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan",
         "400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri",
-        "400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan"
+        "400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan",
+        "400 ITEM_CONSIGNED: barang titipan Customer tidak bisa dimutasi manual; pakai STT titipan, produksi untuk Customer itu, Surat Jalan pengembalian titipan, atau stok opname"
       ],
       "related": [
         "inv_mov_cancel",
@@ -25671,7 +26294,8 @@
         "startAt": "date",
         "endAt": "date",
         "allowNegativeStock": "boolean",
-        "negativeStockReason": "string"
+        "negativeStockReason": "string",
+        "consignmentOwnerId": "uuid"
       },
       "params": [
         {
@@ -25687,6 +26311,13 @@
           "type": "uuid",
           "required": false,
           "description": "UUID gudang tempat input dikonsumsi dan output disimpan."
+        },
+        {
+          "name": "consignmentOwnerId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "ID Customer untuk jasa olah barang titipannya. Bahan titipan ditulis sebagai barang titipan Customer itu (inv_items_list ownerId), hasil ditulis sebagai barang biasa; tanpa unitPrice hasil, NRV, dan hppOverride."
         },
         {
           "name": "notes",
@@ -26035,7 +26666,8 @@
         "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi",
         "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya",
         "400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter",
-        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem"
+        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem",
+        "400 CONSIGNMENT_OWNER_INVALID / CONSIGNMENT_INPUT_REQUIRED / CONSIGNMENT_PRICE_NOT_ALLOWED / ITEM_CONSIGNED: Customer bukan Customer aktif, tidak ada bahan titipannya, ada harga atau HPP yang diketik, atau barang titipan dipakai tanpa Customer pemiliknya"
       ],
       "related": [
         "prod_draft_update",
@@ -26049,7 +26681,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Memposting draft produksi menjadi Data Produksi. Peran dengan approval.bypass: langsung diposting (201), draft menjadi Posted + postedRunId. Peran lain: diantrekan sebagai ApprovalRequest 'ProductionRun' (202), draft menjadi PendingApproval dan manajer/Admin diberi notifikasi; efek baru terjadi saat disetujui. Pengecekan stok terjadi saat posting; bila gagal draft tetap Draft dengan lastError.",
+      "desc": "Memposting draft produksi menjadi Data Produksi. Peran dengan approval.bypass: langsung diposting (201), draft menjadi Posted + postedRunId. Peran lain: diantrekan sebagai ApprovalRequest 'ProductionRun' (202), draft menjadi PendingApproval dan manajer/Admin diberi notifikasi; efek baru terjadi saat disetujui. Pengecekan stok terjadi saat posting; bila gagal draft tetap Draft dengan lastError. HPP atau harga hasil utama yang diketik di bawah hitungan sistem juga menunggu persetujuan (202) bagi pemegang approval.bypass, kecuali ia sendiri berperan penyetujunya (Super Admin atau aturan ProductionRunHpp).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -26078,7 +26710,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE sebesar kekurangan nilai bila HPP manual atau harga output utama diketik di bawah hitungan, sisa pembulatan (atau rugi produksi tanpa hasil utama) ke akun terpetakan COGS (HPP). Nilai output tidak pernah melebihi biaya. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/jurnal sampai disetujui).",
+      "postingEffect": "Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE sebesar kekurangan nilai bila HPP manual atau harga output utama diketik di bawah hitungan, sisa pembulatan (atau rugi produksi tanpa hasil utama) ke akun terpetakan COGS (HPP). Nilai output tidak pernah melebihi biaya. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/jurnal sampai disetujui). Produksi untuk Customer (barang titipan): hasil masuk ke barang titipan Customer itu sebesar bahan sendiri dan biaya konversinya.",
       "confirm_template": "Posting draft produksi {id}. Stok, HPP rata-rata, dan jurnal berubah",
       "confirm_template_en": "Post production draft {id}. Stock, average cost and journals change",
       "accessNote": "Pembuat draft atau pemegang approval.bypass. Klaim draft atomik sehingga tidak bisa dobel-posting.",
@@ -26104,7 +26736,9 @@
         "400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV",
         "400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter",
         "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem",
-        "400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya"
+        "400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya",
+        "400 CONSIGNMENT_OWNER_INVALID / CONSIGNMENT_INPUT_REQUIRED / CONSIGNMENT_PRICE_NOT_ALLOWED / ITEM_CONSIGNED: Customer bukan Customer aktif, tidak ada bahan titipannya, ada harga atau HPP yang diketik, atau barang titipan dipakai tanpa Customer pemiliknya",
+        "400 HPP_VARIANCE_CHANGED / HPP_APPROVAL_REQUIRED: hanya saat disetujui; selisih HPP membesar sejak diajukan (tolak lalu ajukan lagi), atau penyetujunya tidak berperan untuk HPP di bawah hitungan"
       ],
       "related": [
         "prod_draft_get",
@@ -31653,7 +32287,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi mutasi penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.",
+      "desc": "Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi mutasi penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi. Peran tanpa approval.bypass: diantrekan sebagai ApprovalRequest StockOpname (HTTP 202) dan stok baru berubah saat disetujui. Baris yang selisihnya melewati batas wajar butuh alasan dari pengguna.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -31663,7 +32297,8 @@
         "date": "date",
         "warehouseId": "uuid",
         "notes": "string",
-        "items": "array<object>"
+        "items": "array<object>",
+        "ownerPartyId": "uuid"
       },
       "params": [
         {
@@ -31679,6 +32314,13 @@
           "type": "uuid",
           "required": true,
           "description": "UUID gudang yang dihitung (wajib; satu sesi opname per gudang)."
+        },
+        {
+          "name": "ownerPartyId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Barang yang dihitung: kosong = barang milik perusahaan; ID Customer = barang titipan Customer itu. Satu opname memuat satu pemilik."
         },
         {
           "name": "notes",
@@ -31714,29 +32356,36 @@
               "description": "Stok sistem per tanggal opname yang ditampilkan saat baris diisi (dari opn_system_stock); beda > 0,0005 dari stok sistem saat posting = 409 OPNAME_STOCK_CHANGED."
             },
             {
+              "name": "reason",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Alasan selisih (10-500 karakter). Wajib untuk baris yang selisihnya melewati batas wajar (opn_shrinkage) dan setiap selisih barang titipan. Tanyakan ke pengguna per baris, jangan dikarang."
+            },
+            {
               "name": "notes",
               "in": "body",
               "type": "string",
               "required": false
             }
           ],
-          "description": "Hanya baris yang diubah: [{itemId, actualStock, expectedSystemStock, notes?}]; satu item sekali per opname. unitCost ditolak (400)."
+          "description": "Hanya baris yang diubah: [{itemId, actualStock, expectedSystemStock, reason?, notes?}]; satu item sekali per opname. unitCost ditolak (400)."
         }
       ],
       "output": {
         "id": "string",
         "number": "string"
       },
-      "outputSummary": "201 objek opname (status Submitted) dengan nomor SO-... dan baris item.",
+      "outputSummary": "Bypass: 201 objek opname (status Submitted) dengan nomor SO-... dan baris item. Non-bypass: 202 { pendingApproval: true, request, message }.",
       "handler": "POST /api/stock-opname",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal.",
-      "confirm_template": "Posting Stok Opname[ gudang {warehouseId}][ tanggal {date}]. Stok dan jurnal selisih langsung berubah",
-      "confirm_template_en": "Post a stock count[ of warehouse {warehouseId}][ on {date}]. Stock and the difference journal change at once",
+      "postingEffect": "Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0), defisit = CR Persediaan; lawannya dibagi per baris. Bagian selisih dalam batas wajar susut (rata-rata susut produksi 12 bulan, opn_shrinkage) masuk HPP; kekurangan di atasnya ke Kehilangan Persediaan (peran INVENTORY_LOSS), kelebihan di atasnya ke Selisih Persediaan (INVENTORY_VARIANCE). Barang titipan mentah: tanpa jurnal. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal. Cabang non-bypass: hanya membuat ApprovalRequest, stok belum berubah.",
+      "confirm_template": "Posting Stok Opname[ gudang {warehouseId}][ tanggal {date}]. Stok dan jurnal selisih ikut berubah",
+      "confirm_template_en": "Post a stock count[ of warehouse {warehouseId}][ on {date}]. Stock and the difference journal change too",
       "prerequisites": [
         "Tahun fiskal aktif untuk tanggal opname.",
         "Tidak ada sesi opname berstatus Draft lain.",
@@ -31757,14 +32406,17 @@
         "400 STOCK_INSUFFICIENT: opname bertanggal mundur yang defisitnya melebihi stok gudang saat ini",
         "400 INVENTORY_VARIANCE_UNSAFE: akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 OPNAME_REASON_REQUIRED: ada baris di atas batas wajar atau barang titipan tanpa alasan; respons memuat items [{ itemId, itemName, unit, difference, ratePct, limitQty, aboveQty }]. Tanyakan sebab tiap barisnya, lalu kirim lagi",
+        "400 ACCOUNT_MAPPING_MISSING: peran INVENTORY_LOSS, INVENTORY_VARIANCE, atau COGS belum dipetakan di Akun Sistem"
       ],
       "related": [
         "opn_system_stock",
         "opn_get",
         "opn_cancel",
         "inv_items_list",
-        "opn_draft_create"
+        "opn_draft_create",
+        "opn_shrinkage"
       ]
     },
     {
@@ -31773,7 +32425,7 @@
       "toolset": "persediaan",
       "module": "stock_opname",
       "orModule": "stock_opname_draft",
-      "desc": "Menyimpan hitungan Stok Opname satu gudang sebagai DRAFT (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draft terbuka.",
+      "desc": "Menyimpan hitungan Stok Opname satu gudang sebagai DRAFT (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draft terbuka per pemilik barang (milik perusahaan, atau satu Customer titipan).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -31784,7 +32436,8 @@
         "date": "date",
         "warehouseId": "uuid",
         "notes": "string",
-        "items": "array<object>"
+        "items": "array<object>",
+        "ownerPartyId": "uuid"
       },
       "params": [
         {
@@ -31800,6 +32453,13 @@
           "type": "uuid",
           "required": true,
           "description": "UUID gudang yang dihitung. Tidak bisa diganti sesudah draft dibuat."
+        },
+        {
+          "name": "ownerPartyId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Barang yang dihitung: kosong = barang milik perusahaan; ID Customer = barang titipan Customer itu. Satu opname memuat satu pemilik."
         },
         {
           "name": "notes",
@@ -31834,6 +32494,13 @@
               "type": "number",
               "required": true,
               "description": "Stok sistem per tanggal opname saat baris dihitung (dari opn_system_stock)."
+            },
+            {
+              "name": "reason",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Alasan selisih (10-500 karakter). Wajib untuk baris yang selisihnya melewati batas wajar (opn_shrinkage) dan setiap selisih barang titipan. Tanyakan ke pengguna per baris, jangan dikarang."
             },
             {
               "name": "notes",
@@ -31878,7 +32545,7 @@
       "toolset": "persediaan",
       "module": "stock_opname",
       "orModule": "stock_opname_draft",
-      "desc": "Mengubah draft Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draft yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.",
+      "desc": "Mengubah draft Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, membuka lagi draft yang dibuang, atau mengembalikan baris yang terlanjur diganti atau dihapus (kembalikanVersi). Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi. kembalikanVersi mengosongkan alasan baris yang hitungannya berubah: tanyakan lagi sebelum diposting.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -31951,6 +32618,14 @@
               "type": "number",
               "required": true,
               "description": "Stok sistem per tanggal opname saat baris dihitung (dari opn_system_stock)."
+            },
+            {
+              "name": "reason",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Alasan selisih (10-500 karakter). Wajib untuk baris yang selisihnya melewati batas wajar (opn_shrinkage) dan setiap selisih barang titipan. Tanyakan ke pengguna per baris, jangan dikarang. Tidak dikirim = alasan lama tetap; null = dikosongkan.",
+              "nullable": true
             },
             {
               "name": "notes",
@@ -32104,7 +32779,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Memposting satu versi draft Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draft berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; draftnya tetap terbuka.",
+      "desc": "Memposting satu versi draft Stok Opname menjadi Stok Opname final (nomor SO-...), dengan aturan dan hasil yang sama dengan opn_create. Hanya versi yang disebut yang diposting; bila draft berubah sesudahnya, tidak ada yang diposting. Bila stok sistem suatu baris bergerak sejak dihitung, posting berhenti dan menyebut barisnya; draftnya tetap terbuka. Peran tanpa approval.bypass: diantrekan sebagai ApprovalRequest StockOpname (HTTP 202) dan stok baru berubah saat disetujui. Baris yang selisihnya melewati batas wajar butuh alasan dari pengguna.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -32134,16 +32809,16 @@
         "id": "string",
         "number": "string"
       },
-      "outputSummary": "201 objek opname (status Submitted) dengan nomor SO-... dan baris item, ditambah draft {id, draftNumber, status: 'Posted', versi}.",
+      "outputSummary": "Bypass: 201 objek opname (status Submitted) dengan nomor SO-... dan baris item, ditambah draft {id, draftNumber, status: 'Posted', versi}. Non-bypass: 202 { pendingApproval: true, request, message }.",
       "handler": "POST /api/stock-opname/drafts/:id/post",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal.",
-      "confirm_template": "Posting draft Stok Opname {id}[ versi {versi}]. Stok dan jurnal selisih langsung berubah",
-      "confirm_template_en": "Post stock count draft {id}[ version {versi}]. Stock and the difference journal change at once",
+      "postingEffect": "Sama dengan opn_create. Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. Buku besar lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0), defisit = CR Persediaan; lawannya dibagi per baris. Bagian selisih dalam batas wajar susut (rata-rata susut produksi 12 bulan, opn_shrinkage) masuk HPP; kekurangan di atasnya ke Kehilangan Persediaan (peran INVENTORY_LOSS), kelebihan di atasnya ke Selisih Persediaan (INVENTORY_VARIANCE). Barang titipan mentah: tanpa jurnal. Baris tanpa selisih hanya disimpan, tanpa mutasi dan jurnal. Cabang non-bypass: hanya membuat ApprovalRequest, stok belum berubah.",
+      "confirm_template": "Posting draft Stok Opname {id}[ versi {versi}]. Stok dan jurnal selisih ikut berubah",
+      "confirm_template_en": "Post stock count draft {id}[ version {versi}]. Stock and the difference journal change too",
       "prerequisites": [
         "Semua barang yang perlu sudah dihitung, dan jumlahBerubah = 0 di opn_draft_get.",
         "Tahun fiskal aktif untuk tanggal opname.",
@@ -32163,14 +32838,18 @@
         "400 INVENTORY_VARIANCE_UNSAFE: akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400: gudang tidak aktif"
+        "400: gudang tidak aktif",
+        "400 OPNAME_REASON_REQUIRED: ada baris di atas batas wajar atau barang titipan tanpa alasan; respons memuat items [{ itemId, itemName, unit, difference, ratePct, limitQty, aboveQty }]. Tanyakan sebab tiap barisnya, lalu kirim lagi",
+        "400 ACCOUNT_MAPPING_MISSING: peran INVENTORY_LOSS, INVENTORY_VARIANCE, atau COGS belum dipetakan di Akun Sistem",
+        "409 OPNAME_DRAFT_WAITING: versi ini sudah menunggu persetujuan; tidak ada yang perlu dikirim lagi"
       ],
       "related": [
         "opn_draft_get",
         "opn_draft_recheck",
         "opn_draft_update",
         "opn_get",
-        "opn_cancel"
+        "opn_cancel",
+        "opn_shrinkage"
       ]
     },
     {
@@ -33813,7 +34492,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mengubah metadata aset: nama, kategori, deskripsi. Nominal, masa manfaat, dan akun TIDAK bisa diubah.",
+      "desc": "Mengubah metadata aset: nama, kategori, deskripsi, dan apakah aset itu tanah atau bangunan. Nominal, masa manfaat, dan akun TIDAK bisa diubah.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -33824,7 +34503,8 @@
         "name": "string",
         "category": "string",
         "description": "string",
-        "gaAssetId": "string"
+        "gaAssetId": "string",
+        "isLandOrBuilding": "boolean"
       },
       "params": [
         {
@@ -33863,6 +34543,14 @@
           "required": false,
           "nullable": true,
           "description": "ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Dikosongkan = tautan dilepas."
+        },
+        {
+          "name": "isLandOrBuilding",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true = tanah atau bangunan (untuk pengingat pajak saat dilepas), false = bukan. Kosong = belum diisi; tanyakan, jangan ditebak. Tidak dikirim = tetap; null = belum diisi.",
+          "nullable": true
         }
       ],
       "output": {
@@ -35512,7 +36200,8 @@
         "description": "string",
         "minimumStock": "number",
         "accountId": "string",
-        "isActive": "boolean"
+        "isActive": "boolean",
+        "vatStatus": "string"
       },
       "params": [
         {
@@ -35579,6 +36268,19 @@
           "type": "boolean",
           "required": false,
           "description": "false = nonaktifkan item (tidak bisa dipakai transaksi baru); ditolak bila item masih punya stok (ITEM_HAS_STOCK)."
+        },
+        {
+          "name": "vatStatus",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE"
+          ],
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak. Tidak dikirim = tetap; null = belum diisi.",
+          "nullable": true
         }
       ],
       "output": {
@@ -35604,6 +36306,62 @@
       ],
       "related": [
         "inv_items_list"
+      ]
+    },
+    {
+      "name": "inv_items_vat_status",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "inventory",
+      "desc": "Mengisi status PPN beberapa barang sekaligus: semua barang di ids berubah, atau tidak satu pun. Cari barang yang statusnya kosong lewat inv_items_list vatStatus=empty. Statusnya dari pengguna, jangan ditebak dari nama barang.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "ids": "array",
+        "vatStatus": "string"
+      },
+      "params": [
+        {
+          "name": "ids",
+          "in": "body",
+          "type": "array<uuid>",
+          "required": true,
+          "description": "ID barang yang diubah."
+        },
+        {
+          "name": "vatStatus",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "TAXABLE",
+            "EXEMPT",
+            "NOT_TAXABLE"
+          ],
+          "description": "Status PPN: TAXABLE = kena PPN, EXEMPT = dibebaskan, NOT_TAXABLE = tidak kena. Menentukan tarif bila baris dokumen tidak menyebutnya. Tanyakan ke pengguna, jangan ditebak."
+        }
+      ],
+      "output": {},
+      "outputSummary": "Jumlah barang yang diubah.",
+      "handler": "PUT /api/inventory/items/vat-status",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Tidak ada efek jurnal/stok; tarif PPN bawaan dokumen berikutnya mengikuti status ini. Dokumen lama tidak berubah.",
+      "confirm_template": "Isi status PPN {ids} barang: {vatStatus}",
+      "confirm_template_en": "Set the VAT status of {ids} items: {vatStatus}",
+      "errors": [
+        "404 ITEM_VAT_STATUS_ITEM_MISSING: salah satu barang tidak ada; tidak ada yang diubah"
+      ],
+      "related": [
+        "inv_items_list",
+        "inv_item_update"
       ]
     },
     {
@@ -35828,7 +36586,8 @@
         "400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan",
         "400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri",
         "400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan",
-        "403: tanpa capability doc.cancel"
+        "403: tanpa capability doc.cancel",
+        "400 ITEM_CONSIGNED: barang titipan Customer tidak bisa dimutasi manual; pakai STT titipan, produksi untuk Customer itu, Surat Jalan pengembalian titipan, atau stok opname"
       ],
       "related": [
         "inv_mov_get",
@@ -36098,7 +36857,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Mengedit Data Produksi yang SUDAH diposting (bukan draft): membatalkan efek lama lalu menerapkan ulang dengan nomor run yang sama dan jurnal revisi JV-<runNo>-R<n>. Untuk peran tanpa approval.bypass, tidak langsung dieksekusi melainkan diantrekan sebagai ApprovalRequest 'ProductionRunEdit' (202).",
+      "desc": "Mengedit Data Produksi yang SUDAH diposting (bukan draft): membatalkan efek lama lalu menerapkan ulang dengan nomor run yang sama dan jurnal revisi JV-<runNo>-R<n>. Untuk peran tanpa approval.bypass, tidak langsung dieksekusi melainkan diantrekan sebagai ApprovalRequest 'ProductionRunEdit' (202). HPP atau harga hasil utama yang diketik di bawah hitungan sistem juga menunggu persetujuan (202) bagi pemegang approval.bypass, kecuali ia sendiri berperan penyetujunya (Super Admin atau aturan ProductionRunHpp).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -36134,7 +36893,8 @@
         "startAt": "date",
         "endAt": "date",
         "allowNegativeStock": "boolean",
-        "negativeStockReason": "string"
+        "negativeStockReason": "string",
+        "consignmentOwnerId": "uuid"
       },
       "params": [
         {
@@ -36157,6 +36917,14 @@
           "type": "uuid",
           "required": false,
           "description": "the legacy default-warehouse fallback so user is explicit per run."
+        },
+        {
+          "name": "consignmentOwnerId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "ID Customer untuk jasa olah barang titipannya. Bahan titipan ditulis sebagai barang titipan Customer itu (inv_items_list ownerId), hasil ditulis sebagai barang biasa; tanpa unitPrice hasil, NRV, dan hppOverride. Tidak dikirim = Customer tersimpan tetap; null = dikosongkan.",
+          "nullable": true
         },
         {
           "name": "notes",
@@ -36521,7 +37289,9 @@
         "400 PRODUCTION_HPP_ABOVE_COST: hppOverride di atas HPP hitungan sistem; HPP manual hanya boleh sama atau lebih rendah",
         "400 PRODUCTION_PRICE_ABOVE_COST: total nilai harga output utama yang diketik melebihi biaya produksi dikurangi NRV produk samping",
         "400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV",
-        "400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya"
+        "400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya",
+        "400 CONSIGNMENT_OWNER_INVALID / CONSIGNMENT_INPUT_REQUIRED / CONSIGNMENT_PRICE_NOT_ALLOWED / ITEM_CONSIGNED: Customer bukan Customer aktif, tidak ada bahan titipannya, ada harga atau HPP yang diketik, atau barang titipan dipakai tanpa Customer pemiliknya",
+        "400 HPP_VARIANCE_CHANGED / HPP_APPROVAL_REQUIRED: hanya saat disetujui; selisih HPP membesar sejak diajukan (tolak lalu ajukan lagi), atau penyetujunya tidak berperan untuk HPP di bawah hitungan"
       ],
       "related": [
         "prod_run_get",
@@ -36653,7 +37423,8 @@
         "startAt": "date",
         "endAt": "date",
         "allowNegativeStock": "boolean",
-        "negativeStockReason": "string"
+        "negativeStockReason": "string",
+        "consignmentOwnerId": "uuid"
       },
       "params": [
         {
@@ -36676,6 +37447,13 @@
           "type": "uuid",
           "required": false,
           "description": "the legacy default-warehouse fallback so user is explicit per run."
+        },
+        {
+          "name": "consignmentOwnerId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "ID Customer untuk jasa olah barang titipannya. Bahan titipan ditulis sebagai barang titipan Customer itu (inv_items_list ownerId), hasil ditulis sebagai barang biasa; tanpa unitPrice hasil, NRV, dan hppOverride."
         },
         {
           "name": "notes",
@@ -37024,7 +37802,8 @@
         "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi",
         "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; pakai standar biaya",
         "400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter",
-        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem"
+        "403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (bawaan hanya Admin) pada pengguna yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem",
+        "400 CONSIGNMENT_OWNER_INVALID / CONSIGNMENT_INPUT_REQUIRED / CONSIGNMENT_PRICE_NOT_ALLOWED / ITEM_CONSIGNED: Customer bukan Customer aktif, tidak ada bahan titipannya, ada harga atau HPP yang diketik, atau barang titipan dipakai tanpa Customer pemiliknya"
       ],
       "related": [
         "prod_draft_get",
