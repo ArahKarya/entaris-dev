@@ -27,6 +27,9 @@ export interface SalesReturnDetail {
   creditCreatedAmount: Money;
   customer?: { id: string; name: string; address?: string | null; phone?: string | null } | null;
   salesInvoice?: { id: string; invoiceNumber: string; date?: string | null } | null;
+  /** The source of a return before billing: it has a cost journal and no receivable. */
+  deliveryOrder?: { id: string; doNumber: string } | null;
+  buyerNoteNumber?: string | null;
   items: SalesReturnLine[];
   journal?: {
     entryNumber: string;

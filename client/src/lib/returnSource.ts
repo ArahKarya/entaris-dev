@@ -5,8 +5,10 @@ export interface ReturnSource {
   id: string;
   number: string;
   date: string;
-  /** null for an STT. */
+  /** null for an STT or a Surat Jalan. */
   status: string | null;
+  /** Type of a Surat Jalan. */
+  noteType?: string;
   party: { id: string; name: string };
 }
 

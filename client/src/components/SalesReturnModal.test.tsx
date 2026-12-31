@@ -252,3 +252,55 @@ describe('SalesReturnModal invoice picker', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Invoice Penjualan' })).toHaveTextContent('SI-202501-0003'));
   });
 });
+
+describe('SalesReturnModal from a Surat Jalan that is not billed yet', () => {
+  const noteLine = { deliveryOrderItemId: 'doi-1', itemName: 'Beras Premium', isInventory: true, warehouseName: 'Gudang A', unit: 'kg', quantity: 100, billed: 60, alreadyReturned: 5, closed: 0, remaining: 35 };
+  beforeEach(() => {
+    get.mockImplementation(async (url: string, config?: { params?: { source?: string } }) => {
+      if (url === '/sales-returns/invoices') {
+        const data = config?.params?.source === 'delivery'
+          ? [{ id: 'do-1', number: 'SJ-202611-0004', date: '2026-11-10', status: null, noteType: 'SAMPLE', party: { id: 'c1', name: 'Toko Lama' } }]
+          : [{ id: 'si-1', number: 'SI-202611-0001', date: '2026-11-05', status: 'Submitted', party: { id: 'c2', name: 'Toko Baru' } }];
+        return { data: { data, total: 1 } };
+      }
+      if (url === '/sales-returns/eligible-delivery/do-1') {
+        return { data: { deliveryOrder: { id: 'do-1', doNumber: 'SJ-202611-0004', date: '2026-11-10', noteType: 'SAMPLE', customer: { id: 'c1', name: 'Toko Lama' } }, lines: [noteLine] } };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    previewResult = async () => ({ data: { freeGoods: true, stockValue: '20000.00', taxAmount: '2200.00' } as never });
+  });
+
+  it('chooses the note, shows its rest and value, and sends note lines with the buyer note number', async () => {
+    const onClose = renderModal(vi.fn(), null);
+    fireEvent.click(screen.getByRole('radio', { name: /Dari Surat Jalan/ }));
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Surat Jalan' }));
+    fireEvent.click(await screen.findByRole('option', { name: /SJ-202611-0004.*Sampel/ }));
+    expect(await screen.findByText(/ditagih 60 kg · diretur 5 kg/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Qty retur Beras Premium'), { target: { value: '36' } });
+    expect(await screen.findByText('Maksimal 35 kg.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Qty retur Beras Premium'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText(/Nomor nota retur Customer/), { target: { value: ' NR-7 ' } });
+    const region = await screen.findByRole('region', { name: 'Nilai retur Surat Jalan' });
+    await waitFor(() => expect(row(region, 'PPN Keluaran yang dibalik')).toHaveTextContent(/2\.200/));
+    expect(row(region, 'Nilai barang kembali ke persediaan')).toHaveTextContent(/20\.000/);
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith('/sales-returns', {
+      deliveryOrderId: 'do-1', date: '2026-11-20', reason: null, buyerNoteNumber: 'NR-7', items: [{ deliveryOrderItemId: 'doi-1', quantity: 10, restock: true }],
+    }, { idempotencyKey: expect.any(String) });
+  });
+
+  it('shows the refusal of the server', async () => {
+    previewResult = async () => {
+      throw Object.assign(new Error('x'), { response: { status: 400, data: { error: 'Tanggal retur tidak boleh sebelum barang keluar.' } } });
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><SalesReturnModal open prefillDeliveryOrderId="do-1" onClose={vi.fn()} /></QueryClientProvider>);
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '1' } });
+    expect(await screen.findByText('Tanggal retur tidak boleh sebelum barang keluar.')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+});

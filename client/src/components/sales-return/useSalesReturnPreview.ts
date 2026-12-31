@@ -5,16 +5,22 @@ import { useDebounce } from '@/hooks/useDebounce';
 /** Wait after the last keystroke before asking the server again. */
 const PREVIEW_DEBOUNCE_MS = 400;
 
-export interface SalesReturnRequestLine {
-  salesInvoiceItemId: string;
+interface RequestLine {
   quantity: number;
   restock: boolean;
 }
 
-export interface SalesReturnRequest {
-  salesInvoiceId: string;
-  date: string;
-  items: SalesReturnRequestLine[];
+/** A return of an Invoice, or of a Surat Jalan whose goods are not billed yet. */
+export type SalesReturnRequest =
+  | { salesInvoiceId: string; date: string; items: (RequestLine & { salesInvoiceItemId: string })[] }
+  | { deliveryOrderId: string; date: string; items: (RequestLine & { deliveryOrderItemId: string })[] };
+
+/** The preview of a return of a Surat Jalan (services/salesReturnDeliveryPlan.ts deliveryReturnPreviewBody). */
+export interface DeliveryReturnPreview {
+  /** Goods given away: the PPN the note carried comes back. */
+  freeGoods: boolean;
+  stockValue: string;
+  taxAmount: string;
 }
 
 /** POST /sales-returns/preview: money as 2-dp strings (services/salesReturnPlan.ts salesReturnPreviewBody). */
@@ -52,8 +58,8 @@ export interface SalesReturnPreview {
 /** The figures the panel shows; the approval of a queued return gets only these. */
 export type SalesReturnFigures = Pick<SalesReturnPreview, 'grossAmount' | 'adjustment' | 'subtotal' | 'taxAmount' | 'pphAmount' | 'totalReturn' | 'arReduce' | 'credit'>;
 
-export interface SalesReturnPreviewState {
-  preview: SalesReturnPreview | undefined;
+export interface SalesReturnPreviewState<P = SalesReturnPreview> {
+  preview: P | undefined;
   /** The server's refusal (the submit would raise it too), or null. */
   error: string | null;
   loading: boolean;
@@ -71,10 +77,10 @@ function errorMessage(err: unknown): string | null {
  * Server preview of a sales return (E4-R5): the values the submit would post now, from the same
  * plan, nothing saved. Asked only for a request with at least one line; pass null otherwise.
  */
-export function useSalesReturnPreview(request: SalesReturnRequest | null, enabled = true): SalesReturnPreviewState {
+export function useSalesReturnPreview<P = SalesReturnPreview>(request: SalesReturnRequest | null, enabled = true): SalesReturnPreviewState<P> {
   const key = request && request.items.length > 0 ? JSON.stringify(request) : null;
   const debouncedKey = useDebounce(key, PREVIEW_DEBOUNCE_MS);
-  const query = useQuery<SalesReturnPreview>({
+  const query = useQuery<P>({
     queryKey: ['sales-return-preview', debouncedKey],
     queryFn: async () => (await api.post('/sales-returns/preview', JSON.parse(debouncedKey!))).data,
     enabled: enabled && !!debouncedKey,

@@ -24,6 +24,7 @@ interface WaitingReturn {
   totalReturn: number;
   customer: { id: string; name: string } | null;
   salesInvoice: { id: string; invoiceNumber: string } | null;
+  deliveryOrder?: { id: string; doNumber: string } | null;
   items: { itemName: string; quantity: number; unit: string }[];
 }
 
@@ -49,7 +50,7 @@ export function WaitingSalesReturns() {
           <li key={r.id} className="flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="break-words font-medium text-foreground">
-                {r.customer?.name ?? '—'} <span className="font-mono text-xs font-normal text-muted-foreground">{r.salesInvoice?.invoiceNumber}</span>
+                {r.customer?.name ?? '—'} <span className="font-mono text-xs font-normal text-muted-foreground">{r.salesInvoice?.invoiceNumber ?? r.deliveryOrder?.doNumber}</span>
               </p>
               <p className="break-words text-xs text-muted-foreground">
                 {r.items.map((it) => `${it.itemName} ${formatNumber(it.quantity, { maxDecimals: 3 })} ${it.unit}`).join(', ')}

@@ -51,8 +51,20 @@ function Figures({ doc }: { doc: SalesReturnDetail }) {
   );
 }
 
+/** A return before billing moves no receivable, so it has no credit note figures. */
+function DeliveryNote({ tax }: { tax: number }) {
+  const { t } = useTranslation('deliveryReturn');
+  return (
+    <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
+      {tax > 0 && <p className="flex justify-between gap-3"><span className="text-muted-foreground">{t('preview.taxAmount')}</span> <span className="tabular-nums">{formatRupiah(tax)}</span></p>}
+      <p className="text-xs text-muted-foreground">{t('detail.noReceivable')}</p>
+    </div>
+  );
+}
+
 function Lines({ doc }: { doc: SalesReturnDetail }) {
   const { t } = useTranslation('sales');
+  const priced = !doc.deliveryOrder;
   return (
     <TableRegion label={t('salesReturnDetail.lines')}>
       <table className="w-full text-xs">
@@ -60,7 +72,7 @@ function Lines({ doc }: { doc: SalesReturnDetail }) {
           <tr className="border-b border-border text-muted-foreground">
             <th scope="col" className="px-2 py-1.5 text-left">{t('salesDoc.item')}</th>
             <th scope="col" className="px-2 py-1.5 text-right">{t('salesDoc.qty')}</th>
-            <th scope="col" className="px-2 py-1.5 text-right">{t('salesDoc.amount')}</th>
+            {priced && <th scope="col" className="px-2 py-1.5 text-right">{t('salesDoc.amount')}</th>}
           </tr>
         </thead>
         <tbody>
@@ -69,13 +81,13 @@ function Lines({ doc }: { doc: SalesReturnDetail }) {
               <td className="px-2 py-1.5">
                 <p className="break-words font-medium text-foreground">{it.itemName}</p>
                 <p className="text-[11px] tabular-nums text-muted-foreground">
-                  {t('salesDoc.priceEach', { price: formatRupiah(Number(it.rate)) })}
-                  {Number(it.discount ?? 0) > 0 && ` · ${t('salesReturnModal.table.discount', { value: Number(it.discount) })}`}
-                  {` · ${it.restock ? t('salesReturnDetail.restocked') : t('salesReturnDetail.notRestocked')}`}
+                  {priced && `${t('salesDoc.priceEach', { price: formatRupiah(Number(it.rate)) })} · `}
+                  {Number(it.discount ?? 0) > 0 && `${t('salesReturnModal.table.discount', { value: Number(it.discount) })} · `}
+                  {it.restock ? t('salesReturnDetail.restocked') : t('salesReturnDetail.notRestocked')}
                 </p>
               </td>
               <td className="whitespace-nowrap px-2 text-right tabular-nums">{formatNumber(Number(it.quantity), { maxDecimals: 3 })} {it.unit}</td>
-              <td className="px-2 text-right font-semibold tabular-nums">{formatRupiah(Number(it.amount))}</td>
+              {priced && <td className="px-2 text-right font-semibold tabular-nums">{formatRupiah(Number(it.amount))}</td>}
             </tr>
           ))}
         </tbody>
@@ -108,7 +120,7 @@ function Journal({ journal }: { journal: NonNullable<SalesReturnDetail['journal'
 }
 
 export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCancel }: Props) {
-  const { t } = useTranslation(['sales', 'common']);
+  const { t } = useTranslation(['sales', 'common', 'deliveryReturn']);
   const company = useCompanyPDF();
   const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['sales-returns', 'detail', returnId],
@@ -117,6 +129,7 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
   });
   if (!returnId) return null;
   const invoice = doc?.salesInvoice;
+  const note = doc?.deliveryOrder;
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -137,13 +150,14 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
                 <div><dt>{t('salesReturnsPage.columns.date')}</dt><dd className="font-medium">{formatDate(doc.date)}</dd></div>
                 <div><dt>{t('salesReturnsPage.columns.customer')}</dt><dd className="text-right font-medium">{doc.customer?.name ?? '—'}</dd></div>
                 <div>
-                  <dt>{t('salesReturnsPage.columns.sourceInvoice')}</dt>
+                  <dt>{note ? t('deliveryReturn:detail.source') : t('salesReturnsPage.columns.sourceInvoice')}</dt>
                   <dd>
                     {invoice && onOpenInvoice
                       ? <DocumentLink focusable onClick={() => onOpenInvoice(invoice.id)}>{invoice.invoiceNumber}</DocumentLink>
-                      : <span className="font-mono">{invoice?.invoiceNumber ?? '—'}</span>}
+                      : <span className="font-mono">{invoice?.invoiceNumber ?? note?.doNumber ?? '—'}</span>}
                   </dd>
                 </div>
+                {doc.buyerNoteNumber && <div><dt>{t('deliveryReturn:detail.buyerNote')}</dt><dd className="break-all text-right font-mono">{doc.buyerNoteNumber}</dd></div>}
                 {doc.reason && <div><dt>{t('salesReturnDetail.reason')}</dt><dd className="text-right">{doc.reason}</dd></div>}
                 {doc.notes && <div><dt>{t('salesReturnDetail.notes')}</dt><dd className="text-right">{doc.notes}</dd></div>}
               </dl>
@@ -151,7 +165,7 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
                 <h3 className={heading}>{t('salesReturnDetail.lines')}</h3>
                 <Lines doc={doc} />
               </section>
-              <Figures doc={doc} />
+              {note ? <DeliveryNote tax={Number(doc.taxAmount)} /> : <Figures doc={doc} />}
               {doc.journal && <Journal journal={doc.journal} />}
             </>
           )}
@@ -163,7 +177,7 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
                 <Ban aria-hidden /> {t('salesReturnsPage.cancelAction')}
               </Button>
             )}
-            <PDFDownloadButton
+            {!note && <PDFDownloadButton
               build={async () => {
                 const { default: SalesReturnPDF } = await import('@/lib/pdf/SalesReturnPDF');
                 return <SalesReturnPDF doc={doc} company={company} />;
@@ -171,7 +185,7 @@ export function SalesReturnDetailDrawer({ returnId, onClose, onOpenInvoice, onCa
               fileName={`${doc.returnNumber}.pdf`}
               className="max-sm:h-11"
               label={t('salesReturnDetail.pdf')}
-            />
+            />}
           </SheetFooter>
         )}
       </SheetContent>

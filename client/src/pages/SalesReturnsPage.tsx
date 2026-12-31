@@ -45,6 +45,8 @@ interface SalesReturnRow {
   reason?: string | null;
   customer?: { id: string; name: string } | null;
   salesInvoice?: { id: string; invoiceNumber: string } | null;
+  /** The source of a return before billing. */
+  deliveryOrder?: { id: string; doNumber: string } | null;
 }
 
 const ENDPOINT = '/sales-returns';
@@ -78,7 +80,7 @@ function errorCode(err: unknown): unknown {
 type NegativeStockOverride = { allowNegativeStock: boolean; negativeStockReason: string };
 
 export default function SalesReturnsPage() {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'deliveryReturn']);
   // Built per render so status labels follow language changes.
   const statusFilter = statusOptions(STATUS_VALUES, 'sales_return');
   const queryClient = useQueryClient();
@@ -113,6 +115,7 @@ export default function SalesReturnsPage() {
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
       queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
+      queryClient.invalidateQueries({ queryKey: ['delivery-orders'] });
       toast.success(t('salesReturnsPage.toast.cancelled'));
     },
     onError: (err: unknown, vars) => {
@@ -131,7 +134,7 @@ export default function SalesReturnsPage() {
   const columns = useMemo<ColumnDef<SalesReturnRow>[]>(() => {
     const invoiceRef = (r: SalesReturnRow, className?: string) => {
       const inv = r.salesInvoice;
-      if (!inv) return <span className="text-muted-foreground">—</span>;
+      if (!inv) return <span className={`num font-mono text-xs ${className ?? ''}`}>{r.deliveryOrder?.doNumber ?? '—'}</span>;
       if (!canOpenInvoice) return <span className={`num font-mono text-xs ${className ?? ''}`}>{inv.invoiceNumber}</span>;
       return (
         <DocumentLink focusable onClick={() => setInvoiceId(inv.id)} className={className}>
@@ -183,7 +186,7 @@ export default function SalesReturnsPage() {
       },
       {
         id: 'invoice',
-        header: t('salesReturnsPage.columns.sourceInvoice'),
+        header: t('deliveryReturn:detail.sourceColumn'),
         meta: { hideBelow: 'md', cellClassName: 'whitespace-nowrap' },
         cell: ({ row }) => invoiceRef(row.original),
       },
