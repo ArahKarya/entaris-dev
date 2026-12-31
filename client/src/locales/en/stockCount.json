@@ -19,6 +19,7 @@
   "post": {
     "above": "{{above}} {{unit}} above the normal limit",
     "waits": "This count is sent for approval. Stock and journals change only once it is approved.",
+    "waitsTitle": "Send this stock count for approval?",
     "submit": "Yes, submit",
     "reasonMissing": "Enter the reason for the difference above the normal limit: {{names}}.",
     "queued": "The stock count waits for approval. Stock has not changed yet."

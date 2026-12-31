@@ -25,4 +25,10 @@ describe('OpnamePostDialog', () => {
     expect(screen.getByRole('alertdialog')).toHaveTextContent('1 baris dihitung: 0 lebih, 0 kurang, 1 sesuai.');
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
+
+  it('a count that waits for approval asks to send it, not to post it (screen check L6)', () => {
+    render(<OpnamePostDialog open onOpenChange={vi.fn()} rows={rows} counts={{ a: '3' }} waits onConfirm={vi.fn()} />);
+    expect(screen.getByRole('alertdialog', { name: 'Ajukan stok opname ini untuk persetujuan?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ya, ajukan' })).toBeInTheDocument();
+  });
 });

@@ -19,6 +19,7 @@
   "post": {
     "above": "{{above}} {{unit}} di atas batas wajar",
     "waits": "Hitungan ini dikirim untuk persetujuan. Stok dan jurnal baru berubah setelah disetujui.",
+    "waitsTitle": "Ajukan stok opname ini untuk persetujuan?",
     "submit": "Ya, ajukan",
     "reasonMissing": "Isi alasan selisih di atas batas wajar: {{names}}.",
     "queued": "Stok opname menunggu persetujuan. Stok belum berubah."

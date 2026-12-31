@@ -250,6 +250,16 @@ describe('ApprovalPanel decision buttons', () => {
     expect(within(dialog).queryByText(/menunggu approval/)).not.toBeInTheDocument();
   });
 
+  it('a stock count has no party row, not "party unknown" (screen check L6)', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('so', 'u-staff'), documentType: 'StockOpname', amount: 5_938_754.06 }]);
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Rp 5.938.754,06')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Pihak tidak diketahui')).toBeNull();
+    expect(within(dialog).queryByText('Pihak')).toBeNull();
+  });
+
   it('keeps the question open with a refusal, and reads the list again', async () => {
     stubUser(decider);
     renderPanel([pending('po-1', 'u-staff')]);
