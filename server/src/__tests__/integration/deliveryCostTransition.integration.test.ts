@@ -22,7 +22,7 @@ import { closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal } from '../
 import { assertClosedYearUntouched, assertDryRunWritesNothing, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions } from '../helpers/repairRun';
 import { legacyDirectSaleWithNote } from '../helpers/salesFlowFixture';
 import {
-  bookOn, cancelOldNote, COST, costJournalsOf, inTransitionWorld, inventoryGap, oldBill, oldBillOfNotes, oldNote, repair, trueUpOfEdit, type TransitionWorld,
+  bookOn, cancelOldBill, cancelOldNote, COST, costJournalsOf, inTransitionWorld, inventoryGap, oldBill, oldBillOfNotes, oldNote, repair, trueUpOfEdit, type TransitionWorld,
 } from '../helpers/transitionFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -161,12 +161,52 @@ d('e12-delivery-cost-transition', () => {
     expect(await inventoryGap(tx, w)).toMatchObject(planted);
     expect(await inventoryGap(tx, w, `${w.T}-05-01`)).toMatchObject(planted);
     // Before the Invoice of the second note, all of it waited; before the journal there was no difference.
-    expect(await inventoryGap(tx, w, `${w.T}-03-15`)).toMatchObject({ difference: 0, doUninvoiced: 20_000, doLeftOut: 4000 });
+    expect(await inventoryGap(tx, w, `${w.T}-03-15`)).toEqual({ difference: 0, doUninvoiced: 24_000, doLeftOut: 0, glMinusBook: 24_000 });
 
     await repair(tx, await split(tx, w), w.now, { [`DO-${partly.id}`]: 'accept' });
     await repair(tx, transition(w), w.now, { [`DO-${note.id}`]: 'skip' });
     expect(await inventoryGap(tx, w)).toMatchObject({ difference: 777, doUninvoiced: 10_000, doLeftOut: 0 });
     expect(await inventoryGap(tx, w, `${w.T}-05-01`)).toMatchObject(planted);
+  }), 180_000);
+
+  it('a line only a cancelled Invoice billed is unbilled: the split asks about it and the transition posts its cost', () => inWorld(async (tx, w) => {
+    const note = await oldNote(tx, w, `${w.T}-03-11`, 10, 4);
+    await cancelOldBill(tx, await oldBill(tx, w, `${w.T}-03-12`, note.id), note.id);
+    await oldBill(tx, w, `${w.T}-03-20`, note.id, [note.lines[0].id]);
+    expect(await inventoryGap(tx, w)).toMatchObject({ difference: 0, doUninvoiced: 0, doLeftOut: 4000 });
+
+    await runAll(tx, w, { [`DO-${note.id}`]: 'accept' });
+    const { cogs, inventory } = w.sales;
+    expect(await costJournalsOf(tx, note.id)).toEqual([{ day: `${w.T}-12-31`, fyId: w.fyId, lines: { [cogs]: 4000, [inventory]: -4000 } }]);
+    expect(await inventoryGap(tx, w, `${w.N}-01-01`)).toEqual({ difference: 0, doUninvoiced: 0, doLeftOut: 0, glMinusBook: 0 });
+  }), 180_000);
+
+  it('keeps its transition year whatever the setting says or when it runs again, and shows a setting it did not make', () => inWorld(async (tx, w) => {
+    const { T, N } = w;
+    const { name: fy } = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } });
+    const waiting = await oldNote(tx, w, `${T}-03-10`, 10);
+    const late = await oldNote(tx, w, `${T}-12-20`, 5);
+    const invoice = await oldBill(tx, w, `${N}-01-08`, late.id);
+    const january = await oldNote(tx, w, `${N}-01-05`, 3);
+    const setAccrual = (day: string | null) => tx.companySettings.updateMany({ where: { slug: 'default' }, data: { deliveryAccrualFrom: day && new Date(day) } });
+    const plan = async (now: Date) => Object.fromEntries((await runRepairInTx(transition(w), { mode: 'dry-run', now, decisions: {} }, tx)).plan.rows
+      .map((r) => [r.key, `${r.cls} ${r.cause} ${r.detail.posted_on ?? r.detail.posted ?? r.detail.note} | ${r.detail.transition_year}`]));
+    const story = {
+      [`DO-${waiting.id}`]: `repair waiting ${T}-12-31 cost account | ${fy}`, [`DO-${january.id}`]: `repair waiting ${N}-01-05 cost account | ${fy}`,
+      [`INV-${invoice.id}`]: expect.stringMatching(new RegExp(`^repair cost-in-later-year .*${T}-12-31 cost account 5000.00 \\| ${fy}$`)),
+    };
+
+    await setAccrual(`${T}-11-01`);
+    expect(await plan(w.now)).toEqual({ ...story, 'ACCRUAL-FROM': expect.stringMatching(new RegExp(`^review accrual-start-differs .*${T}-11.*${T}-12.* \\| ${fy}$`)) });
+    await setAccrual(`${N}-01-01`);
+    expect(await plan(w.now)).toEqual({ ...story, 'ACCRUAL-FROM': expect.stringMatching(new RegExp(`^review accrual-start-differs .*${T}-12 is not accrued.* \\| ${fy}$`)) });
+
+    await setAccrual(null);
+    await repair(tx, transition(w), w.now, { 'ACCRUAL-FROM': 'skip', [`DO-${waiting.id}`]: 'skip', [`DO-${january.id}`]: 'skip', [`INV-${invoice.id}`]: 'skip' });
+    // In the last month of the next year: still the same transition year; its deadline is over, so the old note goes to retained earnings.
+    expect(await plan(new Date(`${N}-12-20T03:00:00Z`))).toMatchObject({
+      [`DO-${waiting.id}`]: `repair waiting ${N}-12-20 retained earnings | ${fy}`, [`DO-${january.id}`]: `repair waiting ${N}-01-05 cost account | ${fy}`,
+    });
   }), 180_000);
 
   it('previews every journal; dry runs write nothing; the undo puts notes, Invoice cost and setting back', () => inWorld(async (tx, w) => {

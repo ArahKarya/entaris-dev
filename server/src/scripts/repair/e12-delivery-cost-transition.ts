@@ -7,9 +7,10 @@
 //            restate-invoice-cost  an Invoice that posted the cost of a note of an earlier year: JV-COGS-<invoice>
 //                                  is voided and each note posts its own; the Invoice itself does not change
 //            set-accrual-start     the first month whose unbilled notes are accrued, when none is set
-//   review   no decision, see `note`: a year to reopen or unlock first, an Invoice that cannot be restated, and two
-//            lists for the owner (notes to cancel, a Customer's goods on an own item)
-// The transition year is the last one that is over, or in its last month, on the day of the run.
+//   review   no decision, see `note`: a year to reopen or unlock first, an Invoice that cannot be restated, and lists
+//            for the owner (notes to cancel, a Customer's goods on an own item, a first accrued month set by hand)
+// The transition year is the last one that is over, or in its last month, on the day of the first run; later runs
+// keep it (every row shows it in `transition_year`). A delivery_accrual_from set before the run is listed.
 // Amounts e11-inventory-value-correction changes later are not followed: run it before.
 // An apply is refused while e11-cogs-queue-legacy, e11-cancelled-pi-revisions or e11-delivery-order-split still
 // has rows without a decision. Runbook stage R5, after those and before e11-inventory-gl-align. The last month

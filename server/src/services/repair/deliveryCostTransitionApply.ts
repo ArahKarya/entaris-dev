@@ -21,12 +21,13 @@ import { assertAccrualStartFree } from '../vat/companyTaxChange';
 import { yearNameOn } from './correctionDay';
 import { ACCRUAL_KEY, invoiceKey, planDeliveryCostTransition, type TransitionScope } from './deliveryCostTransition';
 import {
-  accrualStart, costTargets, findLateInvoices, loadJournals, loadTransitionNotes, notesOfInvoices, transitionYear, type AccountCost, type CostJournal,
+  accrualStart, costTargets, findLateInvoices, loadJournals, loadTransitionNotes, notesOfInvoices, TRANSITION_YEAR_KEY, transitionYear, type AccountCost, type CostJournal,
 } from './deliveryCostTransitionFacts';
 import { deliveryOrderKey } from './deliveryOrderSplit';
 import { effectiveLines } from './effectiveLines';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
+import { recordRepairDecision } from './repairDecisions';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import type { EffectiveLine } from './repairManifest';
 import type { Tx } from './repairPlan';
@@ -211,7 +212,10 @@ export function deliveryCostTransitionStep(): RepairStep {
       const scope: TransitionScope = { deliveryOrderIds: [...noteIdsOf(items), ...ofInvoices], ...(items.some((i) => i.row.key === ACCRUAL_KEY) ? {} : { accrual: false }) };
       return new Map((await planDeliveryCostTransition(tx, ctx.now, scope)).map((r) => [r.key, r.fingerprint]));
     },
-    apply: (tx, item, ctx) => {
+    apply: async (tx, item, ctx) => {
+      // A later run keeps this year (transitionYear); a skipped row holds it in its own decision.
+      const { transition_year: year } = item.row.detail;
+      if (year !== undefined) await recordRepairDecision(tx, ctx, { key: TRANSITION_YEAR_KEY, decision: 'apply', amount: null, detail: { transition_year: year } });
       if (item.row.key === ACCRUAL_KEY) return applyAccrual(tx, item, ctx);
       const [invoiceId] = invoiceIdsOf([item]);
       return invoiceId ? applyInvoice(tx, invoiceId, item, ctx) : applyNote(tx, noteIdsOf([item])[0], item, ctx);

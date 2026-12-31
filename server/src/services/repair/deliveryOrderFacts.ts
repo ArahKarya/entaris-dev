@@ -7,9 +7,12 @@ import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import type { PeriodRef } from '../../utils/periodGuard';
 import type { PeriodStatus, RepairClass, Tx } from './repairPlan';
 
+/** Lines of Invoices that still bill: a cancelled one keeps its lines, but they bill nothing any more. */
+export const activeInvoiceItems = { salesInvoice: { status: { not: 'Cancelled' } } } satisfies Prisma.SalesInvoiceItemWhereInput;
+
 const lineSelect = {
   id: true, inventoryItemId: true, warehouseId: true, itemName: true, quantity: true, unit: true,
-  invoiceItems: { orderBy: { id: 'asc' }, select: { id: true } },
+  invoiceItems: { where: activeInvoiceItems, orderBy: { id: 'asc' }, select: { id: true } },
   inventoryItem: { select: { accountId: true, name: true } },
   stockMovement: {
     select: {

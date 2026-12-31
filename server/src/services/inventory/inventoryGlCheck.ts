@@ -195,13 +195,14 @@ interface DeliveredRow { account_id: string; waiting: string; left_out: string }
  * Σ value of the goods submitted delivery notes took out whose cost is not in the ledger yet, told by the
  * note's cost state (services/deliveryCost.ts): cost_posted_by empty, or at `asOf` a cost journal dated on or
  * after it. An old Invoice (INVOICE) posted the cost of the lines it billed on the Invoice date; a line it left
- * out waits for the journal of the note (`left_out`). Without any billed line the link is missing, not the
- * cost, so such a note counts as billed whole. A movement with a journal of its own (a value true-up) is in the
- * ledger already.
+ * out waits for the journal of the note (`left_out`) from the Invoice date on; before it, the whole note waits. Without
+ * any billed line the link is missing, not the cost, so such a note counts as billed whole. A movement with a
+ * journal of its own (a value true-up) is in the ledger already.
  */
 async function deliveredNotInvoiced(db: Db, role: string | null, asOf?: Date): Promise<DeliveredRow[]> {
   const until = asOf ? Prisma.sql`AND m.date < ${asOf}` : Prisma.empty;
   const later = (date: Prisma.Sql): Prisma.Sql => (asOf ? Prisma.sql`${date} >= ${asOf}` : Prisma.sql`false`);
+  const invoiced = asOf ? Prisma.sql`AND si.date < ${asOf}` : Prisma.empty;
   return db.$queryRaw<DeliveredRow[]>`
     WITH out AS (
       SELECT COALESCE(i.account_id, ${role}) AS account_id, -m.value_delta AS cost, dn.cost_posted_by AS posted_by, si.date AS invoiced_on, cj.date AS posted_on,
@@ -209,7 +210,7 @@ async function deliveredNotInvoiced(db: Db, role: string | null, asOf?: Date): P
                AND EXISTS (SELECT 1 FROM delivery_order_items l WHERE l.stock_movement_id = m.id
                               AND NOT EXISTS (SELECT 1 FROM sales_invoice_items s WHERE s.delivery_order_item_id = l.id AND s.sales_invoice_id = dn.invoice_id))
                AND EXISTS (SELECT 1 FROM delivery_order_items l JOIN sales_invoice_items s ON s.delivery_order_item_id = l.id
-                            WHERE l.delivery_order_id = dn.id AND s.sales_invoice_id = dn.invoice_id) AS left_out
+                            WHERE l.delivery_order_id = dn.id AND s.sales_invoice_id = dn.invoice_id) ${invoiced} AS left_out
         FROM stock_movements m
         JOIN delivery_orders dn ON m.reference_type = 'DeliveryOrder' AND dn.id = m.reference_id
         JOIN inventory_items i ON i.id = m.item_id

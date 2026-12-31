@@ -52,7 +52,8 @@ export function deliveryBillingSql(): Prisma.Sql {
       JOIN sales_invoices si ON si.id = dn.invoice_id
       LEFT JOIN parties p ON p.id = dn.party_id
      WHERE dn.status::text <> 'Cancelled' AND ${BILLED_WHOLE}
-       AND NOT EXISTS (SELECT 1 FROM sales_invoice_items sii WHERE sii.delivery_order_item_id = doi.id)`;
+       AND NOT EXISTS (SELECT 1 FROM sales_invoice_items sii JOIN sales_invoices bi ON bi.id = sii.sales_invoice_id
+                        WHERE sii.delivery_order_item_id = doi.id AND bi.status::text <> 'Cancelled')`;
   const differs = Prisma.sql`
     SELECT sii.id AS key, si.invoice_number AS document, si.date AS "date", p.name AS party, sii.amount::text AS amount, c.cause,
            format('Surat Jalan %s line: %s %s %s; invoice line: %s %s %s', dn.do_number, COALESCE(di.code, '-'), doi.quantity, doi.unit,

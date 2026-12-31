@@ -88,6 +88,17 @@ export async function oldBillOfNotes(tx: Tx, w: TransitionWorld, day: string, no
   return { ...invoice, cost };
 }
 
+/** Cancels an old Invoice the way v4.2.5 did: status and journals off, the note free again; its lines stay on the Invoice. */
+export async function cancelOldBill(tx: Tx, invoice: { id: string; number: string }, noteId: string): Promise<void> {
+  const numbers = [`JV-${invoice.number}`, `JV-COGS-${invoice.number}`];
+  await tx.$executeRaw`UPDATE sales_invoices SET status = 'Cancelled' WHERE id = ${invoice.id}`;
+  await tx.$executeRaw`UPDATE accounting_ledger_entries SET is_cancelled = true
+                        WHERE reference_type = 'JournalEntry' AND reference_id IN (SELECT id FROM journal_entries WHERE entry_number = ANY(${numbers}::text[]))`;
+  await tx.$executeRaw`UPDATE journal_entries SET status = 'Cancelled' WHERE entry_number = ANY(${numbers}::text[])`;
+  await tx.$executeRaw`UPDATE delivery_order_items SET qty_invoiced = 0 WHERE delivery_order_id = ${noteId}`;
+  await tx.$executeRaw`UPDATE delivery_orders SET invoice_id = NULL, invoiced_at = NULL, cost_posted_by = NULL, billing_status = 'Unbilled' WHERE id = ${noteId}`;
+}
+
 /** Cancels a waiting note the way v4.2.5 did: the stock-out is off, the goods are back. */
 export async function cancelOldNote(tx: Tx, w: TransitionWorld, noteId: string, qty: number): Promise<void> {
   await tx.$executeRaw`UPDATE stock_movements SET is_cancelled = true WHERE reference_type = 'DeliveryOrder' AND reference_id = ${noteId}`;

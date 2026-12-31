@@ -51,6 +51,8 @@ d('Persediaan vs Buku Besar', () => {
 
     expect(await columns(`${w.T}-03-09`)).toEqual({ notJournaled: 0, leftOut: 0, other: 0 });
     expect(await columns(`${w.T}-03-10`)).toEqual({ notJournaled: 10_000, leftOut: 0, other: 0 });
+    // Before the Invoice, the line it left out only waited like the rest of the note.
+    expect(await columns(`${w.T}-03-15`)).toEqual({ notJournaled: 24_000, leftOut: 0, other: 0 });
     expect(await columns(`${w.T}-03-31`)).toEqual({ notJournaled: 14_000, leftOut: 4000, other: 0 });
     expect(await columns(`${w.T}-04-01`)).toEqual({ notJournaled: 14_000, leftOut: 4000, other: 777 });
 

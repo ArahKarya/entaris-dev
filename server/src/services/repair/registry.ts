@@ -78,7 +78,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
     script: DELIVERY_COST_TRANSITION_SCRIPT, runbook: [{ stage: 'R5', order: 8 }], lockSteps: [1, 3, 4], detection: ['Inventory vs GL'],
     // The align waits for a decision on every row; an undo refuses a note billed since by itself.
-    decisionKey: 'DO-<deliveryOrderId>|INV-<salesInvoiceId>|ACCRUAL-FROM', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+    decisionKey: 'DO-<deliveryOrderId>|INV-<salesInvoiceId>|ACCRUAL-FROM|TRANSITION-YEAR', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
     script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 9 }, { stage: 'R6', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],

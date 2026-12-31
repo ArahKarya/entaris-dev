@@ -16,7 +16,7 @@ import { relinkDeliveryMovements } from '../inventory/inventoryLedger';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
 import { unlinkTemporaryNotesFromDoInTx } from '../temporaryDeliveryNote';
 import {
-  billedByIds, classifyNote, findPartlyBilledNotes, itemAccounts, loadNotes, noteFacts, ownMovement, periodRefs, unbilledLines, unpostedCost,
+  activeInvoiceItems, billedByIds, classifyNote, findPartlyBilledNotes, itemAccounts, loadNotes, noteFacts, ownMovement, periodRefs, unbilledLines, unpostedCost,
   type BilledNote, type InventoryAccountRef, type NoteFacts, type NoteLine, type NoteVerdict, type SplitCause,
 } from './deliveryOrderFacts';
 import type { ApprovedRow } from './repairApproval';
@@ -269,7 +269,7 @@ async function moveLines(tx: Tx, input: {
 }): Promise<void> {
   const { lineIds, from, to, movements } = input;
   const { count } = await tx.deliveryOrderItem.updateMany({
-    where: { id: { in: [...lineIds] }, deliveryOrderId: from, invoiceItems: { none: {} } }, data: { deliveryOrderId: to },
+    where: { id: { in: [...lineIds] }, deliveryOrderId: from, invoiceItems: { none: activeInvoiceItems } }, data: { deliveryOrderId: to },
   });
   if (count !== lineIds.length) throw new Error(`Lines of ${deliveryOrderKey(from)} changed under the lock: ${count} of ${lineIds.length} left`);
   for (const number of new Set(movements.map((m) => m.number))) {

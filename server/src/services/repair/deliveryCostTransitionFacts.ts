@@ -9,6 +9,8 @@ import type { CorrectionTarget } from '../correctionTarget';
 import { deliveryDays } from '../deliveryDays';
 import { correctionTargetNoLock } from './correctionDay';
 import { itemAccounts, loadNotes, ownMovement, unbilledLines, unpostedCost, type BilledNote, type NoteLine } from './deliveryOrderFacts';
+import { DELIVERY_COST_TRANSITION_SCRIPT } from './registry';
+import { loadRepairDecisions } from './repairDecisions';
 import type { Tx } from './repairPlan';
 
 const dec = (v: { toString(): string }): Decimal => new Decimal(v.toString());
@@ -28,16 +30,35 @@ export async function accrualStart(tx: Tx): Promise<{ id: string; from: string |
   return row && { id: row.id, from: row.deliveryAccrualFrom?.toISOString().slice(0, 10) ?? null };
 }
 
+/** Key of the decision each applied row records: the transition year the run worked with (`transition_year`). */
+export const TRANSITION_YEAR_KEY = 'TRANSITION-YEAR';
+
 /**
- * The last fiscal year that is over, or in its last month, on the first accrued day, or today while none is
- * set. The transition sets that day itself, so a later run finds the same year. Null for a first year.
+ * The transition year of the first run still in force: every decision of the script holds it, a skip as well as
+ * the one an applied row records. Undefined before such a run; null when that run had no transition year.
+ */
+async function storedYear(tx: Tx): Promise<string | null | undefined> {
+  const decisions = [...(await loadRepairDecisions(tx, DELIVERY_COST_TRANSITION_SCRIPT, { unfinished: 'ignore' })).values()]
+    .filter((d) => 'transition_year' in d.detail)
+    .sort((a, b) => a.decidedAt.getTime() - b.decidedAt.getTime());
+  return decisions.length === 0 ? undefined : (decisions[0].detail.transition_year as string | null);
+}
+
+/**
+ * The last fiscal year that is over, or in its last month, on the day of the first run; a later run keeps that
+ * year, whenever it runs and whatever delivery_accrual_from says. Null for a first year.
  */
 export async function transitionYear(tx: Tx, now: Date): Promise<TransitionYear | null> {
-  const anchor = (await accrualStart(tx))?.from ?? businessToday(now);
-  const years = await tx.fiscalYear.findMany({ orderBy: { startDate: 'desc' } });
-  const found = years.map((fy) => ({ name: fy.name, ...fiscalYearRange(fy) }))
-    .find((y) => y.startDay <= anchor && y.endDay.slice(0, 7) <= anchor.slice(0, 7));
-  return found ?? null;
+  const years = (await tx.fiscalYear.findMany({ orderBy: { startDate: 'desc' } })).map((fy) => ({ name: fy.name, ...fiscalYearRange(fy) }));
+  const stored = await storedYear(tx);
+  if (stored === null) return null;
+  if (stored !== undefined) {
+    const year = years.find((y) => y.name === stored);
+    if (!year) throw new Error(`Fiscal year ${stored}, the transition year of an earlier run of ${DELIVERY_COST_TRANSITION_SCRIPT}, no longer exists`);
+    return year;
+  }
+  const today = businessToday(now);
+  return years.find((y) => y.startDay <= today && y.endDay.slice(0, 7) <= today.slice(0, 7)) ?? null;
 }
 
 /**

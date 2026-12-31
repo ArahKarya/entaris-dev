@@ -52,13 +52,16 @@ const firstDay = (targets: readonly CorrectionTarget[]): string | null => target
 
 type TargetOf = (deliveryDay: string) => Promise<CorrectionTarget>;
 
+/** The transition year of the plan and where each delivery day posts; every row shows the year. */
+interface Anchor { year: string | null; targetOf: TargetOf }
+
 /** Year columns of a row: the year it posts in, and the year the goods left. */
 async function yearsOf(tx: Tx, postDay: string | null, originDay: string): Promise<Pick<RepairPlanRow, 'fiscalYear' | 'yearClosed' | 'originFiscalYear' | 'originClosed'>> {
   const origin = await periodStatusNoLock(tx, [{ date: new Date(originDay) }]);
   return { fiscalYear: postDay && await yearNameOn(tx, postDay), yearClosed: false, originFiscalYear: origin.fiscalYear, originClosed: origin.yearClosed };
 }
 
-async function noteRow(tx: Tx, found: TransitionNote, cause: 'waiting' | 'accepted-rest', targetOf: TargetOf): Promise<RepairPlanRow> {
+async function noteRow(tx: Tx, found: TransitionNote, cause: 'waiting' | 'accepted-rest', { year, targetOf }: Anchor): Promise<RepairPlanRow> {
   const { note, day } = found;
   const costs = cause === 'waiting' ? found.costs : found.rest;
   const target = await targetOf(day);
@@ -66,11 +69,12 @@ async function noteRow(tx: Tx, found: TransitionNote, cause: 'waiting' | 'accept
   const cls = refusal ? 'review' : 'repair';
   return {
     key: deliveryOrderKey(note.id), cls, action: POST_COST, cause: refusal ? NO_OPEN_DAY : cause, amount: money(totalCost(costs)),
-    fingerprint: rowFingerprint(cls, POST_COST, [cause, note.doNumber, note.costPostedBy, note.cogsJournalId, note.billingStatus, day, targetText(target), movementFacts(found)]),
+    fingerprint: rowFingerprint(cls, POST_COST, [cause, year, note.doNumber, note.costPostedBy, note.cogsJournalId, note.billingStatus, day, targetText(target), movementFacts(found)]),
     ...await yearsOf(tx, firstDay([target]), day),
     detail: {
       document: note.doNumber, date: day, accounts: costText(costs), party: note.customer.name, posted_on: targetText(target),
       note: refusal ?? (cause === 'waiting' ? 'its cost was never posted' : 'the lines its Invoice left out, accepted in e11-delivery-order-split'),
+      transition_year: year,
     },
   };
 }
@@ -88,7 +92,7 @@ async function restateRefusal(tx: Tx, invoice: LateInvoice, accepted: (noteId: s
   return period.cls ? { cause: NO_OPEN_DAY, note: 'the cost journal of the Invoice is in a closed or locked period: open it first' } : null;
 }
 
-async function invoiceRow(tx: Tx, invoice: LateInvoice, targetOf: TargetOf, accepted: (noteId: string) => boolean): Promise<RepairPlanRow> {
+async function invoiceRow(tx: Tx, invoice: LateInvoice, { year, targetOf }: Anchor, accepted: (noteId: string) => boolean): Promise<RepairPlanRow> {
   const targets = await Promise.all(invoice.notes.map((n) => targetOf(n.day)));
   const unopened = refusalOf(targets);
   const refusal = await restateRefusal(tx, invoice, accepted) ?? (unopened ? { cause: NO_OPEN_DAY, note: unopened } : null);
@@ -99,13 +103,14 @@ async function invoiceRow(tx: Tx, invoice: LateInvoice, targetOf: TargetOf, acce
   return {
     key: invoiceKey(invoice.id), cls, action: RESTATE_INVOICE, cause: refusal?.cause ?? 'cost-in-later-year', amount: total,
     fingerprint: rowFingerprint(cls, RESTATE_INVOICE, [
-      invoice.invoiceNumber, refusal?.cause ?? null, voided, invoice.notes.map((n, i) => [n.note.id, n.note.cogsJournalId, n.note.billingStatus, n.day, targetText(targets[i]), movementFacts(n)]),
+      invoice.invoiceNumber, year, refusal?.cause ?? null, voided, invoice.notes.map((n, i) => [n.note.id, n.note.cogsJournalId, n.note.billingStatus, n.day, targetText(targets[i]), movementFacts(n)]),
     ]),
     ...await yearsOf(tx, firstDay(targets), firstDelivery),
     detail: {
       document: invoice.invoiceNumber, date: invoice.day, accounts: null, party: invoice.customer, voided: voided.join(', '),
       posted: invoice.notes.map((n, i) => `${n.note.doNumber} ${n.day}: ${targetText(targets[i])} ${totalCost(n.costs).toFixed(2)}`).join('; '),
       note: refusal?.note ?? 'the cost journal of the Invoice is voided and each note posts its own; the Invoice itself does not change',
+      transition_year: year,
     },
   };
 }
@@ -115,14 +120,19 @@ export const accrualDayOf = (year: TransitionYear): string => `${year.endDay.sli
 
 async function accrualRows(tx: Tx, year: TransitionYear | null, targetOf: TargetOf): Promise<RepairPlanRow[]> {
   const settings = await accrualStart(tx);
-  if (!year || !settings || settings.from !== null) return [];
+  if (!year || !settings) return [];
   const from = accrualDayOf(year);
+  if (settings.from === from) return [];
+  if (settings.from !== null) return [accrualDiffersRow(year, settings.from)];
   const refusal = refusalOf([await targetOf(year.endDay)]);
   const cls = refusal ? 'review' : 'repair';
   return [{
     key: ACCRUAL_KEY, cls, action: SET_ACCRUAL, cause: refusal ? NO_OPEN_DAY : 'accrual-not-started', amount: null, fingerprint: rowFingerprint(cls, SET_ACCRUAL, from),
     fiscalYear: year.name, yearClosed: false, originFiscalYear: year.name, originClosed: false,
-    detail: { document: 'delivery_accrual_from', date: from, accounts: null, party: null, note: refusal ?? `notes not billed at the end of ${from.slice(0, 7)} and later months are accrued` },
+    detail: {
+      document: 'delivery_accrual_from', date: from, accounts: null, party: null, note: refusal ?? `notes not billed at the end of ${from.slice(0, 7)} and later months are accrued`,
+      transition_year: year.name,
+    },
   }];
 }
 
@@ -130,6 +140,18 @@ const listRow = (key: string, cause: string, detail: RepairPlanRow['detail']): R
   key, cls: 'review', action: 'list', cause, amount: null, fingerprint: rowFingerprint('review', 'list', [cause, detail]),
   fiscalYear: null, yearClosed: false, originFiscalYear: null, originClosed: false, detail,
 });
+
+/** A first accrued month somebody set before the transition: no decision, the owner moves it in Settings or accepts it. */
+function accrualDiffersRow(year: TransitionYear, stored: string): RepairPlanRow {
+  const [month, last] = [stored.slice(0, 7), accrualDayOf(year).slice(0, 7)];
+  const note = month < last
+    ? `delivery_accrual_from is ${month}, before ${last}: unbilled notes of those months are accrued, while the cost of every note of ${year.name} is posted on ${year.endDay}`
+    : `${last} is not accrued because delivery_accrual_from is ${month}: the revenue of notes unbilled at its end falls in the year of their Invoice, their cost in ${year.name}. Set ${last} in Settings, or accept it`;
+  return {
+    ...listRow(ACCRUAL_KEY, 'accrual-start-differs', { document: 'delivery_accrual_from', date: stored, accounts: null, party: null, note, transition_year: year.name }),
+    fiscalYear: year.name, originFiscalYear: year.name,
+  };
+}
 
 /** Notes made from a direct Invoice that was cancelled: they deliver nothing and are never billed. */
 async function releasedNoteRows(tx: Tx, noteIds: readonly string[] | undefined): Promise<RepairPlanRow[]> {
@@ -168,6 +190,7 @@ async function notesInScope(tx: Tx, { accountIds, deliveryOrderIds }: Transition
 export async function planDeliveryCostTransition(tx: Tx, now: Date, scope: TransitionScope = {}): Promise<RepairPlanRow[]> {
   const year = await transitionYear(tx, now);
   const targetOf = costTargets(tx, year, now);
+  const anchor: Anchor = { year: year?.name ?? null, targetOf };
   const noteIds = await notesInScope(tx, scope);
   // The current run has no end yet; the split must have one (transitionPrerequisites).
   const decisions = await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT, { unfinished: 'ignore' });
@@ -180,9 +203,9 @@ export async function planDeliveryCostTransition(tx: Tx, now: Date, scope: Trans
   const rests = (await loadTransitionNotes(tx, billed)).filter((n) => n.rest.length > 0);
 
   const rows: RepairPlanRow[] = scope.accrual === false ? [] : await accrualRows(tx, year, targetOf);
-  for (const note of waiting) rows.push(await noteRow(tx, note, 'waiting', targetOf));
-  for (const note of rests) rows.push(await noteRow(tx, note, 'accepted-rest', targetOf));
-  for (const invoice of invoices) rows.push(await invoiceRow(tx, invoice, targetOf, accepted));
+  for (const note of waiting) rows.push(await noteRow(tx, note, 'waiting', anchor));
+  for (const note of rests) rows.push(await noteRow(tx, note, 'accepted-rest', anchor));
+  for (const invoice of invoices) rows.push(await invoiceRow(tx, invoice, anchor, accepted));
   rows.push(...await releasedNoteRows(tx, noteIds));
   if (!scope.deliveryOrderIds) rows.push(...await consignedStockRows(tx, scope.accountIds && await itemsOn(tx, scope.accountIds)));
   return rows;
