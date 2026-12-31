@@ -570,6 +570,10 @@
           "title": "Surat jalan belum ditagih",
           "hint": "Surat jalan sampai akhir tahun ini belum dibuatkan Invoice."
         },
+        "do-cost-pending": {
+          "title": "HPP Surat Jalan sudah dijurnal",
+          "hint": "Surat Jalan lama yang HPP-nya belum dijurnal. Jalankan Jurnal Peralihan."
+        },
         "ar-subledger": {
           "title": "Piutang sesuai Invoice",
           "hint": "Saldo Piutang Customer ini di Buku Besar berbeda dengan sisa tagihan Invoice-nya (saldo hari ini). Koreksi lewat dokumen atau jurnal; selisih lama sudah tercatat sebagai selisih awal."

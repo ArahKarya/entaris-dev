@@ -1,6 +1,8 @@
 // The plug-in entry point registers the receivable, customer deposit (E4-R3) and payable (PR-5.10) close checks after
 // the built-in ones, as blocking and baseline-aware, then inventory vs GL (PR-6.13b) and its warning-only notes, then the step-10 checks (PR-10.X1), and the
 // baseline script can name the baseline-aware ones.
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import '../closeCheckPlugins';
 import { Prisma } from '@prisma/client';
@@ -27,6 +29,13 @@ describe('close check plug-ins', () => {
     expect(STEP12_MONTH_CHECKS.map((c) => [c.id, c.severity])).toEqual([['past-year-open', 'warn']]);
     expect(closeChecks()).toEqual(expect.arrayContaining([...STEP12_CLOSE_CHECKS]));
     expect(MONTH_ONLY_CHECKS).toEqual(expect.arrayContaining([...STEP12_MONTH_CHECKS]));
+  });
+
+  it.each(['id', 'en'])('every check has a title and a hint on the screen (%s)', (language) => {
+    const file = path.resolve(__dirname, `../../../../client/src/locales/${language}/settings.json`);
+    const texts = JSON.parse(fs.readFileSync(file, 'utf8')).fiscal.checklist.checks as Record<string, { title?: string; hint?: string }>;
+    const ids = [...closeChecks(), ...MONTH_ONLY_CHECKS].map((c) => c.id);
+    expect(ids.filter((id) => !texts[id]?.title || !texts[id]?.hint)).toEqual([]);
   });
 
   // The month-end check (services/monthEndCheck.ts) hands every other check the month's bounds: it must read its

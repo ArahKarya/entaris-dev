@@ -570,6 +570,10 @@
           "title": "Uninvoiced delivery orders",
           "hint": "Delivery orders up to this year end have no invoice yet."
         },
+        "do-cost-pending": {
+          "title": "Delivery Order cost is posted",
+          "hint": "Older Delivery Orders whose cost is not posted yet. Run the transition journal."
+        },
         "ar-subledger": {
           "title": "Receivables match invoices",
           "hint": "The Receivable balance of this Customer in the General Ledger differs from its invoices' outstanding amount (today's balances). Correct it with a document or a journal; old differences are in the baseline."
