@@ -289,7 +289,7 @@ async function stampCost(tx: Tx, noteId: string, data: { costPostedBy: CostPoste
 export async function voidNoteCostInTx(tx: Tx, noteId: string, trail: CancelTrail | undefined): Promise<void> {
   await lockNote(tx, noteId);
   const note = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: noteId }, select: { costPostedBy: true, cogsJournalId: true } });
-  if (note.cogsJournalId) await voidJournalByIdInTx(tx, note.cogsJournalId, 'surat jalan', trail);
+  if (note.cogsJournalId) await voidJournalByIdInTx(tx, note.cogsJournalId, 'Surat Jalan', trail);
   await tx.deliveryOrder.update({
     where: { id: noteId },
     data: { cogsJournalId: null, costPostedBy: note.costPostedBy === 'INVOICE' ? 'INVOICE' : null },
