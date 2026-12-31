@@ -407,8 +407,9 @@ async function cogsUnpostable(): Promise<string | null> {
   return null;
 }
 
-/** Committed fixture: Customer, warehouse, an item at average 0 (no amounts), an actor with doc.cancel. */
+/** Committed fixture: Customer, warehouse, an item at average 0 (no cost), an actor with doc.cancel. The cleanup puts the account balances back. */
 async function committedSetup() {
+  const balances = await prisma.account.findMany({ select: { id: true, balance: true } });
   const db = prisma as unknown as Tx;
   const fy = await createFiscalYear(db, { year: Y });
   const warehouse = await db.warehouse.create({ data: { code: `IT-S1-${tag()}`, name: `Gudang uji S1 ${tag()}` } });
@@ -429,7 +430,7 @@ async function committedSetup() {
   const postInvoice = async (deliveryOrderId: string): Promise<RouteResult> => {
     const lines = await prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId } });
     return callRoute(salesRouter, 'post', '/', {
-      body: { date: LATER, partyId: customer.id, items: billLinesOf({ items: lines }, 0) },
+      body: { date: LATER, partyId: customer.id, items: billLinesOf({ items: lines }, 2_000) },
       ...as,
     });
   };
@@ -453,6 +454,7 @@ async function committedSetup() {
     await prisma.fiscalYear.delete({ where: { id: fiscalYearId } });
     await prisma.user.delete({ where: { id: actor.userId } });
     await prisma.role.delete({ where: { key: actor.role } });
+    for (const { id, balance } of balances) await prisma.account.updateMany({ where: { id, balance: { not: balance } }, data: { balance } });
     invalidatePermissionCache();
   };
   /** A legacy direct-sale invoice of `qty` beras with its own Out movement (no journal, average 0). */

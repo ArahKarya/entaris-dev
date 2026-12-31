@@ -345,7 +345,7 @@ function lockRecorder(tx: Tx, arId: string) {
         const key = String(values[0]);
         if (!held.has(key)) { held.add(key); events.push('number'); }
       }
-      if (/FOR UPDATE/.test(sql) && /FROM "?accounts"?/.test(sql) && !values.includes(arId)) events.push('account');
+      if (/FOR UPDATE/.test(sql) && /FROM "?accounts"?/.test(sql) && values.flat().some((id) => id !== arId)) events.push('account');
       return fn(query, ...rest);
     };
   const account = (target: object) => new Proxy(target, {
