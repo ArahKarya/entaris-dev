@@ -1,6 +1,7 @@
 // Response shapes of GET /reports/hpp and /reports/profitability-per-sku from postedSalesCost. Money
 // stays Decimal until here; the fields the client, AIRA and older readers know keep their names:
-// totalQty, totalRevenue and totalCogs are now net of the period's returns, totalRevenue is DPP neto
+// totalQty, totalRevenue and totalCogs are net of the period's returns and include the month-end accrual
+// (accruedQty, accruedRevenue), totalRevenue is DPP neto
 // and totalCogs / loadedCogs the posted COGS (no longer qty x today's average).
 import Decimal from 'decimal.js';
 import type { PostedSalesCost } from './postedSalesCost';
@@ -13,9 +14,9 @@ const pct = (part: Decimal, whole: Decimal): number =>
   (whole.gt(0) ? Number(part.div(whole).times(100).toFixed(1)) : 0);
 const sum = (rows: Row[], f: (r: Row) => Decimal): Decimal => rows.reduce((s, r) => s.plus(f(r)), new Decimal(0));
 
-const netRevenue = (r: Row) => r.salesRevenue.minus(r.returnRevenue);
+const netRevenue = (r: Row) => r.salesRevenue.plus(r.accruedRevenue).minus(r.returnRevenue);
 const netCogs = (r: Row) => r.salesCogs.minus(r.returnCogs);
-const netQty = (r: Row) => r.soldQty.minus(r.returnedQty);
+const netQty = (r: Row) => r.soldQty.plus(r.accruedQty).minus(r.returnedQty);
 
 /** COGS-role ledger movement of the period vs the report COGS, by origin (the difference rows). */
 function glCheck(data: PostedSalesCost, reportCogs: Decimal) {
@@ -31,11 +32,12 @@ function glCheck(data: PostedSalesCost, reportCogs: Decimal) {
   };
 }
 
-/** headerTaxInRevenue: header PPN of old invoices that their journal posted as revenue, left out here. */
+/** accrualFrom: first day the month-end accrual covers, null while it is off. headerTaxInRevenue: header PPN of old invoices that their journal posted as revenue, left out here. */
 const meta = (data: PostedSalesCost) => ({
   basis: 'posted' as const,
   invoiceTotalMismatch: data.invoiceTotalMismatch,
   headerTaxInRevenue: data.headerTaxInRevenue.map((h) => ({ invoiceNumber: h.invoiceNumber, amount: money(h.amount) })),
+  accrualFrom: data.accrualFrom,
 });
 
 export function hppResponse(data: PostedSalesCost, period: { start: string; end: string }) {
@@ -52,9 +54,11 @@ export function hppResponse(data: PostedSalesCost, period: { start: string; end:
       totalQty: qty(netQty(r)),
       soldQty: qty(r.soldQty),
       returnedQty: qty(r.returnedQty),
+      accruedQty: qty(r.accruedQty),
       totalRevenue: money(netRevenue(r)),
       salesRevenue: money(r.salesRevenue),
       returnRevenue: money(r.returnRevenue),
+      accruedRevenue: money(r.accruedRevenue),
       totalCogs: money(netCogs(r)),
       salesCogs: money(r.salesCogs),
       returnCogs: money(r.returnCogs),
@@ -63,6 +67,7 @@ export function hppResponse(data: PostedSalesCost, period: { start: string; end:
     })),
     summary: {
       totalRevenue: money(totalRevenue),
+      accruedRevenue: money(sum(data.items, (r) => r.accruedRevenue)),
       totalCogs: money(totalCogs),
       grossProfit: money(totalRevenue.minus(totalCogs)),
       grossMarginPct: pct(totalRevenue.minus(totalCogs), totalRevenue),
@@ -90,6 +95,7 @@ export function profitabilityResponse(data: PostedSalesCost, period: { start: st
         category: r.category,
         totalQty: qty(netQty(r)),
         totalRevenue: money(revenue),
+        accruedRevenue: money(r.accruedRevenue),
         materialCogs: money(material(r)),
         loadedCogs: money(netCogs(r)),
         postedCogs: money(netCogs(r)),
@@ -104,6 +110,7 @@ export function profitabilityResponse(data: PostedSalesCost, period: { start: st
     }),
     summary: {
       totalRevenue: money(totalRevenue),
+      accruedRevenue: money(sum(data.items, (r) => r.accruedRevenue)),
       totalMaterialCogs: money(totalMaterial),
       totalLoadedCogs: money(totalPosted),
       materialGrossProfit: money(totalRevenue.minus(totalMaterial)),

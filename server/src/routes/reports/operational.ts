@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
+import { accruedRevenueInRange } from '../../services/reports/accruedSales';
 import { postedSalesCost, returnDppInRange, type CostRange } from '../../services/reports/postedSalesCost';
 import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
 import { productionRunCostsInRange } from '../../services/reports/productionCostSummary';
@@ -143,7 +144,7 @@ router.get('/daily', async (req, res) => {
     const activeStatus = { notIn: ['Draft' as const, 'Cancelled' as const] };
     const itemSelect = { itemName: true, quantity: true, unit: true, amount: true, taxPct: true, pphPct: true } as const;
 
-    const [salesInvoices, purchaseInvoices, production, manualJournals, returnDpp] = await Promise.all([
+    const [salesInvoices, purchaseInvoices, production, manualJournals, returnDpp, accruedRevenue] = await Promise.all([
       prisma.salesInvoice.findMany({
         where: { date: dayRange, status: activeStatus },
         include: { customer: { select: { name: true } }, items: { select: itemSelect } },
@@ -157,6 +158,7 @@ router.get('/daily', async (req, res) => {
       dailyProduction(prisma, dayRange),
       prisma.journalEntry.count({ where: { date: dayRange, status: 'Submitted' } }),
       returnDppInRange(prisma, dayRange),
+      accruedRevenueInRange(prisma, dayRange),
     ]);
     const finance = await inAgingSnapshot(prisma, (tx) => dailyFinance(tx, dateStr));
     const ZERO = new Prisma.Decimal(0);
@@ -187,6 +189,8 @@ router.get('/daily', async (req, res) => {
         // DPP of the day's invoices less the DPP of the returns dated that day, without PPN / PPh.
         totalRevenue: grossDpp.sub(returned).toNumber(),
         returnRevenue: returned.toNumber(),
+        // Posted by the month-end accrual that day, or taken back on the first day after; not in totalRevenue.
+        accruedRevenue: accruedRevenue.toNumber(),
         totalNewReceivables: total(salesLeft),
         totalQty: salesInvoices.reduce((s, si) => s + si.items.reduce((ss, it) => ss + Number(it.quantity), 0), 0),
       },
