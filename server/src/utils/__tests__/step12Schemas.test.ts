@@ -8,7 +8,7 @@ import {
   CreateSalesOrderSchema, CreateSalesReturnSchema, UpdateCompanySettingsSchema,
 } from '../schemas';
 import { NOTE_TYPES } from '../../services/deliveryCost';
-import { invoiceReturn, SALES_RETURN_BEFORE_BILLING } from '../../services/salesReturnPlan';
+import { invoiceReturn } from '../../services/salesReturnPlan';
 
 const ID = '7d9f3c1e-2b4a-4c6d-8e0f-1a2b3c4d5e6f';
 const line = { itemName: 'Beras', quantity: 1, rate: 100 };
@@ -48,11 +48,11 @@ describe('a sales return names one source', () => {
     ]) expect(parse(CreateSalesReturnSchema, body(over, item)).success, JSON.stringify([over, item])).toBe(false);
   });
 
-  it('only an Invoice return is posted for now', () => {
+  it('reads the lines of its one source', () => {
     const invoice = CreateSalesReturnSchema.parse(body({ salesInvoiceId: 'i' }, { salesInvoiceItemId: 'l' }));
     expect(invoiceReturn(invoice)).toMatchObject({ salesInvoiceId: 'i', items: [{ salesInvoiceItemId: 'l', quantity: 1, restock: true }] });
     const note = CreateSalesReturnSchema.parse(body({ deliveryOrderId: 'd' }, { deliveryOrderItemId: 'l' }));
-    expect(() => invoiceReturn(note)).toThrowError(expect.objectContaining({ code: SALES_RETURN_BEFORE_BILLING }));
+    expect(invoiceReturn(note)).toEqual({ date: note.date, deliveryOrderId: 'd', items: [{ deliveryOrderItemId: 'l', quantity: 1, restock: true }] });
   });
 });
 

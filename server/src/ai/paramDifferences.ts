@@ -95,6 +95,7 @@ export const S12_PENDING_PARAMS: Reasons = {
   'sret_create.buyerNoteNumber': 'L10',
   'sret_create.deliveryOrderId': 'L10',
   'sret_create.items.deliveryOrderItemId': 'L10',
+  'sret_invoices.source': 'L10',
   'sret_preview.buyerNoteNumber': 'L10',
   'sret_preview.deliveryOrderId': 'L10',
   'sret_preview.items.deliveryOrderItemId': 'L10',

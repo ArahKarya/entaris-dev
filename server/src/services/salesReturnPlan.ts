@@ -39,31 +39,46 @@ export const SALES_RETURN_EXCEEDS_RECEIVED = 'SALES_RETURN_EXCEEDS_RECEIVED';
 /** Error code (400): the invoice grand total does not match its lines and header (not a pre-per-line-PPN invoice). */
 export const SALES_RETURN_INVOICE_TOTAL_MISMATCH = 'SALES_RETURN_INVOICE_TOTAL_MISMATCH';
 
-/** A return names a Surat Jalan instead of an Invoice. Lane L10 posts these. */
+/** A reader that only knows returns of an Invoice was given one of a Surat Jalan (services/salesReturnDeliveryPlan.ts). */
 export const SALES_RETURN_BEFORE_BILLING = 'SALES_RETURN_BEFORE_BILLING';
 
-/** The request as a return of an Invoice, which is all this module posts. */
-export function invoiceReturn(request: z.infer<typeof CreateSalesReturnSchema>): SubmitSalesReturnInput {
-  const { salesInvoiceId, items } = request;
-  const lines = items.flatMap(({ salesInvoiceItemId, ...line }) => (salesInvoiceItemId ? [{ ...line, salesInvoiceItemId }] : []));
-  if (!salesInvoiceId || lines.length !== items.length) {
-    throw new BusinessError('Retur Surat Jalan yang belum ditagih belum tersedia.', SALES_RETURN_BEFORE_BILLING);
-  }
-  return { ...request, salesInvoiceId, items: lines };
-}
-
-// CreateSalesReturnSchema (already Zod-validated at the route) for a return of an Invoice.
-export interface SubmitSalesReturnInput {
-  salesInvoiceId: string;
+interface ReturnHead {
   date: string;
-  items: Array<{
-    salesInvoiceItemId: string;
-    quantity: number;
-    restock?: boolean;
-    warehouseId?: string | null;
-  }>;
   reason?: string | null;
   notes?: string | null;
+  /** Number of the buyer's own return note (Nota Retur). */
+  buyerNoteNumber?: string | null;
+}
+interface ReturnedLine {
+  quantity: number;
+  restock?: boolean;
+  warehouseId?: string | null;
+}
+
+/** Goods an Invoice billed. */
+export interface InvoiceReturnInput extends ReturnHead {
+  salesInvoiceId: string;
+  items: Array<ReturnedLine & { salesInvoiceItemId: string }>;
+}
+
+/** Goods of a Surat Jalan that no Invoice bills yet. */
+export interface DeliveryReturnInput extends ReturnHead {
+  deliveryOrderId: string;
+  items: Array<ReturnedLine & { deliveryOrderItemId: string }>;
+}
+
+export type SubmitSalesReturnInput = InvoiceReturnInput | DeliveryReturnInput;
+
+export const isDeliveryReturn = (input: SubmitSalesReturnInput): input is DeliveryReturnInput => 'deliveryOrderId' in input;
+
+/** The request as a return of its one source, an Invoice or a Surat Jalan; the schema already checked that it has one. */
+export function invoiceReturn(request: z.infer<typeof CreateSalesReturnSchema>): SubmitSalesReturnInput {
+  const { salesInvoiceId, deliveryOrderId, items, ...head } = request;
+  if (deliveryOrderId) {
+    return { ...head, deliveryOrderId, items: items.flatMap(({ deliveryOrderItemId, salesInvoiceItemId: _, ...line }) => (deliveryOrderItemId ? [{ ...line, deliveryOrderItemId }] : [])) };
+  }
+  if (!salesInvoiceId) throw new BusinessError('Retur merujuk tepat satu dokumen: Invoice Penjualan atau Surat Jalan.');
+  return { ...head, salesInvoiceId, items: items.flatMap(({ salesInvoiceItemId, deliveryOrderItemId: _, ...line }) => (salesInvoiceItemId ? [{ ...line, salesInvoiceItemId }] : [])) };
 }
 
 export interface SalesReturnPlanLine {
@@ -133,7 +148,7 @@ const deliveredLineKey = (line: { id: string; deliveryOrderItemId: string | null
  * Σ quantity and value_delta of the active restocked returns, by deliveredLineKey: of the invoice lines, of
  * the other invoices of the same note lines, and of those note lines before billing.
  */
-async function returnedFromDelivery(tx: Tx, invoiceLines: readonly { id: string; deliveryOrderItemId: string | null }[]): Promise<Map<string, ReturnedFromDelivery>> {
+export async function returnedFromDelivery(tx: Tx, invoiceLines: readonly { id: string; deliveryOrderItemId: string | null }[]): Promise<Map<string, ReturnedFromDelivery>> {
   const noteLineIds = invoiceLines.flatMap((l) => l.deliveryOrderItemId ?? []);
   const prior = await tx.salesReturnItem.findMany({
     where: {
@@ -251,7 +266,7 @@ async function costAccounts(tx: Tx, invoice: LoadedInvoice): Promise<Map<string,
   }));
 }
 
-function assertNoDuplicateLines(items: SubmitSalesReturnInput['items']): void {
+function assertNoDuplicateLines(items: InvoiceReturnInput['items']): void {
   // One return line per invoice line: the qty guard and the value caps read earlier returns per
   // invoice line, and each return item is linked to its own In by invoice line.
   const seen = new Set<string>();
@@ -288,7 +303,7 @@ type InvoiceLineSource = { warehouseId: string | null; deliveryOrderItem: { ware
 export const deliveredFromWarehouse = ({ deliveryOrderItem: delivery, warehouseId }: InvoiceLineSource): string | null =>
   delivery?.stockMovement?.warehouseId || delivery?.warehouseId || warehouseId || null;
 
-function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>, costAccountOf: ReadonlyMap<string, string>): SalesReturnPlanLine[] {
+function planLines(invoice: LoadedInvoice, body: InvoiceReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>, costAccountOf: ReadonlyMap<string, string>): SalesReturnPlanLine[] {
   const adjustments = invoiceAdjustments(invoice);
   return body.items.map((line) => {
     const index = invoice.items.findIndex((i) => i.id === line.salesInvoiceItemId);
@@ -340,9 +355,13 @@ const sumOf = (lines: SalesReturnPlanLine[], key: 'amount' | 'adjustmentShare' |
  * The values and checks of a sales return without its writes. With `lock` (the submit) the AR row
  * and the invoice are locked first (lock order in services/inventory/stockLocks.ts), so the
  * outstanding and the money received cannot move before the return posts; the preview and the
- * approval queue read without locks. Throws the refusals the submit throws.
+ * approval queue read without locks. Throws the refusals the submit throws. A return of a Surat Jalan
+ * has its own plan (services/salesReturnDeliveryPlan.ts).
  */
 export async function planSalesReturnInTx(tx: Tx, body: SubmitSalesReturnInput, opts: { lock: boolean }): Promise<SalesReturnPlan> {
+  if (isDeliveryReturn(body)) {
+    throw new BusinessError('Retur Surat Jalan yang belum ditagih belum tersedia.', SALES_RETURN_BEFORE_BILLING);
+  }
   const date = new Date(body.date);
   if (isNaN(date.getTime())) throw new BusinessError('Format tanggal tidak valid.');
   const fiscalYear = await getOpenFiscalYear(tx, date);

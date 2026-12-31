@@ -6,6 +6,7 @@
  * - a sales return, a note, an edit and a cancel of either take the accounts of all their journals once, in id
  *   order: while one waits for the first account it holds no other, so a note that posts cost / inventory without AR cannot wait for
  *   it in a circle;
+ * - a return before billing against an Invoice, a cancel and a second return of the same note: the second sees what the first left;
  * - a note of one item against the return of another, both on one inventory account, in two months (one month
  *   would share the SM series), either first.
  * Goods cost 1.000 and are billed at 2.000, so every step posts. Afterwards the ledger equals the book.
@@ -109,7 +110,10 @@ async function committedWorld(edge: 'first' | 'last') {
     await prisma.account.deleteMany({ where: { id: { in: [inventory.id, revenue.id] } } });
     for (const { id, balance } of balances) await prisma.account.updateMany({ where: { id, balance: { not: balance } }, data: { balance } });
   };
-  return { items, inventory, revenue, user, run, note, edit, billNote, billService, returnOf, expectBookInLedger, cleanup };
+  const returnOfNote = (saved: { id: string; items: { id: string }[] }, day: string) => (tx: Tx) => submitSalesReturnInTx(tx, {
+    deliveryOrderId: saved.id, date: day, items: saved.items.map((l) => ({ deliveryOrderItemId: l.id, quantity: 4 })),
+  }, user.id);
+  return { items, inventory, revenue, user, run, note, edit, billNote, billService, returnOf, returnOfNote, expectBookInLedger, cleanup };
 }
 type World = Awaited<ReturnType<typeof committedWorld>>;
 
@@ -152,7 +156,7 @@ function pausedAt<T>(at: RegExp, fn: (tx: Tx) => Promise<T>) {
 type Work = (tx: Tx) => Promise<unknown>;
 
 /** `first` stops at its first lock of `at`, `second` runs until it waits, then both finish. */
-async function race(w: World, at: RegExp, first: Work, second: Work) {
+async function race(w: World, at: RegExp, first: Work, second: Work, expected: unknown[] = ['ok', 'ok']) {
   const { wrapped, paused, resume } = pausedAt(at, first);
   const a = w.run(wrapped);
   await Promise.race([paused, a]);
@@ -160,7 +164,7 @@ async function race(w: World, at: RegExp, first: Work, second: Work) {
   await Promise.race([b.catch(() => undefined), new Promise((r) => setTimeout(r, 500))]);
   resume();
   const results = await Promise.allSettled([a, b]);
-  expect(results.map((r) => (r.status === 'rejected' ? String(r.reason) : 'ok'))).toEqual(['ok', 'ok']);
+  expect(results.map((r) => (r.status === 'rejected' ? String(r.reason) : 'ok'))).toEqual(expected);
 }
 
 const FIRST_LOCK = /pg_advisory_xact_lock|FROM accounts WHERE id = .* FOR UPDATE/s;
@@ -215,6 +219,24 @@ d('documents posting next to a Surat Jalan', () => {
     const ret = await expectNoAccountHeld(w.returnOf(invoice, `${Y}-03-12`), w) as { id: string };
     await expectNoAccountHeld((tx) => cancelSalesReturnInTx(tx, ret.id, { cancelledById: w.user.id, cancelReason: 'uji' }), w);
   }));
+
+  it('a return before billing and its cancel do the same', () => inWorld('first', async (w) => {
+    const saved = await w.run(w.note(w.items[0], `${Y}-03-10`));
+    const ret = await expectNoAccountHeld(w.returnOfNote(saved, `${Y}-03-12`), w) as { id: string };
+    await expectNoAccountHeld((tx) => cancelSalesReturnInTx(tx, ret.id, { cancelledById: w.user.id, cancelReason: 'uji' }), w);
+  }));
+
+  for (const [other, first] of [['Invoice', 'return'], ['Invoice', 'other'], ['cancel', 'return'], ['cancel', 'other'], ['second return', 'return']] as const) {
+    it(`a return before billing against ${other} of the same note, the ${first === 'return' ? 'return' : other} first: the second is refused`, () => inWorld('last', async (w) => {
+      const saved = await w.run(w.note(w.items[0], `${Y}-03-10`));
+      const takeBack = w.returnOfNote(saved, `${Y}-03-12`);
+      const work: Work = other === 'Invoice' ? w.billNote(saved, `${Y}-03-11`)
+        : other === 'cancel' ? (tx) => cancelDeliveryOrderInTx(tx, saved.id, w.user.id)
+          : (tx) => submitSalesReturnInTx(tx, { deliveryOrderId: saved.id, date: `${Y}-03-12`, items: [{ deliveryOrderItemId: saved.items[0].id, quantity: 7 }] }, w.user.id);
+      const refused = expect.stringMatching(/^BusinessError: (Sisa|Qty retur|Surat Jalan) /);
+      await race(w, ACCOUNT_LOCK, first === 'return' ? takeBack : work, first === 'return' ? work : takeBack, ['ok', refused]);
+    }));
+  }
 
   it('a note, its edit and its cancel do the same, share locks of the stock rows included', () => inWorld('first', async (w) => {
     const saved = await expectNoAccountHeld(w.note(w.items[0], `${Y}-03-10`), w) as { id: string };

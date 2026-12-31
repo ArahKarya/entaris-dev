@@ -32,6 +32,7 @@ describe('buildSalesReturnWhere', () => {
           { returnNumber: { contains: 'RN-2026', mode: 'insensitive' } },
           { customer: { name: { contains: 'RN-2026', mode: 'insensitive' } } },
           { salesInvoice: { invoiceNumber: { contains: 'RN-2026', mode: 'insensitive' } } },
+          { deliveryOrder: { doNumber: { contains: 'RN-2026', mode: 'insensitive' } } },
         ],
       },
     });

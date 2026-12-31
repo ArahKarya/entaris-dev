@@ -10,6 +10,8 @@ import { reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { noteCostAccountIds } from './deliveryCost';
+import { syncDeliveryBillingInTx } from './deliveryBillingSync';
+import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { lockPostingAccounts } from './ledger/postingLocks';
 import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './depositCredit';
 
@@ -37,7 +39,7 @@ const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER' } as const;
  *   - restore the original invoice's outstanding by arReducedAmount
  *   - release the linked Customer credit (services/depositCredit.ts; blocked if applied, refunded or
  *     already cancelled)
- *   - recompute party outstanding
+ *   - recompute party outstanding, and the billing state and accrual of the note of a return before billing
  * Rejected with PERIOD_CLOSED when the return's fiscal year, or a journal's, is closed.
  * `trail` (who and why) is stored on the voided journals and the cancelled deposit.
  */
@@ -52,10 +54,11 @@ export async function cancelSalesReturnInTx(
   // credit holds it before AR, so taking AR first could deadlock against it, and the journal voids
   // below lock AR while this holds item rows. The return's invoice and credit never change, so the
   // plain read is safe.
-  const head = await tx.salesReturn.findUnique({ where: { id: returnId }, select: { salesInvoiceId: true, customerDepositId: true } });
+  const head = await tx.salesReturn.findUnique({ where: { id: returnId }, select: { salesInvoiceId: true, deliveryOrderId: true, customerDepositId: true } });
   if (!head) throw new BusinessError('Retur tidak ditemukan.');
   if (head.customerDepositId) await tx.$queryRaw`SELECT id FROM payments WHERE id = ${head.customerDepositId} FOR UPDATE`;
   if (head.salesInvoiceId) await lockArThenSalesInvoiceInTx(tx, head.salesInvoiceId);
+  if (head.deliveryOrderId) await tx.$queryRaw`SELECT id FROM delivery_orders WHERE id = ${head.deliveryOrderId} FOR UPDATE`;
   // Row lock: a second concurrent cancel waits here, then sees status Cancelled.
   await tx.$queryRaw`SELECT id FROM sales_returns WHERE id = ${returnId} FOR UPDATE`;
   const ret = await tx.salesReturn.findUnique({
@@ -132,6 +135,12 @@ export async function cancelSalesReturnInTx(
   }
 
   await recalcPartyOutstanding(tx, ret.partyId);
+
+  // The goods of a return before billing are open on their Surat Jalan again.
+  if (ret.deliveryOrderId) {
+    await syncDeliveryBillingInTx(tx, [ret.deliveryOrderId]);
+    await refreshDeliveryAccrualInTx(tx, [ret.deliveryOrderId], { fromDay: businessDay(ret.date), byPerson: true, actorId: userId });
+  }
 
   return { id: ret.id, status: 'Cancelled' };
 }

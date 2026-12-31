@@ -20,7 +20,7 @@ export type SalesReturnWhereResult =
 
 /**
  * Filters: status, partyId, salesInvoiceId, startDate/endDate (YYYY-MM-DD),
- * search (return number / customer name / invoice number).
+ * search (return number / customer name / invoice or Surat Jalan number).
  */
 export function buildSalesReturnWhere(query: Record<string, unknown>): SalesReturnWhereResult {
   const where: Prisma.SalesReturnWhereInput = {};
@@ -54,6 +54,7 @@ export function buildSalesReturnWhere(query: Record<string, unknown>): SalesRetu
       { returnNumber: { contains: search, mode: 'insensitive' } },
       { customer: { name: { contains: search, mode: 'insensitive' } } },
       { salesInvoice: { invoiceNumber: { contains: search, mode: 'insensitive' } } },
+      { deliveryOrder: { doNumber: { contains: search, mode: 'insensitive' } } },
     ];
   }
 
