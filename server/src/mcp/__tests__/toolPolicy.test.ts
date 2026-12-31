@@ -244,9 +244,9 @@ const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: tru
 });
 
 /** Functions outside routes/ that make an approval request; a route calling one makes a request. */
-const REQUEST_MAKERS = names('queueApproval queueEditApproval postDraftForApproval submitPurchaseOrderInTx submitPurchaseOrderDraftInTx queueToolCall');
+const REQUEST_MAKERS = names('queueApproval queueEditApproval postDraftForApproval queueOpnameInTx queueOpnameDraftInTx submitPurchaseOrderInTx submitPurchaseOrderDraftInTx queueToolCall');
 /** Where the makers themselves are; `queueToolCall` is the AIRA queue. */
-const MAKER_FILES = names('mcp/queue.ts services/approvalEditRequests.ts services/approvalGate.ts services/productionRunDraft.ts services/purchaseOrderSubmit.ts');
+const MAKER_FILES = names('mcp/queue.ts services/approvalEditRequests.ts services/approvalGate.ts services/inventory/opnameApproval.ts services/productionRunDraft.ts services/purchaseOrderSubmit.ts');
 /** Calls that make a request but are no tool of DOCUMENT_APPROVAL_TOOLS, and why. */
 const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
   'mcp/callTool.ts': 'the AIRA queue itself',
@@ -254,6 +254,10 @@ const NOT_ALWAYS_GATED: Readonly<Record<string, string>> = {
   'routes/purchaseOrders.ts POST /': 'po_create makes a plan without effect on the books, and is class bebas',
   'routes/purchaseOrders.ts POST /:id/submit': 'po_submit: the same',
   'services/deliveryOrderQueue.ts': 'do_create asks only below zero stock and for goods given away; other notes post at once',
+  // Step 12, lane L14: both belong in DOCUMENT_APPROVAL_TOOLS once a StockOpname request carries the notes of the AIRA queue
+  // (lines others counted, lines gone stale). Until then the count waits twice for a role without approval.bypass.
+  'routes/stockOpname.ts POST /': 'opn_create: still through the AIRA queue',
+  'routes/stockOpnameDrafts.ts POST /:id/post': 'opn_draft_post: still through the AIRA queue',
 };
 
 const GATED_ROUTES: Readonly<Record<string, string>> = {
