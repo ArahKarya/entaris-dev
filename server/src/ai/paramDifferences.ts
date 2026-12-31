@@ -74,6 +74,7 @@ export const S12_PENDING_PARAMS: Reasons = {
   'opn_draft_create.items.reason': 'L4',
   'opn_draft_create.ownerPartyId': 'L9',
   'opn_draft_update.items.reason': 'L4',
+  'opn_system_stock.ownerPartyId': 'L9',
   'pi_create.items.vatTreatment': 'L2',
   'pi_revise_preview.lines.vatTreatment': 'L2',
   'pi_revise_price.lines.vatTreatment': 'L2',
