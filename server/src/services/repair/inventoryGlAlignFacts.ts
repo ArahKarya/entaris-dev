@@ -12,21 +12,20 @@ import { businessDay, fiscalYearRange } from '../../utils/periodGuard';
 import {
   findInventoryAccountGaps, findInventoryComponents, findRevisionsInBaseline, type InventoryAccountGap, type InventoryComponent, type InventoryComponentCause, type RevisionInBaseline,
 } from '../audit/legacyInventoryComponents';
-import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
+import { inventoryAccountSet, type InventoryGlDiff } from '../inventory/inventoryGlCheck';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
-import { COGS_QUEUE_SCRIPT, type LegacyCogsScope } from '../inventory/legacyCogsQueue';
 import { findStockDrift } from '../inventory/stockDriftRepair';
 import { groupHoldsRole } from '../ledger/accountGuard';
-import { CANCELLED_PI_REVISIONS_SCRIPT, revisionJournalId, revisionJournalKey, type RevisionScope } from './cancelledPiRevisionFacts';
-import { planCancelledPiRevisions } from './cancelledPiRevisions';
-import { planCogsQueueLegacy } from './cogsQueueLegacy';
+import { revisionJournalId, revisionJournalKey } from './cancelledPiRevisionFacts';
+import { DELIVERY_COST_TRANSITION_SCRIPT, planDeliveryCostTransition, transitionBlockers } from './deliveryCostTransition';
 import { itemAccounts, loadNotes, unbilledLines, unpostedCost } from './deliveryOrderFacts';
-import { DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderKey, planDeliveryOrderSplit, type SplitScope } from './deliveryOrderSplit';
+import { deliveryOrderKey } from './deliveryOrderSplit';
+import { documentScope, loadEarlierRepairs, named, undecidedRepairs } from './earlierRepairs';
 import { INVENTORY_ALIGN_SCRIPT } from './registry';
 import { loadRun, loadRunItems } from './repairAudit';
 import { loadRepairDecisions, type LoadedRepairDecision } from './repairDecisions';
 import { MIXED_GROUP_ROLES } from './repairJournal';
-import { needsApproval, type RepairPlanRow, type Tx } from './repairPlan';
+import type { RepairPlanRow, Tx } from './repairPlan';
 import { REPAIR_REVALUATION_REFERENCE } from './repairRevaluation';
 
 export const ALIGN_KIND = 'inv-align';
@@ -37,7 +36,8 @@ export type Side = 'before' | 'after';
 /** Documents that explain a part of the gap, in the order they are written. */
 export const EXPLAINED = [
   'partly-billed-note', 'skipped-cogs-journal', 'skipped-revision', 'legacy-stt-cancel', // left to the script that owns them
-  'accepted-note', 'cogs-journal', 'service-line', 'batch-cost-run', 'run-cancelled',
+  'accepted-note', // only in journals from before e12-delivery-cost-transition, which posts it now
+  'cogs-journal', 'service-line', 'batch-cost-run', 'run-cancelled',
 ] as const;
 export type ExplainedCause = (typeof EXPLAINED)[number];
 /** Settlement journals and price revisions: the value book may hold their amount too, so only the gap shows what is due. All others are in the gap in full. */
@@ -186,18 +186,20 @@ export async function repairEffects(tx: Tx, gaps: readonly InventoryAccountGap[]
 
 type Decisions = ReadonlyMap<string, LoadedRepairDecision>;
 
-/** Unposted cost of the partly billed notes, from when their invoice left the lines out. Only an accepted note is posted here. */
-async function noteParts(tx: Tx, rows: readonly RepairPlanRow[], decisions: Decisions): Promise<AlignPart[]> {
+/**
+ * Unposted cost of the notes linked to an Invoice that names none of their lines, from when they were billed.
+ * The cost of an accepted one is posted by e12-delivery-cost-transition; the lines left out beside billed ones
+ * are left out of the gap (InventoryGlDiff.doLeftOut).
+ */
+async function noteParts(tx: Tx, rows: readonly RepairPlanRow[]): Promise<AlignPart[]> {
   const keys = new Set(rows.filter((r) => r.cause !== 'from-invoice').map((r) => r.key));
-  const notes = await loadNotes(tx, [...keys].map((k) => k.slice(deliveryOrderKey('').length)));
+  const notes = (await loadNotes(tx, [...keys].map((k) => k.slice(deliveryOrderKey('').length))))
+    .filter((note) => note.cogsJournalId === null && unbilledLines(note).length === note.items.length);
   const accountOf = await itemAccounts(tx, notes);
   return notes.flatMap((note) => unbilledLines(note).flatMap((line): AlignPart[] => {
     const account = accountOf(line);
     const billed = note.invoice && note.invoice.date > note.date ? note.invoice.date : note.date;
-    return account ? [{
-      accountId: account.id, cause: decisions.get(deliveryOrderKey(note.id))?.decision === 'accept' ? 'accepted-note' : 'partly-billed-note',
-      reference: note.doNumber, date: billed, originDate: note.date, amount: dec(unpostedCost(note, line)),
-    }] : [];
+    return account ? [{ accountId: account.id, cause: 'partly-billed-note', reference: note.doNumber, date: billed, originDate: note.date, amount: dec(unpostedCost(note, line)) }] : [];
   }));
 }
 
@@ -255,13 +257,6 @@ function auditedParts(findings: readonly InventoryComponent[], gaps: readonly In
 
 // ---- what stops an alignment ----
 
-const NAMED = 5;
-const named = (names: readonly string[]): string => names.slice(0, NAMED).join(', ') + (names.length > NAMED ? `, ... (${names.length})` : '');
-
-/** Rows a script would still write or ask about, without a decision on record. */
-const undecided = (rows: readonly RepairPlanRow[], decisions: Decisions): string[] =>
-  rows.filter((r) => needsApproval(r) && !decisions.has(r.key)).map((r) => String(r.detail.document ?? r.key));
-
 async function driftBlockers(tx: Tx, gaps: readonly InventoryAccountGap[], itemIds: string[] | undefined): Promise<string[]> {
   const phantom = gaps.filter((g) => !(g.today.phantomQtyValue ?? ZERO).isZero()).map((g) => `${g.accountNumber} ${g.today.phantomQtyValue!.toFixed(2)}`);
   const drift = (await findStockDrift(tx, { itemIds })).map((d) => d.code);
@@ -278,37 +273,21 @@ async function accountsInMixedGroups(tx: Tx, accounts: Awaited<ReturnType<typeof
   return new Set(siblings.filter((a) => a.parentId !== null && mixed.has(a.parentId)).map((a) => a.id));
 }
 
-// ---- scope ----
-
-interface DocumentScope { cogs: LegacyCogsScope; notes: SplitScope; revisions: RevisionScope; itemIds?: string[] }
-
-/** Items posting to the accounts. */
-export async function itemsOn(tx: Tx, accountIds: readonly string[]): Promise<string[]> {
-  const role = await inventoryAccountFor(tx, { accountId: null });
-  const items = await tx.inventoryItem.findMany({
-    where: { OR: [{ accountId: { in: [...accountIds] } }, ...(role && accountIds.includes(role) ? [{ accountId: null }] : [])] }, select: { id: true },
-  });
-  return items.map((i) => i.id);
-}
-
-async function documentScope(tx: Tx, accountIds: readonly string[] | undefined): Promise<DocumentScope> {
-  if (!accountIds) return { cogs: {}, notes: {}, revisions: {} };
-  const itemIds = await itemsOn(tx, accountIds);
-  const notes = await tx.deliveryOrder.findMany({ where: { items: { some: { inventoryItemId: { in: itemIds } } } }, select: { id: true } });
-  const lines = await tx.journalItem.findMany({ where: { accountId: { in: [...accountIds] } }, select: { journalEntryId: true }, distinct: ['journalEntryId'] });
-  return { itemIds, cogs: { itemIds }, notes: { deliveryOrderIds: notes.map((n) => n.id) }, revisions: { journalIds: lines.map((l) => l.journalEntryId) } };
-}
+/** The lines old Invoices left out are the transition's on both sides: its journal is dated after the baseline. */
+const withoutLeftOut = (gap: InventoryAccountGap): InventoryAccountGap => {
+  const less = <T extends InventoryGlDiff>(diff: T): T => ({ ...diff, difference: diff.difference.minus(diff.doLeftOut) });
+  return { ...gap, today: less(gap.today), atBaseline: gap.atBaseline && less(gap.atBaseline) };
+};
 
 /** Throws while a run of 11.I1, 11.S3 or 11.S4 has no end (loadRepairDecisions). `runId`: the run that is asking. */
 export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignScope = {}, runId?: string | null): Promise<AlignFacts> {
   const scope = await documentScope(tx, accountIds);
   const inScope = (id: string | null): boolean => id !== null && (!accountIds || accountIds.includes(id));
-  const gaps = (await findInventoryAccountGaps(tx)).filter((g) => inScope(g.accountId));
+  const gaps = (await findInventoryAccountGaps(tx)).filter((g) => inScope(g.accountId)).map(withoutLeftOut);
   const findings = (await findInventoryComponents(tx)).filter((c) => inScope(c.accountId));
 
-  const cogs = { rows: await planCogsQueueLegacy(tx, scope.cogs), decisions: await loadRepairDecisions(tx, COGS_QUEUE_SCRIPT) };
-  const notes = { rows: await planDeliveryOrderSplit(tx, now, scope.notes), decisions: await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT) };
-  const revisions = { rows: await planCancelledPiRevisions(tx, null, scope.revisions), decisions: await loadRepairDecisions(tx, CANCELLED_PI_REVISIONS_SCRIPT) };
+  const { cogs, notes, revisions } = await loadEarlierRepairs(tx, now, scope);
+  const transition = { rows: await planDeliveryCostTransition(tx, now, { accountIds, accrual: accountIds ? false : undefined }), decisions: await loadRepairDecisions(tx, DELIVERY_COST_TRANSITION_SCRIPT) };
   const accounts = await inventoryAccountSet(tx);
   const idByNumber = new Map(accounts.map((a) => [a.accountNumber, a.id]));
   const years = await tx.fiscalYear.findMany({ orderBy: { startDate: 'desc' } });
@@ -317,25 +296,20 @@ export async function loadAlignFacts(tx: Tx, now: Date, { accountIds }: AlignSco
   // 11.I1 judges a journal without a value row by the gap of its account, which this run has changed there.
   const written = await accountsWrittenBy(tx, runId, effects.posted);
   const settlements = cogs.rows.filter((r) => r.detail.value_row !== 'no' || !written.has(idByNumber.get(String(r.detail.inventory_account)) ?? ''));
-  const waiting = [
-    { script: COGS_QUEUE_SCRIPT, what: 'old COGS queue rows or settlement journals', names: undecided(settlements, cogs.decisions) },
-    { script: DELIVERY_ORDER_SPLIT_SCRIPT, what: 'partly billed Surat Jalan', names: undecided(notes.rows, notes.decisions) },
-    // One of a closed year is corrected with its value row, which leaves the gap as it is.
-    { script: CANCELLED_PI_REVISIONS_SCRIPT, what: 'price revisions of cancelled invoices', names: undecided(revisions.rows.filter((r) => !r.yearClosed), revisions.decisions) },
-  ].filter((w) => w.names.length > 0);
-
   const ranges = years.map((year) => ({ year, ...fiscalYearRange(year) }));
   return {
     gaps, findings, effects, mixedGroup: await accountsInMixedGroups(tx, accounts),
     revised: revisedJournals.reduce((all, r) => addTo(all, r.accountId, r.amount), new Map<string, Decimal>()),
     parts: [
-      ...(await noteParts(tx, notes.rows, notes.decisions)), ...cogsJournalParts(cogs.rows, cogs.decisions, idByNumber),
+      ...(await noteParts(tx, notes.rows)), ...cogsJournalParts(cogs.rows, cogs.decisions, idByNumber),
       ...(await revisionParts(tx, revisions.rows, revisions.decisions, gaps, revisedJournals)), ...auditedParts(findings, gaps),
     ].filter((p) => inScope(p.accountId) && !p.amount.isZero()),
     yearOf: (date) => {
       const day = businessDay(date);
       return ranges.find((y) => y.startDay <= day && day <= y.endDay)?.year ?? null;
     },
-    blockers: [...(await driftBlockers(tx, gaps, scope.itemIds)), ...waiting.map((w) => `${w.what} without a decision, run ${w.script} first: ${named(w.names)}`)],
+    blockers: [
+      ...(await driftBlockers(tx, gaps, scope.itemIds)), ...undecidedRepairs({ cogs: { ...cogs, rows: settlements }, notes, revisions }), ...transitionBlockers(transition),
+    ],
   };
 }

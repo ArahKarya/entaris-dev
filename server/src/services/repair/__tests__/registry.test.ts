@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { INVENTORY_ALIGN_SCRIPT, REPAIR_REGISTRY, RUNBOOK_STAGES, registryEntry } from '../registry';
+import { DELIVERY_COST_TRANSITION_SCRIPT, INVENTORY_ALIGN_SCRIPT, REPAIR_REGISTRY, RUNBOOK_STAGES, registryEntry } from '../registry';
 
 const SRC = path.resolve(__dirname, '../../..');
 const SCRIPTS = path.join(SRC, 'scripts/repair');
@@ -11,7 +11,7 @@ const READ_ONLY = ['e11-legacy-audit', 'e11-closed-year-compare', 'e11-legacy-in
 /** Marks of a script on the run framework, which gives it --apply and --undo. */
 const FRAMEWORK = /\b(repairMain|runRepairCli|withRepairBatch)\b/;
 
-const scripts = readdirSync(SCRIPTS).filter((f) => /^e11-.*\.ts$/.test(f) && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3));
+const scripts = readdirSync(SCRIPTS).filter((f) => /^e1[12]-.*\.ts$/.test(f) && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3));
 
 /** Every .ts file under src outside the tests and scripts/repair. */
 function appFiles(dir: string): string[] {
@@ -50,8 +50,12 @@ describe('registry of the step-11 repair scripts', () => {
     }
   });
 
-  it.each(['e11-ale-stale-void', 'e11-cogs-queue-legacy', 'e11-delivery-order-split', 'e11-cancelled-pi-revisions'])('%s, once listed, cannot be undone beneath a later alignment', (name) => {
+  it.each(['e11-ale-stale-void', 'e11-cogs-queue-legacy', 'e11-delivery-order-split', 'e11-cancelled-pi-revisions', 'e12-delivery-cost-transition'])('%s, once listed, cannot be undone beneath a later alignment', (name) => {
     expect(registryEntry(name)?.undoBlockedBy ?? [INVENTORY_ALIGN_SCRIPT]).toContain(INVENTORY_ALIGN_SCRIPT);
+  });
+
+  it.each(['e11-cogs-queue-legacy', 'e11-delivery-order-split'])('%s cannot be undone beneath a later transition of the note costs', (name) => {
+    expect(registryEntry(name)?.undoBlockedBy).toContain(DELIVERY_COST_TRANSITION_SCRIPT);
   });
 
   it('nothing in the application imports a repair script or runs a repair', () => {

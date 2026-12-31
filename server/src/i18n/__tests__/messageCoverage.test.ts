@@ -122,6 +122,10 @@ const IGNORED = new Set<string>([
   'Value-ledger data part of {0} is not a single DO block',
   // legacy repair (step 11)
   // Run framework of the step-11 repair scripts (services/repair/), CLI only.
+  'The queue cannot be settled: {0}',
+  'The cost of {0} cannot be posted: {1}: {2}',
+  'Invoice {0} has no cost journal after the transition year',
+  'company_settings has no default row',
   'The decisions CSV needs the columns key and decision.',
   'The decisions CSV decides a row twice: {0}',
   'The connection holding the run lock is gone; another run may have started.',

@@ -127,7 +127,7 @@ const reported = async (tx: Tx, note: OldNote) =>
   (await runSalesPaymentAudit(tx, { only: ['delivery-billing'] })).flatMap((s) => s.rows).filter((r) => r.key === note.unbilledLineId).map((r) => r.cause);
 const gap = async (tx: Tx, w: World) => {
   const [a] = (await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id] })).accounts;
-  return { difference: a.difference.toFixed(2), doUninvoiced: a.doUninvoiced.toFixed(2) };
+  return { difference: a.difference.toFixed(2), doUninvoiced: a.doUninvoiced.toFixed(2), doLeftOut: a.doLeftOut.toFixed(2) };
 };
 const movementFacts = async (tx: Tx, note: OldNote) => {
   const { quantity, unitCost, totalValue, valueDelta, date, fiscalYearId, itemId, isCancelled } = await tx.stockMovement.findUniqueOrThrow({ where: { id: note.unbilledMovementId } });
@@ -135,10 +135,10 @@ const movementFacts = async (tx: Tx, note: OldNote) => {
 };
 /** Everything a split changes: the live notes of the Customer, their lines, and the reference of each movement. */
 const documents = async (tx: Tx, w: World) => ({
-  notes: await tx.deliveryOrder.findMany({
+  notes: (await tx.deliveryOrder.findMany({
     where: { partyId: w.customer.id, status: 'Submitted' }, orderBy: { id: 'asc' },
     include: { items: { orderBy: { id: 'asc' }, include: { stockMovement: { select: { id: true, referenceId: true, referenceNumber: true, valueDelta: true } } } } },
-  }),
+  })).map(({ updatedAt: _updatedAt, ...note }) => note),
   books: [await bookOf(tx, w.item.id), await bookOf(tx, w.bekatul.id)],
   gap: await gap(tx, w),
 });
@@ -164,7 +164,7 @@ d('e11-delivery-order-split', () => {
     await tx.deliveryOrder.update({ where: { id: note.deliveryOrderId }, data: { salesOrderId, nomorMobil: 'B 1 UJI' } });
     const old = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.deliveryOrderId } });
     expect(await reported(tx, note)).toEqual(['invoiced-line-unbilled']);
-    expect(await gap(tx, w)).toEqual({ difference: UNBILLED, doUninvoiced: '0.00' });
+    expect(await gap(tx, w)).toEqual({ difference: UNBILLED, doUninvoiced: '0.00', doLeftOut: UNBILLED });
     expect(await verdict(tx, note)).toBe('repair partly-billed split|accept');
     const [movement, books, cogs] = [await movementFacts(tx, note), [await bookOf(tx, w.item.id), await bookOf(tx, w.bekatul.id)], await glBalance(tx, w.accounts.cogs.id)];
 
@@ -173,13 +173,14 @@ d('e11-delivery-order-split', () => {
     expect(run.outcomes).toEqual([{ key: note.key, status: 'applied' }]);
     expect(run.approved.plan.rows[0].amount?.toFixed(2)).toBe(UNBILLED);
     expect(await reported(tx, note)).toEqual([]);
-    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: UNBILLED });
+    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: UNBILLED, doLeftOut: '0.00' });
     const split = await splitOf(tx, note);
     expect(split).toMatchObject({
       status: 'Submitted', date: old.date, partyId: w.customer.id, invoiceId: null, invoicedAt: null, salesOrderId, nomorMobil: 'B 1 UJI',
       notes: `Pecahan dari ${old.doNumber}`, fiscalYearId: w.fyId,
     });
     expect(split.doNumber).toMatch(new RegExp(`^DO-${Y}07-\\d{4}$`));
+    expect([(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.deliveryOrderId } })).billingStatus, split.billingStatus, split.costPostedBy]).toEqual(['Billed', 'Unbilled', null]);
     expect(split.items.map((l) => l.stockMovement)).toMatchObject([{ id: note.unbilledMovementId, referenceId: split.id, referenceNumber: split.doNumber }]);
     expect(await movementFacts(tx, note)).toBe(movement);
     expect([await bookOf(tx, w.item.id), await bookOf(tx, w.bekatul.id)]).toEqual(books);
@@ -189,7 +190,7 @@ d('e11-delivery-order-split', () => {
 
     await bill(tx, w, split, `${Y}-07-20`);
     expect((await glBalance(tx, w.accounts.cogs.id)).minus(cogs).toFixed(2)).toBe(UNBILLED);
-    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: '0.00' });
+    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: '0.00', doLeftOut: '0.00' });
     expect([await bookOf(tx, w.item.id), await bookOf(tx, w.bekatul.id)]).toEqual(books);
     expect((await tx.stockMovement.count({ where: { itemId: w.bekatul.id, movementType: 'Out' } }))).toBe(1);
   }), 180_000);
@@ -228,7 +229,7 @@ d('e11-delivery-order-split', () => {
     expect(await tx.deliveryOrder.count({ where: { partyId: w.customer.id } })).toBe(2);
   }), 180_000);
 
-  it('(e) closed year: blank decisions accept the note, 11.I2 can read its cost, and nothing of it is touched', () => inWorld(async (tx, w) => {
+  it('(e) closed year: blank decisions accept the note, the transition can read its cost, and nothing of it is touched', () => inWorld(async (tx, w) => {
     const note = await oldNote(tx, w, `${Y}-03-10`);
     // An open-year journal with one ledger row stamped with the closed year belongs to the snapshot.
     await legacyJournal(tx, w.book, {
@@ -240,7 +241,7 @@ d('e11-delivery-order-split', () => {
 
     const [row] = approved.plan.rows;
     expect([row.cls, row.cause, row.choices, row.originClosed]).toEqual(['closed-year', 'partly-billed', ['accept', 'split-today'], true]);
-    expect(row.detail.note).toContain('revenue and COGS fall in the current period');
+    expect(row.detail.note).toContain('the revenue falls in the current period');
     expect(await documents(tx, w)).toEqual(before);
     const decision = (await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT)).get(note.key);
     expect(decision).toMatchObject({ decision: 'accept', detail: { originClosed: true, originFiscalYear: `${Y} semester 1` } });
@@ -248,7 +249,7 @@ d('e11-delivery-order-split', () => {
     expect(decision?.detail.lines).toMatchObject([
       { lineId: note.unbilledLineId, inventoryItemId: w.bekatul.id, accountId: w.accounts.inventory.id, movementId: note.unbilledMovementId, quantity: '5.000', value: UNBILLED },
     ]);
-    // The proposal: Laba Ditahan against inventory, which 11.G1 refuses because the account is 11.I2's.
+    // The proposal: Laba Ditahan against inventory, which 11.G1 refuses because the cost is the transition's.
     const retained = (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber;
     expect(approved.corrections.map((c) => [c.accountNumber === retained, c.debit.toFixed(2), c.credit.toFixed(2), c.status])).toEqual([
       [true, UNBILLED, '0.00', 'review'], [false, '0.00', UNBILLED, 'review'],
@@ -279,7 +280,7 @@ d('e11-delivery-order-split', () => {
     const invoice = await bill(tx, w, split, TODAY);
     const cogs = await tx.accountingLedgerEntry.findMany({ where: { accountId: w.accounts.cogs.id, fiscalYearId: w.fyId, isCancelled: false } });
     expect(cogs.map((r) => r.debit.toFixed(2))).toEqual([UNBILLED]);
-    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: '0.00' });
+    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: '0.00', doLeftOut: '0.00' });
     // The old note still names its own invoice only.
     expect(await tx.deliveryOrder.findMany({ where: { invoiceId: invoice.id }, select: { id: true } })).toEqual([{ id: split.id }]);
   }), 180_000);
@@ -357,7 +358,7 @@ d('e11-delivery-order-split', () => {
     const run = await runRepairInTx(script(one, two), { mode: 'apply', now: NOW, approved }, tx);
     expect(run.outcomes).toEqual([{ key: two.key, status: 'applied' }]);
     expect((await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT)).get(one.key)?.decision).toBe('skip');
-    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: UNBILLED });
+    expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: UNBILLED, doLeftOut: UNBILLED });
   }), 180_000);
 
   it('(i) the cost of a closed-year note does not hide an open note whose COGS was posted by hand', () => inWorld(async (tx, w) => {
@@ -391,7 +392,7 @@ d('e11-delivery-order-split', () => {
     expect(impactOf(split)).toEqual([['Inventory vs GL', w.accounts.inventory.id, '40000.00', '20000.00']]);
     expect(impactOf(accepted)).toEqual([['Inventory vs GL', w.accounts.inventory.id, '40000.00', '40000.00']]);
     await runRepairInTx(both, { mode: 'apply', now: NOW, approved }, tx);
-    expect((await gap(tx, w)).difference).toBe('20000.00');
+    expect(await gap(tx, w)).toEqual({ difference: UNBILLED, doUninvoiced: UNBILLED, doLeftOut: UNBILLED });
   }), 180_000);
 
   it('an invoice line typed by hand under another name is looked at before a split', () => inWorld(async (tx, w) => {

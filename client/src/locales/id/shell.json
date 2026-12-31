@@ -74,6 +74,7 @@
     "reportProfitabilitySku": "Profitabilitas per SKU",
     "reportProductionCost": "Modal Produksi per Periode",
     "reportOee": "Laporan OEE",
+    "reportInventoryVsLedger": "Persediaan vs Buku Besar",
     "reportPayableSchedule": "Jadwal Hutang",
     "reportReceivableSchedule": "Jadwal Piutang",
     "reportPoOutstanding": "PO Outstanding",

@@ -113,5 +113,58 @@
   },
   "return": {
     "action": "Return"
+  },
+  "inventoryVsLedger": {
+    "title": "Inventory vs General Ledger",
+    "description": "The ledger balance of each inventory account next to the value of its stock, and what explains the difference.",
+    "asOf": "As of {{date}}",
+    "caption": "Inventory vs General Ledger by account",
+    "empty": "No inventory accounts yet.",
+    "total": "Total",
+    "leftOut": "including {{amount}} left out of old Invoices",
+    "columns": {
+      "account": "Account",
+      "gl": "General ledger",
+      "bookValue": "Stock value",
+      "notJournaled": "Delivery Orders without a journal",
+      "other": "Other differences"
+    },
+    "summary": {
+      "gap": "General ledger less stock value"
+    },
+    "unbilled": {
+      "title": "Unbilled Delivery Orders",
+      "description": "Goods delivered and not on an Invoice yet. This list is information, not a difference.",
+      "empty": "Every Delivery Order is billed.",
+      "total": "Total",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "columns": {
+        "note": "Delivery Order",
+        "date": "Delivered",
+        "customer": "Customer",
+        "rest": "Rest",
+        "net": "Value before VAT",
+        "cost": "COGS",
+        "age": "Age",
+        "accrual": "Accrual"
+      },
+      "priceSource": {
+        "SALES_ORDER": "Price from the Sales Order",
+        "NOTE": "Price from the Delivery Order",
+        "NONE": "No price yet"
+      },
+      "accrual": {
+        "ACCRUED": "Accrued for {{month}}",
+        "WAITING": "Accrued at month end",
+        "OFF": "Accrual not started",
+        "BEFORE_START": "Before the accrual starts",
+        "PROBLEM": "Cannot be accrued yet"
+      },
+      "problem": {
+        "DO_PRICE_MISSING": "No price entered",
+        "DO_VAT_MISSING": "VAT rate not clear"
+      }
+    }
   }
 }

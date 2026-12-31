@@ -1,7 +1,7 @@
 // The one finder of differences between inventory value and the General Ledger (E3-R15, plan step 6
 // §2.6). Per inventory account it compares the journal ledger rows with the value book (Σ item
 // stock_value, i.e. Σ active value_delta) and shows the reconciliation items beside it: delivery
-// notes not yet invoiced (their Out left the book, COGS reaches the ledger with the invoice) and the
+// notes whose cost has no journal at that moment (their Out left the book, not the ledger) and the
 // document-typed ledger rows step 5 detects (services/ledger/nonJournalAle.ts), which are a column of
 // their own so they are not reported twice. Used by the health check (routes/health/inventoryChecks.ts),
 // the read-only audit (scripts/repair/e3-inventory-gl-audit.ts) and the year-close check
@@ -78,6 +78,11 @@ export interface InventoryGlDiff {
   qtyTimesAvg: Decimal | null;
   /** Value of the Out rows of delivery notes whose cost is not posted (yet, or at `asOf`). */
   doUninvoiced: Decimal;
+  /**
+   * The part of `difference` on lines an old Invoice left out of a note it billed: nobody posted their cost
+   * until the transition does (scripts/repair/e12-delivery-cost-transition.ts), so it still blocks a year close.
+   */
+  doLeftOut: Decimal;
   /** Σ document-typed ledger rows the step-5 check marks as counted twice (nonJournalAle `duplicate`), less what an alignment took off. */
   docTypedDuplicate: Decimal;
   /** Σ the other document-typed ledger rows (outside a journal, not known to be twice), less what an alignment took off. */
@@ -184,26 +189,40 @@ async function bookByAccount(db: Db, role: string | null, asOf?: Date): Promise<
      GROUP BY 1`;
 }
 
+interface DeliveredRow { account_id: string; waiting: string; left_out: string }
+
 /**
  * Σ value of the goods submitted delivery notes took out whose cost is not in the ledger yet, told by the
  * note's cost state (services/deliveryCost.ts): cost_posted_by empty, or at `asOf` a cost journal dated on or
- * after it. An old Invoice (INVOICE) posted the cost of its notes on the Invoice date. A movement with a
+ * after it. An old Invoice (INVOICE) posted the cost of the lines it billed on the Invoice date; a line it left
+ * out waits for the journal of the note (`left_out`) from the Invoice date on; before it, the whole note waits. Without
+ * any billed line the link is missing, not the cost, so such a note counts as billed whole. A movement with a
  * journal of its own (a value true-up) is in the ledger already.
  */
-async function deliveredNotInvoiced(db: Db, role: string | null, asOf?: Date): Promise<AmountRow[]> {
-  const open = asOf
-    ? Prisma.sql`AND m.date < ${asOf} AND (dn.cost_posted_by IS NULL OR (dn.cost_posted_by = 'INVOICE' AND si.date >= ${asOf}) OR (dn.cost_posted_by <> 'INVOICE' AND cj.date >= ${asOf}))`
-    : Prisma.sql`AND dn.cost_posted_by IS NULL`;
-  return db.$queryRaw<AmountRow[]>`
-    SELECT COALESCE(i.account_id, ${role}) AS account_id, (-SUM(m.value_delta))::text AS amount
-      FROM stock_movements m
-      JOIN delivery_orders dn ON m.reference_type = 'DeliveryOrder' AND dn.id = m.reference_id
-      JOIN inventory_items i ON i.id = m.item_id
-      LEFT JOIN sales_invoices si ON si.id = dn.invoice_id
-      LEFT JOIN journal_entries cj ON cj.id = dn.cogs_journal_id
-     WHERE m.is_cancelled = false AND m.journal_entry_id IS NULL AND dn.status = 'Submitted'
-       AND COALESCE(i.account_id, ${role}) IS NOT NULL ${open}
-     GROUP BY 1`;
+async function deliveredNotInvoiced(db: Db, role: string | null, asOf?: Date): Promise<DeliveredRow[]> {
+  const until = asOf ? Prisma.sql`AND m.date < ${asOf}` : Prisma.empty;
+  const later = (date: Prisma.Sql): Prisma.Sql => (asOf ? Prisma.sql`${date} >= ${asOf}` : Prisma.sql`false`);
+  const invoiced = asOf ? Prisma.sql`AND si.date < ${asOf}` : Prisma.empty;
+  return db.$queryRaw<DeliveredRow[]>`
+    WITH out AS (
+      SELECT COALESCE(i.account_id, ${role}) AS account_id, -m.value_delta AS cost, dn.cost_posted_by AS posted_by, si.date AS invoiced_on, cj.date AS posted_on,
+             dn.cost_posted_by = 'INVOICE'
+               AND EXISTS (SELECT 1 FROM delivery_order_items l WHERE l.stock_movement_id = m.id
+                              AND NOT EXISTS (SELECT 1 FROM sales_invoice_items s WHERE s.delivery_order_item_id = l.id AND s.sales_invoice_id = dn.invoice_id))
+               AND EXISTS (SELECT 1 FROM delivery_order_items l JOIN sales_invoice_items s ON s.delivery_order_item_id = l.id
+                            WHERE l.delivery_order_id = dn.id AND s.sales_invoice_id = dn.invoice_id) ${invoiced} AS left_out
+        FROM stock_movements m
+        JOIN delivery_orders dn ON m.reference_type = 'DeliveryOrder' AND dn.id = m.reference_id
+        JOIN inventory_items i ON i.id = m.item_id
+        LEFT JOIN sales_invoices si ON si.id = dn.invoice_id
+        LEFT JOIN journal_entries cj ON cj.id = dn.cogs_journal_id
+       WHERE m.is_cancelled = false AND m.journal_entry_id IS NULL AND dn.status = 'Submitted'
+         AND COALESCE(i.account_id, ${role}) IS NOT NULL ${until}
+    )
+    SELECT account_id,
+           COALESCE(SUM(cost) FILTER (WHERE posted_by IS NULL OR (NOT left_out AND ${later(Prisma.sql`CASE posted_by WHEN 'INVOICE' THEN invoiced_on ELSE posted_on END`)})), 0)::text AS waiting,
+           COALESCE(SUM(cost) FILTER (WHERE left_out AND (posted_on IS NULL OR ${later(Prisma.sql`posted_on`)})), 0)::text AS left_out
+      FROM out GROUP BY 1`;
 }
 
 function diffRow(account: { id: string | null; accountNumber: string; name: string }, parts: Omit<InventoryGlDiff, 'accountId' | 'accountNumber' | 'name' | 'difference'>): InventoryGlDiff {
@@ -217,7 +236,7 @@ function totalOf(rows: readonly InventoryGlDiff[], today: boolean): InventoryGlD
   const sum = (pick: (r: InventoryGlDiff) => Decimal | null) => rows.reduce((s, r) => s.plus(pick(r) ?? 0), ZERO);
   return diffRow({ id: null, accountNumber: 'TOTAL', name: 'Total' }, {
     gl: sum((r) => r.gl), bookValue: sum((r) => r.bookValue), qtyTimesAvg: today ? sum((r) => r.qtyTimesAvg) : null,
-    doUninvoiced: sum((r) => r.doUninvoiced), docTypedDuplicate: sum((r) => r.docTypedDuplicate),
+    doUninvoiced: sum((r) => r.doUninvoiced), doLeftOut: sum((r) => r.doLeftOut), docTypedDuplicate: sum((r) => r.docTypedDuplicate),
     nonJournalOther: sum((r) => r.nonJournalOther), phantomQtyValue: today ? sum((r) => r.phantomQtyValue) : null,
   });
 }
@@ -245,7 +264,7 @@ export async function findInventoryGlDiffs(db: Db, scope: InventoryGlScope = {})
   const glBy = sumByAccount(gl.filter((r) => !r.outside));
   const dupBy = sumByAccount([...nonJournal.duplicate, ...against('document-duplicates')]);
   const otherBy = sumByAccount([...nonJournal.other, ...against('document-rows')]);
-  const deliveredBy = sumByAccount(delivered);
+  const deliveredBy = new Map(delivered.map((r) => [r.account_id, r]));
   const bookBy = new Map(book.map((b) => [b.account_id, b]));
 
   const rows = accounts.map((a) => {
@@ -254,7 +273,8 @@ export async function findInventoryGlDiffs(db: Db, scope: InventoryGlScope = {})
       gl: glBy.get(a.id) ?? ZERO,
       bookValue: b ? new Decimal(b.book) : ZERO,
       qtyTimesAvg: today ? new Decimal(b?.qty_avg ?? 0) : null,
-      doUninvoiced: deliveredBy.get(a.id) ?? ZERO,
+      doUninvoiced: new Decimal(deliveredBy.get(a.id)?.waiting ?? 0),
+      doLeftOut: new Decimal(deliveredBy.get(a.id)?.left_out ?? 0),
       docTypedDuplicate: dupBy.get(a.id) ?? ZERO,
       nonJournalOther: otherBy.get(a.id) ?? ZERO,
       phantomQtyValue: today ? new Decimal(b?.phantom ?? 0) : null,

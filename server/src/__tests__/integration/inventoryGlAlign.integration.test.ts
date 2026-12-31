@@ -19,12 +19,14 @@ import { cancelledPiRevisionsScript } from '../../scripts/repair/e11-cancelled-p
 import { cogsQueueLegacyScript } from '../../scripts/repair/e11-cogs-queue-legacy';
 import { deliveryOrderSplitScript } from '../../scripts/repair/e11-delivery-order-split';
 import { inventoryGlAlignScript } from '../../scripts/repair/e11-inventory-gl-align';
+import { deliveryCostTransitionScript } from '../../scripts/repair/e12-delivery-cost-transition';
 import type { RepairScript } from '../../scripts/repair/lib/repairCli';
 import { inventoryCloseCheckItems } from '../../services/inventory/inventoryCloseCheck';
 import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { REPAIR_CASH_ACCOUNT, REPAIR_INVENTORY_ACCOUNT } from '../../services/repair/repairJournal';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import {
@@ -166,6 +168,7 @@ async function oldPurchaseInvoice(tx: Tx, w: World, day: string, amount: number,
 // ---- runs ----
 
 const align = (w: World) => inventoryGlAlignScript({ accountIds: [w.accounts.inventory.id] });
+const transition = (w: World) => deliveryCostTransitionScript({ accountIds: [w.accounts.inventory.id], accrual: false });
 const queue = (w: World) => cogsQueueLegacyScript({ itemIds: [w.item.id] });
 const split = (note: { deliveryOrderId: string }) => deliveryOrderSplitScript({ deliveryOrderIds: [note.deliveryOrderId] });
 const dryRun = (tx: Tx, w: World, decisions: Decisions = {}, now = NOW) => runRepairInTx(align(w), { mode: 'dry-run', now, decisions }, tx);
@@ -186,11 +189,15 @@ const rowsOf = ({ plan }: Awaited<ReturnType<typeof dryRun>>, w: World) => Objec
 ]));
 const plannedRows = async (tx: Tx, w: World) => rowsOf(await dryRun(tx, w), w);
 const gl = async (tx: Tx, accountId: string) => (await glBalance(tx, accountId)).toNumber();
-const gap = async (tx: Tx, w: World) => (await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id] })).total.difference.toNumber();
+/** The lines old Invoices left out wait for the transition, not for the alignment. */
+const gap = async (tx: Tx, w: World) => {
+  const { total } = await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id] });
+  return total.difference.minus(total.doLeftOut).toNumber();
+};
 /** Balance sheet value less the value book less what is delivered and not invoiced. */
 const balanceSheetGap = async (tx: Tx, w: World) => {
   const { total } = await findInventoryGlDiffs(tx, { accountIds: [w.accounts.inventory.id] });
-  return (await gl(tx, w.accounts.inventory.id)) - total.bookValue.toNumber() - total.doUninvoiced.toNumber();
+  return (await gl(tx, w.accounts.inventory.id)) - total.bookValue.toNumber() - total.doUninvoiced.toNumber() - total.doLeftOut.toNumber();
 };
 const alignments = async (tx: Tx) => (await tx.journalEntry.findMany({ where: { sourceKey: { startsWith: 'REPAIR:e11-inventory-gl-align:' }, status: 'Submitted' }, include: { items: true }, orderBy: { sourceKey: 'asc' } }))
   .map((j) => Object.fromEntries(j.items.map((i) => [i.accountId, i.debit.minus(i.credit).toNumber()])));
@@ -204,7 +211,8 @@ d('e11-inventory-gl-align', () => {
     await ledgerOnly(tx, w, OLD, JT);
     // All stock is delivered and not invoiced: Rp 4.000.000 the ledger rightly holds.
     await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 300, avg: 10_000, day: `${Y}-08-01` });
-    await oldDelivery(tx, w, NEW, 400);
+    const { id: noteId } = await oldDelivery(tx, w, NEW, 400);
+    await run(tx, transition(w), { [`DO-${noteId}`]: 'skip' });
     await closeFixtureYear(tx, w.oldBook.fyId);
     expect([await gap(tx, w), (await checkInventoryVsGl()).status]).toEqual([JT, 'error']);
     const stock = await tx.stockMovement.count();
@@ -274,18 +282,18 @@ d('e11-inventory-gl-align', () => {
   }), 180_000);
 
   it('(i) opposite parts, each larger than the gap: both together close it, one alone is refused, and no batch separates them', () => inWorld(async (tx, w) => {
-    await ledgerOnly(tx, w, OLD, -60_000);
-    const note = await oldNote(tx, w);
-    await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
-    expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${ASK} -60000`, 'accepted-note-after': `${ASK} 50000` });
-    const [old, accepted] = [key(w, 'unexplained-before'), key(w, `accepted-note-after-${w.fyId}`)];
+    await oldSettlement(tx, w, NEW, 50_000);
+    await run(tx, queue(w));
+    await ledgerOnly(tx, w, OLD, 60_000);
+    expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${ASK} 60000`, 'cogs-journal-after': `${ASK} -50000` });
+    const [old, accepted] = [key(w, 'unexplained-before'), key(w, `cogs-journal-after-${w.fyId}`)];
     await expect(dryRun(tx, w, { [old]: 'apply' })).rejects.toThrow('further from its value book');
     await expect(dryRun(tx, w, { [old]: 'skip', [accepted]: 'apply' })).rejects.toThrow('further from its value book');
 
     let batches = 0;
     const { approved, outcomes } = await run(tx, racing(w, async () => { batches += 1; }), { [old]: 'apply', [accepted]: 'apply' }, 1);
     expect([batches, outcomes.map((o) => o.status)]).toEqual([1, ['applied', 'applied']]);
-    expect(approved.effective.map((e) => e.impact?.map((i) => i.after.toNumber()))).toEqual([[-60_000], [0]]);
+    expect(approved.effective.map((e) => e.impact?.map((i) => i.after.toNumber()))).toEqual([[60_000], [0]]);
     expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
   }), 180_000);
 
@@ -297,10 +305,10 @@ d('e11-inventory-gl-align', () => {
       systemAccounts.invalidateCache();
     }],
   ])('(d) when one of two opposite parts changes after the approval (%s), the other is not written alone', (_what, change) => inWorld(async (tx, w) => {
-    await ledgerOnly(tx, w, OLD, -60_000);
-    const note = await oldNote(tx, w, OLD);
-    await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
-    const approved = await dryRun(tx, w, { [key(w, 'unexplained-before')]: 'apply', [key(w, `accepted-note-before-${w.oldBook.fyId}`)]: 'apply' });
+    await oldSettlement(tx, w, OLD, 50_000);
+    await run(tx, queue(w));
+    await ledgerOnly(tx, w, NEW, 60_000);
+    const approved = await dryRun(tx, w, { [key(w, 'unexplained-after')]: 'counter:3.2', [key(w, `cogs-journal-before-${w.oldBook.fyId}`)]: 'apply' });
     expect(approved.effective).toHaveLength(2);
     await change(tx, w);
     const { matches, outcomes } = await runRepairInTx(align(w), { mode: 'apply', now: NOW, approved }, tx);
@@ -308,19 +316,18 @@ d('e11-inventory-gl-align', () => {
   }), 180_000);
 
   it('a batch does not ask 11.I1 again about an account the run has written', () => inWorld(async (tx, w) => {
-    // 75.000 over: three accepted notes of 50.000 less an old settlement journal, which 11.I1 leaves because the gap goes the other way.
+    // 75.000 over: 150.000 of an unknown journal less an old settlement journal, which 11.I1 leaves because the gap goes the other way.
     await oldSettlement(tx, w, OLD, 75_000);
-    const notes = [await oldNote(tx, w), await oldNote(tx, w), await oldNote(tx, w)];
+    await ledgerOnly(tx, w, NEW, 150_000);
     await closeFixtureYear(tx, w.oldBook.fyId);
     await run(tx, queue(w));
-    for (const note of notes) await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
     // Sorts after the fixture's account, so its batch is the second one.
     const other = await tx.account.create({ data: { id: `zz-${w.item.id}`, name: 'Persediaan lain', accountNumber: `UJI-SED-${w.item.id.slice(0, 8)}`, accountType: 'ASSET', rootType: 'ASSET' } });
     await addItem(tx, 'GKG', other.id);
     await legacyJournal(tx, w.oldBook, { day: OLD, lines: [{ accountId: other.id, debit: 30_000 }, { accountId: w.accounts.receiptOffset.id, credit: 30_000 }] });
     const both = inventoryGlAlignScript({ accountIds: [w.accounts.inventory.id, other.id] });
-    const { outcomes } = await run(tx, both, { [key(w, `accepted-note-after-${w.fyId}`)]: 'apply' }, 1);
-    expect(outcomes.map((o) => [o.key, o.status])).toEqual([[key(w, `accepted-note-after-${w.fyId}`), 'applied'], [`${other.id}-unexplained-before`, 'applied']]);
+    const { outcomes } = await run(tx, both, { [key(w, 'unexplained-after')]: 'counter:3.2' }, 1);
+    expect(outcomes.map((o) => [o.key, o.status])).toEqual([[key(w, 'unexplained-after'), 'applied'], [`${other.id}-unexplained-before`, 'applied']]);
     expect([await gap(tx, w), await gl(tx, other.id)]).toEqual([-75_000, 0]);
     // The next run waits for 11.I1: the journal now explains the whole gap.
     expect((await dryRun(tx, w)).blockers).toEqual([expect.stringContaining('run e11-cogs-queue-legacy first')]);
@@ -407,72 +414,55 @@ d('e11-inventory-gl-align', () => {
     expect(plan.rows.map((r) => [r.cause, r.cls, r.amount?.toNumber(), r.detail.also_in_value_book])).toEqual([['cogs-journal-before', 'repair', -200_000, '-300000.00']]);
   }), 180_000);
 
-  it('an accepted Surat Jalan is due in full, and an opposite difference beside it is shown, not netted', () => inWorld(async (tx, w) => {
+  it('the cost of an accepted Surat Jalan is posted by the transition; a difference beside it is left for the alignment', () => inWorld(async (tx, w) => {
     const note = await oldNote(tx, w);
     await ledgerOnly(tx, w, NEW, -20_000);
     await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
-    expect(await plannedRows(tx, w)).toEqual({ 'accepted-note-after': `${ASK} 50000`, 'unexplained-after': `${NAMED} -20000` });
     const cogs = await gl(tx, w.accounts.cogs.id);
-    await run(tx, align(w), { [key(w, `accepted-note-after-${w.fyId}`)]: 'apply' });
+    await run(tx, transition(w));
     expect([await gl(tx, w.accounts.cogs.id) - cogs, await plannedRows(tx, w)]).toEqual([50_000, { 'unexplained-after': `${NAMED} -20000` }]);
   }), 180_000);
 
-  it('the cost of an accepted Surat Jalan goes to COGS in an open year and to retained earnings in a closed one', () => inWorld(async (tx, w) => {
-    const [open, closed] = [await oldNote(tx, w), await oldNote(tx, w, OLD)];
-    await closeFixtureYear(tx, w.oldBook.fyId);
-    await run(tx, split(open), { [`DO-${open.deliveryOrderId}`]: 'accept' });
-    await run(tx, split(closed));
-    expect(await plannedRows(tx, w)).toEqual({ 'accepted-note-before': `${APPLY} 50000`, 'accepted-note-after': `${APPLY} 50000` });
-    const named = await dryRun(tx, w, { [key(w, `accepted-note-before-${w.oldBook.fyId}`)]: `counter:${(await mappedAccount(tx, 'COGS')).accountNumber}` });
-    expect(named.effective.flatMap((e) => e.lines).filter((l) => l.rootType === 'EXPENSE')).toHaveLength(2);
-    await assertClosedYearUntouched(tx, [w.oldBook.fyId], () => run(tx, align(w)));
-    const posted = await alignments(tx);
-    expect(posted).toHaveLength(2);
-    expect(posted).toEqual(expect.arrayContaining([{ [w.accounts.inventory.id]: -50_000, [w.accounts.cogs.id]: 50_000 }, { [w.accounts.inventory.id]: -50_000, [w.retained]: 50_000 }]));
+  it('a Surat Jalan linked to an Invoice that names none of its lines: skipped, its cost stays with the split script; accepted, the transition posts it', () => inWorld(async (tx, w) => {
+    const note = await oldNote(tx, w);
+    await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: note.invoiceId }, data: { deliveryOrderItemId: null, inventoryItemId: null, itemName: 'Lain-lain' } });
+    // The Invoice posted 100.000 of the 150.000 that left the stock.
+    const skipped = await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'skip' });
+    expect([skipped.approved.plan.rows[0].cause, await gap(tx, w), (await plannedRows(tx, w))['partly-billed-note-after']]).toEqual(['no-line-billed', 50_000, 'handled-elsewhere 150000']);
+    await legacyJournal(tx, w.book, { day: NEW, lines: [{ accountId: w.accounts.inventory.id, debit: 100_000 }, { accountId: w.accounts.cogs.id, credit: 100_000 }] });
+    await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
+    await run(tx, transition(w));
     expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
-
-    // Another note accepted later comes under the same component and gets a journal of its own.
-    const later = await oldNote(tx, w, `${Y}-08-20`);
-    await run(tx, split(later), { [`DO-${later.deliveryOrderId}`]: 'accept' });
-    expect(await plannedRows(tx, w)).toEqual({ 'accepted-note-after': `${APPLY} 50000` });
-    await run(tx, align(w));
-    expect([(await alignments(tx)).length, await gap(tx, w)]).toEqual([3, 0]);
   }), 180_000);
 
-  it('an alignment whose Surat Jalan was billed in full since is named, not swept to retained earnings; its undo clears it', () => inWorld(async (tx, w) => {
+  it('an alignment from before the transition that posted an accepted Surat Jalan is named, and the transition waits until it is undone', () => inWorld(async (tx, w) => {
     const note = await oldNote(tx, w, OLD);
     await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
-    const { runId } = await run(tx, align(w));
-    // The line left out gets billed after all, which posts its cost a second time.
-    const { salesInvoiceId, accountId } = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoice: { id: note.invoiceId } } });
-    await insertRow(tx, 'sales_invoice_items', {
-      sales_invoice_id: salesInvoiceId, account_id: accountId, inventory_item_id: w.item.id, delivery_order_item_id: note.unbilledLineId, item_name: w.item.name, quantity: 5, unit: 'kg', rate: 15_000, amount: 75_000,
-    });
-    await legacyJournal(tx, w.oldBook, { day: OLD, lines: [{ accountId: w.accounts.cogs.id, debit: 50_000 }, { accountId: w.accounts.inventory.id, credit: 50_000 }] });
+    const { id, entryNumber } = await legacyJournal(tx, w.book, { day: NEW, lines: [{ accountId: w.accounts.cogs.id, debit: 50_000 }, { accountId: w.accounts.inventory.id, credit: 50_000 }] });
+    await tx.journalEntry.update({ where: { id }, data: { sourceKey: `REPAIR:e11-inventory-gl-align:inv-align:${key(w, `accepted-note-before-${w.oldBook.fyId}`)}` } });
+    const { blockers } = await runRepairInTx(transition(w), { mode: 'dry-run', now: NOW }, tx);
+    expect(blockers).toEqual([expect.stringMatching(new RegExp(`undo that run first: ${entryNumber}$`))]);
     const again = await dryRun(tx, w);
     expect(rowsOf(again, w)).toEqual({ 'accepted-note-before': `${NAMED} -50000` });
     const { accountNumber } = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.cogs.id } });
-    expect(again.plan.rows[0].detail.document).toMatch(new RegExp(`^JV-.* against ${accountNumber}$`));
-    await runRepairInTx(align(w), { mode: 'undo', now: NOW, runId }, tx);
-    expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
+    expect(again.plan.rows[0].detail.document).toBe(`${entryNumber} against ${accountNumber}`);
   }), 180_000);
 
   it('an apply is refused while a Surat Jalan has no decision, also after the run that accepted it was undone', () => inWorld(async (tx, w) => {
     const note = await oldNote(tx, w);
     const waiting = 'partly billed Surat Jalan without a decision, run e11-delivery-order-split first';
     const undecided = await dryRun(tx, w);
-    expect([undecided.blockers.length, undecided.blockers[0]]).toEqual([1, expect.stringContaining(waiting)]);
-    expect(rowsOf(undecided, w)).toEqual({ 'partly-billed-note-after': 'handled-elsewhere 50000' });
+    expect([undecided.blockers, rowsOf(undecided, w)]).toEqual([[expect.stringContaining(waiting)], {}]);
     await expect(run(tx, align(w))).rejects.toThrow(waiting);
     const accepted = await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'accept' });
+    expect((await dryRun(tx, w)).blockers).toEqual([expect.stringContaining('run e12-delivery-cost-transition first')]);
+    await ledgerOnly(tx, w, OLD, 200_000);
     const approved = await dryRun(tx, w);
-    expect([approved.blockers, rowsOf(approved, w)]).toEqual([[], { 'accepted-note-after': `${APPLY} 50000` }]);
     await runRepairInTx(split(note), { mode: 'undo', now: NOW, runId: accepted.runId }, tx);
     await expect(runRepairInTx(align(w), { mode: 'apply', now: NOW, approved }, tx)).rejects.toThrow(waiting);
-    // Skipped is decided, but its cost stays out of every other component.
-    await ledgerOnly(tx, w, OLD, 200_000);
+    // Skipped is decided, but its cost stays out of every component.
     await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'skip' });
-    expect(await plannedRows(tx, w)).toEqual({ 'partly-billed-note-after': 'handled-elsewhere 50000', 'unexplained-before': `${APPLY} 200000` });
+    expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${APPLY} 200000` });
   }), 180_000);
 
   it('an apply is refused while the COGS queue is open, a price revision has no decision, or stock is in no warehouse', () => inWorld(async (tx, w) => {
@@ -667,7 +657,7 @@ d('e11-inventory-gl-align', () => {
     expect(await alignments(tx)).toEqual([]);
   }), 180_000);
 
-  it('the whole stage with its own scripts: settle, void, split, align, then bill the new note: the books agree and COGS is posted once', () => inWorld(async (tx, w) => {
+  it('the whole stage with its own scripts: settle, void, split, transition, align, then bill the new note: the books agree and COGS is posted once', () => inWorld(async (tx, w) => {
     await ledgerOnly(tx, w, OLD, -600_000);
     await oldSettlement(tx, w, OLD, 400_000);
     const { journalId } = await revision(tx, w, OLD);
@@ -680,12 +670,16 @@ d('e11-inventory-gl-align', () => {
     await run(tx, split(note), { [`DO-${note.deliveryOrderId}`]: 'split' });
     const newNote = await tx.deliveryOrder.findFirstOrThrow({ where: { items: { some: { id: note.unbilledLineId } } }, include: { items: true } });
     expect(newNote.id).not.toBe(note.deliveryOrderId);
+    const cogs = await gl(tx, w.accounts.cogs.id);
+    await run(tx, transition(w));
     expect(await plannedRows(tx, w)).toEqual({ 'unexplained-before': `${APPLY} -600000` });
     await run(tx, align(w));
     expect([await gap(tx, w), await plannedRows(tx, w)]).toEqual([0, {}]);
 
-    const cogs = await gl(tx, w.accounts.cogs.id);
-    await oldBill(tx, w, `${Y}-09-16`, newNote.id, 15_000);
+    await submitSalesInvoiceInTx(tx, {
+      date: `${Y}-09-15`, partyId: w.customer.id,
+      items: [{ itemName: w.item.name, itemType: 'product', inventoryItemId: w.item.id, deliveryOrderItemId: note.unbilledLineId, quantity: 5, unit: 'kg', rate: 15_000 }],
+    }, w.userId);
     expect([await gl(tx, w.accounts.cogs.id) - cogs, await gap(tx, w), await balanceSheetGap(tx, w), await plannedRows(tx, w)]).toEqual([50_000, 0, 0, {}]);
   }), 180_000);
 });

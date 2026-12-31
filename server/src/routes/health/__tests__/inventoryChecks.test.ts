@@ -20,7 +20,7 @@ function row(accountNumber: string, parts: { gl?: number; book?: number; doUninv
   const doUninvoiced = D(parts.doUninvoiced ?? 0);
   return {
     accountId: `id-${accountNumber}`, accountNumber, name: `Persediaan ${accountNumber}`, gl, bookValue, qtyTimesAvg: bookValue,
-    doUninvoiced, docTypedDuplicate: D(parts.duplicate ?? 0), nonJournalOther: D(0), phantomQtyValue: D(parts.phantom ?? 0),
+    doUninvoiced, doLeftOut: D(0), docTypedDuplicate: D(parts.duplicate ?? 0), nonJournalOther: D(0), phantomQtyValue: D(parts.phantom ?? 0),
     difference: gl.minus(bookValue).minus(doUninvoiced),
   };
 }

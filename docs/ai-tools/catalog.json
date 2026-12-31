@@ -24,7 +24,7 @@
       "produksi": 28,
       "master-data": 12
     },
-    "routes": 706
+    "routes": 708
   },
   "toolsets": [
     {
@@ -47529,7 +47529,9 @@
         "POST /api/payments/rest-decisions/:id/cancel",
         "GET /api/sales-returns/eligible-delivery/:deliveryOrderId",
         "GET /api/reports/stock-ledger",
-        "GET /api/reports/stock-ledger/export"
+        "GET /api/reports/stock-ledger/export",
+        "GET /api/reports/inventory-vs-ledger",
+        "GET /api/reports/unbilled-deliveries"
       ],
       "reason": "Rute langkah 12 yang tool-nya belum dibuat."
     }

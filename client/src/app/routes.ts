@@ -246,6 +246,7 @@ export const ROUTES: readonly RouteEntry[] = [
       ['/reports/hpp', 'nav.reportCogs', ['hpp', 'harga pokok', 'cogs']],
       ['/reports/profitability-per-sku', 'nav.reportProfitabilitySku', ['profitability', 'margin', 'sku']],
       ['/reports/production-cost-summary', 'nav.reportProductionCost', ['biaya produksi', 'yield', 'production cost']],
+      ['/reports/inventory-vs-ledger', 'nav.reportInventoryVsLedger', ['selisih persediaan', 'surat jalan belum ditagih', 'rekonsiliasi stok', 'inventory ledger']],
       ['/reports/oee', 'nav.reportOee', ['oee', 'efektivitas mesin', 'downtime']],
       ['/reports/payable-schedule', 'nav.reportPayableSchedule', ['jadwal hutang', 'payable']],
       ['/reports/receivable-schedule', 'nav.reportReceivableSchedule', ['receivable', 'penagihan']],

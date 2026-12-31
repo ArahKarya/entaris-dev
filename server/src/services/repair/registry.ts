@@ -1,4 +1,4 @@
-// The repair scripts of plan step 11: where each runs in the data runbook (plan §8), what it locks, which
+// The repair scripts of plan steps 11 and 12: where each runs in the data runbook (plan §8), what it locks, which
 // check shows its findings, and what others may rely on. The PR of a script adds its line; a script
 // that is not listed can be dry-run but neither applied nor undone (repairCli.ts).
 
@@ -26,6 +26,9 @@ export interface RepairRegistryEntry {
 /** Aligns the inventory ledger with what the earlier inventory repairs left; they cannot be undone beneath it. */
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
+/** Posts the cost of old notes in the year of their delivery; the split and the settled queue cannot be undone beneath it. */
+export const DELIVERY_COST_TRANSITION_SCRIPT = 'e12-delivery-cost-transition';
+
 /**
  * One line per script, in runbook order. R6 orders 3 to 7 only while a row skipped as impact-worse or
  * party-worse is left: its opposite error is repaired by then (oppositeErrors.ts).
@@ -51,7 +54,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }, { stage: 'R6', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     // The undo itself refuses an item 11.I3 corrected since; listing 11.I3 here would refuse it for every item.
-    decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+    decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [DELIVERY_COST_TRANSITION_SCRIPT, INVENTORY_ALIGN_SCRIPT],
   },
   {
     script: 'e11-inventory-value-correction', runbook: [{ stage: 'R5', order: 4 }], lockSteps: [2, 3, 4],
@@ -69,11 +72,16 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
     script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 7 }], lockSteps: [1, 3],
     detection: ['e8-sales-payment-audit --section delivery-billing', 'Inventory vs GL'],
-    // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
-    decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+    // The transition posts the cost of an 'accept'; its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
+    decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [DELIVERY_COST_TRANSITION_SCRIPT, INVENTORY_ALIGN_SCRIPT],
   },
   {
-    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 8 }, { stage: 'R6', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
+    script: DELIVERY_COST_TRANSITION_SCRIPT, runbook: [{ stage: 'R5', order: 8 }], lockSteps: [1, 3, 4], detection: ['Inventory vs GL'],
+    // The align waits for a decision on every row; an undo refuses a note billed since by itself.
+    decisionKey: 'DO-<deliveryOrderId>|INV-<salesInvoiceId>|ACCRUAL-FROM|TRANSITION-YEAR', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
+  {
+    script: INVENTORY_ALIGN_SCRIPT, runbook: [{ stage: 'R5', order: 9 }, { stage: 'R6', order: 7 }], lockSteps: [2, 3, 4], detection: ['Inventory vs GL', 'e11-legacy-inventory-audit --section inventory-components'],
     decisionKey: '<accountId>-<cause>-<side>-<fiscalYearId>', undo: 'full', undoBlockedBy: [],
   },
   {

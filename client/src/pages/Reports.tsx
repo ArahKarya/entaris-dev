@@ -87,6 +87,7 @@ const GROUPS: readonly ReportGroup[] = [
     reports: [
       { path: '/reports/hpp', icon: Package, descriptionKey: 'reportsHub.descriptions.hpp' },
       { path: '/reports/production-cost-summary', icon: Package, descriptionKey: 'reportsHub.descriptions.productionCostSummary' },
+      { path: '/reports/inventory-vs-ledger', icon: Scale, descriptionKey: 'reportsHub.descriptions.inventoryVsLedger' },
       { path: '/reports/oee', icon: Gauge, descriptionKey: 'reportsHub.descriptions.oee' },
     ],
   },

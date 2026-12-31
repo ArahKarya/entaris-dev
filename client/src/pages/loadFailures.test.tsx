@@ -128,6 +128,7 @@ const FIGURES: Screen[] = [
   ['Umur piutang', page(() => import('./reports/AgingAnalysis'))],
   ['Pajak', page(() => import('./reports/TaxReport'))],
   ['Pelepasan aset', page(() => import('./reports/AssetDisposals'))],
+  ['Persediaan vs Buku Besar', page(() => import('./reports/InventoryVsLedger'))],
   ['HPP', page(() => import('./reports/HppReport'))],
   ['Profit per SKU', page(() => import('./reports/ProfitabilityPerSku'))],
   ['Jadwal hutang', page(() => import('./reports/PayableSchedule'))],

@@ -21,7 +21,7 @@ function row(accountId: string | null, difference: string): InventoryGlDiff {
   return {
     accountId, accountNumber: accountId ? `1.4.${accountId}` : 'TOTAL', name: accountId ? `Persediaan ${accountId}` : 'Total',
     gl: d, bookValue: new Decimal(0), qtyTimesAvg: null, doUninvoiced: new Decimal(0),
-    docTypedDuplicate: new Decimal(0), nonJournalOther: new Decimal(0), phantomQtyValue: null, difference: d,
+    doLeftOut: new Decimal(0), docTypedDuplicate: new Decimal(0), nonJournalOther: new Decimal(0), phantomQtyValue: null, difference: d,
   };
 }
 

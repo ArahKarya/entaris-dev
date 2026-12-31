@@ -35,6 +35,7 @@ import {
 } from '../helpers/repairRun';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { addItem, createSalesFlowWorld, glBalance, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { v425Note } from '../helpers/v425SalesFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -454,23 +455,59 @@ d('open queue rows', () => {
     });
   });
 
-  it('too little stock, or a sale of a closed year: review, closed only when the accountant says so', async () => {
+  it('too little stock, or a closed year that can still be reopened: review, closed only when the accountant says so', async () => {
     await inWorld(async (tx, w) => {
       await stock(tx, w, 40, 20_000);
       const { queueId } = await queue(tx, w, `${LAST}-12-10`);
       const key = `ITEM-${w.item.id}`;
+      const inApril = new Date(`${Y}-04-30T03:00:00Z`);
       const refusal = async () => {
-        const { plan } = await dryRun(tx, w);
+        const { plan } = await assertDryRunWritesNothing(scriptOf(w), { now: inApril, decisions: {} }, tx);
         return [plan.rows[0].cls, plan.rows[0].choices, plan.rows[0].detail.settle_refused];
       };
       expect(await refusal()).toEqual(['review', ['skip', 'close'], 'stock below the quantity to settle']);
       await stock(tx, w, 160, 20_000);
       await closeFixtureYear(tx, w.last.id);
-      expect(await refusal()).toEqual(['review', ['skip', 'close'], 'sold in a closed year']);
-      await repair(tx, w);
-      expect(await queueOf(tx, queueId)).toBe('Pending 100');
-      await repair(tx, w, { [key]: 'close' });
+      expect(await refusal()).toEqual(['review', ['skip', 'close'], expect.stringMatching(/^CORRECTION_REOPEN_FIRST: /)]);
+      const approved = await assertDryRunWritesNothing(scriptOf(w), { now: inApril, decisions: { [key]: 'close' } }, tx);
+      await runRepairInTx(scriptOf(w), { mode: 'apply', now: inApril, approved }, tx);
       expect([await queueOf(tx, queueId), await gap(tx, w)]).toEqual(['Settled 0', 0]);
+    });
+  });
+
+  it('rows of two years: each settled in the year of its goods, one past its deadline against retained earnings; undo takes both back', async () => {
+    await inWorld(async (tx, w) => {
+      await stock(tx, w, 200, 20_000);
+      const last = await queue(tx, w, `${LAST}-12-10`, { qty: 30 });
+      const now = await queue(tx, w, `${Y}-02-10`, { qty: 50 });
+      await closeFixtureYear(tx, w.last.id);
+      const journals = async () => (await tx.journalEntry.findMany({
+        where: { sourceKey: { startsWith: `REPAIR:${COGS_QUEUE_SCRIPT}:settle:` }, status: 'Submitted' }, include: { items: true, stockMovement: true }, orderBy: { date: 'asc' },
+      })).map((j) => [j.date.toISOString().slice(0, 10), linesOf(j), j.stockMovement?.date.toISOString().slice(0, 10), Number(j.stockMovement?.valueDelta)]);
+      const snapshot = async () => [await queueOf(tx, last.queueId), await queueOf(tx, now.queueId), await journals(), await valueOf(tx, w), await gap(tx, w)];
+      await assertUndoRestores(scriptOf(w), { now: NOW, decisions: {} }, tx, snapshot);
+      const { approved } = await assertClosedYearUntouched(tx, [w.last.id], () => repair(tx, w));
+      expect(await snapshot()).toEqual(['Settled 0', 'Settled 0', [
+        [`${Y}-02-10`, { [w.accounts.cogs.id]: 500_000, [w.accounts.inventory.id]: -500_000 }, `${Y}-02-10`, -500_000],
+        [`${Y}-06-15`, { [w.retained]: 300_000, [w.accounts.inventory.id]: -300_000 }, `${Y}-06-15`, -300_000],
+      ], 3_200_000, 0]);
+      expect(approved.plan.rows[0].detail.posted_on).toBe(`${Y}-06-15 retained earnings 300000.00; ${Y}-02-10 COGS 500000.00`);
+      await assertRepairIdempotent(scriptOf(w), { now: NOW, decisions: {} }, tx);
+    });
+  });
+
+  it('goods delivered last year and billed this year belong to last year while it is open', async () => {
+    await inWorld(async (tx, w) => {
+      await stock(tx, w, 200, 20_000);
+      const { queueId, invoiceId } = await queue(tx, w, `${Y}-01-05`, { qty: 50 });
+      const note = await v425Note(tx, bookOf(w, `${LAST}-12-20`), { partyId: w.customer.id, day: `${LAST}-12-20`, lines: [{ itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1, unitCost: 20_000 }] });
+      await tx.salesInvoiceItem.updateMany({ where: { salesInvoiceId: invoiceId }, data: { deliveryOrderItemId: note.lines[0].id } });
+      const inJanuary = new Date(`${Y}-01-20T03:00:00Z`);
+      const approved = await runRepairInTx(scriptOf(w), { mode: 'dry-run', now: inJanuary, decisions: {} }, tx);
+      await runRepairInTx(scriptOf(w), { mode: 'apply', now: inJanuary, approved }, tx);
+      const journal = await tx.journalEntry.findFirstOrThrow({ where: { sourceKey: { startsWith: `REPAIR:${COGS_QUEUE_SCRIPT}:settle:` } }, include: { items: true } });
+      expect([journal.date.toISOString().slice(0, 10), journal.fiscalYearId, linesOf(journal), await queueOf(tx, queueId)])
+        .toEqual([`${LAST}-12-20`, w.last.id, { [w.accounts.cogs.id]: 500_000, [w.accounts.inventory.id]: -500_000 }, 'Settled 0']);
     });
   });
 
