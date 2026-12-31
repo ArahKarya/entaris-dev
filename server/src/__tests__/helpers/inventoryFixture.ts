@@ -1,8 +1,16 @@
 import Decimal from 'decimal.js';
 import { averageAfter } from '../../services/inventory/inventoryValueMath';
+import { fiscalYearOn } from '../../utils/periodGuard';
 import type { Tx } from './routeHarness';
 
 const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** As a posting finds it: the year counts to the end of its last day, stored at midnight. */
+async function fiscalYearIdOn(db: Tx, day: Date): Promise<string> {
+  const year = await fiscalYearOn(db, day);
+  if (!year) throw new Error(`Fixture: no fiscal year holds ${day.toISOString()}`);
+  return year.id;
+}
 
 /** Adds `qty` and `value` to the item total and stock_value; the average is re-derived (averageAfter). */
 async function addItemStock(db: Tx, itemId: string, qty: Decimal, value: Decimal): Promise<void> {
@@ -51,7 +59,7 @@ export async function seedStock(db: Tx, input: SeedStockInput): Promise<{ moveme
   const avg = new Decimal(input.avg);
   const day = typeof input.date === 'string' ? new Date(`${input.date}T00:00:00.000Z`) : input.date;
   const fiscalYearId = input.fiscalYearId
-    ?? (await db.fiscalYear.findFirstOrThrow({ where: { startDate: { lte: day }, endDate: { gte: day } } })).id;
+    ?? await fiscalYearIdOn(db, day);
   const userId = input.userId
     ?? (await db.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } })).id;
 
@@ -91,7 +99,7 @@ export async function seedUnplacedStock(db: Tx, input: Omit<SeedStockInput, 'war
   const avg = new Decimal(input.avg);
   const day = typeof input.date === 'string' ? new Date(`${input.date}T00:00:00.000Z`) : input.date;
   const fiscalYearId = input.fiscalYearId
-    ?? (await db.fiscalYear.findFirstOrThrow({ where: { startDate: { lte: day }, endDate: { gte: day } } })).id;
+    ?? await fiscalYearIdOn(db, day);
   const userId = input.userId
     ?? (await db.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } })).id;
   const value = qty.times(avg).toDecimalPlaces(2);
