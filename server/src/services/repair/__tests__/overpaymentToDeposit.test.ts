@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import { overpaymentRepairKey } from '../../paymentCancel';
-import { ownCause, partyBudget, partyCause, partyHeadroom, shareBudget, usedUp, type PartyFigures, type PaymentStanding } from '../overpaymentBudget';
+import {
+  movableBudget, ownCause, partyBudget, partyCause, partyHeadroom, shareBudget, usedUp, type PartyFigures, type PaymentStanding,
+} from '../overpaymentBudget';
 import { paymentKey } from '../overpaymentToDeposit';
 
 const dec = (v: number) => new Decimal(v);
@@ -21,6 +23,7 @@ describe('ownCause', () => {
     ['not-submitted', { submitted: false }],
     ['refunded', { rest: dec(0.01) }],
     ['refunded', { rest: dec(-3), repaired: true }],
+    ['left-by-decision', { rest: dec(0), left: true }],
     ['repaired-before', { repaired: true }],
     ['journal-missing', { settled: null }],
     ['journal-differs', { settled: dec(8) }],
@@ -55,6 +58,23 @@ describe('partyHeadroom', () => {
   it('is below zero once more was moved than the party had', () => {
     expect(partyHeadroom({ ...party, moved: dec(3) }).toNumber()).toBe(-1);
     expect(partyBudget({ ...party, moved: dec(3) }).toNumber()).toBe(0);
+  });
+});
+
+describe('open invoices of the party', () => {
+  const owing = { ...party, credit: dec(-3) };
+
+  it('take the credit, so the rest can go to one of them but not to a deposit by the run', () => {
+    expect(partyBudget(owing).toNumber()).toBe(0);
+    expect(movableBudget(owing).toNumber()).toBe(2);
+    expect(partyCause(owing, dec(0), dec(2))).toBe('open-invoices');
+  });
+
+  it('leave nothing to move without money in the ledger, or beside a balance nobody owns', () => {
+    expect(movableBudget({ ...owing, gap: dec(0) }).toNumber()).toBe(0);
+    expect(movableBudget({ ...owing, moved: dec(5) }).toNumber()).toBe(0);
+    expect(partyCause(owing, dec(0), dec(0))).toBe('no-party-credit');
+    expect(partyCause({ ...owing, partylessGross: dec(1) }, dec(0), dec(2))).toBe('no-party-credit');
   });
 });
 

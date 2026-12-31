@@ -1,4 +1,33 @@
 /** What happens to the rest of an overpayment (step 12). Indonesian server message -> English. Keys with {n} are patterns (see translateMessage). */
 import type { MessageDictionary } from '../types';
 
-export const PAYMENT_REST_MESSAGES: MessageDictionary = {};
+export const PAYMENT_REST_MESSAGES: MessageDictionary = {
+  "Gagal mengambil daftar kelebihan bayar.": "Failed to load the overpayments.",
+  "Gagal menyimpan keputusan kelebihan bayar.": "Failed to save the decision on the overpayment.",
+  "Gagal membatalkan keputusan kelebihan bayar.": "Failed to cancel the decision on the overpayment.",
+  "Sebagian nilai yang dipindahkan sudah dikembalikan dengan refund. Batalkan refund itu dulu.": "Part of the moved amount was already given back with a refund. Cancel that refund first.",
+  "Hanya penerimaan dari Customer dan pembayaran ke Supplier yang bisa punya kelebihan bayar.": "Only receipts from a Customer and payments to a Supplier can hold an overpayment.",
+  "Pembayaran ini sudah dibatalkan atau belum diposting.": "This payment is cancelled or not posted yet.",
+  "Pembayaran {0} tidak punya kelebihan bayar yang belum diputuskan.": "Payment {0} has no overpayment waiting for a decision.",
+  "Jumlah Rp {0} melebihi kelebihan bayar {1} yang bisa dipakai (Rp {2}).": "The amount of Rp {0} is above the overpayment of {1} that can be used (Rp {2}).",
+  "Invoice {0} milik pihak lain, jadi tidak bisa menerima kelebihan bayar ini. Batalkan pembayaran {1} lalu catat lagi atas nama pihak yang benar.": "Invoice {0} belongs to another party, so it cannot take this overpayment. Cancel payment {1} and record it again under the right party.",
+  "Invoice {0} milik pihak lain dan salah satu periodenya sudah ditutup atau dikunci. Kelebihan bayar ini tidak dipindahkan: pilih Biarkan dan tulis alasannya.": "Invoice {0} belongs to another party and one of the periods is closed or locked. This overpayment is not moved: choose Leave and write the reason.",
+  "Mengoreksi pembayaran di periode yang masih terbuka membatalkan pembayaran lama, jadi perlu hak membatalkan dokumen.": "Correcting a payment in an open period cancels the old payment, so it needs the right to cancel documents.",
+  "Koreksi input di periode yang masih terbuka mencatat ulang pembayaran tanpa seluruh kelebihannya (Rp {0}). Isi jumlah itu.": "Correcting an entry in an open period records the payment again without its whole overpayment (Rp {0}). Enter that amount.",
+  "Pembayaran {0} dibagi ke beberapa akun. Batalkan lalu catat lagi dengan pembagian yang benar.": "Payment {0} is split over several accounts. Cancel it and record it again with the right split.",
+  "Tanggal mutasi bank tidak boleh sesudah hari ini.": "The bank mutation date cannot be after today.",
+  "Keputusan ini sudah dibatalkan.": "This decision is already cancelled.",
+  "Keputusan ini dibuat perbaikan data lama. Minta operator meng-undo run perbaikannya, dengan persetujuan pemilik.": "This decision was made by a repair of old data. Ask the operator to undo that repair run, with the owner's approval.",
+  "Pembayaran sudah dicatat ulang sebagai {0}. Batalkan pembayaran itu, lalu catat lagi yang benar.": "The payment was recorded again as {0}. Cancel that payment, then record the right one.",
+  "Kelebihan bayar {0} sudah dijadikan uang muka {1}. Batalkan dulu keputusannya di Pembayaran, tab Kelebihan Bayar.": "The overpayment of {0} was made deposit {1}. First cancel that decision in Payments, tab Overpayments.",
+  "Keputusan kelebihan bayar tidak ditemukan.": "The decision on the overpayment was not found.",
+  "Parameter status harus open atau decided.": "Parameter status must be open or decided.",
+  "Pilih penyelesaian kelebihan bayar.": "Choose what to do with the overpayment.",
+  "Tanggal mutasi bank harus berupa tanggal YYYY-MM-DD.": "The bank mutation date must be a date as YYYY-MM-DD.",
+  "Jumlah paling banyak 2 angka di belakang koma.": "The amount can have at most 2 decimals.",
+  "Referensi mutasi bank maksimal 100 karakter.": "The bank mutation reference may have at most 100 characters.",
+  "Pilih tagihan tujuan.": "Choose the invoice to move it to.",
+  "Tagihan tujuan hanya untuk pemindahan ke tagihan lain.": "A target invoice only goes with moving to another invoice.",
+  "Akun kas/bank hanya untuk pengembalian uang.": "A cash or bank account only goes with giving money back.",
+  "Periksa mutasi bank dulu, lalu isi tanggal dan referensinya.": "Check the bank mutation first, then enter its date and reference.",
+};

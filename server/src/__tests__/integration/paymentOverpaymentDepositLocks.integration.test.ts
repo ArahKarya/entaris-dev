@@ -50,6 +50,9 @@ import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit'
 import { cancelDepositPaymentInTx } from '../../services/depositCancel';
 import { cancelTrail } from '../../utils/cancelClaim';
 import customerDepositsRouter from '../../routes/customerDeposits';
+import paymentsRouter from '../../routes/payments';
+import { PAYMENT_REST_NONE } from '../../services/paymentRest';
+import { overpaidPayment } from '../helpers/repairFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -169,6 +172,7 @@ async function committedSetup(edge: Edge) {
     const journalIds = (await prisma.journalEntry.findMany({ where: journalWhere, select: { id: true } })).map((j) => j.id);
     await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId: { in: partyIds } } } });
     await prisma.vendorDepositApplication.deleteMany({ where: { depositPayment: { partyId: { in: partyIds } } } });
+    await prisma.paymentRestDecision.deleteMany({ where: { payment: { partyId: { in: partyIds } } } });
     await purgePayments(prisma, { partyId: { in: partyIds } });
     await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId: customer.id } } });
     await prisma.salesInvoice.deleteMany({ where: { partyId: customer.id } });
@@ -217,7 +221,7 @@ async function committedSetup(edge: Edge) {
     }, user.id));
     const payment = (body: Omit<SubmitPaymentInput, 'accountId'>) => committed((tx) => submitPaymentInTx(tx, { accountId: cash.id, ...body }, user.id));
     return {
-      db, ar, cash, user, canceller, refunder, customer, supplierA, supplierB, first, second, purchase, payment, partyIds, cleanup,
+      db, ar, ap, cash, fy, user, canceller, refunder, customer, supplierA, supplierB, first, second, purchase, payment, partyIds, cleanup,
       admin: { userId: user.id, role: 'Admin' },
     };
   } catch (e) {
@@ -336,6 +340,35 @@ d.each(['low', 'high'] as const)('deposit-mode Receive / Pay lock order, deposit
         { timeout: 30000 },
       ));
       expect((await prisma.payment.findUniqueOrThrow({ where: { id: deposit.payment.id } })).status).toBe('Cancelled');
+      await assertArApClean(f.db, f.partyIds);
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
+
+d('two decisions about one overpayment at once (step 12 number 27)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${day('12-28')}T10:00:00+07:00`));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each(['Receive', 'Pay'] as const)('%s: a deposit and a move of the same rest: the second one finds nothing left', async (type) => {
+    const f = await committedSetup('high');
+    try {
+      const customer = type === 'Receive';
+      const { paymentId } = await prisma.$transaction((tx) => overpaidPayment(tx as Tx, { fyId: f.fy.id, userId: f.user.id }, {
+        type, partyId: customer ? f.customer.id : f.supplierA.id, accountId: f.cash.id, controlAccountId: (customer ? f.ar : f.ap).id, day: day('03-05'), amount: 2 * JT,
+      }));
+      const target = customer ? f.second : f.purchase;
+      const decide = (body: object) => callRoute(paymentsRouter, 'post', '/:id/rest-decisions', { params: { id: paymentId }, body: { amount: 2 * JT, ...body }, ...f.admin });
+      const results = await settleAll([
+        decide({ decision: 'deposit' }), decide({ decision: 'move', targetInvoiceId: target.id, bankMutationDate: day('03-05'), bankReference: 'M-1' }),
+      ] as const);
+      expect(results.map((r) => r.status).sort(), JSON.stringify(results.map((r) => r.body))).toEqual([201, 400]);
+      expect(results.find((r) => r.status === 400)?.body).toMatchObject({ code: PAYMENT_REST_NONE });
+      expect(await prisma.paymentRestDecision.count({ where: { paymentId, cancelledAt: null } })).toBe(1);
       await assertArApClean(f.db, f.partyIds);
     } finally {
       await f.cleanup();

@@ -22,6 +22,7 @@ import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, partySideCreditInTx, reversePaymentAllocationInTx, sourceRestInTx,
   type AllocationSide,
 } from './paymentAllocation';
+import { assertNoRestDepositInTx, closeRestDecisionsInTx } from './paymentRestDecisions';
 import { assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment } from './paymentRefund';
 import {
   lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
@@ -83,6 +84,7 @@ export async function cancelPaymentInTx(tx: Tx, paymentId: string, trail: Cancel
 
   if (isRefund) await cancelPaymentRefundInTx(tx, payment, trail);
   else await cancelSettlingPaymentInTx(tx, payment, trail);
+  await closeRestDecisionsInTx(tx, payment.id);
 
   // Recalc party outstanding from invoice data (source of truth)
   await recalcPartyOutstanding(tx, payment.partyId);
@@ -126,6 +128,7 @@ async function cancelSettlingPaymentInTx(tx: Tx, payment: Payment, trail: Cancel
   // to an Invoice or refunded (cancel those first).
   const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
   await assertNoRepairCreditInTx(tx, payment);
+  await assertNoRestDepositInTx(tx, payment);
   await assertRestNotInRepairCreditInTx(tx, payment, side);
   for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
   const net = await netPaymentAllocationsInTx(tx, payment.id);

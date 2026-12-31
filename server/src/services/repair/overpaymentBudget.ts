@@ -11,6 +11,7 @@ export const TOLERANCE = new Decimal('0.01');
 /** What to do per cause, for the CSV; only those of movesRest are written. */
 export const OVERPAYMENT_NOTES = {
   overpaid: 'the amount becomes a deposit of the party, dated the day of the run; leave keeps it where it is, to be refunded from the payment',
+  'left-by-decision': 'a decision on the screen Kelebihan Bayar leaves the rest where it is',
   refunded: 'refunds of this payment already gave the rest back',
   'not-submitted': 'the payment is a draft: submit or cancel it first',
   'journal-missing': 'the payment has no active journal: repair the ledger first (e11-ale-stale-void, e11-ale-resync)',
@@ -20,6 +21,7 @@ export const OVERPAYMENT_NOTES = {
   'opening-unused': 'the party still has an opening balance on this side: check whether the payment settled it',
   'opening-untraced': 'the party had an opening balance that is gone without a row and that no opening journal of the party holds: the payment may have settled it. A journal made by hand since does not settle this, it may be a refund',
   'corrected-before': 'manual journals, an unexplained deposit balance or a settled opening balance cover the rest: check whether it is used up already',
+  'open-invoices': 'the open invoices of the party take its credit: move the amount to one of them (move:<invoice number>), or leave it',
   'no-party-credit': 'the ledger holds no credit of the party on the receivable or payable: collect or pay its open invoices, or refund the payment',
   'subledger-agrees': 'the ledger agrees with the documents of the party, so moving the rest would make them differ',
   'partyless-balance': 'the receivable or payable holds a balance without a party, maybe the opening this payment settled: give it to its parties first (e11-correction-journals, phase party)',
@@ -35,12 +37,17 @@ export type OverpaymentCause = keyof typeof OVERPAYMENT_NOTES;
 /** The causes whose share can become a deposit; 'partyless-offset' only when the accountant decides so. */
 export const movesRest = (cause: OverpaymentCause): boolean => cause === 'overpaid' || cause === 'partyless-offset';
 
+/** The causes a run writes for, by a decision. */
+export const isDecidable = (cause: OverpaymentCause): boolean => movesRest(cause) || cause === 'open-invoices';
+
 const first = (reasons: readonly [boolean, OverpaymentCause][]): OverpaymentCause | null => reasons.find(([applies]) => applies)?.[1] ?? null;
 
 export interface PaymentStanding {
   submitted: boolean;
   /** What no invoice, opening, deposit or refund took. */
   rest: Decimal;
+  /** A decision on the screen leaves all of the rest where it is; `rest` no longer counts it. */
+  left?: boolean;
   repaired: boolean;
   /** A refund without a source came after the payment. */
   unsourcedRefund: boolean;
@@ -53,6 +60,7 @@ export interface PaymentStanding {
 /** Why the payment itself stays out, so its rest does not count for the party either; null when it counts. */
 export const ownCause = (p: PaymentStanding): OverpaymentCause | null => first([
   [!p.submitted, 'not-submitted'],
+  [p.rest.lte(TOLERANCE) && p.left === true, 'left-by-decision'],
   [p.rest.lte(TOLERANCE), 'refunded'],
   [p.repaired, 'repaired-before'],
   [p.settled === null, 'journal-missing'],
@@ -101,6 +109,13 @@ export const partyHeadroom = ({ rests, moved, credit, gap }: PartyFigures): Deci
 /** What the payments of one party may move together. */
 export const partyBudget = (party: PartyFigures): Decimal => Decimal.max(partyHeadroom(party), 0);
 
+/**
+ * The same, for a decision that need not leave the party without a debit balance: an open Invoice of the party
+ * hides the money in `credit`, and is also what a move settles. `gap` still holds only money without a row.
+ */
+export const movableHeadroom = ({ rests, moved, gap }: PartyFigures): Decimal => Decimal.min(rests.minus(moved), gap);
+export const movableBudget = (party: PartyFigures): Decimal => Decimal.max(movableHeadroom(party), 0);
+
 /** Gives the budget to the rests in their order, oldest payment first. */
 export function shareBudget(rests: readonly Decimal[], budget: Decimal): Decimal[] {
   return rests.map((rest, i) => {
@@ -109,12 +124,13 @@ export function shareBudget(rests: readonly Decimal[], budget: Decimal): Decimal
   });
 }
 
-/** Why a payment that counts gets nothing from the budget; a cause of movesRest when it has a share. */
-export const partyCause = (party: PartyFigures, share: Decimal): OverpaymentCause => first([
+/** Why a payment that counts gets nothing from the budget; a cause of isDecidable when it has a share, or a part of movableBudget. */
+export const partyCause = (party: PartyFigures, share: Decimal, movable: Decimal = new Decimal(0)): OverpaymentCause => first([
   [party.opening.gt(TOLERANCE), 'opening-unused'],
   [party.untraced.gt(TOLERANCE), 'opening-untraced'],
   [party.rests.minus(party.moved).lte(TOLERANCE), 'corrected-before'],
-  [party.credit.lte(TOLERANCE), 'no-party-credit'],
+  [party.credit.lte(TOLERANCE) && (movable.lte(TOLERANCE) || party.partyless.gt(TOLERANCE) || party.partylessGross.gt(TOLERANCE)), 'no-party-credit'],
+  [party.credit.lte(TOLERANCE), 'open-invoices'],
   [party.gap.lte(TOLERANCE), 'subledger-agrees'],
   [party.partyless.gt(TOLERANCE), 'partyless-balance'],
   [share.lte(TOLERANCE), 'budget-spent'],

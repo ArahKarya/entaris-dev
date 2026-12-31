@@ -10,6 +10,10 @@ import { logger } from '../lib/logger';
 import { systemAccounts } from '../services/systemAccounts';
 import { submitPaymentInTx } from '../services/paymentSubmit';
 import { cancelPaymentInTx } from '../services/paymentCancel';
+import { decidePaymentRestInTx, cancelRestDecisionInTx } from '../services/paymentRest';
+import { listPaymentRests, parseRestQuery } from '../services/paymentRestList';
+import { RestDecisionSchema } from '../services/paymentRestSchema';
+import { hasCap } from '../services/permissionService';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import { refundableViewOf } from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -152,6 +156,18 @@ router.get('/ledger/summary', async (req, res) => {
   }
 });
 
+// GET /api/payments/rests: overpayments. status=open (default): the rests that wait for a decision;
+// status=decided: the decisions in force. Query: page, limit (≤100), search, side (sales | purchase).
+router.get('/rests', async (req, res) => {
+  try {
+    const parsed = parseRestQuery(req.query as Record<string, unknown>);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    return res.json(await listPaymentRests(prisma, parsed.query));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /payments/rests', 'Gagal mengambil daftar kelebihan bayar.');
+  }
+});
+
 // GET /api/payments/:id — payment detail
 router.get('/:id', async (req, res) => {
   try {
@@ -224,6 +240,34 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
     return res.json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /payments/:id/cancel', 'Gagal membatalkan pembayaran.');
+  }
+});
+
+/** Deciding reads the balances of the party over the whole book. */
+const REST_TX = { timeout: 30_000 };
+
+// POST /api/payments/:id/rest-decisions: deposit, refund, move, correct or leave, for the whole rest or a part.
+router.post('/:id/rest-decisions', async (req: AuthRequest, res) => {
+  const body = validateBody(RestDecisionSchema, req.body, res);
+  if (!body) return;
+  try {
+    const who = { userId: req.user!.userId, mayCancel: await hasCap(req.user!.role, 'doc.cancel') };
+    const decided = await prisma.$transaction((tx) => decidePaymentRestInTx(tx, req.params.id as string, body, who), REST_TX);
+    return res.status(201).json(decided);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /payments/:id/rest-decisions', 'Gagal menyimpan keputusan kelebihan bayar.');
+  }
+});
+
+// POST /api/payments/rest-decisions/:id/cancel: takes back the document of the decision.
+router.post('/rest-decisions/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+  const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const trail = cancelTrail(req.user!.userId, body.reason);
+    return res.json(await prisma.$transaction((tx) => cancelRestDecisionInTx(tx, req.params.id as string, trail), REST_TX));
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /payments/rest-decisions/:id/cancel', 'Gagal membatalkan keputusan kelebihan bayar.');
   }
 });
 

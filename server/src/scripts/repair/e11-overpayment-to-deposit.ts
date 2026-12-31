@@ -3,12 +3,16 @@
 // its balances show (columns party_* in `detail`), so `amount` can be below `rest`:
 //   repair             reclass (default): the amount becomes Uang Muka of the party, dated the day of the run
 //                      leave: it stays in the receivable or payable and can be refunded from the payment
+//                      move:<invoice number>: it goes to that open invoice of the same party, as far as the invoice
+//                      goes; an allocation row of today, no journal. What does not fit stays for the next run
 //                      cause partyless-offset: leave is the default. An opening without a party may be hidden by
 //                      credits without a party (`balance_without_party_gross`); reclass once it is known not to be
 //                      what this payment settled
 //   review             nothing is written; `cause` and `note` say why and what to do. When an opposite old error of
 //                      the party may hide the rest, `opposite_rows` names it: repair that one first, then run again
-//   handled-elsewhere  refunds of the payment gave the rest back
+//   handled-elsewhere  refunds of the payment gave the rest back, or somebody decided on the screen to leave it
+// Refunding the rest or correcting a typing error touches the bank: those are decided one by one in Pembayaran, tab
+// Kelebihan Bayar. What is decided there changes the row, so an approval from before no longer holds for it.
 // A payment of a closed year is repaired too: only a journal of today is written, on balance sheet accounts.
 // While the deposit stands, its payment cannot be cancelled (PAYMENT_HAS_REPAIR_CREDIT), nor another one of the
 // party whose rest went into it: undo the run first.
@@ -20,9 +24,10 @@
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e11-overpayment-to-deposit.js --out <a>.csv
 //   node dist/scripts/repair/e11-overpayment-to-deposit.js --decisions <decisions>.csv --out <b>.csv
-//   node dist/scripts/repair/e11-overpayment-to-deposit.js --apply --approved-plan <b>.manifest.json --approved-hash <12 characters> \
-//     --decisions <decisions>.csv --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username> --out <result>.csv
-//   node dist/scripts/repair/e11-overpayment-to-deposit.js --undo <runId> --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username>
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --decisions <decisions>.csv --request-approval --operator-user <username> --out <b>.csv
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --apply --approval <id> --approved-plan <b>.manifest.json --approved-hash <12 characters> \
+//     --decisions <decisions>.csv --operator-user <username> --out <result>.csv
+//   node dist/scripts/repair/e11-overpayment-to-deposit.js --undo <runId> --request-approval --operator-user <username>, then --undo <runId> --approval <id> --operator-user <username>
 
 import { OVERPAYMENT_REPAIR } from '../../services/paymentCancel';
 import { withHiddenBy } from '../../services/repair/oppositeErrors';
