@@ -8,7 +8,8 @@ import { assertPeriodOpen, type PeriodGuardOptions, type PeriodLabel } from './p
  * waits for it (bounded, see YEAR_LOCK_WAIT_MS) and is rejected.
  * Throws BusinessError FISCAL_YEAR_MISSING when no year covers the day, PERIOD_CLOSED when it is closed,
  * PERIOD_BUSY when a close or reopen of that year is still running after YEAR_LOCK_WAIT_MS,
- * PERIOD_LOCKED when the day is on or before the period lock date (unless `ignoreLock`).
+ * PERIOD_LOCKED when the day is on or before the period lock date (unless `ignoreLock`),
+ * FY_REOPEN_DEADLINE when the year was reopened and its deadline has passed (unless `ignoreLock`).
  */
 export function getOpenFiscalYear(
   tx: Prisma.TransactionClient,

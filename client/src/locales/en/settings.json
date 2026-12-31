@@ -499,7 +499,7 @@
       "reopenError": "Could not reopen the fiscal year."
     },
     "title": "Accounting Periods",
-    "description": "Closing a year runs the checklist and then creates a closing journal; reopening cancels it. Both actions require the document cancellation permission.",
+    "description": "Closing runs a checklist and creates the closing journal; it needs the document cancel right. Only a Super Admin can reopen a year, for corrections until its last day.",
     "new": "New Fiscal Year",
     "loading": "Loading fiscal years…",
     "empty": {
@@ -625,6 +625,14 @@
         "negative-stock": {
           "title": "Negative stock",
           "hint": "Items below zero at the month end. Look for receipts or production not recorded yet."
+        },
+        "repairs-unconfirmed": {
+          "title": "Data repairs of the upgrade",
+          "hint": "Repairs that ran during the application upgrade still need a Super Admin's confirmation. Confirm them in Audit Trail > Data Repairs."
+        },
+        "past-year-open": {
+          "title": "Past fiscal year still open",
+          "hint": "Close this fiscal year before its last day. After that day a closed year cannot be reopened, and corrections go to Retained Earnings."
         }
       },
       "roles": {
@@ -632,12 +640,6 @@
         "RETAINED_EARNINGS": "Retained Earnings"
       },
       "yearRunning": "This fiscal year still runs until {{date}}. Once it is closed, transactions up to that day can no longer be recorded."
-    },
-    "reopenConfirm": {
-      "title": "Reopen fiscal year {{name}}?",
-      "description": "The closing journal is cancelled (kept as history) and revenue/expense balances are restored. Not possible while a later fiscal year is still closed or the period lock covers this year end.",
-      "reasonLabel": "Reason for reopening",
-      "reasonPlaceholder": "Example: year-end inventory correction"
     },
     "form": {
       "title": "Add Fiscal Year",

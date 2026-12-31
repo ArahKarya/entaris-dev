@@ -6,7 +6,8 @@ import { recalcPartyOutstanding, updateBalancesForItems } from '../utils/account
 import { reverseManualDepositLines } from '../utils/partyBalance';
 import { hasCap } from '../services/permissionService';
 import { createManualJournalInTx } from '../services/manualJournal';
-import { loadControlAccountMap, manualCancelRule, restrictedKindProblem } from '../services/ledger/accountGuard';
+import { loadRuleControlMap, manualCancelRule, restrictedKindProblem } from '../services/ledger/accountGuard';
+import { controlAccountKinds, controlJournalWhere } from '../services/controlJournalList';
 import { assetRegisterWarnings } from '../services/ledger/registerWarnings';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateJournalSchema } from '../utils/schemas';
@@ -27,8 +28,12 @@ import {
   JOURNAL_USE_DEPOSIT_REFUND_CANCEL,
 } from '../services/depositRefundCancel';
 import { assertPeriodOpen } from '../utils/periodGuard';
+import { sendExcel } from '../services/exports/excelFile';
+import { journalExport } from '../services/exports/journalExport';
 import { logger } from '../lib/logger';
-import { parseListPaging, parseSort } from '../utils/listQuery';
+import { requestLanguage } from '../middleware/responseLanguage';
+import { DEFAULT_LANGUAGE } from '../utils/language';
+import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildJournalWhere,
   DEFAULT_JOURNAL_SORT,
@@ -38,19 +43,29 @@ import {
 
 const router = Router();
 
+/** The list filter of a query, with controlOnly=true: hand-made journals on a control account. */
+async function journalFilter(query: Record<string, unknown>): Promise<ReturnType<typeof buildJournalWhere>> {
+  const filter = buildJournalWhere(query);
+  if (!filter.ok || firstString(query.controlOnly) !== 'true') return filter;
+  return { ok: true, where: { AND: [filter.where, await controlJournalWhere(prisma)] } };
+}
+
 /**
  * The journal that reverses this one (reversedById; today only legacy STT cancels paired by
  * scripts/repair/e1-stt-cancel-model.ts): such an original stays Submitted and nets to zero with it.
  */
 const REVERSED_BY = { select: { id: true, entryNumber: true } } as const;
+/** The closed year a journal on retained earnings corrects. */
+const ORIGIN_YEAR = { select: { id: true, name: true } } as const;
 
-// GET /api/journals — list journal entries (filters/sort: services/journalList.ts)
+// GET /api/journals — list journal entries (filters/sort: services/journalList.ts; controlOnly=true:
+// hand-made journals on a control account)
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
     // maxLimit 200: same cap as the original endpoint.
     const { page, limit: take, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
-    const filter = buildJournalWhere(query);
+    const filter = await journalFilter(query);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
     const { where } = filter;
     const sort = parseSort(query.sort, JOURNAL_SORT_FIELDS, DEFAULT_JOURNAL_SORT);
@@ -62,6 +77,7 @@ router.get('/', async (req, res) => {
           items: { include: { account: { select: { accountNumber: true, name: true } } } },
           user: { select: { fullName: true } },
           reversedBy: REVERSED_BY,
+          originFiscalYear: ORIGIN_YEAR,
         },
         orderBy: journalOrderBy(sort),
         skip,
@@ -78,7 +94,8 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/journals — create a manual journal (MANUAL) through postJournal: one line validator
-// (Decimal, exact balance), detail active accounts, control/tax accounts only with journal.control,
+// (Decimal, exact balance), detail active accounts, control/tax accounts and retained earnings only
+// with journal.control and controlReason (retained earnings also originFiscalYearId),
 // never a deposit, guarantee or employee register account, a party exactly on receivable/payable
 // lines; outstanding recalculated. `warnings` names the fixed asset register accounts it touched.
 router.post('/', async (req: AuthRequest, res) => {
@@ -99,6 +116,7 @@ router.post('/', async (req: AuthRequest, res) => {
           items: {
             include: { account: { select: { accountNumber: true, name: true, rootType: true } } },
           },
+          originFiscalYear: ORIGIN_YEAR,
         },
       });
       return { ...saved, warnings: await assetRegisterWarnings(tx, saved.items.map((i) => i.accountId)) };
@@ -107,6 +125,28 @@ router.post('/', async (req: AuthRequest, res) => {
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /journals', 'Gagal menyimpan jurnal.');
+  }
+});
+
+// GET /api/journals/export — every line of the journals the list shows, as an Excel file
+router.get('/export', async (req, res) => {
+  try {
+    const filter = await journalFilter(req.query);
+    if (!filter.ok) return res.status(400).json({ error: filter.error });
+    const orderBy = journalOrderBy(parseSort(req.query.sort, JOURNAL_SORT_FIELDS, DEFAULT_JOURNAL_SORT));
+    return await sendExcel(res, prisma, journalExport(filter.where, orderBy, requestLanguage(req) ?? DEFAULT_LANGUAGE));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /journals/export', 'Gagal mengekspor data.');
+  }
+});
+
+// GET /api/journals/control-accounts — the accounts a manual journal needs journal.control and a reason
+// for, with their kind, so the form can ask before it sends.
+router.get('/control-accounts', async (_req, res) => {
+  try {
+    return res.json({ data: await controlAccountKinds(prisma) });
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /journals/control-accounts', 'Gagal mengambil data akun kontrol.');
   }
 });
 
@@ -120,6 +160,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
         items: { include: { account: { select: { id: true, accountNumber: true, name: true, rootType: true } } } },
         user: { select: { fullName: true } },
         reversedBy: REVERSED_BY,
+        originFiscalYear: ORIGIN_YEAR,
       },
     });
     if (!entry) return res.status(404).json({ error: 'Jurnal tidak ditemukan.' });
@@ -139,7 +180,7 @@ async function assertMayReverseLines(
 ): Promise<void> {
   const rule = manualCancelRule(canControl, sourceType);
   if (rule.allowControl === true) return;
-  const control = await loadControlAccountMap(tx, rule.alsoRestrict);
+  const control = await loadRuleControlMap(tx, rule);
   for (const item of items) {
     const problem = restrictedKindProblem(item.account, rule, control.get(item.accountId) ?? null);
     if (problem) throw new BusinessError(problem.message, problem.code);

@@ -6,19 +6,23 @@
 //
 // Baseline: ledger mismatches that already existed at release are captured once in
 // close_check_baselines (scripts/repair/e1-close-baseline.ts). A baseline-aware check skips an item
-// whose key is there with the same amount (or, when the check defines baselineCovers, an amount it
-// accepts); a new item, or a known one whose amount is not covered, still blocks.
+// whose key is there with the same or a larger amount of the same sign; a new item, or one that grew or
+// changed sign, blocks. The baseline goes down by itself (services/closeBaselineRatchet.ts) and up only by
+// memo (services/closeBaselineAccept.ts).
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { fiscalYearRange } from '../utils/periodGuard';
 import { BUILT_IN_CLOSE_CHECKS } from './fiscalYearCloseChecks';
 import {
   CLOSE_CHECK_ITEM_LIMIT,
+  coversSmaller,
+  type AcceptedDifference,
   type CloseCheck,
   type CloseCheckItem,
   type CloseCheckSeverity,
   type CloseCheckYear,
 } from './fiscalYearCloseTypes';
+import { reopenDeadline } from './reopenDeadline';
 
 export * from './fiscalYearCloseTypes';
 
@@ -34,7 +38,7 @@ export interface CloseCheckResult {
   status: 'ok' | 'fail';
   /** Items that count (not baselined). */
   count: number;
-  /** Items skipped because the baseline covers them (same amount, or the check's baselineCovers). */
+  /** Items skipped because the baseline covers them. */
   baselinedCount: number;
   /** Counted items first, then baselined ones, at most CLOSE_CHECK_ITEM_LIMIT. */
   items: CloseCheckItem[];
@@ -72,38 +76,53 @@ export function closeCheckYear(fy: { id: string; name: string; startDate: Date; 
   return { id: fy.id, name: fy.name, startDate: fy.startDate, endDate: fy.endDate, ...range };
 }
 
-/** Baseline amount per item key of one check, for the given keys. */
-async function baselineAmounts(tx: Tx, checkId: string, keys: string[]): Promise<Map<string, Prisma.Decimal>> {
-  if (keys.length === 0) return new Map();
+/** The baseline rows of one check for the given keys, by key. */
+async function baselineRows(tx: Tx, checkId: string, keys: string[]) {
+  if (keys.length === 0) return new Map<string, never>();
   const rows = await tx.closeCheckBaseline.findMany({
     where: { checkId, itemKey: { in: keys } },
-    select: { itemKey: true, amount: true },
+    select: {
+      itemKey: true, amount: true, initialAmount: true, reason: true, memoNumber: true, fiscalYear: { select: { startDate: true, endDate: true } },
+    },
   });
-  return new Map(rows.map((r) => [r.itemKey, new Prisma.Decimal(r.amount)]));
+  return new Map(rows.map((r) => [r.itemKey, { ...r, amount: new Prisma.Decimal(r.amount) }]));
 }
 
-const baselineKeysOf = (item: CloseCheckItem): readonly string[] => item.baselineKeys ?? [item.key];
+type StoredBaseline = Awaited<ReturnType<typeof baselineRows>> extends Map<string, infer R> ? R : never;
 
-/** What the baseline holds for an item, over all its baseline keys; undefined without a row. */
-function baselineOf(item: CloseCheckItem, known: ReadonlyMap<string, Prisma.Decimal>): Prisma.Decimal | undefined {
-  const amounts = baselineKeysOf(item).flatMap((key) => known.get(key) ?? []);
-  return amounts.length === 0 ? undefined : amounts.reduce((sum, a) => sum.add(a));
+export const baselineKeysOf = (item: CloseCheckItem): readonly string[] => item.baselineKeys ?? [item.key];
+
+/** The baseline rows of an item, over all its baseline keys, and what they add up to; undefined without a row. */
+function baselineOf(item: CloseCheckItem, known: ReadonlyMap<string, StoredBaseline>): { amount: Prisma.Decimal; rows: StoredBaseline[] } | undefined {
+  const rows = baselineKeysOf(item).flatMap((key) => known.get(key) ?? []);
+  return rows.length === 0 ? undefined : { rows, amount: rows.reduce((sum, r) => sum.add(r.amount), new Prisma.Decimal(0)) };
 }
 
-/** Marks items the baseline covers: the same amount, or what the check's baselineCovers accepts. */
+/** Of several rows (accounts linked by a reclass) the first one with a memo speaks for the item. */
+function acceptedOf({ amount, rows }: { amount: Prisma.Decimal; rows: readonly StoredBaseline[] }): AcceptedDifference {
+  const told = rows.find((r) => r.memoNumber) ?? rows[0];
+  const initial = rows.reduce((sum, r) => sum.add(r.initialAmount ?? r.amount), new Prisma.Decimal(0));
+  return {
+    amount: amount.toFixed(2), initialAmount: initial.equals(amount) ? null : initial.toFixed(2), reason: told.reason ?? null, memoNumber: told.memoNumber ?? null,
+    settleBefore: told.fiscalYear ? reopenDeadline(fiscalYearRange(told.fiscalYear).endDay) : null,
+  };
+}
+
+/** Marks the items the baseline covers, and tells of each what was accepted. */
 async function applyBaseline(tx: Tx, check: CloseCheck, found: CloseCheckItem[]): Promise<CloseCheckItem[]> {
   if (!check.baselineAware) return found;
-  const known = await baselineAmounts(tx, check.id, found.flatMap(baselineKeysOf));
-  const covers = check.baselineCovers ?? ((current: Prisma.Decimal, baseline: Prisma.Decimal) => current.equals(baseline));
+  const known = await baselineRows(tx, check.id, found.flatMap(baselineKeysOf));
+  const covers = check.baselineCovers ?? coversSmaller;
   return found.map(({ baselineKeys, ...item }) => {
-    const amount = baselineOf({ ...item, baselineKeys }, known);
-    const covered = amount !== undefined && item.amount !== undefined && covers(new Prisma.Decimal(item.amount), amount);
-    return covered ? { ...item, baselined: true } : item;
+    const stored = baselineOf({ ...item, baselineKeys }, known);
+    if (!stored) return item;
+    const covered = item.amount !== undefined && covers(new Prisma.Decimal(item.amount), stored.amount);
+    return { ...item, accepted: acceptedOf(stored), ...(covered ? { baselined: true } : {}) };
   });
 }
 
 /** One check with its baseline applied; the month-end check (services/monthEndCheck.ts) runs its months through it too. */
-export async function runCloseCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYear): Promise<CloseCheckResult> {
+export async function runCloseCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYear, limit: number = CLOSE_CHECK_ITEM_LIMIT): Promise<CloseCheckResult> {
   const outcome = await check.run(tx, fy);
   const items = await applyBaseline(tx, check, outcome.items);
   const baselined = items.filter((i) => i.baselined);
@@ -115,7 +134,7 @@ export async function runCloseCheck(tx: Tx, check: CloseCheck, fy: CloseCheckYea
     status: count > 0 ? 'fail' : 'ok',
     count,
     baselinedCount: baselined.length,
-    items: [...counted, ...baselined].slice(0, CLOSE_CHECK_ITEM_LIMIT),
+    items: [...counted, ...baselined].slice(0, limit),
   };
 }
 
@@ -164,6 +183,16 @@ export async function assertCloseChecklistPasses(
   const checklist = await runCloseChecklist(tx, fy);
   if (checklist.blocking > 0) throw new CloseChecklistFailedError(checklist);
   return checklist;
+}
+
+/** Shortest reason for accepting a difference. */
+export const BASELINE_REASON_MIN = 10;
+
+/** Who accepted a difference into the baseline, on which memo and why. */
+export interface BaselineAcceptance {
+  reason: string;
+  approvedById: string;
+  memoNumber: string;
 }
 
 export interface BaselineCapture {
@@ -228,17 +257,21 @@ export async function captureCloseBaseline(
   fy: { id: string; name: string; startDate: Date; endDate: Date; isClosed: boolean },
   apply: boolean,
   checkIds?: readonly string[],
+  acceptance?: BaselineAcceptance,
 ): Promise<BaselineCapture[]> {
   const year = closeCheckYear(fy);
   const captured: BaselineCapture[] = [];
   for (const check of baselineCaptureChecks(checkIds).filter((c) => !skippedInCapture(c, fy))) {
     const { items } = await check.run(tx, year);
-    const known = await baselineAmounts(tx, check.id, items.flatMap(baselineKeysOf));
+    const known = await baselineRows(tx, check.id, items.flatMap(baselineKeysOf));
     for (const item of items) captured.push({ checkId: check.id, item, added: baselineOf(item, known) === undefined });
   }
   const rows = captured
     .filter((c) => c.added)
-    .map((c) => ({ checkId: c.checkId, itemKey: c.item.key, fiscalYearId: fy.id, amount: new Prisma.Decimal(c.item.amount ?? 0) }));
+    .map((c) => {
+      const amount = new Prisma.Decimal(c.item.amount ?? 0);
+      return { checkId: c.checkId, itemKey: c.item.key, fiscalYearId: fy.id, amount, initialAmount: amount, ...acceptance };
+    });
   if (apply && rows.length > 0) await tx.closeCheckBaseline.createMany({ data: rows, skipDuplicates: true });
   return captured;
 }

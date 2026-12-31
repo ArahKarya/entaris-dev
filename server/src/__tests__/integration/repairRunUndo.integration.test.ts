@@ -7,7 +7,7 @@
  * tagged and removed in afterAll, audit rows through auditPurge; the others run in a rolled-back transaction.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Prisma, type FiscalYear } from '@prisma/client';
@@ -26,6 +26,7 @@ import { acquireRunLock } from '../../services/repair/repairBatch';
 import { loadRepairDecisions, recordRepairDecision } from '../../services/repair/repairDecisions';
 import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type RepairClass, type RepairPlanRow, type Tx } from '../../services/repair/repairPlan';
 import { systemAccounts } from '../../services/systemAccounts';
+import { approvePrinted } from '../helpers/repairApprovalFixture';
 import { purgeAuditRows } from '../helpers/auditPurge';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -169,15 +170,23 @@ d('run, resume and undo from the command line', () => {
     const code = await runRepairCli(script, argv, { registry: REGISTRY, log: (l) => lines.push(l), ...deps, now: () => deps.now ?? NOW });
     return { code, text: lines.join('\n') };
   };
-  const memo = (ref: string) => ['--approved-by', 'Akuntan Uji', '--approval-ref', ref, '--operator-user', operator.role];
+  let owner: { userId: string; role: string };
+  const by = () => ['--operator-user', operator.role];
+  /** Asks for the approval of `argv` and gives it under the memo `ref`: the arguments that use it. */
+  const approved = async (script: RepairScript, argv: string[], ref: string, now = NOW): Promise<string[]> => {
+    const asked = await cli(script, [...argv, '--request-approval', ...by()], { now });
+    expect(asked.code, asked.text).not.toBe(2);
+    return ['--approval', await approvePrinted(prisma, asked.text, { userId: owner.userId, memoNumber: ref, now }), ...by()];
+  };
+  /** An undo or a close of the run, with an approval of its own. */
+  const whole = async (script: RepairScript, mode: '--undo' | '--close', runId: string, ref: string, now = NOW) =>
+    cli(script, [mode, runId, ...(await approved(script, [mode, runId], ref, now))], { now });
   /** Dry run into `<name>.csv`, then the arguments of its apply. */
   const approve = async (script: RepairScript, name: string, decisions?: string): Promise<string[]> => {
     const decided = decisions ? ['--decisions', file(`${name}-keputusan.csv`)] : [];
     if (decisions) writeFileSync(file(`${name}-keputusan.csv`), `key,decision\n${decisions}`);
-    const dry = await cli(script, ['--out', file(`${name}.csv`), ...decided]);
-    expect(dry.code, dry.text).not.toBe(2);
-    const { approvalHash } = JSON.parse(readFileSync(file(`${name}.manifest.json`), 'utf8')) as { approvalHash: string };
-    return ['--apply', '--approved-plan', file(`${name}.manifest.json`), '--approved-hash', approvalHash.slice(0, 12), ...decided, ...memo('MEMO-UJI-1')];
+    const permit = await approved(script, ['--out', file(`${name}.csv`), ...decided], 'MEMO-UJI-1');
+    return ['--apply', '--approved-plan', file(`${name}.manifest.json`), ...decided, ...permit];
   };
   const auditOf = (runId: string) => prisma.auditLog.findMany({ where: { viaMeta: { path: ['runId'], equals: runId } }, orderBy: { createdAt: 'asc' } });
   const runIdIn = (text: string) => /Run ([0-9a-f-]{36}): /.exec(text)?.[1] ?? '';
@@ -187,6 +196,7 @@ d('run, resume and undo from the command line', () => {
     dir = mkdtempSync(path.join(tmpdir(), 'repair-undo-it-'));
     const fy = await prisma.$transaction((tx) => createFiscalYear(tx, { year: Y }));
     operator = await prisma.$transaction((tx) => createCapUser(tx, [], { perms: { audit: 'view' } }));
+    owner = await prisma.$transaction((tx) => createCapUser(tx, [], { superAdmin: true }));
     book = { fyId: fy.id, userId: operator.userId };
   });
 
@@ -195,8 +205,9 @@ d('run, resume and undo from the command line', () => {
     await purgeAuditRows(prisma, { userId: operator.userId });
     await prisma.accountingLedgerEntry.deleteMany({ where: { fiscalYearId: book.fyId } });
     await prisma.journalEntry.deleteMany({ where: { fiscalYearId: book.fyId } });
-    await prisma.user.delete({ where: { id: operator.userId } });
-    await prisma.role.delete({ where: { key: operator.role } });
+    await prisma.repairApproval.deleteMany({ where: { requestedBy: operator.userId } });
+    await prisma.user.deleteMany({ where: { id: { in: [operator.userId, owner.userId] } } });
+    await prisma.role.deleteMany({ where: { key: { in: [operator.role, owner.role] } } });
     await prisma.fiscalYear.delete({ where: { id: book.fyId } });
     await prisma.$disconnect();
     rmSync(dir, { recursive: true, force: true });
@@ -218,17 +229,19 @@ d('run, resume and undo from the command line', () => {
     expect(rows[0]).toMatchObject({ userId: operator.userId, via: 'repair', entityType: 'RepairRun', entityId: runId, newValues: { classes: { repair: 2 }, rows: { apply: 2 } } });
     expect(rows[1]).toMatchObject({
       entityType: 'JournalEntry', oldValues: { note: 'biasa' }, newValues: { note: FIXED },
-      viaMeta: { script: SCRIPT, runId, approvedBy: 'Akuntan Uji', approvalRef: 'MEMO-UJI-1', undo: { kind: 'restore-columns' }, rowKey: expect.stringMatching(/^JE-/) },
+      viaMeta: { script: SCRIPT, runId, approvedBy: `Uji ${owner.role}`, approvalRef: 'MEMO-UJI-1', undo: { kind: 'restore-columns' }, rowKey: expect.stringMatching(/^JE-/) },
     });
     expect(rows[3]).toMatchObject({ newValues: { status: 'completed', rows: { applied: 2 } } });
 
     // Second run: a new dry run has nothing left.
-    const again = await cli(toy, [...(await approve(toy, 'b')), '--out', file('b-hasil.csv')]);
-    expect(again).toMatchObject({ code: 0, text: expect.stringContaining('No approved row is left to write') });
+    expect(await cli(toy, ['--out', file('b.csv'), '--request-approval', ...by()])).toMatchObject({ code: 2, text: expect.stringContaining('nothing to approve') });
 
-    const undo = (ref: string) => cli(toy, ['--undo', runId, ...memo(ref)]);
+    const undo = (ref: string) => whole(toy, '--undo', runId, ref);
+    // The approval of the run is not one for its undo.
+    expect(await cli(toy, ['--undo', runId, '--approval', args[args.indexOf('--approval') + 1], ...by()])).toMatchObject({ code: 2, text: expect.stringContaining('REPAIR_APPROVAL_USED') });
     expect(await undo('MEMO-UJI-1')).toMatchObject({ code: 2, text: expect.stringContaining('needs an approval of its own') });
     expect(await notesOf(prisma, prefix)).toEqual([FIXED, FIXED]);
+    await prisma.repairApproval.updateMany({ where: { requestedBy: operator.userId, action: 'undo', status: 'Approved' }, data: { status: 'Revoked' } });
     const undone = await undo('MEMO-UJI-2');
     expect(undone.code, undone.text).toBe(0);
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa']);
@@ -239,7 +252,7 @@ d('run, resume and undo from the command line', () => {
     expect([...ids].sort()).toEqual([rows[1].entityId, rows[2].entityId].sort());
     expect(all[6]).toMatchObject({ entityId: runId, newValues: { items: 2, left: [] }, viaMeta: { approvalRef: 'MEMO-UJI-2' } });
     expect(await undo('MEMO-UJI-3')).toMatchObject({ code: 2, text: expect.stringContaining('was already undone') });
-    expect(await cli(toy, [...args, '--out', file('a-lagi.csv')])).toMatchObject({ code: 2, text: expect.stringContaining('already used by run') });
+    expect(await cli(toy, [...args, '--out', file('a-lagi.csv')])).toMatchObject({ code: 2, text: expect.stringContaining('REPAIR_APPROVAL_USED') });
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa']);
   });
 
@@ -276,7 +289,7 @@ d('run, resume and undo from the command line', () => {
     expect([...decisions.values()].map((x) => [x.key, x.decision, x.runId]).sort()).toEqual([[accepted, 'accept', runId], [skipped, 'skip', runId]].sort());
     expect(decisions.get(accepted)?.detail).toMatchObject({ document: `${prefix}-2`, cls: 'repair' });
 
-    const undone = await cli(toy, ['--undo', runId, ...memo('MEMO-UJI-2')]);
+    const undone = await whole(toy, '--undo', runId, 'MEMO-UJI-2');
     expect(undone.code, undone.text).toBe(0);
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa', 'pilihan', 'pilihan']);
     expect((await loadRepairDecisions(prisma, SCRIPT)).size).toBe(0);
@@ -289,31 +302,31 @@ d('run, resume and undo from the command line', () => {
     const args = [...(await approve(dying, 'd')), '--batch-size', '1'];
     const runId = runIdIn((await cli(dying, [...args, '--out', file('d1.csv')], { audit: { startRun, endRun: async () => undefined } })).text);
     expect((await notesOf(prisma, prefix)).filter((n) => n === FIXED)).toHaveLength(1);
-    const undone = await cli(toyScript(prefix), ['--undo', runId, ...memo('MEMO-UJI-2')]);
+    const undone = await whole(toyScript(prefix), '--undo', runId, 'MEMO-UJI-2');
     expect(undone.code, undone.text).toBe(0);
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa']);
     expect((await auditOf(runId)).find((r) => r.action === 'REPAIR_RUN_END')).toMatchObject({ newValues: { status: 'interrupted', rows: { applied: 1 } } });
     expect(await cli(toyScript(prefix), [...args, '--resume', runId, '--out', file('d2.csv')])).toMatchObject({ code: 2, text: expect.stringContaining('cannot be resumed') });
   });
 
-  it('an irreversible run that never ended can still be closed after its approval expired, and its decisions then count', async () => {
+  it('an irreversible run that never ended can still be closed later, and its decisions then count', async () => {
     const { prefix, ids } = await prisma.$transaction((tx) => journals(tx, book, `${Y}-04-13`, ['final', 'final']));
     const toy = toyScript(prefix);
     const args = [...(await approve(toy, 'e', `JE-${ids[0]},apply\nJE-${ids[1]},skip\n`)), '--allow-active-sessions'];
     const runId = runIdIn((await cli(toy, [...args, '--out', file('e1.csv')], { audit: { startRun, endRun: async () => undefined } })).text);
     expect(await notesOf(prisma, prefix)).toEqual([FIXED, 'final']);
 
-    const late = { now: new Date(NOW.getTime() + 73 * 3_600_000) };
-    const close = (id: string, script = toy) => cli(script, ['--close', id, ...memo('MEMO-UJI-2')], late);
-    expect(await cli(toy, [...args, '--resume', runId, '--out', file('e2.csv')], late)).toMatchObject({ code: 2, text: expect.stringContaining('expired') });
-    expect(await cli(toy, ['--undo', runId, ...memo('MEMO-UJI-2')], late)).toMatchObject({ code: 2, text: expect.stringContaining('end it with --close') });
-    expect(await close('tidak-ada')).toMatchObject({ code: 2, text: expect.stringContaining('Close refused: there is no run') });
+    const late = { now: new Date(NOW.getTime() + 8 * 24 * 3_600_000) };
+    const close = () => whole(toy, '--close', runId, 'MEMO-UJI-2', late.now);
+    expect(await whole(toy, '--undo', runId, 'MEMO-UJI-2', late.now)).toMatchObject({ code: 2, text: expect.stringContaining('end it with --close') });
     const other = { ...toy, name: 'e11-skrip-lain' };
-    expect(await cli(other, ['--close', runId, ...memo('MEMO-UJI-2')], { registry: [{ ...REGISTRY[0], script: other.name }] }))
-      .toMatchObject({ code: 2, text: expect.stringContaining(`is of ${SCRIPT}`) });
+    const registry = [...REGISTRY, { ...REGISTRY[0], script: other.name }];
+    for (const [script, id] of [[toy, 'tidak-ada'], [other, runId]] as const) {
+      expect(await cli(script, ['--close', id, '--request-approval', ...by()], { registry })).toMatchObject({ code: 2, text: expect.stringContaining(`there is no run ${id}`) });
+    }
     expect(await loadRun(prisma, runId)).toMatchObject({ endedAt: null });
 
-    const closed = await close(runId);
+    const closed = await close();
     expect(closed, closed.text).toMatchObject({ code: 0, text: expect.stringContaining('closed as interrupted: 1 row(s)') });
     expect((await auditOf(runId)).at(-1)).toMatchObject({
       action: 'REPAIR_RUN_END', userId: operator.userId, newValues: { status: 'interrupted', rows: { applied: 1 } }, viaMeta: { approvalRef: 'MEMO-UJI-2' },
@@ -321,7 +334,7 @@ d('run, resume and undo from the command line', () => {
     expect(await notesOf(prisma, prefix)).toEqual([FIXED, 'final']);
     const decisions = await loadRepairDecisions(prisma, SCRIPT);
     expect(ids.map((id) => decisions.get(`JE-${id}`)?.decision)).toEqual(['apply', 'skip']);
-    expect(await close(runId)).toMatchObject({ code: 2, text: expect.stringContaining('has already ended') });
+    expect(await close()).toMatchObject({ code: 2, text: expect.stringContaining('has already ended') });
   });
 });
 

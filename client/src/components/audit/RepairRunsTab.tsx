@@ -1,7 +1,7 @@
 /**
  * Data repair history (tab of /audit): runs of the repair scripts with their approval and undo, and the
- * older scripts without a run. ?run=<id> opens one run. Read-only: repairs start, are approved and are
- * undone outside the app.
+ * older scripts without a run. ?run=<id> opens one run. A Super Admin approves requests here
+ * (RepairApprovals); the repairs themselves start and are undone outside the app.
  */
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -13,6 +13,7 @@ import { formatDateTime, formatNumber } from '@/lib/format';
 import { LIST_PARAM, useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { DataTable, listTableProps } from '@/components/shared';
+import RepairApprovals from './RepairApprovals';
 import RepairRunBadges from './RepairRunBadges';
 import RepairRunDetail from './RepairRunDetail';
 import { REPAIR_RUNS_ENDPOINT, useClassSummary, type LegacyRepair, type RepairRun, type RepairRunList } from './repairRuns';
@@ -110,6 +111,7 @@ function RepairRunLists({ onOpenRun, onOpenAction }: { onOpenRun: (id: string) =
 
   return (
     <div className="space-y-6">
+      <RepairApprovals />
       <p className="text-sm text-muted-foreground">{t('auditTrail.repairs.description')}</p>
       <DataTable
         {...listTableProps(list, query.data?.total)}

@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { formatDate, formatDateTime } from '@/lib/format';
 import api from '../../lib/api';
-import { can, cap } from '../../lib/permissions';
+import { todayLocal } from '../../lib/date';
+import { can, cap, isSuperAdmin } from '../../lib/permissions';
+import { showDay } from '../../lib/periodLock';
 import { cn } from '../../lib/utils';
-import { ConfirmDialog, DateInput, EmptyState, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
+import { DateInput, EmptyState, Field, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -17,6 +19,7 @@ import {
 import { SettingsCard } from '../../components/settings/SettingsCard';
 import { PeriodLockCard } from '../../components/settings/PeriodLockCard';
 import { FiscalYearCloseDialog } from '../../components/settings/FiscalYearCloseDialog';
+import { FiscalYearReopenDialog } from '../../components/settings/FiscalYearReopenDialog';
 
 interface FiscalYear {
   id: string;
@@ -25,6 +28,12 @@ interface FiscalYear {
   endDate: string;
   isClosed: boolean;
   closedAt: string | null;
+  /** Last day (YYYY-MM-DD) on which the year may be reopened and corrected. */
+  lastReopenDay: string;
+  /** Set while the year is open again for corrections. */
+  reopenedFrom?: string | null;
+  reopenedUntilDay?: string | null;
+  reopenDeadline?: string | null;
 }
 
 interface NewYearForm { name: string; startDate: string; endDate: string }
@@ -43,11 +52,39 @@ function validate(f: NewYearForm, t: TFunction<'settings'>): NewYearErrors {
 
 const fmtDate = (d: string) => formatDate(d, 'medium');
 
+const dayOf = (iso: string | null | undefined) => showDay(iso?.slice(0, 10) ?? null, '');
+
+function OpenForCorrection({ year }: { year: FiscalYear }) {
+  const { t } = useTranslation('yearRepair');
+  return (
+    <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+      <StatusBadge label={t('year.openForCorrection', { date: dayOf(year.reopenDeadline) })} tone="warning" />
+      <p>{t('year.openDays', { from: dayOf(year.reopenedFrom), until: dayOf(year.reopenedUntilDay) })}</p>
+    </div>
+  );
+}
+
+/** The reopen button with its last day; past that day the button is off and says where corrections go. */
+function ReopenAction({ year, onReopen }: { year: FiscalYear; onReopen: () => void }) {
+  const { t } = useTranslation('yearRepair');
+  const passed = todayLocal() > year.lastReopenDay;
+  return (
+    <div className="mt-4 space-y-2">
+      <Button variant="outline" size="sm" className="w-full" onClick={onReopen} disabled={passed}>
+        <Unlock aria-hidden /> {t('year.reopen')}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        {t(passed ? 'year.deadlinePassed' : 'year.deadline', { date: showDay(year.lastReopenDay, '') })}
+      </p>
+    </div>
+  );
+}
+
 export const FiscalYearsTab: React.FC = () => {
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
   const canEdit = can('settings', 'edit');
-  const canCloseReopen = canEdit && cap('doc.cancel');
+  const canClose = canEdit && cap('doc.cancel');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [form, setForm] = useState<NewYearForm>(EMPTY_FORM);
   const [submitted, setSubmitted] = useState(false);
@@ -69,16 +106,6 @@ export const FiscalYearsTab: React.FC = () => {
       toast.success(t('fiscal.toast.created'));
     },
     onError: (error: any) => toast.error(error.response?.data?.error || t('fiscal.toast.createError')),
-  });
-
-  const reopenMutation = useMutation({
-    mutationFn: async ({ yearId, reason }: { yearId: string; reason: string }) =>
-      api.post(`/fiscal-years/${yearId}/reopen`, { reason }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['fiscal-years'] });
-      toast.success(t('fiscal.toast.reopened'));
-    },
-    onError: (error: any) => toast.error(error.response?.data?.error || t('fiscal.toast.reopenError')),
   });
 
   const errors = submitted ? validate(form, t) : {};
@@ -140,19 +167,13 @@ export const FiscalYearsTab: React.FC = () => {
                     {t('fiscal.closedAt', { date: formatDateTime(year.closedAt) })}
                   </p>
                 )}
-                {canCloseReopen && (
-                  <div className="mt-4">
-                    {!year.isClosed ? (
-                      <Button variant="outline" size="sm" className="w-full" onClick={() => setConfirmClose(year)}>
-                        <Lock aria-hidden /> {t('fiscal.close')}
-                      </Button>
-                    ) : (
-                      <Button variant="outline" size="sm" className="w-full" onClick={() => setConfirmReopen(year)} disabled={reopenMutation.isPending}>
-                        <Unlock aria-hidden /> {t('fiscal.reopen')}
-                      </Button>
-                    )}
-                  </div>
+                {!year.isClosed && year.reopenDeadline && <OpenForCorrection year={year} />}
+                {!year.isClosed && canClose && (
+                  <Button variant="outline" size="sm" className="mt-4 w-full" onClick={() => setConfirmClose(year)}>
+                    <Lock aria-hidden /> {t('fiscal.close')}
+                  </Button>
                 )}
+                {year.isClosed && isSuperAdmin() && <ReopenAction year={year} onReopen={() => setConfirmReopen(year)} />}
               </li>
             ))}
           </ul>
@@ -165,23 +186,7 @@ export const FiscalYearsTab: React.FC = () => {
       {/* The checklist comes first; closing stays disabled while a blocking check fails. */}
       <FiscalYearCloseDialog year={confirmClose} onOpenChange={(o) => !o && setConfirmClose(null)} />
 
-      <ConfirmDialog
-        open={confirmReopen !== null}
-        onOpenChange={(o) => !o && setConfirmReopen(null)}
-        tone="danger"
-        title={t('fiscal.reopenConfirm.title', { name: confirmReopen?.name ?? '' })}
-        description={t('fiscal.reopenConfirm.description')}
-        confirmLabel={t('fiscal.reopen')}
-        loading={reopenMutation.isPending}
-        requireReason={{
-          label: t('fiscal.reopenConfirm.reasonLabel'),
-          placeholder: t('fiscal.reopenConfirm.reasonPlaceholder'),
-          minLength: 5,
-        }}
-        onConfirm={(reason) =>
-          confirmReopen ? reopenMutation.mutateAsync({ yearId: confirmReopen.id, reason: reason ?? '' }) : undefined
-        }
-      />
+      <FiscalYearReopenDialog year={confirmReopen} onClose={() => setConfirmReopen(null)} />
 
       <Dialog open={isModalOpen} onOpenChange={(o) => !createMutation.isPending && setIsModalOpen(o)}>
         <DialogContent size="sm">

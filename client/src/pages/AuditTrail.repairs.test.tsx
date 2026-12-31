@@ -51,6 +51,7 @@ beforeEach(() => {
   get.mockReset();
   get.mockImplementation(async (path: string) => {
     if (path === '/audit-logs/repair-runs') return { data: { ...page([run, undone, undoneFully, stopped]), legacy } };
+    if (path === '/audit-logs/repair-runs/approvals') return { data: page([]) };
     if (path === '/audit-logs/repair-runs/run-2') return { data: { ...page(rows), run: undone } };
     if (path === '/audit-logs/repair-runs/run-3') return { data: { ...page([]), run: stopped } };
     if (path === '/audit-logs/a') return { data: rows[0] };

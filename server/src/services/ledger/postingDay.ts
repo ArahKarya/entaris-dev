@@ -2,13 +2,15 @@
 // settlements, reimbursements, depreciation). The only place that works out "the first day of the
 // open period": callers never compute it themselves. A journal that moves keeps its origin day in
 // the narration (movedNarration) and in its sourceKey, so a repeat run finds the same journal. The
-// posting still goes through assertPeriodOpen.
+// posting still goes through assertPeriodOpen. An automatic journal never lands in a year that was
+// reopened for corrections; one a person starts may, see byPerson.
 
-import type { Prisma } from '@prisma/client';
+import type { FiscalYear, Prisma } from '@prisma/client';
 import { businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import {
-  FISCAL_YEAR_MISSING, PERIOD_CLOSED, PERIOD_LOCKED, firstOpenBusinessDay, fiscalYearOn, fiscalYearRange, nextOpenYearDay,
+  FISCAL_YEAR_MISSING, PERIOD_CLOSED, PERIOD_LOCKED, assertReopenRunning, firstOpenBusinessDay, fiscalYearOn, fiscalYearRange, nextOpenYearDay,
+  openDayInYear, outsideWindowError, readLockDate, reopenWindowOf,
 } from '../../utils/periodGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -22,8 +24,8 @@ export interface PostingDay {
   /** Why it moved: the origin's year is closed (or missing, see PostingDayOptions), or the year is open but the day is locked. */
   reason: typeof PERIOD_LOCKED | typeof PERIOD_CLOSED | null;
   /**
-   * The origin's year is still open, but the journal lands in another year (lock on 31 Dec before
-   * the close). Moving the lock back would still put it in the right year, so depreciation refuses;
+   * The origin's year is still open, or open again for corrections, but the journal lands in another
+   * year (lock on 31 Dec before the close). Moving the lock back would still put it in the right year, so depreciation refuses;
    * the other callers post with a warning.
    */
   crossesOpenYear: boolean;
@@ -41,6 +43,22 @@ export interface PostingDayOptions {
    * instead of the first open day (reimbursements: the month in which it is approved).
    */
   moveTo?: 'today';
+  /**
+   * A person runs it for this very month (the depreciation of an asset that was forgotten). In a year
+   * reopened for corrections the journal then stays in that year, on the days it was opened for, or is
+   * refused: it blocks the close of that year, so it may not move on to the next one.
+   */
+  byPerson?: boolean;
+}
+
+/** The day in a reopened year for a journal a person starts. */
+async function correctionDay(tx: Tx, year: FiscalYear, originDay: string, today: string): Promise<PostingDay> {
+  const window = reopenWindowOf(year);
+  assertReopenRunning(year, window, today);
+  const day = openDayInYear(year, originDay, await readLockDate(tx));
+  if (day === null) throw outsideWindowError(year.name, window, originDay, 'jurnal');
+  const moved = day !== originDay;
+  return { day, moved, originDay, reason: moved ? PERIOD_LOCKED : null, crossesOpenYear: false };
 }
 
 /**
@@ -55,8 +73,12 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
     throw new BusinessError(`Belum ada tahun buku untuk tanggal ${originDay}. Buat tahun bukunya terlebih dahulu.`, FISCAL_YEAR_MISSING);
   }
   const today = businessToday(opts.now);
+  // A year reopened for corrections counts as closed: only a person corrects in it.
+  const reopened = !!originYear && !originYear.isClosed && originYear.reopenDeadline != null;
+  if (reopened && opts.byPerson) return correctionDay(tx, originYear, originDay, today);
+  const originOpen = !!originYear && !originYear.isClosed && !reopened;
   const afterLock = await firstOpenBusinessDay(tx);
-  if (originYear && !originYear.isClosed && (afterLock === null || afterLock <= originDay)) {
+  if (originOpen && (afterLock === null || afterLock <= originDay)) {
     if (originDay > today) {
       throw new BusinessError(`Tanggal posting ${originDay} belum tiba (hari ini ${today}). Posting mulai hari itu.`, PERIOD_LOCKED);
     }
@@ -73,12 +95,12 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
       PERIOD_LOCKED,
     );
   }
-  const openYear = originYear && !originYear.isClosed ? originYear : null;
+  const openYear = originYear?.isClosed === false ? originYear : null;
   return {
     day,
     moved: true,
     originDay,
-    reason: openYear ? PERIOD_LOCKED : PERIOD_CLOSED,
+    reason: originOpen ? PERIOD_LOCKED : PERIOD_CLOSED,
     crossesOpenYear: openYear !== null && day > fiscalYearRange(openYear).endDay,
   };
 }

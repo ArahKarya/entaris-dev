@@ -72,7 +72,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       state.tx = tx;
       invalidatePermissionCache();
       try {
-        actor = await createCapUser(tx, ['doc.cancel']);
+        actor = await createCapUser(tx, [], { superAdmin: true });
         await fn(tx);
       } finally {
         state.tx = null;

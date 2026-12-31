@@ -4,8 +4,8 @@
 //
 // Dry run by default: prints a summary and, with --out, writes one CSV row per finding for the
 // accountant to review. --apply fixes only the status-mismatch rows (the status column, never the
-// outstanding or a journal), in one transaction, and needs --approved-by "<accountant name>",
-// which is recorded on one audit row per fixed invoice. An invoice with a negative grand total is
+// outstanding or a journal), in one transaction, and needs an approval of these rows
+// (lib/plainApproval.ts), whose approver is recorded on one audit row per fixed invoice. An invoice with a negative grand total is
 // left out (the total CHECK refuses its status change); the accountant cancels or corrects it first. The other sections are never written:
 // cancelled invoices with an active return are fixed by the accountant cancelling the return from
 // the menu (a return in a closed year needs a correcting journal instead). Cancelled invoices
@@ -13,7 +13,7 @@
 // cancelled any more (INVOICE_OUTSTANDING_RANGE); the accountant fixes them with a correcting journal.
 //
 // Usage (from server/, DATABASE_URL set):
-//   node dist/scripts/repair/e4-sales-invoice-audit.js [--out file.csv] [--apply --approved-by "<name>"]
+//   node dist/scripts/repair/e4-sales-invoice-audit.js [--out file.csv] [--apply --approval <id>]
 //   (or `npx tsx src/scripts/repair/e4-sales-invoice-audit.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -25,24 +25,21 @@ import {
   type SalesInvoiceAuditRow,
   type SalesInvoiceAuditSection,
 } from '../../services/salesInvoiceAudit';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i] ?? null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
-  if (opts.apply && !opts.approvedBy?.trim()) throw new Error('--apply needs --approved-by "<accountant name>"');
-  if (opts.approvedBy && !opts.apply) throw new Error('--approved-by only goes with --apply');
   return opts;
 }
 
@@ -61,22 +58,31 @@ function writeCsv(path: string, rows: readonly SalesInvoiceAuditRow[], applied: 
   writeFileSync(path, `${[header, ...lines].join('\n')}\n`, 'utf8');
 }
 
+/** What an approval stands for: the status changes; an invoice with a negative total is left out by the apply. */
+const toWrite = (rows: readonly SalesInvoiceAuditRow[]) => ({
+  script: 'e4-sales-invoice-audit',
+  rows: rows.filter((r) => r.section === 'status-mismatch' && !r.grandTotal.startsWith('-'))
+    .map((r) => ({ invoiceId: r.invoiceId, invoiceNumber: r.invoiceNumber, customer: r.customer, from: r.status, to: r.expected, outstanding: r.outstanding })),
+  show: (r) => ({ key: r.invoiceId, action: 'status', document: r.invoiceNumber, amount: r.outstanding, detail: `${r.customer}: ${r.from} -> ${r.to}` }),
+}) satisfies PlainPlan<{ invoiceId: string; invoiceNumber: string; customer: string; from: string; to: string; outstanding: string }>;
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const rows = await auditSalesInvoices(prisma);
   // Written before any change, so an unwritable path stops the run before the commit.
   if (opts.out) writeCsv(opts.out, rows, new Set());
 
   let applied = new Set<string>();
   if (opts.apply) {
-    const result = await prisma.$transaction((tx) => applySalesInvoiceStatusFixes(tx, rows, opts.approvedBy!), { timeout: 120_000 });
+    const result = await withPlainApproval(approval, toWrite(rows), (tx, by) => applySalesInvoiceStatusFixes(tx, rows, by));
     applied = new Set(result.applied);
     console.log(`APPLIED (approved by ${result.approvedBy}): ${result.applied.length} status fix(es), ${result.skipped.length} skipped (changed since the report)`);
     if (result.negativeTotal.length > 0) {
       console.log(`  ${result.negativeTotal.length} left out (negative grand total): cancel or correct them first, see MIGRATION.md`);
     }
     if (opts.out) writeCsv(opts.out, rows, applied);
-  } else {
+  } else if (!(await requestPlainApproval(approval, toWrite(rows)))) {
     console.log('DRY RUN: nothing written.');
   }
   if (opts.out) console.log(`CSV: ${opts.out}`);
@@ -90,7 +96,7 @@ async function main() {
     if (own.length > 20) console.log(`    … ${own.length - 20} more (see --out)`);
   }
   const fixable = rows.filter((r) => r.section === 'status-mismatch').length;
-  if (!opts.apply && fixable > 0) console.log('Status fixes need --apply --approved-by "<accountant name>" after review.');
+  if (!opts.apply && fixable > 0) console.log('Status fixes need an approval: --request-approval --operator-user <username>, then --apply --approval <id>.');
 }
 
 main()

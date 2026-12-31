@@ -31,6 +31,10 @@ export interface ImportGroup {
   day: string;
   narration: string;
   items: ImportItem[];
+  /** Column alasan: why the journal posts to a control account. */
+  controlReason?: string;
+  /** Column koreksi_tahun: the name of the closed year a line on retained earnings corrects. */
+  originYear?: string;
   /** A row of this group already failed; balance is not judged on a partial group. */
   broken: boolean;
 }
@@ -44,6 +48,19 @@ export interface ParsedImport {
 export const MAX_IMPORT_GROUPS = 500;
 
 type SanitizeFn = (value: unknown) => string;
+
+/** The columns that say something about the whole journal: one row may carry them, two rows may not disagree. */
+const GROUP_COLUMNS = [
+  { field: 'controlReason', column: 'alasan' },
+  { field: 'originYear', column: 'koreksi_tahun' },
+] as const;
+
+/** The group with the row's alasan and koreksi_tahun, or the column that says something else than an earlier row. */
+function withGroupColumns(group: ImportGroup, row: Record<string, string>, sanitize: SanitizeFn): { group: ImportGroup; conflict: string | null } {
+  const said = GROUP_COLUMNS.map((c) => ({ ...c, value: sanitize(row[c.column]).trim() })).filter((c) => c.value);
+  const conflict = said.find((c) => group[c.field] && group[c.field] !== c.value)?.column ?? null;
+  return { group: { ...group, ...Object.fromEntries(said.map((c) => [c.field, c.value])) }, conflict };
+}
 
 /** Groups the sheet rows into journals and reports every unreadable row. */
 export function parseJournalRows(
@@ -109,6 +126,14 @@ export function parseJournalRows(
       group.broken = true;
       return;
     }
+    const columns = withGroupColumns(group, r, sanitize);
+    if (columns.conflict) {
+      errors.push({ row: rowNum, message: `Kolom "${columns.conflict}" harus sama untuk semua baris satu jurnal.` });
+      group.broken = true;
+      return;
+    }
+    group = columns.group;
+    groups.set(groupKey, group);
     group.items.push({ accountNumber, debit: debit.value, credit: credit.value, description: description || undefined, partyCode: partyCode || undefined, rowNum });
   });
 
@@ -156,6 +181,7 @@ export function checkGroupLines(groups: readonly ImportGroup[]): { checked: Chec
 /**
  * Hash of what the group says (ref, day, narration, lines sorted by account and amount), so the same
  * journal in a corrected or reordered file keeps its hash and a changed journal gets a new one.
+ * alasan and koreksi_tahun are left out: adding them to a file imported before is the same journal.
  * Lines carry the account number in `accountId` (see checkGroupLines) and the resolved party id in `partyId`.
  */
 export function groupContentHash(group: ImportGroup, lines: readonly NormalizedJournalLine[]): string {

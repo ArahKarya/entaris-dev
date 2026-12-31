@@ -12,7 +12,7 @@
 // today's balances do not have (historyOnly).
 import { Prisma } from '@prisma/client';
 import { businessDayRange } from '../../utils/businessDate';
-import { registerCloseCheck, type CloseCheck, type CloseCheckItem, type CloseCheckOutcome, type CloseCheckYear } from '../fiscalYearClose';
+import { coversSmaller, registerCloseCheck, type CloseCheck, type CloseCheckItem, type CloseCheckOutcome, type CloseCheckYear } from '../fiscalYearClose';
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs, type PartySubledger, type PartySubledgerDiff } from './arSubledgerCheck';
 import { findSubledgerDiffsAsOf, type SubledgerDiffAsOf } from './subledgerAsOf';
 
@@ -36,10 +36,8 @@ function outcome(rows: readonly SubledgerDiffAsOf[], fy: CloseCheckYear, noParty
   };
 }
 
-/** The baseline covers a difference of the same sign that is no larger: a partial fix does not block. */
-export function subledgerBaselineCovers(current: Prisma.Decimal, baseline: Prisma.Decimal): boolean {
-  return current.isNegative() === baseline.isNegative() && current.abs().lessThanOrEqualTo(baseline.abs());
-}
+/** The rule of every baseline-aware check: a partial fix does not block. */
+export const subledgerBaselineCovers = coversSmaller;
 
 function subledgerCheck(
   id: string,

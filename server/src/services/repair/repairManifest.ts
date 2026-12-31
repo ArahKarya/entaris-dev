@@ -10,9 +10,6 @@ import type { ApprovedRow } from './repairApproval';
 import { approvalRows, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx } from './repairPlan';
 import { impactId, widenedBy, wideningOf, wideningSchema, type PlanWidening, type RowEffect, type WidenedDifference } from './repairWidening';
 
-/** An approved dry run may be applied for 72 hours (question #15). */
-export const MANIFEST_TTL_MS = 72 * 3_600_000;
-
 /** The database a manifest belongs to. Host and port decide only when neither side could read systemIdentifier. */
 export interface InstanceIdentity {
   systemIdentifier: string | null;
@@ -37,7 +34,6 @@ export interface RepairManifest {
   attempt: number;
   widening: PlanWidening;
   createdAt: string;
-  expiresAt: string;
   operator: string | null;
 }
 
@@ -103,7 +99,6 @@ export function buildManifest(
     rows: approvalRows(plan),
     widening: wideningOf(plan.rows, effectsOf(effective)),
     createdAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + MANIFEST_TTL_MS).toISOString(),
   };
 }
 
@@ -120,7 +115,6 @@ const manifestSchema = z.object({
   attempt: z.number().int().min(0),
   widening: wideningSchema,
   createdAt: z.iso.datetime(),
-  expiresAt: z.iso.datetime(),
   operator: z.string().nullable(),
 });
 

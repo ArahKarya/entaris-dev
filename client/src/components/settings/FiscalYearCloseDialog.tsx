@@ -3,7 +3,8 @@
  * /fiscal-years/:id/close-checklist) and shows each check, blocking ones in red and warnings in
  * amber, before the close confirmation. "Tutup Buku" stays disabled while a blocking check fails.
  * The server runs the same checks again when closing; a refusal (CLOSE_CHECKLIST_FAILED) carries
- * the fresh checklist, which replaces the one shown.
+ * the fresh checklist, which replaces the one shown. Below the checks: the accepted differences
+ * (YearBaselineSection).
  */
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { CheckRow, type CloseCheckResult } from './CloseCheckRow';
 import { checkTitle } from './closeCheckTitle';
+import { YearBaselineSection } from './YearBaselineSection';
 
 export interface CloseChecklist {
   fiscalYear: { id: string; name: string; startDay: string; endDay: string; isClosed: boolean };
@@ -131,6 +133,7 @@ export function FiscalYearCloseDialog({ year, onOpenChange }: FiscalYearCloseDia
                 ))}
               </ul>
             )}
+            <YearBaselineSection yearId={yearId} onAccepted={() => void query.refetch()} />
           </div>
         )}
 

@@ -17,6 +17,8 @@ vi.mock('../../middleware/auth', () => ({
   requireCap: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
+vi.mock('../../services/permissionService', () => ({ isSuperAdminRole: async () => true }));
+
 import { systemAccounts } from '../../services/systemAccounts';
 import router, { ACCOUNT_MAPPING_MISSING } from '../fiscalYears';
 
@@ -49,11 +51,11 @@ describe('POST /fiscal-years/:id/close with an unmapped system account', () => {
 });
 
 describe('POST /fiscal-years/:id/reopen body', () => {
-  it.each([[{}], [{ reason: '' }], [{ reason: '  abcd ' }]])('%j: 400 before the transaction', async (body) => {
+  it.each([[{}], [{ reason: '' }], [{ reason: '  sembilan1 ' }]])('%j: 400 before the transaction', async (body) => {
     setup();
     const r = await callRoute(router, 'post', '/:id/reopen', { params: { id: YEAR.id }, body, userId: 'u-1' });
     expect(r.status).toBe(400);
-    expect(r.body.error).toBe('Alasan membuka kembali tahun buku wajib diisi (minimal 5 karakter).');
+    expect(r.body.error).toBe('Alasan membuka kembali tahun buku wajib diisi (minimal 10 karakter).');
     expect(db.transaction).not.toHaveBeenCalled();
   });
 });

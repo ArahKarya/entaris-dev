@@ -465,7 +465,7 @@ d('what may have changed since the dry run', () => {
       const plan = planFile(w, [line]);
       const approved = await dryRun(tx, w, plan);
       const apply = { mode: 'apply' as const, now: NOW, approved };
-      await expect(runRepairInTx(scriptOf(w), { ...apply, decisions: { 'uji-1': 'skip' } }, tx)).rejects.toThrow('--approved-hash is not the hash');
+      await expect(runRepairInTx(scriptOf(w), { ...apply, decisions: { 'uji-1': 'skip' } }, tx)).rejects.toThrow('decisions differ');
 
       planFile(w, [{ ...line, amount: -6 * JT }], plan);
       const edited = await runRepairInTx(scriptOf(w), apply, tx);

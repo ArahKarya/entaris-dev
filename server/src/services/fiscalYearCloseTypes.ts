@@ -39,6 +39,26 @@ export interface CloseCheckMonth extends CloseCheckYear {
   today: string;
 }
 
+/** What the baseline holds for an item: up to this amount, of the same sign, it was accepted. */
+export interface AcceptedDifference {
+  amount: string;
+  /** The amount first accepted, when it was lowered since. */
+  initialAmount: string | null;
+  reason: string | null;
+  memoNumber: string | null;
+  /** Last day (YYYY-MM-DD) on which the year it was accepted in can still be corrected. */
+  settleBefore: string | null;
+}
+
+/**
+ * The baseline covers a difference of the same sign that is no larger, and none at all (rule 40): what
+ * shrinks passes, what is new, larger or of the other sign blocks.
+ */
+export function coversSmaller(current: Prisma.Decimal, baseline: Prisma.Decimal): boolean {
+  if (current.isZero()) return true;
+  return current.isNegative() === baseline.isNegative() && current.abs().lessThanOrEqualTo(baseline.abs());
+}
+
 /** One thing that stands in the way, e.g. a draft invoice or a journal whose ledger rows differ. */
 export interface CloseCheckItem {
   /** Stable key, unique within the check; baseline rows match on it. */
@@ -55,8 +75,10 @@ export interface CloseCheckItem {
   amount?: string;
   /** Quantity involved, for an item about stock and not money. */
   quantity?: string;
-  /** Set by the runner: the baseline covers the item (same amount, or see baselineCovers) and it does not block. */
+  /** Set by the runner: the baseline covers the item (see coversSmaller) and it does not block. */
   baselined?: boolean;
+  /** Set by the runner on an item with a baseline, covered or not. */
+  accepted?: AcceptedDifference;
   /**
    * Month-end check only: a difference at the month end that the balances of today do not have, so the
    * year close does not see it. Old history the tables cannot rebuild (reports/agingAsOf.ts), or a
@@ -80,10 +102,7 @@ export interface CloseCheck {
    * items.length), each with a key and an amount.
    */
   baselineAware?: boolean;
-  /**
-   * Whether the baseline amount still covers an item's current amount. Without it only the same
-   * amount is covered; a check whose amounts can shrink as the accountant fixes them may accept less.
-   */
+  /** Whether the baseline amount still covers an item's current amount; coversSmaller when left out. */
   baselineCovers?(current: Prisma.Decimal, baseline: Prisma.Decimal): boolean;
   /**
    * The amounts are as of the year end while the keys have no year, so one baseline row serves every

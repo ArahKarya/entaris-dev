@@ -8,35 +8,35 @@
 //   legacy-unassigned      opening not directed to a side (Both, negative, possibly cut by a payment
 //                          remainder); it still counts in outstanding, the accountant reviews it
 //                          with e2-party-opening-audit (PR-5.13)
-// --apply rewrites the derived columns in batches (the ledger and the opening columns do not
-// change), one audit row per changed party. --approved-by "<name>" is optional here (no ledger
-// change) and is recorded when given. The CSV is written before the first batch.
+// --apply rewrites the derived columns in one transaction (the ledger and the opening columns do not
+// change), one audit row per changed party. It needs an approval of these rows (lib/plainApproval.ts).
+// The CSV is written before the transaction.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e2-party-side-recalc.js [--out file.csv]
-//   node dist/scripts/repair/e2-party-side-recalc.js --apply [--approved-by "<name>"] [--out file.csv]
+//   node dist/scripts/repair/e2-party-side-recalc.js --apply --approval <id> [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e2-party-side-recalc.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { applyPartySideRecalc, planPartySideRecalc, type PartySideRecalcRow } from '../../services/ledger/partySides';
+import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
-const BATCH_SIZE = 200;
+const TIMEOUT_MS = 600_000;
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
@@ -64,8 +64,27 @@ function writeCsv(file: string, plan: readonly PartySideRecalcRow[], applied: Re
   console.log(`CSV: ${file}`);
 }
 
+/** What an approval stands for: how much each side column moves (a posting in between moves stored and computed alike). */
+export const toWrite = (rows: readonly PartySideRecalcRow[]) => ({
+  script: 'e2-party-side-recalc',
+  rows: rows.map((r) => ({
+    partyId: r.partyId, name: r.name, receivable: r.computed.receivable.minus(r.stored.receivable).toFixed(2),
+    payable: r.computed.payable.minus(r.stored.payable).toFixed(2), outstanding: r.computed.outstanding.minus(r.stored.outstanding).toFixed(2),
+  })),
+  show: (r) => ({ key: r.partyId, action: 'recalc', document: r.name, amount: r.outstanding, detail: `receivable ${r.receivable}, payable ${r.payable}` }),
+}) satisfies PlainPlan<{ partyId: string; name: string; receivable: string; payable: string; outstanding: string }>;
+
+/** applyPartySideRecalc works the columns out again, so the locked parties are compared with the approved list first. */
+export async function applyApproved(tx: Prisma.TransactionClient, approved: readonly PartySideRecalcRow[], approvedBy: string): Promise<string[]> {
+  const ids = approved.map((r) => r.partyId);
+  await tx.$queryRaw`SELECT id FROM parties WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+  assertApprovedRows(toWrite(approved), toWrite((await planPartySideRecalc(tx, ids)).filter((r) => r.changes)));
+  return applyPartySideRecalc(tx, ids, { approvedBy });
+}
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const plan = await prisma.$transaction((tx) => planPartySideRecalc(tx), { timeout: 120000 });
   const toChange = plan.filter((r) => r.changes);
   const count = (issue: PartySideRecalcRow['issues'][number]) => plan.filter((r) => r.issues.includes(issue)).length;
@@ -81,29 +100,26 @@ async function main() {
   }
 
   const out = opts.out ?? (opts.apply ? `e2-party-side-recalc-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
-  const applied = new Set<string>();
+  let applied = new Set<string>();
+  let approvedBy: string | null = null;
   if (opts.apply) {
-    if (out) writeCsv(out, plan, applied, opts.approvedBy);
-    const ids = toChange.map((r) => r.partyId);
-    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
-      const batch = ids.slice(i, i + BATCH_SIZE);
-      const changed = await prisma.$transaction(
-        (tx) => applyPartySideRecalc(tx, batch, { approvedBy: opts.approvedBy }),
-        { timeout: 120000 },
-      );
-      for (const id of changed) applied.add(id);
-    }
-    console.log(`Rewrote the side columns of ${applied.size} party(ies)${opts.approvedBy ? `, approved by ${opts.approvedBy}` : ''}.`);
-  } else {
-    console.log('Dry run: nothing written. Pass --apply to rewrite the side columns.');
+    if (out) writeCsv(out, plan, applied, null);
+    const result = await withPlainApproval(approval, toWrite(toChange), async (tx, by) => ({ by, changed: await applyApproved(tx, toChange, by) }), TIMEOUT_MS);
+    applied = new Set(result.changed);
+    approvedBy = result.by;
+    console.log(`Rewrote the side columns of ${applied.size} party(ies), approved by ${approvedBy}.`);
+  } else if (!(await requestPlainApproval(approval, toWrite(toChange)))) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to rewrite the side columns.');
   }
 
-  if (out) writeCsv(out, plan, applied, opts.approvedBy);
+  if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
-main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (typeof require !== 'undefined' && require.main === module) {
+  main()
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

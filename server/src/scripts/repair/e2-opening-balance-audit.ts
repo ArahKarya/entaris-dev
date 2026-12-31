@@ -11,7 +11,7 @@
 // when it is NULL; a journal owned by a deposit Payment is refused (replaced through the deposit, PR-5.11);
 // no ledger row, balance or date changes. Until a journal is keyed, the opening-balance service
 // refuses to replace that target's opening (OPENING_LEGACY_REVIEW).
-// --apply needs --approved-by "<accountant name>"; the name goes on one audit row per keyed journal
+// --apply needs an approval of these keys (lib/plainApproval.ts); the approver goes on one audit row per keyed journal
 // and in the CSV, which --apply always writes (default file name when --out is not given) before
 // the transaction starts. --key-journal without --apply only checks the named journals.
 // Exit code 1 while duplicate active keys exist: the gate of the unique index (PR-5.14).
@@ -19,7 +19,7 @@
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e2-opening-balance-audit.js [--out file.csv] [--key-journal <number> ...]
-//   node dist/scripts/repair/e2-opening-balance-audit.js --apply --approved-by "<name>" [--key-journal <number> ...] [--out file.csv]
+//   node dist/scripts/repair/e2-opening-balance-audit.js --apply --approval <id> [--key-journal <number> ...] [--out file.csv]
 //   node dist/scripts/repair/e2-opening-balance-audit.js --check-duplicates
 //   (or `npx tsx src/scripts/repair/e2-opening-balance-audit.ts …` from a source checkout)
 
@@ -30,11 +30,12 @@ import {
   applyOpeningKeys,
   findActiveDuplicateKeys,
   OpeningAuditRefusal,
-  planOpeningBalanceAudit,
   type DuplicateKeyRow,
+  type KeyedOpening,
   type OpeningAuditReport,
 } from '../../services/ledger/openingBalanceAudit';
 import { openingAuditExitCode, parseOpeningAuditArgs } from '../../services/ledger/openingBalanceAuditArgs';
+import { assertApprovedRows, legacyArgv, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 const HEADER = [
   'section', 'class', 'journal_id', 'entry_number', 'date', 'status', 'source_type', 'detection', 'narration',
@@ -91,8 +92,14 @@ function printReport(report: OpeningAuditReport) {
   printDuplicates(report.duplicates);
 }
 
+/** What an approval stands for: the journals and the key each one gets. */
+const toWrite = (rows: readonly KeyedOpening[]): PlainPlan<KeyedOpening> => ({
+  script: 'e2-opening-balance-audit', rows, show: (r) => ({ key: r.entryNumber, action: r.explicit ? 'named' : r.cls, detail: r.sourceKey }),
+});
+
 async function main() {
-  const opts = parseOpeningAuditArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = { ...parseOpeningAuditArgs(legacyArgv(argv, approval)), apply: argv.includes('--apply') };
   if (opts.checkDuplicates) {
     const duplicates = await findActiveDuplicateKeys(prisma);
     printDuplicates(duplicates);
@@ -100,30 +107,28 @@ async function main() {
     return;
   }
 
-  let report = await prisma.$transaction((tx) => planOpeningBalanceAudit(tx), { timeout: 120000 });
+  const { report, keyed: planned } = await prisma.$transaction(
+    (tx) => applyOpeningKeys(tx, { approvedBy: null, keyJournals: opts.keyJournals, write: false }), { timeout: 120000 },
+  );
   printReport(report);
   const out = opts.out ?? (opts.apply ? `e2-opening-balance-audit-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
-  let keyed = new Set<string>();
+  for (const k of planned) console.log(`  ${opts.apply ? 'to key' : 'would key'} ${k.entryNumber} -> ${k.sourceKey} (${k.explicit ? 'named' : k.cls})`);
+  if (out) writeCsv(out, report, new Set(), null);
 
-  if (opts.apply || opts.keyJournals.length > 0) {
-    if (opts.apply && out) writeCsv(out, report, keyed, opts.approvedBy);
-    const result = await prisma.$transaction(
-      (tx) => applyOpeningKeys(tx, { approvedBy: opts.approvedBy, keyJournals: opts.keyJournals, write: opts.apply }),
-      { timeout: 120000 },
-    );
-    report = result.report;
-    for (const k of result.keyed) console.log(`  ${opts.apply ? 'keyed' : 'would key'} ${k.entryNumber} -> ${k.sourceKey} (${k.explicit ? 'named' : k.cls})`);
-    if (opts.apply) {
-      keyed = new Set(result.keyed.map((k) => k.journalId));
-      console.log(`Keyed ${result.keyed.length} journal(s), approved by ${opts.approvedBy}.`);
-    } else {
-      console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to key them.');
-    }
-  } else {
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to key the single-two-line-opening journals.');
+  if (opts.apply) {
+    const result = await withPlainApproval(approval, toWrite(planned), async (tx, by) => {
+      const written = await applyOpeningKeys(tx, { approvedBy: by, keyJournals: opts.keyJournals, write: true });
+      assertApprovedRows(toWrite(planned), toWrite(written.keyed));
+      return { by, ...written };
+    });
+    console.log(`Keyed ${result.keyed.length} journal(s), approved by ${result.by}.`);
+    if (out) writeCsv(out, result.report, new Set(result.keyed.map((k) => k.journalId)), result.by);
+    process.exitCode = openingAuditExitCode(result.report.duplicates);
+    return;
   }
-
-  if (out) writeCsv(out, report, keyed, opts.approvedBy);
+  if (!(await requestPlainApproval(approval, toWrite(planned)))) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id>.');
+  }
   process.exitCode = openingAuditExitCode(report.duplicates);
 }
 

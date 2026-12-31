@@ -499,7 +499,7 @@
       "reopenError": "Gagal membuka tahun buku."
     },
     "title": "Periode Akuntansi",
-    "description": "Tutup buku menjalankan daftar cek lalu membuat jurnal penutup; buka kembali membatalkannya. Kedua aksi memerlukan hak pembatalan dokumen.",
+    "description": "Tutup buku menjalankan daftar cek lalu membuat jurnal penutup; menutup butuh hak pembatalan dokumen. Membuka kembali hanya oleh Super Admin, untuk koreksi sampai batas waktunya.",
     "new": "Tahun Buku Baru",
     "loading": "Memuat tahun buku…",
     "empty": {
@@ -625,6 +625,14 @@
         "negative-stock": {
           "title": "Stok minus",
           "hint": "Stok barang di bawah nol pada akhir bulan. Periksa penerimaan atau produksi yang belum dicatat."
+        },
+        "repairs-unconfirmed": {
+          "title": "Perbaikan data dari pembaruan",
+          "hint": "Perbaikan yang berjalan saat pembaruan aplikasi belum dikonfirmasi Super Admin. Konfirmasi di Jejak Audit > Perbaikan Data."
+        },
+        "past-year-open": {
+          "title": "Tahun buku lalu masih terbuka",
+          "hint": "Tutup tahun buku ini sebelum tanggal batasnya. Setelah batas, tahun yang sudah ditutup tidak bisa dibuka lagi dan koreksi dicatat ke Laba Ditahan."
         }
       },
       "roles": {
@@ -632,12 +640,6 @@
         "RETAINED_EARNINGS": "Laba Ditahan"
       },
       "yearRunning": "Tahun buku ini masih berjalan sampai {{date}}. Sesudah ditutup, transaksi sampai tanggal itu tidak bisa dicatat lagi."
-    },
-    "reopenConfirm": {
-      "title": "Buka kembali tahun buku {{name}}?",
-      "description": "Jurnal penutup dibatalkan (tetap tersimpan sebagai riwayat) dan saldo pendapatan/beban dipulihkan. Tidak bisa dilakukan selama tahun buku sesudahnya masih ditutup atau kunci periode mencakup akhir tahun ini.",
-      "reasonLabel": "Alasan membuka kembali",
-      "reasonPlaceholder": "Contoh: koreksi persediaan akhir tahun"
     },
     "form": {
       "title": "Tambah Tahun Buku",

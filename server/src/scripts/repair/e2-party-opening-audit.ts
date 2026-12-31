@@ -5,19 +5,20 @@
 //   match, opening-from-single-journal, consumed-opening-not-restored, undirected-matches-gl,
 //   both-direction-from-gl, both-needs-accountant, negative-opening, opening-off-side,
 //   gl-without-opening, unexplained
-// --apply --approved-by "<accountant name>" changes only opening-from-single-journal and
+// --apply (with an approval of these rows, lib/plainApproval.ts) changes only opening-from-single-journal and
 // consumed-opening-not-restored: the side's opening column takes the
 // opening the ledger shows, the explained undirected rest goes to zero and the party is
 // recalculated. The ledger does not change; a Both direction is corrected by the accountant with one
-// manual journal. One audit row per party (via 'repair'). The CSV is written before the first batch
+// manual journal. One audit row per party (via 'repair'). The CSV is written before the transaction
 // (default file name when --out is not given) and again with the applied column at the end.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e2-party-opening-audit.js [--out file.csv]
-//   node dist/scripts/repair/e2-party-opening-audit.js --apply --approved-by "<name>" [--out file.csv]
+//   node dist/scripts/repair/e2-party-opening-audit.js --apply --approval <id> [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e2-party-opening-audit.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import {
@@ -28,17 +29,17 @@ import {
   type PartyOpeningSide,
 } from '../../services/ledger/partyOpeningAudit';
 import { legacyUnassignedOf } from '../../services/ledger/partySides';
+import { assertApprovedRows, requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
-const BATCH_SIZE = 100;
+const TIMEOUT_MS = 600_000;
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, out: null };
   const value = (i: number, flag: string): string => {
     const v = argv[i + 1]?.trim();
     if (!v || v.startsWith('--')) throw new Error(`${flag} needs a value`);
@@ -48,12 +49,10 @@ function parseArgs(argv: readonly string[]): Options {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
-    else if (a === '--approved-by') opts.approvedBy = value(i++, a);
     else if (a === '--out') opts.out = value(i++, a);
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (argv.includes('--apply') && argv.includes('--dry-run')) throw new Error('Use either --apply or --dry-run.');
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
   return opts;
 }
 
@@ -82,8 +81,27 @@ function writeCsv(file: string, plan: readonly PartyOpeningAuditRow[], applied: 
   console.log(`CSV: ${file}`);
 }
 
+/** What an approval stands for: the new opening columns per party. */
+export const toWrite = (plan: readonly PartyOpeningAuditRow[]) => ({
+  script: 'e2-party-opening-audit',
+  rows: plan.filter((r) => PARTY_OPENING_APPLY_CLASSES.has(r.verdict.cls)).map(({ figures: f, verdict: v }) => ({
+    partyId: f.partyId, name: f.name, cls: v.cls, from: `${f.openingReceivable.toFixed(2)}/${f.openingPayable.toFixed(2)}`,
+    to: `${v.target?.receivable.toFixed(2) ?? '-'}/${v.target?.payable.toFixed(2) ?? '-'}`,
+  })),
+  show: (r) => ({ key: r.partyId, action: r.cls, document: r.name, detail: `${r.from} -> ${r.to}` }),
+}) satisfies PlainPlan<{ partyId: string; name: string; cls: string; from: string; to: string }>;
+
+/** applyPartyOpeningAudit works the targets out again, so the locked parties are compared with the approved list first. */
+export async function applyApproved(tx: Prisma.TransactionClient, approved: ReturnType<typeof toWrite>, approvedBy: string) {
+  const ids = approved.rows.map((r) => r.partyId);
+  await tx.$queryRaw`SELECT id FROM parties WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+  assertApprovedRows(approved, toWrite(await planPartyOpeningAudit(tx, ids)));
+  return applyPartyOpeningAudit(tx, ids, { approvedBy });
+}
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const plan = await prisma.$transaction((tx) => planPartyOpeningAudit(tx), { timeout: 120000 });
   const counts = new Map<string, number>();
   for (const r of plan) counts.set(r.verdict.cls, (counts.get(r.verdict.cls) ?? 0) + 1);
@@ -97,26 +115,27 @@ async function main() {
   }
 
   const out = opts.out ?? (opts.apply ? `e2-party-opening-audit-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
-  const applied = new Set<string>();
+  let applied = new Set<string>();
+  let approvedBy: string | null = null;
+  const write = toWrite(plan);
   if (opts.apply) {
-    if (out) writeCsv(out, plan, applied, opts.approvedBy);
-    const ids = plan.filter((r) => PARTY_OPENING_APPLY_CLASSES.has(r.verdict.cls)).map((r) => r.figures.partyId);
-    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
-      const batch = ids.slice(i, i + BATCH_SIZE);
-      const done = await prisma.$transaction((tx) => applyPartyOpeningAudit(tx, batch, { approvedBy: opts.approvedBy }), { timeout: 120000 });
-      for (const d of done) applied.add(d.partyId);
-    }
-    console.log(`Corrected the opening columns of ${applied.size} party(ies), approved by ${opts.approvedBy}.`);
-  } else {
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to correct the apply classes.');
+    if (out) writeCsv(out, plan, applied, null);
+    const result = await withPlainApproval(approval, write, async (tx, by) => ({ by, done: await applyApproved(tx, write, by) }), TIMEOUT_MS);
+    applied = new Set(result.done.map((d) => d.partyId));
+    approvedBy = result.by;
+    console.log(`Corrected the opening columns of ${applied.size} party(ies), approved by ${approvedBy}.`);
+  } else if (!(await requestPlainApproval(approval, write))) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to correct the apply classes.');
   }
 
-  if (out) writeCsv(out, plan, applied, opts.approvedBy);
+  if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
-main()
-  .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (typeof require !== 'undefined' && require.main === module) {
+  main()
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

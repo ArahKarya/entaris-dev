@@ -7,13 +7,13 @@
 // The repair changes how an amount is presented, not the profit of any fiscal year. accounts.balance
 // is recalculated from the ledger rows of every year. An account with ledger rows in a CLOSED year is not
 // touched unless --include-closed-years acknowledges that those years then show the amount as revenue.
-// --apply needs --approved-by "<accountant name>"; the name goes on one audit row per account and in
+// --apply needs an approval of these rows (lib/plainApproval.ts); the approver goes on one audit row per account and in
 // the CSV, which --apply always writes (default file name when --out is not given) before the
 // transaction starts, so an unwritable path stops the run before anything commits.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e2-coa-structure-check.js [--out file.csv]
-//   node dist/scripts/repair/e2-coa-structure-check.js --apply --approved-by "<name>" [--include-closed-years] [--out file.csv]
+//   node dist/scripts/repair/e2-coa-structure-check.js --apply --approval <id> [--include-closed-years] [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e2-coa-structure-check.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -25,28 +25,25 @@ import {
   planCoaStructureCheck,
   type CoaFindingRow,
 } from '../../services/coa/coaStructureRepair';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   includeClosedYears: boolean;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, includeClosedYears: false, out: null };
+  const opts: Options = { apply: false, includeClosedYears: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--include-closed-years') opts.includeClosedYears = true;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (argv.includes('--apply') && argv.includes('--dry-run')) throw new Error('Use either --apply or --dry-run.');
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
-  if (opts.includeClosedYears && !opts.apply) throw new Error('--include-closed-years only goes with --apply');
   return opts;
 }
 
@@ -65,8 +62,17 @@ function writeCsv(file: string, rows: readonly CoaFindingRow[], applied: Readonl
   console.log(`CSV: ${file}`);
 }
 
+/** What an approval stands for: the accounts re-typed, and whether closed years change their presentation. */
+const toWrite = (plan: readonly CoaFindingRow[], includeClosedYears: boolean) => ({
+  script: 'e2-coa-structure-check', options: { includeClosedYears },
+  rows: plan.filter((r) => r.action === 'fix')
+    .map((r) => ({ accountId: r.accountId, accountNumber: r.accountNumber, name: r.name, from: r.rootType, to: r.expectedRootType, closedYears: r.closedYearLedgerRows > 0 })),
+  show: (r) => ({ key: r.accountNumber, action: 'fix', detail: `${r.name}: ${r.from} -> ${r.to}${r.closedYears ? ' (closed years)' : ''}` }),
+}) satisfies PlainPlan<{ accountNumber: string; name: string; from: string; to: string | null; closedYears: boolean }>;
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const plan = await planCoaStructureCheck(prisma);
   const count = (action: CoaFindingRow['action']) => plan.filter((r) => r.action === action).length;
   console.log(`Chart of accounts findings: ${plan.length} (fix ${count('fix')}, manual ${count('manual')}, info ${count('info')})`);
@@ -77,20 +83,22 @@ async function main() {
 
   const out = opts.out ?? (opts.apply ? `e2-coa-structure-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
   let applied = new Set<string>();
-  if (opts.apply && opts.approvedBy) {
-    if (out) writeCsv(out, plan, applied, opts.approvedBy);
-    const result = await prisma.$transaction(
-      (tx) => applyCoaStructureRepair(tx, plan, { approvedBy: opts.approvedBy as string, includeClosedYears: opts.includeClosedYears }),
-      { timeout: 60000 },
+  let approvedBy: string | null = null;
+  const write = toWrite(plan, opts.includeClosedYears);
+  if (opts.apply) {
+    if (out) writeCsv(out, plan, applied, null);
+    const result = await withPlainApproval(
+      approval, write, (tx, by) => applyCoaStructureRepair(tx, plan, { approvedBy: by, includeClosedYears: opts.includeClosedYears }),
     );
+    approvedBy = result.approvedBy;
     applied = new Set(result.applied);
     console.log(`Re-typed ${result.applied.length} account(s) to REVENUE, approved by ${result.approvedBy}.`);
     if (result.skipped.length > 0) console.log(`Skipped (changed since the plan): ${result.skipped.join(', ')}`);
-  } else {
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to re-type the fix rows.');
+  } else if (!(await requestPlainApproval(approval, write))) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to re-type the fix rows.');
   }
 
-  if (out) writeCsv(out, plan, applied, opts.approvedBy);
+  if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
 main()

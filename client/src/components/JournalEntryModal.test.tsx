@@ -182,3 +182,62 @@ it('leaves inactive accounts out and names a missing right as a possible reason 
   const control = (await screen.findByText('1.1.1 - Petty Cash')).closest('[role="option"]')!;
   await waitFor(() => expect(control).toHaveTextContent('akun kontrol/pajak, lewat modulnya atau butuh hak khusus'));
 });
+
+describe('JournalEntryModal: control accounts (rule 40)', () => {
+  const years = [
+    { id: 'y1', name: '2025', isClosed: true, lastReopenDay: '2026-04-30' },
+    { id: 'y2', name: '2099', isClosed: true, lastReopenDay: '2100-04-30' },
+    { id: 'y3', name: '2024', isClosed: false, lastReopenDay: '2025-04-30' },
+  ];
+  const setup = async (kind: string | null) => {
+    get.mockImplementation(async (url: string) => {
+      if (url === '/journals/control-accounts') return { data: { data: kind ? [{ accountId: 'a3', kind }] : [] } };
+      if (url === '/fiscal-years') return { data: years };
+      return { data: url === '/coa/flat' ? ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id, partyRole: null })) : coa };
+    });
+    post.mockResolvedValue({ data: {} });
+    renderModal();
+    fireEvent.change(await screen.findByPlaceholderText('Keterangan transaksi'), { target: { value: 'Koreksi' } });
+    fireEvent.click((await screen.findAllByRole('combobox'))[0]);
+    fireEvent.click((await screen.findByText('6.20 - Beban Sewa Kendaraan')).closest('[role="option"]')!);
+    fireEvent.change(screen.getByLabelText('Debit baris 1'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Kredit baris 2'), { target: { value: '1000' } });
+  };
+  const postButton = () => screen.getByRole('button', { name: 'Posting ke Buku Besar' });
+  const reason = (value: string) => fireEvent.change(screen.getByLabelText(/^Alasan/), { target: { value } });
+
+  it('asks for a reason and sends it', async () => {
+    await setup('AR');
+    expect(await screen.findByText('Jurnal ke akun kontrol')).toBeInTheDocument();
+    expect(screen.queryByText('Koreksi tahun')).toBeNull();
+    expect(postButton()).toBeDisabled();
+    reason('pendek');
+    expect(postButton()).toBeDisabled();
+    reason('Penyesuaian hasil opname');
+    fireEvent.click(postButton());
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0]![1]).toMatchObject({ controlReason: 'Penyesuaian hasil opname' });
+    expect(post.mock.calls[0]![1]).not.toHaveProperty('originFiscalYearId');
+  });
+
+  it('Retained Earnings also asks which closed year is corrected, past its last day to reopen', async () => {
+    await setup('RETAINED_EARNINGS');
+    await screen.findByText('Jurnal ke akun kontrol');
+    reason('Tagihan 2025 baru datang');
+    expect(postButton()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/^Koreksi tahun/));
+    const option = await screen.findByRole('option', { name: '2025' });
+    expect(screen.queryByRole('option', { name: '2099' })).toBeNull();
+    expect(screen.queryByRole('option', { name: '2024' })).toBeNull();
+    fireEvent.click(option);
+    fireEvent.click(postButton());
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0]![1]).toMatchObject({ controlReason: 'Tagihan 2025 baru datang', originFiscalYearId: 'y1' });
+  });
+
+  it('asks nothing for other accounts', async () => {
+    await setup(null);
+    expect(postButton()).toBeEnabled();
+    expect(screen.queryByText('Jurnal ke akun kontrol')).toBeNull();
+  });
+});

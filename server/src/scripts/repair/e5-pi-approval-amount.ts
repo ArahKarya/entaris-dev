@@ -5,7 +5,7 @@
 //   potonganMismatch  header potongan differs from the line deductions: approve now refuses the
 //                     payload, so the approver asks the requester for a revision
 //   invalidPayload    the payload no longer parses
-// --apply needs --approved-by "<accountant name>"; the name is recorded on one audit row per
+// --apply needs an approval of these rows (lib/plainApproval.ts); the approver is recorded on one audit row per
 // corrected request (same transaction as the fix), in the CSV, which --apply always writes
 // (default file name when --out is not given), and in the console output. The CSV is written once
 // before the transaction (applied = no) so an unwritable path stops the run before anything commits.
@@ -13,7 +13,7 @@
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e5-pi-approval-amount.js [--out file.csv]
-//   node dist/scripts/repair/e5-pi-approval-amount.js --apply --approved-by "<name>" [--out file.csv]
+//   node dist/scripts/repair/e5-pi-approval-amount.js --apply --approval <id> [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e5-pi-approval-amount.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
@@ -24,25 +24,23 @@ import {
   planPiApprovalAmountFixes,
   type PiApprovalAmountRow,
 } from '../../services/piApprovalAmountRepair';
+import { requestPlainApproval, takeApprovalFlags, withPlainApproval, type PlainPlan } from './lib/plainApproval';
 
 interface Options {
   apply: boolean;
-  approvedBy: string | null;
   out: string | null;
 }
 
 function parseArgs(argv: readonly string[]): Options {
-  const opts: Options = { apply: false, approvedBy: null, out: null };
+  const opts: Options = { apply: false, out: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--apply') opts.apply = true;
     else if (a === '--dry-run') opts.apply = false;
-    else if (a === '--approved-by') opts.approvedBy = argv[++i]?.trim() || null;
     else if (a === '--out') opts.out = argv[++i] ?? null;
     else throw new Error(`Unknown argument: ${a}`);
   }
   if (argv.includes('--apply') && argv.includes('--dry-run')) throw new Error('Use either --apply or --dry-run.');
-  if (opts.apply && !opts.approvedBy) throw new Error('--apply needs --approved-by "<accountant name>"');
   return opts;
 }
 
@@ -60,8 +58,15 @@ function writeCsv(file: string, rows: readonly PiApprovalAmountRow[], applied: R
   console.log(`CSV: ${file}`);
 }
 
+/** What an approval stands for: the amounts that change. */
+const toWrite = (plan: readonly PiApprovalAmountRow[]): PlainPlan<PiApprovalAmountRow> => ({
+  script: 'e5-pi-approval-amount', rows: plan.filter((r) => r.action === 'fix'),
+  show: (r) => ({ key: r.requestId, action: r.action, amount: String(r.computedAmount), detail: `${r.requester}: ${r.storedAmount} -> ${r.computedAmount}` }),
+});
+
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const { argv, approval } = takeApprovalFlags(process.argv.slice(2));
+  const opts = parseArgs(argv);
   const plan = await planPiApprovalAmountFixes(prisma);
   const count = (action: PiApprovalAmountRow['action']) => plan.filter((r) => r.action === action).length;
   console.log(
@@ -74,17 +79,19 @@ async function main() {
 
   const out = opts.out ?? (opts.apply ? `e5-pi-approval-amount-${new Date().toISOString().replace(/[:.]/g, '-')}.csv` : null);
   let applied = new Set<string>();
-  if (opts.apply && opts.approvedBy) {
-    if (out) writeCsv(out, plan, applied, opts.approvedBy);
-    const result = await prisma.$transaction((tx) => applyPiApprovalAmountFixes(tx, plan, opts.approvedBy as string));
+  let approvedBy: string | null = null;
+  if (opts.apply) {
+    if (out) writeCsv(out, plan, applied, null);
+    const result = await withPlainApproval(approval, toWrite(plan), (tx, by) => applyPiApprovalAmountFixes(tx, plan, by));
+    approvedBy = result.approvedBy;
     applied = new Set(result.applied);
     console.log(`Applied ${result.applied.length} amount fix(es), approved by ${result.approvedBy}.`);
     if (result.skipped.length > 0) console.log(`Skipped (changed since the plan): ${result.skipped.join(', ')}`);
-  } else {
-    console.log('Dry run: nothing written. Pass --apply --approved-by "<accountant name>" to correct the fix rows.');
+  } else if (!(await requestPlainApproval(approval, toWrite(plan)))) {
+    console.log('Dry run: nothing written. Ask for an approval with --request-approval --operator-user <username>, then pass --apply --approval <id> to correct the fix rows.');
   }
 
-  if (out) writeCsv(out, plan, applied, opts.approvedBy);
+  if (out) writeCsv(out, plan, applied, approvedBy);
 }
 
 main()

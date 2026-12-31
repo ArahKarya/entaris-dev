@@ -357,7 +357,7 @@ d('AR and customer deposit vs subledger (E4-R3)', () => {
       for (const [fy, amount] of [[b.fy, '5000000.00'], [next.fy, '1200000.00']] as const) {
         const ar = check(await checklist(tx, fy), 'ar-subledger');
         expect(ar.items.filter((i) => i.key.startsWith('Party:none'))).toEqual([
-          { key: `Party:none:${fy.id}`, kind: 'Party', label: '(tanpa Customer)', amount, baselined: true },
+          { key: `Party:none:${fy.id}`, kind: 'Party', label: '(tanpa Customer)', amount, baselined: true, accepted: expect.objectContaining({ amount, initialAmount: null }) },
         ]);
       }
     });

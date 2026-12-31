@@ -8,9 +8,11 @@ import { Prisma, type JournalSourceType, type RootType } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { BusinessError } from '../../utils/errors';
 import { ASSET_CANCELLED } from '../assets/assetJournalLink';
+import { groupHoldsRole, inventoryGroupAccountIds, isInSubtree, mappedGroupId, subtreeIds } from './inventoryGroup';
 import { loadFormerRoleMoves } from './partyRules';
 import { ASSET_REGISTER_ROLES, ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, REGISTER_HINTS } from './registerRoles';
 
+export { groupHoldsRole } from './inventoryGroup';
 export { ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from './registerRoles';
 
 type Tx = Prisma.TransactionClient;
@@ -33,6 +35,11 @@ export const ACCRUAL_ACCOUNT_ROLES = ['UNBILLED_RECEIVABLE'] as const satisfies 
 
 /** Roles a rule for accounts people pick restricts next to the control accounts: tax, the enforced registers and the accrual. */
 const PICKED_ACCOUNT_RESTRICTED: readonly SystemAccountRole[] = [...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES, ...ACCRUAL_ACCOUNT_ROLES];
+
+/** Retained earnings (3.2): a line of a hand-made journal there corrects a closed year (rule 40, services/ledger/controlJournal.ts). */
+export const RETAINED_EARNINGS_ROLE = 'RETAINED_EARNINGS' as const satisfies SystemAccountRole;
+/** What a hand-made journal restricts: the picked accounts and retained earnings. */
+const HAND_MADE_RESTRICTED: readonly SystemAccountRole[] = [...PICKED_ACCOUNT_RESTRICTED, RETAINED_EARNINGS_ROLE];
 
 const ACCRUAL_HINT = 'Piutang Belum Ditagih hanya diisi akrual akhir bulan.';
 /** Where a posting to a register or accrual account belongs, appended to the refusal. */
@@ -78,6 +85,7 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   INCOME_TAX: 'Pajak Penghasilan (PPh)',
   PREPAID_EXPENSE: 'Biaya Dibayar Dimuka',
   UNBILLED_RECEIVABLE: 'Piutang Belum Ditagih',
+  RETAINED_EARNINGS: 'Laba Ditahan',
 };
 
 const roleLabels = (roles: readonly SystemAccountRole[]): string => roles.map((role) => KIND_LABELS[role] ?? role).join('/');
@@ -112,6 +120,8 @@ export interface PostableRule {
   allowControl?: boolean | readonly RestrictedKind[];
   /** Extra roles treated like control accounts for this rule, e.g. TAX_ACCOUNT_ROLES for manual journals. */
   alsoRestrict?: readonly SystemAccountRole[];
+  /** Every account in the group of the mapped inventory accounts counts as inventory, mapped or not (rule 40). */
+  inventoryGroup?: boolean;
   /** Appended to the control-account message, e.g. "Gunakan modul Pembayaran." */
   controlHint?: string;
   /** Replaces controlHint for these kinds: the module a register account belongs to (REGISTER_HINTS). */
@@ -153,6 +163,7 @@ export const MANUAL_CONTROL_KINDS = [
   'TAX_OUTPUT',
   'ACCRUED_PAYABLE',
   ...ASSET_REGISTER_ROLES,
+  RETAINED_EARNINGS_ROLE,
 ] as const satisfies readonly RestrictedKind[];
 
 const DEPOSIT_HINT = 'Akun uang muka hanya bisa dikoreksi lewat modul Uang Muka.';
@@ -165,13 +176,15 @@ const CANCEL_CONTROL_HINT = 'Membatalkan jurnal yang memuat akun kontrol butuh h
  * journal.control capability, and so do the enforced fixed asset registers. Customer and supplier
  * deposit accounts are refused even then: their subledger is built from deposit documents only, so
  * corrections go through the Deposits module. The guarantee and employee registers are refused the
- * same way (owner decision step 10 #14).
+ * same way (owner decision step 10 #14). Retained earnings and the whole inventory group count as
+ * control accounts here; the reason and the corrected year are checked in ledger/controlJournal.ts.
  */
 export function manualJournalRule(canControl: boolean): PostableRule {
   return {
     label: 'Akun jurnal',
     allowControl: canControl ? MANUAL_CONTROL_KINDS : false,
-    alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
+    alsoRestrict: HAND_MADE_RESTRICTED,
+    inventoryGroup: true,
     controlHint: canControl ? DEPOSIT_HINT : NO_CONTROL_RIGHT_HINT,
     kindHints: canControl ? MODULE_HINTS : { ...MODULE_HINTS, FIXED_ASSET: ASSET_RIGHT_HINT, ACCUM_DEPRECIATION: ASSET_RIGHT_HINT },
   };
@@ -183,13 +196,17 @@ export function manualJournalRule(canControl: boolean): PostableRule {
  * too. With it every kind may be reversed, deposit accounts included: an old manual or imported
  * journal (before E2-R4) may hold deposit lines, and undoing them is the correction. The employee
  * advance line of a cash book journal needs no such right: the Journal menu is the only way to undo
- * a mistyped advance row.
+ * a mistyped advance row. Retained earnings and the unmapped accounts of the inventory group are left
+ * out for a cash book journal, because cashBookRule does not count them as control accounts either:
+ * who may post a row may undo it.
  */
 export function manualCancelRule(canControl: boolean, sourceType: JournalSourceType | null): PostableRule {
+  const fromCashBook = sourceType === 'CASH_BOOK';
   return {
     label: 'Batal jurnal',
-    allowControl: canControl || (sourceType === 'CASH_BOOK' ? ['EMPLOYEE_ADVANCE'] : false),
-    alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
+    allowControl: canControl || (fromCashBook ? ['EMPLOYEE_ADVANCE'] : false),
+    alsoRestrict: fromCashBook ? PICKED_ACCOUNT_RESTRICTED : HAND_MADE_RESTRICTED,
+    inventoryGroup: !fromCashBook,
     controlHint: CANCEL_CONTROL_HINT,
   };
 }
@@ -198,7 +215,8 @@ export function manualCancelRule(canControl: boolean, sourceType: JournalSourceT
 export const TEMPLATE_RULE: PostableRule = {
   label: 'Akun template',
   allowControl: false,
-  alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
+  alsoRestrict: HAND_MADE_RESTRICTED,
+  inventoryGroup: true,
   controlHint: 'Template jurnal berulang tidak boleh memakai akun kontrol atau pajak.',
   kindHints: MODULE_HINTS,
 };
@@ -538,6 +556,19 @@ export async function loadControlAccountMap(
   return map;
 }
 
+/** loadControlAccountMap for a rule: its extra roles, and the whole inventory group when the rule asks for it. */
+export async function loadRuleControlMap(
+  tx: Tx,
+  rule: Pick<PostableRule, 'alsoRestrict' | 'inventoryGroup'>,
+): Promise<Map<string, readonly RestrictedKind[]>> {
+  const [control, group] = await Promise.all([
+    loadControlAccountMap(tx, rule.alsoRestrict),
+    rule.inventoryGroup ? inventoryGroupAccountIds(tx) : new Set<string>(),
+  ]);
+  const unmapped = [...group].filter((id) => !control.has(id)).map((id): [string, readonly RestrictedKind[]] => [id, ['INVENTORY']]);
+  return new Map([...control, ...unmapped]);
+}
+
 /** The control kind of an account (the first in CONTROL_ACCOUNT_ROLES order), or null. */
 export async function isControlAccount(tx: Tx, accountId: string): Promise<ControlKind | null> {
   return ((await loadControlAccountMap(tx)).get(accountId)?.[0] as ControlKind | undefined) ?? null;
@@ -624,41 +655,11 @@ export interface AssertPostableOptions {
   lineRules?: ReadonlyMap<string, PostableRule>;
 }
 
-const MAX_TREE_DEPTH = 12;
-
-/** The parent group of the account mapped to `role`, or null when none can be named. */
-async function mappedGroupId(tx: Tx, role: SystemAccountRole): Promise<string | null> {
-  const mapping = await tx.systemAccountMapping.findFirst({
-    where: { role },
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    select: { account: { select: { parentId: true } } },
-  });
-  return mapping?.account.parentId ?? null;
-}
-
 /** The group rule.outsideGroupOf names, or null when none applies (see its `unlessHolds`). */
 async function outsideGroupId(tx: Tx, spec: NonNullable<PostableRule['outsideGroupOf']>): Promise<string | null> {
   const groupId = await mappedGroupId(tx, spec.role);
   if (!groupId || !spec.unlessHolds?.length) return groupId;
   return (await groupHoldsRole(tx, groupId, spec.unlessHolds)) ? null : groupId;
-}
-
-/** Whether an account of one of the roles sits in the group. */
-export async function groupHoldsRole(tx: Tx, groupId: string, roles: readonly SystemAccountRole[]): Promise<boolean> {
-  const held = await tx.systemAccountMapping.findMany({ where: { role: { in: [...roles] } }, select: { accountId: true } });
-  for (const m of held) if (await isInSubtree(tx, m.accountId, groupId)) return true;
-  return false;
-}
-
-/** True when the account is `groupId` or sits anywhere below it in the chart. */
-async function isInSubtree(tx: Tx, accountId: string, groupId: string): Promise<boolean> {
-  let current: string | null = accountId;
-  for (let depth = 0; current && depth < MAX_TREE_DEPTH; depth++) {
-    if (current === groupId) return true;
-    const row: { parentId: string | null } | null = await tx.account.findUnique({ where: { id: current }, select: { parentId: true } });
-    current = row?.parentId ?? null;
-  }
-  return false;
 }
 
 /** Why the account breaks rule.outsideGroupOf or rule.withinGroupOf, or null. */
@@ -715,7 +716,7 @@ async function checkAccounts(
   const alsoRestrict = [...new Set(rules.flatMap((r) => r.alsoRestrict ?? []))];
   const [accounts, control, allowed] = await Promise.all([
     tx.account.findMany({ where: { id: { in: [...unique] } }, select: ACCOUNT_LITE_SELECT }),
-    needsControlMap ? loadControlAccountMap(tx, alsoRestrict) : Promise.resolve(new Map<string, readonly RestrictedKind[]>()),
+    needsControlMap ? loadRuleControlMap(tx, { alsoRestrict, inventoryGroup: rules.some((r) => r.inventoryGroup) }) : Promise.resolve(new Map<string, readonly RestrictedKind[]>()),
     loadAllowedRoleAccounts(tx, rules),
   ]);
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -767,22 +768,6 @@ export async function assertPostableAccount(tx: Tx, accountId: string, rule: Pos
   return map.get(accountId)!;
 }
 
-/** The ids of `root` and every account below it, from a parent map of the whole chart. */
-function subtreeIds(parentOf: ReadonlyMap<string, string | null>, root: string): Set<string> {
-  const ids = new Set<string>();
-  for (const id of parentOf.keys()) {
-    let current: string | null = id;
-    for (let depth = 0; current && depth < MAX_TREE_DEPTH; depth++) {
-      if (current === root) {
-        ids.add(id);
-        break;
-      }
-      current = parentOf.get(current) ?? null;
-    }
-  }
-  return ids;
-}
-
 /**
  * The active accounts `rule` accepts, in the order the chart query returns them: the same checks as
  * assertPostableAccounts, for a picker that should offer only those (GET /api/coa/flat?rule=...).
@@ -790,7 +775,7 @@ function subtreeIds(parentOf: ReadonlyMap<string, string | null>, root: string):
 export async function listPostableAccountIds(tx: Tx, rule: PostableRule): Promise<Set<string>> {
   const [accounts, control, allowed] = await Promise.all([
     tx.account.findMany({ select: { ...ACCOUNT_LITE_SELECT, parentId: true } }),
-    rule.allowControl === true ? Promise.resolve(new Map<string, readonly RestrictedKind[]>()) : loadControlAccountMap(tx, rule.alsoRestrict ?? []),
+    rule.allowControl === true ? Promise.resolve(new Map<string, readonly RestrictedKind[]>()) : loadRuleControlMap(tx, rule),
     loadAllowedRoleAccounts(tx, [rule]),
   ]);
   const parentOf = new Map(accounts.map((a) => [a.id, a.parentId]));

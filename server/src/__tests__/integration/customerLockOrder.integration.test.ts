@@ -301,7 +301,7 @@ async function committedSetup(edge: 'low' | 'high') {
 
   /** A manual journal of 1 jt on 20 Mar, in the apply's JV month: DR AR (the Customer) / CR income. */
   const manualArJournal = () => outcome(appPrisma.$transaction((tx: Tx) => createManualJournalInTx(tx, {
-    date: day('03-20'), narration: 'IT-LOCK jurnal piutang',
+    date: day('03-20'), narration: 'IT-LOCK jurnal piutang', controlReason: 'Alasan uji akun kontrol',
     items: [
       { accountId: ar.id, partyId: customer.id, debit: JT, credit: 0 },
       { accountId: incomeAccount.id, debit: 0, credit: JT },
@@ -319,7 +319,7 @@ async function committedSetup(edge: 'low' | 'high') {
     state.rows = [
       row(day('03-10'), 'IT-LOCK impor kas', cash.accountNumber, JT, 0),
       row(day('03-10'), 'IT-LOCK impor kas', incomeAccount.accountNumber, 0, JT),
-      row(day('03-12'), 'IT-LOCK impor piutang', ar.accountNumber, JT, 0, customer.name),
+      { ...row(day('03-12'), 'IT-LOCK impor piutang', ar.accountNumber, JT, 0, customer.name), alasan: 'Alasan uji akun kontrol' },
       row(day('03-12'), 'IT-LOCK impor piutang', incomeAccount.accountNumber, 0, JT),
     ];
     const r = await callRoute(importJournalsRouter, 'post', '/journals', importer!);

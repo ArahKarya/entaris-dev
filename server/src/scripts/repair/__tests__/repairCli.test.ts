@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { parseRepairArgs, readDecisions } from '../lib/repairCli';
 
 const APPLY = [
-  '--apply', '--approved-plan', 'p.manifest.json', '--approved-hash', '0123456789AB', '--approved-by', 'Akuntan Uji',
-  '--approval-ref', 'MEMO-UJI-1', '--operator-user', 'operator-uji',
+  '--apply', '--approved-plan', 'p.manifest.json', '--approval', 'id-uji-1', '--operator-user', 'operator-uji',
 ];
-const MEMO = ['--approved-by', 'Akuntan Uji', '--approval-ref', 'MEMO-UJI-2', '--operator-user', 'operator-uji'];
+const MEMO = ['--approval', 'id-uji-2', '--operator-user', 'operator-uji'];
 const without = (flag: string) => APPLY.filter((a, i) => a !== flag && APPLY[i - 1] !== flag);
 
 describe('parseRepairArgs', () => {
@@ -19,18 +18,18 @@ describe('parseRepairArgs', () => {
 
   it('reads a complete --apply', () => {
     expect(parseRepairArgs([...APPLY, '--resume', 'run-1', '--batch-size', '5', '--allow-active-sessions'])).toMatchObject({
-      mode: 'apply', approvedPlan: 'p.manifest.json', approvedHash: '0123456789ab', approvedBy: 'Akuntan Uji', approvalRef: 'MEMO-UJI-1',
+      mode: 'apply', approvedPlan: 'p.manifest.json', approvalId: 'id-uji-1', requestApproval: false,
       operatorUser: 'operator-uji', resumeRunId: 'run-1', batchSize: 5, allowActiveSessions: true,
     });
   });
 
-  it.each(['--approved-plan', '--approved-hash', '--approved-by', '--approval-ref', '--operator-user'])('refuses --apply without %s', (flag) => {
+  it.each(['--approved-plan', '--approval', '--operator-user'])('refuses --apply without %s', (flag) => {
     expect(() => parseRepairArgs(without(flag))).toThrow(`--apply needs ${flag}`);
   });
 
   it('names every missing option at once', () => {
-    expect(() => parseRepairArgs(['--apply'])).toThrow(/approved-plan.*approved-hash.*approved-by.*approval-ref.*operator-user/);
-    expect(() => parseRepairArgs(['--undo', 'run-1'])).toThrow(/--undo needs --approved-by.*approval-ref.*operator-user/);
+    expect(() => parseRepairArgs(['--apply'])).toThrow(/approved-plan.*needs --approval;.*operator-user/);
+    expect(() => parseRepairArgs(['--undo', 'run-1'])).toThrow(/--undo needs --approval;.*operator-user/);
   });
 
   it.each([
@@ -39,11 +38,13 @@ describe('parseRepairArgs', () => {
     [['--out'], '--out needs a value'],
     [['--out', '--decisions', 'd.csv'], '--out needs a value'],
     [['--out', 'a', '--out', 'b'], '--out is given twice'],
-    [['--approved-by', 'Akuntan Uji'], '--approved-by only goes with --apply'],
+    [['--approval', 'id-uji-1'], '--approval only goes with --apply'],
+    [['--approved-by', 'Akuntan Uji'], 'unknown argument --approved-by'],
+    [['--request-approval'], '--request-approval needs --operator-user'],
+    [[...APPLY, '--request-approval'], 'not with --apply'],
     [['--batch-size', '0'], '--batch-size is a whole number'],
     [[...APPLY, '--undo', 'run-1'], 'use either --undo or --apply'],
     [['--undo', 'run-1', '--close', 'run-1', ...MEMO], 'use either --undo or --close'],
-    [[...without('--approved-hash'), '--approved-hash', 'abc'], '12 characters'],
   ])('refuses %j', (argv, text) => {
     expect(() => parseRepairArgs(argv)).toThrow(text);
   });
@@ -51,15 +52,20 @@ describe('parseRepairArgs', () => {
   it.each(['--undo', '--close'])('%s takes the memo and the operator, and refuses every flag it would ignore', (mode) => {
     const argv = [mode, 'run-1', ...MEMO];
     const id = mode === '--undo' ? { mode: 'undo', undoRunId: 'run-1' } : { mode: 'close', closeRunId: 'run-1' };
-    expect(parseRepairArgs(argv)).toMatchObject({ ...id, approvedBy: 'Akuntan Uji', approvalRef: 'MEMO-UJI-2', operatorUser: 'operator-uji' });
+    expect(parseRepairArgs(argv)).toMatchObject({ ...id, approvalId: 'id-uji-2', operatorUser: 'operator-uji' });
     const ignored = [
-      ['--decisions', 'd.csv'], ['--resume', 'run-2'], ['--approved-plan', 'p'], ['--approved-hash', '0123456789ab'], ['--batch-size', '5'], ['--out', 'a.csv'],
+      ['--decisions', 'd.csv'], ['--resume', 'run-2'], ['--approved-plan', 'p'], ['--batch-size', '5'], ['--out', 'a.csv'],
       ['--timeout', '9'], ['--allow-active-sessions'], ['--phase', 'party'], ['--prune'],
     ];
     for (const flag of ignored) {
       expect(() => parseRepairArgs([...argv, ...flag], { flags: ['phase'], switches: ['prune'] }), flag[0]).toThrow(`${flag[0]} does not go with ${mode}`);
     }
-    expect(() => parseRepairArgs([mode, 'run-1'])).toThrow(new RegExp(`${mode} needs --approved-by.*approval-ref.*operator-user`));
+    expect(() => parseRepairArgs([mode, 'run-1'])).toThrow(new RegExp(`${mode} needs --approval;.*operator-user`));
+  });
+
+  it.each(['--undo', '--close'])('%s can be asked for: the operator, and no approval yet', (mode) => {
+    expect(parseRepairArgs([mode, 'run-1', '--request-approval', '--operator-user', 'operator-uji'])).toMatchObject({ requestApproval: true, approvalId: null });
+    expect(() => parseRepairArgs([mode, 'run-1', '--request-approval', ...MEMO])).toThrow('--approval does not go with');
   });
 
   it('takes the own flags of a script, and only of that script', () => {

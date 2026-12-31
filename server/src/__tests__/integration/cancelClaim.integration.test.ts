@@ -171,6 +171,7 @@ d('journal menu cancel run twice at once', () => {
         body: {
           date: '2088-05-10',
           narration: `Uji batal ganda ${tag()}`,
+          controlReason: 'Alasan uji akun kontrol',
           items: [
             { accountId: ar.id, partyId: customer.id, debit: 5_000_000, credit: 0 },
             { accountId: equity.id, debit: 0, credit: 5_000_000 },
