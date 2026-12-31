@@ -168,17 +168,12 @@
   },
   "src/components/PurchaseInvoiceModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 7
     }
   },
   "src/components/PurchaseOrderDetailDrawer.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
-    }
-  },
-  "src/components/PurchaseOrderModal.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/components/QuotationDetailDrawer.tsx": {
@@ -188,7 +183,7 @@
   },
   "src/components/QuotationModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
+      "count": 10
     }
   },
   "src/components/ReconciliationModal.tsx": {
@@ -216,7 +211,7 @@
   },
   "src/components/SalesInvoiceModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "src/components/SalesOrderDetailDrawer.tsx": {
@@ -226,7 +221,7 @@
   },
   "src/components/SalesOrderModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 7
+      "count": 6
     }
   },
   "src/components/SalesReturnModal.tsx": {

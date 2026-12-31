@@ -26,6 +26,7 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { toast } from 'sonner';
 import { todayLocal } from '@/lib/date';
+import { ownActiveItems } from '@/lib/inventoryItemLists';
 import { carriedVatPct, pickedVatPct, salesVatOn, showsVat, vatHint } from './sales-a/sales-vat';
 import { useSalesVat, useVatSettings } from './sales-a/useSalesVat';
 import { VatPctInput } from './sales-a/VatPctInput';
@@ -90,14 +91,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
 
   const partyPicker = usePartyPicker({ type: 'Customer', selectedId: partyId || null, known: editTarget?.customer ?? null });
 
-  const { data: inventoryItems } = useQuery({
-    queryKey: ['inventory-items-active'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((i: any) => i.isActive !== false);
-    },
-  });
+  const { data: inventoryItems } = useQuery(ownActiveItems<any>());
 
   const isWapu = !!partyPicker.selectedParty?.isWapu;
   const vatSettings = useVatSettings();

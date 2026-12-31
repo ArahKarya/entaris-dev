@@ -31,6 +31,7 @@ import { formDialogClass, formShellClass, numberInputClass } from '@/components/
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
+import { ownActiveItems } from '@/lib/inventoryItemLists';
 
 interface QuotationItem {
   id: string;
@@ -90,14 +91,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
 
   const partyPicker = usePartyPicker({ type: 'Customer', selectedId: partyId || null, known: editTarget?.customer ?? null });
 
-  const { data: inventoryItems } = useQuery({
-    queryKey: ['inventory-items-active'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((i: any) => i.isActive !== false);
-    },
-  });
+  const { data: inventoryItems } = useQuery(ownActiveItems<any>());
 
   const { data: serviceItems } = useQuery({
     queryKey: ['service-items-active'],

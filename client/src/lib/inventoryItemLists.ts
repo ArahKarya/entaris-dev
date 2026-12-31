@@ -22,3 +22,9 @@ export async function fetchItemsOf<T>(ownerId: string, page = 1): Promise<T[]> {
   if (rows.length === 0 || page * ITEM_PAGE_SIZE >= (data.total ?? 0)) return rows;
   return [...rows, ...await fetchItemsOf<T>(ownerId, page + 1)];
 }
+
+/** Query of the active items a sales or purchase document may name: our own goods, all pages. Goods of a Customer are refused there. */
+export const ownActiveItems = <T extends { isActive?: boolean }>() => ({
+  queryKey: ['inventory-items-own'],
+  queryFn: async (): Promise<T[]> => (await fetchItemsOf<T>('own')).filter((i) => i.isActive !== false),
+});

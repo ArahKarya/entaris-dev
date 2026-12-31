@@ -29,6 +29,7 @@ import { MATCH_OVERRIDE_REASON_MIN, softVarianceCount, withoutUnpriced } from '.
 import { incompleteLineHint, matchQuestions, waitingQuestions } from './purchase/invoice-form-hints';
 import { PendingReceiptPicker } from './purchase/PendingReceiptPicker';
 import { cap } from '@/lib/permissions';
+import { ownActiveItems } from '@/lib/inventoryItemLists';
 import { accountAllowed, linePayloadAccount, linesMissingAccount, planLandedCost } from './purchase/invoice-line-accounts';
 import {
   billingModePayload,
@@ -110,14 +111,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
 
   const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null });
 
-  const { data: inventoryItems } = useQuery({
-    queryKey: ['inventory-items-active'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((i: any) => i.isActive !== false);
-    },
-  });
+  const { data: inventoryItems } = useQuery(ownActiveItems<any>());
 
   // Accounts a line without item, and biayaLain without STT, may take: the server's PURCHASE_LINE_RULE
   // (E5-R10). A line may also buy a fixed asset (PURCHASE_ASSET_LINE_RULE, E8-R4), biayaLain may not.

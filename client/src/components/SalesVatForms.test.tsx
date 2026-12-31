@@ -26,6 +26,8 @@ const stock = [
 ];
 let party = { id: 'p-1', name: 'CV Maju', partyType: 'Customer', isWapu: false };
 let notes: unknown[] = [];
+/** Goods a Customer consigned are refused on these documents, so the forms do not offer them. */
+const ownItems = { params: expect.objectContaining({ ownerId: 'own' }) };
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -72,7 +74,7 @@ describe.each(forms)('%s', (_name, form, itemField, vatField) => {
 
   it('fills the rate of the picked item, and marks what a PKP company should look at', async () => {
     show(form(null));
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items', ownItems));
     await pickItem(/Pakan/);
     expect(vat()).toHaveValue('11');
     fireEvent.change(vat()!, { target: { value: '0' } });
@@ -87,7 +89,7 @@ describe.each(forms)('%s', (_name, form, itemField, vatField) => {
   it('has no PPN at a Non PKP company, and leaves the rate alone without a status', async () => {
     company.value = NON_PKP;
     show(form(null));
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items', ownItems));
     await pickItem(/Pakan/);
     expect(vat()).toBeNull();
     expect(screen.queryByText(/PPN/)).not.toBeInTheDocument();
@@ -105,7 +107,7 @@ describe.each(forms)('%s', (_name, form, itemField, vatField) => {
     await waitFor(() => expect(vat()).toHaveValue(''));
     cleanup();
     show(form({ ...target, id: 'old' }));
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items', ownItems));
     expect(vat()).toHaveValue('11');
   });
 });
@@ -179,7 +181,7 @@ describe('Invoice', () => {
 
   it('fills the rate of a picked product', async () => {
     show(<SalesInvoiceModal isOpen onClose={vi.fn()} />);
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items', ownItems));
     await pick('Barang baris 1', /Pakan/);
     expect(screen.getByRole('textbox', { name: 'PPN persen baris 1' })).toHaveValue('11');
   });

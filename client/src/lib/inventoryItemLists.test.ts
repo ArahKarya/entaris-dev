@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get } }));
 
-import { fetchItemsOf } from './inventoryItemLists';
+import { fetchItemsOf, ownActiveItems } from './inventoryItemLists';
 
 beforeEach(() => { get.mockReset(); });
 
@@ -20,4 +20,10 @@ it('one page is read once', async () => {
   get.mockResolvedValue({ data: { data: [{ id: 'a' }], total: 1 } });
   expect(await fetchItemsOf('cust-x')).toEqual([{ id: 'a' }]);
   expect(get).toHaveBeenCalledOnce();
+});
+
+it('a sales or purchase document offers our own active goods only', async () => {
+  get.mockResolvedValue({ data: { data: [{ id: 'a' }, { id: 'b', isActive: false }], total: 2 } });
+  expect(await ownActiveItems<{ id: string; isActive?: boolean }>().queryFn()).toEqual([{ id: 'a' }]);
+  expect(get).toHaveBeenCalledWith('/inventory/items', { params: expect.objectContaining({ ownerId: 'own' }) });
 });

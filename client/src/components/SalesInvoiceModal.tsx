@@ -37,6 +37,7 @@ import { termForDueDate } from '@/lib/payment-terms';
 import { isBefore, unusualDates } from '@/lib/unusual-dates';
 import { useSaveQuestions } from '@/hooks/useSaveQuestions';
 import { todayLocal } from '@/lib/date';
+import { ownActiveItems } from '@/lib/inventoryItemLists';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { cardsBelowXl as cards } from './sales-a/line-cards';
 
@@ -96,14 +97,7 @@ const SalesInvoiceModal: React.FC<{
 
   const partyPicker = usePartyPicker({ type: 'Customer', selectedId: partyId || null, toOption: customerOption });
 
-  const { data: inventoryItems, isLoading: itemsLoading } = useQuery({
-    queryKey: ['inventory-items-active'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((i: any) => i.isActive !== false);
-    },
-  });
+  const { data: inventoryItems, isLoading: itemsLoading } = useQuery(ownActiveItems<any>());
 
   const { data: serviceItems } = useQuery({
     queryKey: ['service-items-active'],

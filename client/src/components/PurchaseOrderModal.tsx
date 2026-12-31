@@ -26,6 +26,7 @@ import { firstWithoutTreatment, itemVatPct, treatmentPayload, vatTotals, type Va
 import { PurchaseVatTotals } from './purchase/PurchaseVatTotals';
 import { useChosenTreatment, usePurchaseVat } from './purchase/usePurchaseVat';
 import { cn } from '@/lib/utils';
+import { fetchItemsOf } from '@/lib/inventoryItemLists';
 
 const defaultItem = (): POItem => ({
   id: crypto.randomUUID(),
@@ -41,6 +42,8 @@ const defaultItem = (): POItem => ({
 });
 
 type Num = number | string;
+
+interface StockItemRow { id: string; code: string; name: string; unit: string; isActive?: boolean; vatStatus?: string | null }
 
 /** Existing PO (GET /purchase-orders/:id) used to prefill edit / duplicate. */
 export interface PurchaseOrderSource {
@@ -154,10 +157,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const { data: inventoryItems } = useQuery({
     queryKey: ['inventory-items-po'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items?limit=500');
-      return res.data.data ?? res.data;
-    },
+    queryFn: () => fetchItemsOf<StockItemRow>('own'),
   });
 
   const { data: warehouses } = useQuery({
@@ -171,7 +171,7 @@ const PurchaseOrderModal: React.FC<Props> = ({ onClose, mode = 'create', source 
 
   const partyPicker = usePartyPicker({ type: 'Supplier', selectedId: partyId || null, known: source?.supplier });
   const warehouseOptions: SelectOption[] = (warehouses ?? []).map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` }));
-  const itemOptions: PoItemOption[] = (inventoryItems ?? []).map((i: any) => ({
+  const itemOptions: PoItemOption[] = (inventoryItems ?? []).map((i) => ({
     value: i.id,
     label: `${i.code} · ${i.name}`,
     isActive: i.isActive !== false,

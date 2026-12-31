@@ -32,6 +32,7 @@ import { formDialogClass, formShellClass, numberInputClass } from '@/components/
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
+import { ownActiveItems } from '@/lib/inventoryItemLists';
 
 interface ProformaItem {
   id: string;
@@ -106,14 +107,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
 
   const partyPicker = usePartyPicker({ type: 'Customer', selectedId: partyId || null, known: editTarget?.customer ?? null });
 
-  const { data: inventoryItems } = useQuery({
-    queryKey: ['inventory-items-active'],
-    queryFn: async () => {
-      const res = await api.get('/inventory/items');
-      const all: ApiRow[] = res.data.data ?? res.data;
-      return all.filter((i) => i.isActive !== false);
-    },
-  });
+  const { data: inventoryItems } = useQuery(ownActiveItems<ApiRow>());
 
   const { data: serviceItems } = useQuery({
     queryKey: ['service-items-active'],
