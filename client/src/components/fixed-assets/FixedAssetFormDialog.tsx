@@ -27,7 +27,10 @@ import {
   type PurchaseInvoiceSource, type SourceErrors, type SourceValue,
 } from './acquisition';
 import { AcquisitionSourceFields } from './AcquisitionSourceFields';
+import { assetCostPayload, assetVatSplit, EMPTY_ASSET_VAT, type AssetVatValue } from './asset-vat';
+import { AssetVatFields } from './AssetVatFields';
 import { invalidateAssetPostings } from './disposal';
+import { usePurchaseVat } from '../purchase/usePurchaseVat';
 import { EamAssetPicker } from './EamAssetPicker';
 import { firstDepreciationMonth, isLandOrBuildingAccount, usePurchaseMonthFrom } from './purchaseMonth';
 import { ServerQuestionBox } from './ServerQuestionBox';
@@ -115,15 +118,17 @@ function validate(t: TFunction<'finance'>, f: FormState, isOpening: boolean): Er
   return e;
 }
 
+type CostPayload = { acquisitionCost: number } | ReturnType<typeof assetCostPayload>;
+
 /** Request body without the answers to the server's questions; a field the method or source does not use is left out. */
-function registrationBody(f: FormState, isLandOrBuilding: boolean | null, source: SourceValue, purchase?: PurchaseInvoiceSource) {
+function registrationBody(f: FormState, isLandOrBuilding: boolean | null, source: SourceValue, cost: CostPayload, purchase?: PurchaseInvoiceSource) {
   const isOpening = source.source === 'OPENING';
   return {
     name: f.name.trim(),
     category: f.category.trim(),
     description: f.description.trim() || undefined,
     acquisitionDate: f.acquisitionDate,
-    acquisitionCost: Number(f.acquisitionCost),
+    ...cost,
     depreciationMethod: f.depreciationMethod,
     assetAccountId: f.assetAccountId,
     gaAssetId: f.gaAssetId || null,
@@ -149,6 +154,8 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => initialForm(purchase));
   const [errors, setErrors] = useState<Errors>({});
+  const [vatValue, setVatValue] = useState<AssetVatValue>(EMPTY_ASSET_VAT);
+  const [vatError, setVatError] = useState<string>();
   const [source, setSource] = useState<SourceValue>(EMPTY_SOURCE);
   const [sourceIssues, setSourceIssues] = useState<SourceErrors>({});
   const roles = useRoleAccounts(open);
@@ -157,7 +164,15 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
   const isDepreciated = form.depreciationMethod !== 'none';
   const purchaseMonthFrom = usePurchaseMonthFrom(open);
   const landOrBuilding = form.isLandOrBuilding ?? isLandOrBuildingAccount(roles.accounts.asset.find((a) => a.id === form.assetAccountId)?.accountNumber);
-  const body = registrationBody(form, form.isLandOrBuilding ?? (landOrBuilding || null), source, purchase);
+  // Only a new acquisition journal asks for the PPN: elsewhere it is on the Invoice line, in the linked journal or in the past.
+  const hasNewJournal = !purchase && source.source === 'NEW_JOURNAL';
+  const vat = usePurchaseVat(form.acquisitionDate);
+  const price = Number(form.acquisitionCost);
+  const split = hasNewJournal ? assetVatSplit(price, vatValue, vat) : null;
+  /** The form with the acquisition cost the PPN gives, for the checks and the monthly amount. */
+  const costed: FormState = split ? { ...form, acquisitionCost: String(split.cost) } : form;
+  const cost = hasNewJournal ? assetCostPayload(price, vatValue, vat) : { acquisitionCost: price };
+  const body = registrationBody(form, form.isLandOrBuilding ?? (landOrBuilding || null), source, cost, purchase);
   const question = useServerQuestion(JSON.stringify(body), [CLOSED_MONTHS_UNDECIDED, OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
@@ -167,6 +182,8 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
     if (open) {
       setForm(initialForm(purchase));
       setErrors({});
+      setVatValue(EMPTY_ASSET_VAT);
+      setVatError(undefined);
       setSource(EMPTY_SOURCE);
       setSourceIssues({});
       question.reset();
@@ -196,19 +213,21 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = validate(t, form, isOpening);
+    const found = validate(t, costed, isOpening);
+    const missingTreatment = hasNewJournal && split === null ? tTax('vat.errors.treatment') : undefined;
     const issues = purchase ? {} : sourceErrors(t, source);
     setErrors(found);
     setSourceIssues(issues);
+    setVatError(missingTreatment);
     question.clearError();
-    if (Object.keys(found).length === 0 && Object.keys(issues).length === 0) {
+    if (Object.keys(found).length === 0 && Object.keys(issues).length === 0 && !missingTreatment) {
       questions.ask(unusualDates([{ label: t('fixedAssetFormDialog.fields.acquisitionDate'), value: form.acquisitionDate, kind: 'past' }]), () => createMut.mutate());
     }
   };
 
   const months = Number(isOpening ? form.remainingMonths : form.usefulLifeMonths);
-  const left = leftToDepreciate(form, isOpening);
-  const monthly = left > 0 && months > 0 ? left / months : null;
+  const left = leftToDepreciate(costed, isOpening);
+  const monthly = left > 0 && months > 0 && !(hasNewJournal && split === null) ? left / months : null;
   const monthlyHint = monthly !== null ? t('fixedAssetFormDialog.fields.monthlyHint', { amount: formatRupiah(monthly) }) : undefined;
   // An opening asset goes on from its opening day instead.
   const startHint = isDepreciated && !isOpening && form.acquisitionDate && purchaseMonthFrom !== undefined
@@ -219,7 +238,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
 
   const costHint = purchase
     ? t('assetAcquisition.invoiceCostHint', { amount: formatRupiah(purchase.left) })
-    : source.source === 'NEW_JOURNAL' ? t('assetAcquisition.costVatHint') : undefined;
+    : hasNewJournal ? tTax('vat.priceHint') : undefined;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !createMut.isPending && onOpenChange(next)}>
@@ -255,7 +274,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
               )}
             </Field>
             <Field
-              label={t('fixedAssetFormDialog.fields.acquisitionCost')}
+              label={hasNewJournal ? tTax('vat.price') : t('fixedAssetFormDialog.fields.acquisitionCost')}
               required
               error={errors.acquisitionCost}
               hint={costHint}
@@ -357,6 +376,18 @@ export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAsse
                 }}
                 errors={sourceIssues}
                 assetAccountId={form.assetAccountId || undefined}
+              />
+            )}
+            {hasNewJournal && (
+              <AssetVatFields
+                price={price}
+                value={vatValue}
+                onChange={(next) => {
+                  setVatValue(next);
+                  setVatError(undefined);
+                }}
+                vat={vat}
+                error={vatError}
               />
             )}
             {isOpening && isDepreciated && (

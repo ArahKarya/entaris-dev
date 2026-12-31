@@ -81,6 +81,11 @@ export interface DisposalCatchUp {
    * gainLossAccountId, normally the account the proceeds were credited to, which is left with the gain or loss.
    */
   proceedsAlreadyBooked?: boolean;
+  /**
+   * The same, but the account the proceeds were credited to gives them back in full, so that the whole gain or
+   * loss lands on the gain/loss account like that of any other disposal.
+   */
+  proceedsBookedTo?: string;
 }
 
 export interface DisposalQuestion {
@@ -177,6 +182,9 @@ export function disposalLines(
   ].filter((l) => !l.debit.isZero() || !l.credit.isZero());
 }
 
+/** The money is in the books already: the asset stores the price, but no account that received it now. */
+const isBookedBefore = (catchUp: DisposalCatchUp | undefined): boolean => !!catchUp && (catchUp.proceedsAlreadyBooked === true || catchUp.proceedsBookedTo !== undefined);
+
 type JournalFacts = { date: Date; status: string } | null;
 const isLive = (journal: JournalFacts): boolean => journal !== null && journal.status !== 'Cancelled';
 
@@ -269,14 +277,16 @@ export async function planDisposal(tx: Tx, input: DisposalQuestion, { lock }: { 
   const accumulated = sumOf(planned).plus(position.accumulated.toString());
   const bookValue = cost.minus(accumulated);
   const proceeds = new Decimal(input.proceeds).toDecimalPlaces(2);
-  const proceedsAccountId = proceeds.isZero() || catchUp?.proceedsAlreadyBooked ? null : input.proceedsAccountId ?? null;
+  const bookedTo = proceeds.isZero() ? undefined : catchUp?.proceedsBookedTo;
+  const proceedsAccountId = proceeds.isZero() || isBookedBefore(catchUp) ? null : input.proceedsAccountId ?? null;
   if (proceedsAccountId) await assertPostableAccount(tx, proceedsAccountId, DISPOSAL_PROCEEDS_RULE);
+  if (bookedTo) await assertPostableAccount(tx, bookedTo, CATCH_UP_GAIN_LOSS_RULE);
   if (catchUp?.gainLossAccountId) await assertPostableAccount(tx, catchUp.gainLossAccountId, CATCH_UP_GAIN_LOSS_RULE);
   const amounts = { cost, accumulated, proceeds, gainLoss: proceeds.minus(bookValue) };
   const lines = disposalLines(amounts, {
     asset: asset.assetAccountId,
     accumulated: asset.accumulatedDepAccountId,
-    proceeds: proceedsAccountId,
+    proceeds: bookedTo ?? proceedsAccountId,
     gainLoss: catchUp?.gainLossAccountId ?? (await assetDisposalGainLossAccount(tx)).id,
   }, catchUp);
   // postJournal checks every line again under its lock; here so that a preview refuses the same accounts.
@@ -291,7 +301,7 @@ function assertDisposalInput(input: DisposeFixedAssetInput): void {
   if (input.kind === 'SALE' && !proceeds.greaterThan(0)) {
     throw new BusinessError('Nilai jual wajib diisi untuk aset yang dijual. Pilih jenis Dibuang bila aset dilepas tanpa hasil.', DISPOSAL_INPUT_INVALID);
   }
-  if (proceeds.greaterThan(0) && !input.proceedsAccountId && !input.catchUp?.proceedsAlreadyBooked) {
+  if (proceeds.greaterThan(0) && !input.proceedsAccountId && !isBookedBefore(input.catchUp)) {
     throw new BusinessError('Akun hasil pelepasan (kas, bank, atau piutang lain-lain) wajib dipilih bila nilai jual lebih dari 0.', DISPOSAL_INPUT_INVALID);
   }
   if (input.kind !== 'SALE' && !input.notes?.trim()) {
@@ -303,6 +313,7 @@ function assertDisposalInput(input: DisposeFixedAssetInput): void {
 function chosenAccountRules(proceedsAccountId: string | null, catchUp: DisposalCatchUp | undefined): Map<string, PostableRule> {
   return new Map([
     ...(proceedsAccountId ? [[proceedsAccountId, DISPOSAL_PROCEEDS_RULE] as const] : []),
+    ...(catchUp?.proceedsBookedTo ? [[catchUp.proceedsBookedTo, CATCH_UP_GAIN_LOSS_RULE] as const] : []),
     ...(catchUp?.gainLossAccountId ? [[catchUp.gainLossAccountId, CATCH_UP_GAIN_LOSS_RULE] as const] : []),
   ]);
 }
@@ -337,7 +348,7 @@ export async function disposeFixedAssetInTx(tx: Tx, input: DisposeFixedAssetInpu
   const { posted, followingNumber } = await postPlannedWith(tx, planned, input, {
     day: journalDay, accountIds: lines.map((l) => l.accountId),
   });
-  const proceedsAccountId = proceeds.isZero() || catchUp?.proceedsAlreadyBooked ? null : input.proceedsAccountId!;
+  const proceedsAccountId = proceeds.isZero() || isBookedBefore(catchUp) ? null : input.proceedsAccountId!;
   const { journal } = await postJournal(tx, {
     date: dateOf(journalDay),
     narration,

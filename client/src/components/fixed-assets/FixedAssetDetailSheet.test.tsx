@@ -65,6 +65,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+describe('PPN of the purchase', () => {
+  it('shows the price, the PPN and what was credited; nothing for an asset without PPN', async () => {
+    renderSheet({ patch: { purchasePrice: '100000000', vatAmount: '11000000', vatCredited: '6600000', vatTreatment: 'SHARED', vatSharePct: '60' } });
+    expect(await screen.findByText(/100\.000\.000/)).toBeInTheDocument();
+    expect(screen.getByText(/6\.600\.000/)).toBeInTheDocument();
+    expect(screen.getByText('Dipakai bersama (60%)')).toBeInTheDocument();
+  });
+
+  it('is left out without PPN', async () => {
+    renderSheet({ patch: { vatAmount: '0', vatCredited: '0' } });
+    await screen.findByText('Mesin Uji');
+    expect(screen.queryByText('PPN pembelian')).toBeNull();
+  });
+});
+
 describe('FixedAssetDetailSheet: posting per bulan (101)', () => {
   it('offers posting only for months that have come and names the overdue ones', async () => {
     renderSheet({ patch: { depreciationEntries: [entry('e1', '01', true), entry('e2', '02', false), entry('e3', '03', false), entry('e4', '04', false)] } });

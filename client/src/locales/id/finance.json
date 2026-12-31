@@ -927,7 +927,7 @@
       "accountUuid": "(UUID akun)",
       "optional": "Opsional: <code>description</code>, <code>salvage_value</code>, <code>depreciation_method</code> (straight_line, atau none untuk tanah)",
       "download": "Unduh template",
-      "opening": "Saldo awal: <code>opening_accumulated</code> wajib, <code>remaining_months</code> selama masih ada yang disusutkan. Bulan di tahun buku tertutup: <code>closed_months</code> diisi IN_OPENING (sudah dibebankan) atau ARREARS (susulkan). Angka tanpa pemisah ribuan."
+      "opening": "Saldo awal: <code>opening_accumulated</code> wajib, <code>remaining_months</code> dihitung sendiri bila akumulasinya kelipatan penyusutan per bulan, <code>book_value</code> opsional dan hanya dicocokkan. Bulan di tahun buku tertutup: <code>closed_months</code> diisi IN_OPENING (sudah dibebankan) atau ARREARS (susulkan). Angka tanpa pemisah ribuan."
     },
     "choose": "Pilih file CSV",
     "chooseAnother": "Pilih file lain",
@@ -2983,7 +2983,6 @@
     },
     "counterAccount": "Akun lawan",
     "counterHint": "Kas, bank, atau hutang leasing/bank. Hutang Usaha tidak bisa dipilih.",
-    "costVatHint": "Isi tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak dapat dikreditkan.",
     "invoiceCostHint": "Paling banyak {{amount}}, yang dibukukan Invoice dan belum didaftarkan.",
     "purchaseInvoice": "Invoice Pembelian",
     "journal": "Jurnal pembelian",

@@ -7,7 +7,9 @@
 //     an old disposal is `review` until the accountant adds the answer columns to <a>.csv and fills them in
 //     (services/repair/fixedAssetAnswers.ts), along with the decision column: catch-up for an asset, apply to
 //     void a double depreciation, apply or counter:<account> for the rest of an account. An asset that was
-//     `review` can only be decided together with its answers.
+//     `review` can only be decided together with its answers. An old disposal with nothing to journal (never in
+//     the opening balance, or taken off by a manual journal) offers accept: it posts nothing, and from then on
+//     the asset no longer counts as part of the ledger, for an import of the other assets for example.
 //   node dist/scripts/repair/e11-fixed-asset-register.js --answers <a>.csv --decisions <a>.csv --out <b>.csv
 //     the plan with its journals and the hash of the memo; --apply repeats --answers and --decisions
 //

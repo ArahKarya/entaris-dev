@@ -1,5 +1,7 @@
 /** Shapes returned by /api/fixed-assets (Decimal columns arrive as strings). */
 
+import type { VatTreatment } from '../purchase/purchase-vat';
+
 export type Money = string | number;
 
 export interface AccountRef {
@@ -46,6 +48,13 @@ export interface FixedAssetRow {
   acquisitionJournalEntry?: JournalRef | null;
   /** Detail only; the invoice that journal belongs to (LINK_PI). */
   acquisitionPurchaseInvoice?: { id: string; invoiceNumber: string } | null;
+  /** Price without PPN; null when the cost was entered without it. */
+  purchasePrice?: Money | null;
+  vatAmount?: Money;
+  vatCredited?: Money;
+  vatTreatment?: VatTreatment | null;
+  /** The credited part of a shared PPN, as it was that day. */
+  vatSharePct?: Money | null;
   disposalDate?: string | null;
   /** Without VAT. */
   disposalAmount?: Money | null;

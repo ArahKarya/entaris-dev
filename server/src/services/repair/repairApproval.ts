@@ -7,14 +7,11 @@ import { csvColumns, readCsv, sameInstance, type InstanceIdentity, type RepairMa
 import {
   approvalEntry, approvedDefault, defaultDecision, needsApproval, planHashOf, type RepairPlan, type RepairPlanRow,
 } from './repairPlan';
+import { REPAIR_RUN, REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO } from './repairRuns';
+
+export { REPAIR_RUN, REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, findUnfinishedRuns } from './repairRuns';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
-
-/** Audit rows of a run (written by repairAudit.ts, PR-11.F1b): entityType, and entityId = run id. */
-export const REPAIR_RUN_ENTITY = 'RepairRun';
-export const REPAIR_RUN = 'REPAIR_RUN';
-export const REPAIR_RUN_END = 'REPAIR_RUN_END';
-export const REPAIR_UNDO = 'REPAIR_UNDO';
 
 /** Characters of a hash shown on the console. */
 export const APPROVED_HASH_LENGTH = 12;
@@ -187,19 +184,6 @@ export async function findApprovedRuns(db: Db, approvalHash: string): Promise<Ap
      WHERE run.entity_type = ${REPAIR_RUN_ENTITY} AND run.action = ${REPAIR_RUN} AND run.via_meta->>'approvalHash' = ${approvalHash}
      GROUP BY run.entity_id
      ORDER BY MIN(run.created_at)`;
-}
-
-/** Runs of a script without an end, oldest first: one is active, or it stopped and waits for --resume, --undo or --close. */
-export async function findUnfinishedRuns(db: Db, script: string): Promise<string[]> {
-  const rows = await db.$queryRaw<{ runId: string }[]>`
-    SELECT run.entity_id AS "runId"
-      FROM audit_trail run
-     WHERE run.entity_type = ${REPAIR_RUN_ENTITY} AND run.action = ${REPAIR_RUN} AND run.via_meta->>'script' = ${script}
-       AND NOT EXISTS (SELECT 1 FROM audit_trail fin
-                        WHERE fin.entity_type = ${REPAIR_RUN_ENTITY} AND fin.entity_id = run.entity_id
-                          AND fin.action IN (${REPAIR_RUN_END}, ${REPAIR_UNDO}))
-     ORDER BY run.created_at`;
-  return rows.map((r) => r.runId);
 }
 
 /** The first attempt whose hash no run has used, for the manifest of a dry run. */

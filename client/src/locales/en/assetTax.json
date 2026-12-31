@@ -76,5 +76,59 @@
       "title": "Not journalled",
       "description": "Assets disposed of without a journal, so no gain or loss was recorded. Not part of the total above."
     }
+  },
+  "vat": {
+    "price": "Purchase price without VAT (Rp)",
+    "priceHint": "The acquisition cost is this price plus the VAT that is not credited.",
+    "pct": "VAT (%)",
+    "pctHint": "The company rate is {{pct}}%. Leave empty when this purchase has no VAT.",
+    "amount": "VAT (Rp)",
+    "amountHint": "Filled in from the percentage. Change it when the Supplier's Invoice rounds it.",
+    "treatment": "VAT treatment",
+    "treatmentHint": "The VAT of an asset used only for goods free of VAT, such as rice, is not credited.",
+    "result": "Acquisition cost {{cost}}, input VAT (1.5.3) {{credited}}.",
+    "inCost": "The company is not VAT registered (PKP) on this date, so the VAT is part of the acquisition cost.",
+    "detail": {
+      "price": "Purchase price without VAT",
+      "vat": "VAT on purchase",
+      "credited": "VAT credited",
+      "treatment": "VAT treatment"
+    },
+    "errors": {
+      "treatment": "Choose the VAT treatment of this asset.",
+      "statusUnset": "The company's VAT status (PKP) is not set in Settings > Company, so the VAT of an asset cannot be recorded yet. Set the status first."
+    }
+  },
+  "import": {
+    "check": "Check",
+    "checkFailed": "Failed to check the file.",
+    "result": "Check result",
+    "equal": "The total of every account equals the balance sheet. The file is ready to import.",
+    "ready": "The file is ready to import.",
+    "differs": "The totals of the file do not equal the balance sheet yet. Correct the asset list or the balance sheet, then check again.",
+    "caption": "Ledger balance on {{day}}",
+    "captionTyped": "Control totals for the opening balance on {{day}}",
+    "columns": {
+      "account": "Account",
+      "ledger": "Ledger (Rp)",
+      "registered": "Already registered (Rp)",
+      "control": "Control total (Rp)",
+      "inFile": "In the file (Rp)",
+      "difference": "Difference (Rp)"
+    },
+    "openDisposals": {
+      "title": "These assets were disposed of without a journal and are taken to be in the ledger still:",
+      "row": "{{number}} {{name}}, disposed of {{day}}: cost {{cost}}, accumulated {{accumulated}}",
+      "hint": "Ask the operator to settle them first through the repair of the asset register (e11-fixed-asset-register): the journal they never got, or the decision that the ledger does not hold them. Then check this file again."
+    },
+    "notInFile": "Other asset accounts with a balance that has no registered assets and is not in this file:",
+    "derivedMonths_one": "Months left of {{count, number}} asset worked out from its accumulated depreciation",
+    "derivedMonths_other": "Months left of {{count, number}} assets worked out from their accumulated depreciation",
+    "derivedMonth_one": "{{name}}: {{count, number}} month",
+    "derivedMonth_other": "{{name}}: {{count, number}} months",
+    "control": {
+      "title": "Control totals from the balance sheet",
+      "hint": "Enter the balance of each account from the accountant's balance sheet. The import can only be stored when the totals of the file are exactly equal."
+    }
   }
 }

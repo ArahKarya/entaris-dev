@@ -19,7 +19,7 @@ export const IMPORT_REQUIRED_COLUMNS = [
 ] as const;
 
 export const IMPORT_TEMPLATE_HEADER =
-  'name,category,description,acquisition_date,acquisition_cost,useful_life_months,salvage_value,asset_account_id,depreciation_account_id,accumulated_dep_account_id,depreciation_method,opening_accumulated,remaining_months,closed_months';
+  'name,category,description,acquisition_date,acquisition_cost,useful_life_months,salvage_value,asset_account_id,depreciation_account_id,accumulated_dep_account_id,depreciation_method,opening_accumulated,remaining_months,closed_months,book_value';
 
 export type DepreciationEntryState = 'posted' | 'overdue' | 'due' | 'future';
 
@@ -52,7 +52,7 @@ export function importTemplateCsv(roles: RoleAccounts): string {
     i18n.t('finance:fixedAssetUtils.template.category'),
     i18n.t('finance:fixedAssetUtils.template.description'),
   ].map(escapeCsv);
-  const sample = `${sampleText.join(',')},2026-01-15,50000000,96,0,${asset},${dep},${acc},straight_line,,,`;
+  const sample = `${sampleText.join(',')},2026-01-15,50000000,96,0,${asset},${dep},${acc},straight_line,,,,`;
   return `${BOM}${IMPORT_TEMPLATE_HEADER}\n${sample}`;
 }
 
@@ -117,6 +117,8 @@ export interface ParsedImportRow {
   openingAccumulated: number | null;
   remainingMonths: number | null;
   closedMonths: ClosedMonthsDecision | null;
+  /** Compared with cost less accumulated depreciation, not stored. */
+  bookValue: number | null;
   assetAccountLabel: string;
   error?: string;
 }
@@ -153,6 +155,7 @@ export function parseFixedAssetImport(text: string, roles: RoleAccounts): ParseI
       openingAccumulated: csvAmount(get('opening_accumulated')),
       remainingMonths: csvMonths(get('remaining_months')),
       closedMonths: isOneOf(CLOSED_MONTHS_DECISIONS, closedMonths) ? closedMonths : null,
+      bookValue: csvAmount(get('book_value')),
       assetAccountLabel: assetAccount ? `${assetAccount.accountNumber} ${assetAccount.name}` : '?',
     };
     const errs: string[] = [];
@@ -168,6 +171,7 @@ export function parseFixedAssetImport(text: string, roles: RoleAccounts): ParseI
     if (Number.isNaN(row.salvageValue)) invalid('salvage_value');
     if (Number.isNaN(row.openingAccumulated)) invalid('opening_accumulated');
     if (Number.isNaN(row.remainingMonths)) invalid('remaining_months');
+    if (Number.isNaN(row.bookValue)) invalid('book_value');
     if (closedMonths && !row.closedMonths) invalid('closed_months');
     if (!assetAccount) unmapped('asset_account_id');
     if (hasDepreciation && !roles.expense.some((a) => a.id === row.depreciationAccountId)) unmapped('depreciation_account_id');
@@ -211,6 +215,7 @@ export function toImportPayload(rows: readonly ParsedImportRow[]) {
       ...(r.openingAccumulated === null ? {} : { openingAccumulated: r.openingAccumulated }),
       ...(r.remainingMonths === null ? {} : { remainingMonths: r.remainingMonths }),
       ...(r.closedMonths ? { closedMonths: r.closedMonths } : {}),
+      ...(r.bookValue === null ? {} : { bookValue: r.bookValue }),
     })),
   };
 }

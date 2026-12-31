@@ -12,20 +12,22 @@ import { computeImpactDecimal } from '../../utils/accountBalance';
 import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { businessDay, fiscalYearOn, fiscalYearRange, type PeriodRef } from '../../utils/periodGuard';
 import { findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
+import { FIXED_ASSET_SCRIPT, JOURNALLED_BY_HAND, NOT_IN_LEDGER, settledDisposals } from '../assets/settledDisposals';
 import { sourceKeys } from '../ledger/journalSource';
 import { peekCutoverDate } from '../ledger/openingBalance';
 import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
 import { mappedAccount } from '../systemAccounts';
-import { ANSWER_COLUMNS, ASSET_KEY, type AssetAnswers } from './fixedAssetAnswers';
-import { NotReady, OLD_DISPOSAL_INCLUDE, planCatchUp, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { ANSWER_COLUMNS, ASSET_KEY, NotReady, type AssetAnswers } from './fixedAssetAnswers';
+import { OLD_DISPOSAL_INCLUDE, planCatchUp, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
 import { claimedTogether } from './fixedAssetClaims';
+import { takenOffTogether } from './fixedAssetTakenOff';
 import type { CorrectionLine } from './repairCorrections';
 import { loadRepairDecisions } from './repairDecisions';
 import { loadRegisterBaseline, registerImpactOf, worsens, type ImpactLine, type RegisterBaseline } from './repairImpact';
 import { repairDate, type RepairJournalLine } from './repairJournal';
 import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
 
-export const FIXED_ASSET_SCRIPT = 'e11-fixed-asset-register';
+export { FIXED_ASSET_SCRIPT };
 export const DEP_KEY = 'DEP-';
 export const GL_KEY = 'GL-';
 const NO_ANSWERS = Object.fromEntries(ANSWER_COLUMNS.map((c) => [c, ''])) as AssetAnswers;
@@ -74,18 +76,22 @@ function assetFacts(asset: OldDisposal): unknown {
 }
 
 /** Causes that leave nothing to journal, so the asset is no part of the difference either: gone before the cut-over date, or journalled by hand. */
-const OFF_LEDGER: ReadonlySet<string> = new Set(['not-in-ledger', 'journalled-by-hand']);
+const OFF_LEDGER: ReadonlySet<string> = new Set([NOT_IN_LEDGER, JOURNALLED_BY_HAND]);
 
 const reclassNote = (asset: OldDisposal, { amount, years }: NonNullable<CatchUp['misstated']>): string =>
   `${amount.toFixed(2)} of depreciation after the disposal stays in the expense of ${years.join(' ')} while its reversal goes to retained earnings;`
   + ` reclass it with a correction journal (11.G1): DR retained earnings / CR ${asset.depreciationAccount?.accountNumber ?? 'depreciation expense'}`;
 
-const proceedsNote = (amount: Decimal, { accountNumber, years, journals }: NonNullable<CatchUp['proceedsLeft']>): string => {
-  const reclass = `reclass them with a correction journal (11.G1): DR ${accountNumber} / CR retained earnings`;
-  return journals.length > 0
-    ? `the proceeds of ${amount.toFixed(2)} credited to ${accountNumber} (${journals.join(' ')}) stay in the result of ${years.join(' ')} while the book value goes to retained earnings; ${reclass}`
-    : `no credit of ${amount.toFixed(2)} on ${accountNumber} since the disposal was found: if the proceeds were booked in a year still open, ${reclass}`;
-};
+/** The account that carries the result of the disposal. */
+const resultAccount = ({ posting }: CatchUp): string => (posting.contra === 'RETAINED_EARNINGS' ? 'retained earnings' : 'disposal gain/loss');
+
+/** The year and the account of the result; an approval holds for these only. */
+const placeOf = (plan: CatchUp): string => `${plan.posting.fiscalYear}, ${resultAccount(plan)}`;
+
+/** Why a row approved before a deadline passed cannot be written after it; null when it still goes to the same place. */
+export function movedSince({ detail }: Pick<RepairPlanRow, 'detail'>, plan: CatchUp): string | null {
+  return placeOf(plan) === detail.place ? null : `approved for ${String(detail.place)}, now it would go to ${placeOf(plan)}; make a new dry run`;
+}
 
 function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | NotReady, { now, today }: PlanWorld, at: RegisterBaseline): Planned {
   const base = {
@@ -98,34 +104,37 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
     ...Object.fromEntries(Object.entries(answers).map(([c, v]) => [c, v || null])),
   };
   if (plan instanceof NotReady) {
-    const cls = plan.why === 'journalled-by-hand' ? 'handled-elsewhere' as const : 'review' as const;
-    return { row: { ...base, cls, cause: plan.why, originFiscalYear: null, originClosed: false, fingerprint: rowFingerprint(cls, plan.why, asset.id), detail: { ...detail, reason: plan.message } } };
+    const cls = plan.why === JOURNALLED_BY_HAND || plan.settle === 'taken' ? 'handled-elsewhere' as const : 'review' as const;
+    const isOffered = plan.settle === 'offered';
+    return { row: {
+      ...base, cls, cause: plan.why, originFiscalYear: null, originClosed: false, ...(isOffered ? { choices: ['skip', 'accept'] } : {}),
+      fingerprint: rowFingerprint(cls, plan.why, isOffered ? [assetFacts(asset), answers] : asset.id), detail: { ...detail, reason: plan.message },
+    } };
   }
   const impact = impactOf(at, plan.lines);
-  // A day that takes no posting stops the row, and so does an account that would end further from the register.
-  const cls = today.cls ?? (worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair');
+  // catchUpDay found a day that takes a posting; an account that would end further from the register stops the row.
+  const cls = worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair';
   const writable = cls === 'repair' || cls === 'irreversible';
-  const { misstated, proceedsLeft } = plan;
-  const notes = [...(misstated ? [reclassNote(asset, misstated)] : []), ...(proceedsLeft ? [proceedsNote(plan.proceeds, proceedsLeft)] : [])];
+  const { misstated } = plan;
   return {
     effects: cls === 'review' ? undefined : effectsOf(impact), since: plan.disposedOn,
     // Until the disposal the register counted the asset, without what it opened with.
     early: new Map(asset.accumulatedDepAccountId ? [[asset.accumulatedDepAccountId, plan.confirmedOpening]] : []),
     row: {
-      ...base, cls, cause: cls === 'review' ? 'register-worsens' : 'disposed-without-journal', originFiscalYear: plan.originFiscalYear, originClosed: plan.originClosed, impact,
+      ...base, fiscalYear: plan.posting.fiscalYear, yearClosed: false, cls, cause: cls === 'review' ? 'register-worsens' : 'disposed-without-journal', originFiscalYear: plan.originFiscalYear, originClosed: plan.originClosed, impact,
       ...(writable ? { choices: ['skip', 'catch-up'] } : {}),
       fingerprint: rowFingerprint(cls, base.action, [
-        assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed, today.fiscalYear,
-        misstated, proceedsLeft && [proceedsLeft.accountNumber, proceedsLeft.years],
+        assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed,
+        // Retained earnings take the day of the run while their year is running.
+        plan.posting.contra === 'ORIGIN' ? plan.posting.day : plan.posting.fiscalYear, misstated,
       ]),
       detail: {
-        ...detail, posting_day: businessToday(now), accumulated: plan.accumulated.toFixed(2),
-        // What the journal puts on that account; proceeds booked before are in the books already.
-        gain_loss: (plan.proceedsAlreadyBooked ? plan.gainLoss.minus(plan.proceeds) : plan.gainLoss).toFixed(2), gain_loss_with_proceeds: plan.gainLoss.toFixed(2),
-        gain_loss_goes_to: plan.gainLossAccountId === undefined ? 'disposal gain/loss' : plan.originClosed ? 'retained earnings' : answers.proceeds,
+        ...detail, posting_day: businessToday(now), journal_day: plan.posting.day, accumulated: plan.accumulated.toFixed(2),
+        gain_loss: plan.gainLoss.toFixed(2), proceeds_given_back_by: plan.booked && plan.proceedsBookedTo === plan.booked.accountId ? plan.booked.accountNumber : plan.booked ? 'retained earnings' : null,
+        gain_loss_goes_to: resultAccount(plan), place: placeOf(plan),
         months_posted_after_disposal: plan.postedAfter.join(' ') || null, months_posted_along: plan.posted.join(' ') || null,
-        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null, proceeds_left_in_open_year: proceedsLeft?.journals.length ? plan.proceeds.toFixed(2) : null,
-        ...(notes.length > 0 && writable ? { reason: notes.join('; ') } : {}),
+        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null,
+        ...(misstated && writable ? { reason: reclassNote(asset, misstated) } : {}),
         ...(cls === 'review' ? { reason: 'the ledger does not hold this asset next to the assets of the register' } : {}),
       },
     },
@@ -169,8 +178,20 @@ export function loadOldDisposals(tx: Tx, where: Prisma.FixedAssetWhereInput): Pr
 }
 
 export async function assetRows(tx: Tx, assets: readonly OldDisposal[], answers: (asset: OldDisposal) => AssetAnswers, world: PlanWorld): Promise<Planned[]> {
-  const plans: { asset: OldDisposal; plan: CatchUp | NotReady }[] = [];
-  for (const asset of assets) plans.push({ asset, plan: await planCatchUp(tx, asset, answers(asset), world.now) });
+  const settled = await settledDisposals(tx, assets.map((a) => a.id));
+  const single: { asset: OldDisposal; plan: CatchUp | NotReady }[] = [];
+  for (const asset of assets) {
+    const decided = settled.get(asset.id);
+    const plan = decided
+      ? new NotReady(decided.cause, 'settled by the decision accept of an earlier run; undo that run to catch the asset up after all', 'taken')
+      : await planCatchUp(tx, asset, answers(asset), world.now);
+    single.push({ asset, plan });
+  }
+  const refused = await takenOffTogether(tx, single.flatMap(({ asset, plan }) => {
+    const isNamed = plan instanceof NotReady && plan.why === JOURNALLED_BY_HAND && plan.settle === 'offered';
+    return isNamed ? [{ asset, answers: answers(asset) }] : [];
+  }));
+  const plans = single.map(({ asset, plan }) => ({ asset, plan: refused.get(asset.id) ?? plan }));
   const at = await loadRegisterBaseline(tx, plans.flatMap(({ plan }) => (plan instanceof NotReady ? [] : [{ lines: plan.lines }])), { now: world.now });
   const planned = holdBackOverlaps(plans.map(({ asset, plan }) => assetRow(asset, answers(asset), plan, world, at)), at);
   const contested = await claimedTogether(tx, plans.flatMap(({ asset, plan }, i) => (plan instanceof NotReady || !isWritable(planned[i]) ? [] : [{ asset, plan }])));

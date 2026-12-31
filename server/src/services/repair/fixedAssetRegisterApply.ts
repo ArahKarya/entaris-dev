@@ -14,10 +14,11 @@ import { cancelDisposalInTx, disposeFixedAssetInTx } from '../assets/fixedAssetD
 import { confirmLegacyAssetInTx } from '../assets/fixedAssetLegacy';
 import { postDepreciationArrearsInTx } from '../assets/fixedAssetPosting';
 import { findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
-import { ASSET_KEY, answersOf } from './fixedAssetAnswers';
-import { NotReady, OLD_DISPOSAL_INCLUDE, planCatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { ASSET_KEY, NotReady, answersOf, bookedAnswer } from './fixedAssetAnswers';
+import { OLD_DISPOSAL_INCLUDE, planCatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { proofOf } from './fixedAssetProceeds';
 import {
-  DEP_KEY, FIXED_ASSET_SCRIPT, GL_KEY, accountDiffs, assetRows, dec, impactOf, loadOldDisposals, money, orphanRows, periodsOf, restFingerprint, restLine, worse,
+  DEP_KEY, FIXED_ASSET_SCRIPT, GL_KEY, accountDiffs, assetRows, dec, impactOf, loadOldDisposals, money, movedSince, orphanRows, periodsOf, restFingerprint, restLine, worse,
 } from './fixedAssetRegister';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem } from './repairAudit';
@@ -120,6 +121,8 @@ async function applyCatchUp(tx: Tx, { row }: ApprovedRow, assetId: string, ctx: 
   const answers = answersOf(row);
   const plan = await planCatchUp(tx, asset, answers, now);
   if (plan instanceof NotReady) throw new Error(`${row.key}: ${plan.message}`);
+  const moved = movedSince(row, plan);
+  if (moved) throw new Error(`${row.key}: ${moved}`);
 
   if (plan.confirm) await confirmLegacyAssetInTx(tx, assetId, plan.confirm, actorId, { allowDisposed: true, now });
   for (const { counter, entryIds } of plan.arrears) {
@@ -127,9 +130,9 @@ async function applyCatchUp(tx: Tx, { row }: ApprovedRow, assetId: string, ctx: 
   }
   const done = await disposeFixedAssetInTx(tx, {
     assetId, disposalDate: plan.disposedOn, kind: plan.kind, proceeds: plan.proceeds, proceedsAccountId: plan.proceedsAccountId,
-    notes: `Pelepasan susulan data lama (${ctx.approvalRef})${answers.bank_proof ? `, bukti bank ${answers.bank_proof}` : ''}`,
+    notes: `Pelepasan susulan data lama (${ctx.approvalRef})${answers.bank_proof ? `, bukti ${answers.bank_proof}` : ''}`, disposalProof: proofOf(answers, plan.booked),
     acknowledgeUnposted: answers.acknowledge_unposted === 'yes', actorId, now,
-    catchUp: { journalDate: businessToday(now), gainLossAccountId: plan.gainLossAccountId, proceedsAlreadyBooked: plan.proceedsAlreadyBooked },
+    catchUp: { journalDate: plan.posting.day, gainLossAccountId: plan.gainLossAccountId, proceedsBookedTo: plan.proceedsBookedTo },
   });
   const [approved, posted] = [plan, done].map((f) => [f.cost, f.accumulated, f.gainLoss].map((v) => v.toFixed(2)).join(' / '));
   if (approved !== posted) throw new Error(`${row.key}: the services arrived at cost / accumulated / gain ${posted}, the approved plan at ${approved}`);
@@ -171,8 +174,17 @@ function refuseCounter({ row, counter }: ApprovedRow): void {
   if (counter !== '' && !row.key.startsWith(GL_KEY)) throw new Error(`${row.key}: only the ${GL_KEY} rows take a counter account`);
 }
 
-/** A depreciation journal the accountant leaves as it is: the decision is all that is written (settledOrphans reads it). */
-const isAccepted = ({ row, decision }: ApprovedRow): boolean => row.key.startsWith(DEP_KEY) && decision === 'accept';
+/**
+ * A depreciation journal the accountant leaves as it is, or an old disposal without anything to journal: the
+ * decision is all that is written (settledOrphans and settledDisposals read it).
+ */
+const isAccepted = ({ row, decision }: ApprovedRow): boolean => !row.key.startsWith(GL_KEY) && decision === 'accept';
+
+/** Journals that received the money of the sales, by number: held until the end of the batch, so they cannot be cancelled meanwhile. */
+const receiptsOf = (items: readonly ApprovedRow[]): string[] => items.flatMap((item) => {
+  const receipt = item.row.key.startsWith(ASSET_KEY) ? bookedAnswer(answersOf(item.row).proceeds) : null;
+  return receipt ? [receipt.journal] : [];
+});
 
 /** The journal of a `GL-` row under its decision. */
 async function restJournal(tx: Tx, item: ApprovedRow, accountId: string, now: Date) {
@@ -215,7 +227,8 @@ export const fixedAssetRegisterStep: RepairStep = {
   // Asset rows, then journals; the services take fiscal years, numbers and accounts after them.
   lock: async (tx, items) => {
     await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ANY(${idsOf(items, ASSET_KEY)}::text[]) ORDER BY id FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ANY(${idsOf(items, DEP_KEY)}::text[]) ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`
+      SELECT id FROM journal_entries WHERE id = ANY(${idsOf(items, DEP_KEY)}::text[]) OR entry_number = ANY(${receiptsOf(items)}::text[]) ORDER BY id FOR UPDATE`;
   },
   current,
   journalIds: (item) => idOf(item, DEP_KEY),

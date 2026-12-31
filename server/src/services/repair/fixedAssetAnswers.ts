@@ -4,35 +4,64 @@
 // The columns are added to the CSV of the first dry run, so one file answers and decides
 // (--answers a.csv --decisions a.csv). Read by `key` (ASSET-<asset id>):
 //   kind                 SALE | SCRAP | LOST; JOURNALLED = a manual journal took the asset off the ledger
-//                        already, so nothing is posted for it
+//                        already, NOT_IN_LEDGER = gone before the cut-over date and never in the opening balance.
+//                        Nothing is posted for these two: decide accept, and the asset no longer counts as part of
+//                        the ledger, which an import of the other assets needs
 //   opening_accumulated  accumulated depreciation up to the day before the opening day, without the months this
-//                        asset posted itself (asset owned before the cut-over date)
+//                        asset posted itself (asset owned before the cut-over date, also with JOURNALLED)
 //   remaining_months     months left from the opening day, only when the asset has no unposted month left
-//   journal              number of the purchase journal, for an asset bought after the cut-over date
+//   journal              number of the purchase journal, for an asset bought after the cut-over date; with
+//                        JOURNALLED the number of that manual journal, without it accept is not offered
 //   closed_months        IN_OPENING | ARREARS: months of closed years that were never posted
-//   proceeds             booked:<account> (credited to that account at the time) | account:<account> (never
-//                        booked: received there now) | none
-//   bank_proof           reference of the bank statement; needed when the proceeds go to a cash or bank account
+//   proceeds             booked:<journal number> (that journal received the money at the time; add @<account> when
+//                        it credits the price on more than one account) | account:<account> (never booked: received
+//                        there now; add " not:<journal>,<journal>" for journals with the same amount that are other
+//                        money) | none
+//   bank_proof           reference of the bank statement or the receipt; needed for every asset sold for money
 //   acknowledge_unposted yes: months that were never charged end up in the gain or loss
 //
 // The answers become part of the plan row and of its fingerprint, so a file edited after the approval
 // changes the row and it is not written.
 import { z } from 'zod';
+import { ASSET_KEY } from '../assets/settledDisposals';
 import { csvColumns, readCsv } from './repairManifest';
 import type { RepairPlanRow } from './repairPlan';
 
-export const ASSET_KEY = 'ASSET-';
+export { ASSET_KEY };
 export const JOURNALLED = 'JOURNALLED';
+export const NEVER_IN_LEDGER = 'NOT_IN_LEDGER';
+
+/**
+ * Why an asset cannot be caught up as it is answered; `why` is the cause of its plan row. `settle`: there is
+ * nothing to journal for it, and the decision that says so can be taken ('offered') or was ('taken').
+ */
+export class NotReady extends Error {
+  readonly why: string;
+  readonly settle?: 'offered' | 'taken';
+  constructor(why: string, reason: string, settle?: 'offered' | 'taken') {
+    super(reason);
+    this.why = why;
+    this.settle = settle;
+  }
+}
+
+const BOOKED = /^booked:([^\s@]+)(?:@(\S+))?$/;
+
+/** The journal that booked the money then, and the account it credited when the accountant named it. */
+export function bookedAnswer(proceeds: string): { journal: string; account: string | null } | null {
+  const match = BOOKED.exec(proceeds);
+  return match && { journal: match[1], account: match[2] ?? null };
+}
 
 // A spreadsheet with an Indonesian locale writes ',' for '.'; thousand separators are refused.
 const amount = z.string().regex(/^(\d+([.,]\d{1,2})?)?$/).transform((v) => v.replace(',', '.'));
 const shape = {
-  kind: z.enum(['', 'SALE', 'SCRAP', 'LOST', JOURNALLED]),
+  kind: z.enum(['', 'SALE', 'SCRAP', 'LOST', JOURNALLED, NEVER_IN_LEDGER]),
   opening_accumulated: amount,
   remaining_months: z.string().regex(/^([1-9]\d{0,3})?$/),
   journal: z.string(),
   closed_months: z.enum(['', 'IN_OPENING', 'ARREARS']),
-  proceeds: z.string().regex(/^(none|(booked|account):\S+)?$/),
+  proceeds: z.string().regex(/^(none|booked:[^\s@]+(@\S+)?|account:\S+( not:[^\s,;]+([,;][^\s,;]+)*)?)?$/),
   bank_proof: z.string(),
   acknowledge_unposted: z.enum(['', 'yes']),
 };

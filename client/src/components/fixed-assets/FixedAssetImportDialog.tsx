@@ -1,11 +1,12 @@
 /**
  * Import fixed assets from CSV (E8-R4). One acquisition source holds for the whole file; the opening figures
- * and the decision about closed months are columns of each row. Blocked while any row has an error, and the
- * server registers all rows or none, naming the row it refuses.
+ * and the decision about closed months are columns of each row. Two steps: the server checks the file without
+ * storing anything, and only a file whose totals equal the balance sheet can be imported. Any change asks for a
+ * new check. The server registers all rows or none, naming the row it refuses.
  */
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Download, FileText, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, FileText, SearchCheck, Upload } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -26,6 +27,9 @@ import {
   toImportPayload,
   type ParsedImportRow,
 } from './fixed-asset-utils';
+import { controlAccounts, controlPayload, type ControlTotals, type ImportCheck } from './import-check';
+import { ImportCheckResult } from './ImportCheckResult';
+import { ImportControlTotals } from './ImportControlTotals';
 import { ErrorNote, ServerQuestionBox } from './ServerQuestionBox';
 import { useRoleAccounts } from './useRoleAccounts';
 import { useServerQuestion } from './useServerQuestion';
@@ -36,22 +40,33 @@ interface FixedAssetImportDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const MAX_ROWS = 500;
+/** MAX_IMPORT_ROWS of the server. */
+const MAX_ROWS = 2000;
+const NO_TOTALS: ControlTotals = {};
 
 export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportDialogProps) {
   const { t } = useTranslation('finance');
+  const { t: tTax } = useTranslation('assetTax');
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [parsed, setParsed] = useState<ParsedImportRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<SourceValue>(EMPTY_SOURCE);
   const [sourceIssues, setSourceIssues] = useState<SourceErrors>({});
+  const [totals, setTotals] = useState<ControlTotals>(NO_TOTALS);
+  const [checked, setChecked] = useState<{ about: string; result: ImportCheck } | null>(null);
   const roles = useRoleAccounts(open);
 
   const rows = useMemo(() => parsed && checkImportSource(parsed, source.source), [parsed, source.source]);
-  const body = { ...sourcePayload(source), ...toImportPayload(rows ?? []) };
+  // Opening balances the ledger does not hold yet have only the accountant's balance sheet to be compared with.
+  const isTyped = source.source === 'OPENING' && source.openingJournal === 'POST';
+  const accounts = useMemo(() => controlAccounts(rows ?? [], roles.accounts), [rows, roles.accounts]);
+  const body = { ...sourcePayload(source), ...(isTyped ? controlPayload(accounts, totals) : {}), ...toImportPayload(rows ?? []) };
   // Closed months are decided per row, in the file.
   const question = useServerQuestion(JSON.stringify(body), [OPENING_MAY_DUPLICATE]);
+  const request = { ...body, ...answerPayload(question.codes, question.answer) };
+  const about = JSON.stringify(request);
+  const check = checked?.about === about ? checked.result : null;
 
   // Reset on every open (adjust state during render, no effect needed).
   const [wasOpen, setWasOpen] = useState(open);
@@ -62,6 +77,8 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
       setError(null);
       setSource(EMPTY_SOURCE);
       setSourceIssues({});
+      setTotals(NO_TOTALS);
+      setChecked(null);
       question.reset();
     }
   }
@@ -70,7 +87,7 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
   const importMut = useMutation({
     mutationFn: async () =>
       (await api.post<{ count: number; scheduleEntries: number }>(
-        '/fixed-assets/import', { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey },
+        '/fixed-assets/import', request, { idempotencyKey },
       )).data,
     onSuccess: (d) => {
       toast.success(t('fixedAssetImportDialog.imported', { count: d.count, schedules: d.scheduleEntries }));
@@ -79,6 +96,13 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
     },
     onError: (err) => question.onError(err, t('fixedAssetImportDialog.importFailed')),
   });
+
+  const checkMut = useMutation({
+    mutationFn: async () => ({ about, result: (await api.post<ImportCheck>('/fixed-assets/import/check', request)).data }),
+    onSuccess: setChecked,
+    onError: (err) => question.onError(err, tTax('import.checkFailed')),
+  });
+  const isBusy = importMut.isPending || checkMut.isPending;
 
   const onFile = async (file: File) => {
     setError(null);
@@ -92,27 +116,32 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
     }
   };
 
-  const submit = () => {
+  const runCheck = () => {
     const issues = sourceErrors(t, source);
     setSourceIssues(issues);
     question.clearError();
-    if (Object.keys(issues).length === 0) importMut.mutate();
+    if (Object.keys(issues).length === 0) checkMut.mutate();
+  };
+
+  const submit = () => {
+    question.clearError();
+    importMut.mutate();
   };
 
   const assetAccounts = new Set(rows?.map((r) => r.assetAccountId));
   const errorRows = rows?.filter((r) => r.error) ?? [];
-  const canImport = !!rows && rows.length > 0 && rows.length <= MAX_ROWS && errorRows.length === 0;
+  const canCheck = !!rows && rows.length > 0 && rows.length <= MAX_ROWS && errorRows.length === 0;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !importMut.isPending && onOpenChange(next)}>
-      <DialogContent size="lg" hideClose={importMut.isPending}>
+    <Dialog open={open} onOpenChange={(next) => !isBusy && onOpenChange(next)}>
+      <DialogContent size="lg" hideClose={isBusy}>
         <DialogHeader>
           <DialogTitle>{t('fixedAssetImportDialog.title')}</DialogTitle>
           <DialogDescription>{t('fixedAssetImportDialog.description')}</DialogDescription>
         </DialogHeader>
 
         <div className="min-w-0 space-y-4">
-          <fieldset disabled={importMut.isPending} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+          <fieldset disabled={isBusy} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             <AcquisitionSourceFields
               sources={REGISTRATION_SOURCES}
               value={source}
@@ -203,7 +232,7 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
                     <span className="ml-2 text-danger-text">{t('fixedAssetImportDialog.overLimit', { count: MAX_ROWS })}</span>
                   )}
                 </p>
-                <Button variant="link" size="sm" disabled={importMut.isPending} onClick={() => { setParsed(null); setError(null); }}>
+                <Button variant="link" size="sm" disabled={isBusy} onClick={() => { setParsed(null); setError(null); }}>
                   {t('fixedAssetImportDialog.chooseAnother')}
                 </Button>
               </div>
@@ -269,17 +298,29 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
               )}
             </>
           )}
+          {canCheck && isTyped && (
+            <fieldset disabled={isBusy} className="min-w-0">
+              <ImportControlTotals accounts={accounts} totals={totals} onChange={setTotals} />
+            </fieldset>
+          )}
           <ServerQuestionBox question={question} />
+          {check && <ImportCheckResult check={check} isTyped={isTyped} />}
         </div>
 
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline" disabled={importMut.isPending}>
+            <Button variant="outline" disabled={isBusy}>
               {t('fixedAssetImportDialog.cancel')}
             </Button>
           </DialogClose>
-          {canImport && (
-            <Button onClick={submit} loading={importMut.isPending} disabled={!question.answered}>
+          {canCheck && (
+            <Button variant={check?.ready ? 'outline' : 'default'} onClick={runCheck} loading={checkMut.isPending} disabled={importMut.isPending || !question.answered}>
+              <SearchCheck aria-hidden />
+              {tTax('import.check')}
+            </Button>
+          )}
+          {canCheck && (
+            <Button onClick={submit} loading={importMut.isPending} disabled={!check?.ready || checkMut.isPending}>
               <Upload aria-hidden />
               {t('fixedAssetImportDialog.submit', { count: rows.length })}
             </Button>
