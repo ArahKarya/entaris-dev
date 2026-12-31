@@ -19,6 +19,7 @@ import { TableScroll } from '@/components/ui/scroll-box';
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
+import { NoteCostLine } from './NoteCostLine';
 import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, isForwardedRequest, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
@@ -153,6 +154,7 @@ function DetailContent({
       </PinnedHeader>
       <PinnedBody className="space-y-4 text-sm">
         <OriginWarnings request={detailReq} />
+        {detailReq.noteCost && <NoteCostLine noteCost={detailReq.noteCost} className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-foreground" />}
         {detailReq.notes && (detailReq.status === 'Rejected' || detailReq.status === 'NeedsRevision') && (
           <div className="text-xs bg-warning-subtle border border-warning/30 rounded px-3 py-2 text-warning-text">
             <span className="font-medium">{detailReq.status === 'Rejected' ? t('reason.rejected') : t('reason.revision')}</span> {detailReq.notes}

@@ -426,7 +426,7 @@
       "draftSaved": "Draft {{number}} tersimpan. Belum memengaruhi stok, jurnal, atau HPP sampai diposting.",
       "editFailed": "Gagal mengedit proses produksi.",
       "editPending": "Perubahan dikirim untuk persetujuan.",
-      "pendingApproval": "Data produksi dikirim untuk persetujuan manajer. Akan diproses setelah disetujui.",
+      "pendingApproval": "Data produksi dikirim untuk persetujuan. Akan diproses setelah disetujui.",
       "recorded": "Proses produksi dicatat.",
       "resubmitFailed": "Gagal mengajukan ulang.",
       "resubmitted": "Pengajuan diperbarui & dikirim ulang untuk persetujuan.",

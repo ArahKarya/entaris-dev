@@ -28,7 +28,7 @@
     "invoicedVia_other": "Billed on {{count}} Invoices"
   },
   "form": {
-    "pendingFreeGoods": "The Delivery Order was submitted and waits for manager approval because its goods are not billed.",
+    "pendingFreeGoods": "The Delivery Order was submitted and waits for approval by {{approver}} because its goods are not billed.",
     "noNegativeStock": "Negative stock is only allowed for a sales Delivery Order. Add stock first.",
     "summaryNote": "This Delivery Order is not billed. The cost of its goods is posted on save."
   },
@@ -104,7 +104,7 @@
       "vat": "The VAT of {{vat}} is taken back: the closing journal is cancelled if the rest is reopened in the same month and that month is still open; otherwise the opposite journal is posted on this date."
     },
     "toast": {
-      "queued": "The request waits for a manager's approval.",
+      "queued": "The request waits for approval by {{approver}}.",
       "closed": "The rest of the Delivery Order is closed.",
       "reopened": "The rest of the Delivery Order is reopened.",
       "failed": "Failed to process the rest of the Delivery Order."

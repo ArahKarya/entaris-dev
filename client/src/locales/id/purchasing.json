@@ -285,7 +285,7 @@
   "invoiceForm": {
     "toastUploadFailed": "Lampiran gagal diunggah: {{error}}",
     "toastResubmitted": "Pengajuan diperbarui & dikirim ulang untuk persetujuan.",
-    "toastPendingApproval": "Invoice dikirim untuk persetujuan manajer. Akan diproses setelah disetujui.",
+    "toastPendingApproval": "Invoice dikirim untuk persetujuan. Akan diproses setelah disetujui.",
     "errorSave": "Gagal menyimpan Invoice.",
     "title": "Invoice Pembelian Baru",
     "description": "Draft • belum disimpan",

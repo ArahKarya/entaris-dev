@@ -17,6 +17,7 @@ import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { salesReturnApprovalView } from '../services/salesReturnApprovalView';
 import { requestPartyName, withPartyAndDate } from '../services/approvalRequestParty';
+import { withNoteCost } from '../services/approvalNoteCost';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -135,7 +136,7 @@ router.get('/requests', async (req: AuthRequest, res) => {
     const [found, total] = await Promise.all([listApprovalRequests(prisma, where, paging), paged ? prisma.approvalRequest.count({ where }) : 0]);
     const [requests, stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found), readSameRequests(prisma, found)]);
     // An answer of AIRA has a size limit that a hundred rows only just fit, so only the screen gets party and date.
-    const named = req.user!.via === 'mcp' ? requests : await withPartyAndDate(prisma, requests, req.user!);
+    const named = req.user!.via === 'mcp' ? requests : await withNoteCost(prisma, await withPartyAndDate(prisma, requests, req.user!));
     const data = named.map((r) => inReadersWords({ ...r, ...stateOf(r.id), ...sameAs(r.id) }, requestLanguage(req)));
     res.json(paged ? { data, total, page: paging.page, limit: paging.limit } : data);
   } catch (error) {
@@ -160,7 +161,8 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all')) && request.requestedBy !== req.user!.userId) {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
-    const [[shown], stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request]), readSameRequests(prisma, [request])]);
+    const [[figured], stateOf, sameAs] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request]), readSameRequests(prisma, [request])]);
+    const [shown] = await withNoteCost(prisma, [figured]);
     res.json(inReadersWords({ ...shown, ...stateOf(request.id), ...sameAs(request.id), comparison: comparisonFor(req, request) }, requestLanguage(req)));
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');

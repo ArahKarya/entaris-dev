@@ -443,7 +443,7 @@
     "submit": "Simpan Surat Jalan",
     "toast": {
       "allDelivered": "Semua item SO sudah terkirim penuh. Isi qty bila mau kirim lebih.",
-      "pendingApproval": "Surat jalan diajukan dan menunggu persetujuan manajer (stok minus).",
+      "pendingApproval": "Surat Jalan diajukan dan menunggu persetujuan {{approver}} (stok minus).",
       "updated": "{{number}} diperbarui. Baris yang tidak berubah tetap memakai biaya lama.",
       "created": "Surat jalan dibuat. Stok dikeluarkan dari gudang."
     },
@@ -524,7 +524,7 @@
       "adminOverrideText": "izinkan stok minus (produksi/penerimaan akan menyusul). Audit log akan dicatat.",
       "requestApproval": "Ajukan persetujuan stok minus:",
       "requestApprovalText": "tetap buat Surat Jalan (mis. barang dikirim sambil produksi berjalan). Surat Jalan akan dibuat setelah",
-      "managerApproved": "disetujui manajer",
+      "managerApproved": "disetujui",
       "reasonBypass": "Alasan stok minus",
       "reasonRequest": "Alasan pengajuan stok minus",
       "reasonBypassPlaceholder": "Alasan (min 10 karakter): contoh 'Produksi 50 ton sedang berjalan, akan diinput sore ini'",
@@ -858,7 +858,7 @@
       "noLines": "Pilih minimal satu baris dengan qty > 0."
     },
     "toast": {
-      "pendingApproval": "Retur diajukan, menunggu persetujuan manajer.",
+      "pendingApproval": "Retur diajukan, menunggu persetujuan {{approver}}.",
       "created": "Retur penjualan dibuat.",
       "createFailed": "Gagal membuat retur."
     },

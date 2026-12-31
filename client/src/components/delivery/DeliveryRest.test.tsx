@@ -75,7 +75,16 @@ describe('closing the rest', () => {
     press('Tutup Sisa');
     giveReason(REASON);
     press('Tutup sisa');
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Permintaan menunggu persetujuan manajer.'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Permintaan menunggu persetujuan pemegang hak persetujuan.'));
+  });
+
+  it('names the role of the approval rule in the queued toast (screen check M4)', async () => {
+    post.mockResolvedValue({ data: { pendingApproval: true, request: { id: 'r-1', requiredRole: 'Direktur' } } });
+    await show();
+    press('Tutup Sisa');
+    giveReason(REASON);
+    press('Tutup sisa');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Permintaan menunggu persetujuan peran Direktur.'));
   });
 
   it('is disabled while a request waits', async () => {

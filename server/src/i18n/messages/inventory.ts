@@ -107,7 +107,7 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Gagal menghapus draft produksi.": "Failed to delete the production draft.",
   "Hanya pembuat draft yang boleh memostingnya.": "Only the draft's creator can post it.",
   "Data Produksi ({0} kg input) dari {1} menunggu persetujuan Anda.{2}": "Production data ({0} kg input) from {1} is waiting for your approval.{2}",
-  "Data produksi menunggu persetujuan manajer sebelum diproses.": "Production data is waiting for manager approval before processing.",
+  "Data produksi menunggu persetujuan sebelum diproses.": "Production data is waiting for approval before processing.",
   "Gagal memposting draft produksi.": "Failed to post the production draft.",
   "Gagal mengambil data proses produksi.": "Failed to load production runs.",
   "Gagal menghitung ringkasan proses produksi.": "Failed to compute the production run summary.",

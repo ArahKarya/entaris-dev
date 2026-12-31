@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import type { RestCloseKind } from './deliveryRest';
+import { approverName } from '@/components/approvals/approverName';
 
 function errorText(err: unknown, fallback: string): string {
   const data = (err as { response?: { data?: { error?: unknown } } })?.response?.data;
@@ -36,7 +37,7 @@ export function useDeliveryRest(noteId: string) {
       if (res.data?.pendingApproval) {
         queryClient.invalidateQueries({ queryKey: ['approval-pending', 'DeliveryOrderCloseRemainder', noteId] });
         queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
-        toast.success(t('rest.toast.queued'));
+        toast.success(t('rest.toast.queued', { approver: approverName(res.data) }));
         return;
       }
       refresh();

@@ -15,7 +15,7 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Invoice tidak ditemukan.": "Invoice not found.",
   "Gagal mengambil detail invoice.": "Failed to load invoice details.",
   "Invoice Pembelian senilai Rp {0} dari {1} menunggu persetujuan Anda.{2}": "Purchase Invoice of Rp {0} from {1} is waiting for your approval.{2}",
-  "Invoice menunggu persetujuan manajer sebelum diproses.": "Invoice is waiting for manager approval before processing.",
+  "Invoice menunggu persetujuan sebelum diproses.": "Invoice is waiting for approval before processing.",
   "Gagal menyimpan invoice pembelian.": "Failed to save the purchase invoice.",
   "Invoice sudah dibatalkan, tidak bisa diubah.": "Invoice is cancelled and cannot be edited.",
   "Gagal memperbarui invoice.": "Failed to update the invoice.",

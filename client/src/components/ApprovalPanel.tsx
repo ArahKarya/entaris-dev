@@ -20,6 +20,7 @@ import {
 import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
 import { OwnConfirmNote } from './approvals/OwnConfirmNote';
 import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
+import { NoteCostLine, type NoteCost } from './approvals/NoteCostLine';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -56,6 +57,8 @@ export interface ApprovalRequest {
   expiresAt?: string | null;
   /** While it waits for that press: an identical request of the same person, which waits too, may be recorded, or ran. */
   sameRequest?: { id: string; status: string; at: string; documentNumber: string | null };
+  /** A Surat Jalan that gives goods away: its type and cost account. */
+  noteCost?: NoteCost;
   decidedAt: string | null;
   createdAt: string;
 }
@@ -394,6 +397,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   </p>
                   {isAi && <AiRequestValue request={req} />}
                   {aboutRequest(req) && <p className="text-sm break-words text-foreground">{aboutRequest(req)}</p>}
+                  {req.noteCost && <NoteCostLine noteCost={req.noteCost} className="text-sm text-foreground" />}
                   <p className="text-xs text-muted-foreground">
                     {t('panel.requestedBy', { name: req.requester.fullName, role: req.requester.role })} · <span className="num">{fmtDate(req.createdAt)}</span>
                   </p>

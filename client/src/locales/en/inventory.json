@@ -167,7 +167,7 @@
     "postDraft": {
       "confirmApproval": "Yes, send for approval",
       "confirmDirect": "Yes, post",
-      "descriptionApproval": "The draft is sent for manager approval. Stock, journals, and COGS are created only after approval.",
+      "descriptionApproval": "The draft is sent for approval. Stock, journals, and COGS are created only after approval.",
       "descriptionDirect": "Stock, journals, and COGS will be created now as a production run. Make sure the data is correct.",
       "title": "Post {{number}}?"
     },

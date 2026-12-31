@@ -167,7 +167,7 @@
     "postDraft": {
       "confirmApproval": "Ya, Kirim untuk Persetujuan",
       "confirmDirect": "Ya, Posting",
-      "descriptionApproval": "Draft dikirim untuk persetujuan manajer. Stok, jurnal, dan HPP baru terbentuk setelah disetujui.",
+      "descriptionApproval": "Draft dikirim untuk persetujuan. Stok, jurnal, dan HPP baru terbentuk setelah disetujui.",
       "descriptionDirect": "Stok, jurnal, dan HPP akan terbentuk sekarang sebagai proses produksi. Pastikan data sudah benar.",
       "title": "Posting {{number}}?"
     },

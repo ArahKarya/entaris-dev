@@ -443,7 +443,7 @@
     "submit": "Save delivery order",
     "toast": {
       "allDelivered": "All SO items are fully delivered. Enter a qty to ship more.",
-      "pendingApproval": "Delivery order submitted and waiting for manager approval (negative stock).",
+      "pendingApproval": "Delivery Order submitted and waiting for approval by {{approver}} (negative stock).",
       "updated": "{{number}} updated. Unchanged lines keep their original cost.",
       "created": "Delivery order created. Stock issued from the warehouse."
     },
@@ -524,7 +524,7 @@
       "adminOverrideText": "allow negative stock (production/receipt will follow). This is recorded in the audit trail.",
       "requestApproval": "Request negative stock approval:",
       "requestApprovalText": "create the delivery order anyway (e.g. goods ship while production is running). The delivery order is created once",
-      "managerApproved": "approved by a manager",
+      "managerApproved": "approved",
       "reasonBypass": "Negative stock reason",
       "reasonRequest": "Negative stock request reason",
       "reasonBypassPlaceholder": "Reason (min 10 characters): e.g. 'Production of 50 tons is running, will be entered this afternoon'",
@@ -858,7 +858,7 @@
       "noLines": "Select at least one line with qty > 0."
     },
     "toast": {
-      "pendingApproval": "Return submitted, awaiting manager approval.",
+      "pendingApproval": "Return submitted, waiting for approval by {{approver}}.",
       "created": "Sales return created.",
       "createFailed": "Could not create the return."
     },

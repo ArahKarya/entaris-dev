@@ -19,7 +19,7 @@ export const DELIVERY_MESSAGES: MessageDictionary = {
   "Surat Jalan dari {0} butuh persetujuan karena stok minus.{1}": "A delivery order from {0} needs approval because of negative stock.{1}",
   "Surat Jalan dari {0} butuh persetujuan karena barangnya tidak ditagih.": "A delivery order from {0} needs approval because its goods are not billed.",
   "Surat Jalan dari {0} butuh persetujuan karena barangnya tidak ditagih.{1}": "A delivery order from {0} needs approval because its goods are not billed.{1}",
-  "Surat Jalan menunggu persetujuan manajer karena barangnya tidak ditagih.": "The Delivery Order is waiting for manager approval because its goods are not billed.",
+  "Surat Jalan menunggu persetujuan karena barangnya tidak ditagih.": "The Delivery Order is waiting for approval because its goods are not billed.",
   "Harga '{0}' tidak boleh Rp0. Untuk barang yang diberikan gratis, pilih jenis Surat Jalan Sampel, Sumbangan atau Pengganti.": "The price of '{0}' cannot be Rp0. For goods given away, choose the Delivery Order type Sample, Donation or Replacement.",
   "Akun persediaan '{0}' sudah diganti setelah Surat Jalan {1} dijurnal, jadi Surat Jalan ini tidak bisa diubah atau dibatalkan. Kembalikan akun item itu dulu, atau buat retur.": "The inventory account of '{0}' was changed after Delivery Order {1} was journalled, so this Delivery Order cannot be edited or cancelled. Set the item's account back first, or make a return.",
   "Akun persediaan item tidak dapat diganti selama Surat Jalan {0} masih bisa diubah atau dibatalkan: nilainya kembali ke akun lama. Ganti setelah bulannya dikunci, atau buat item baru.": "The item's inventory account cannot be changed while Delivery Order {0} can still be edited or cancelled: its value would go back to the old account. Change it after that month is locked, or create a new item.",
@@ -67,6 +67,6 @@ export const DELIVERY_MESSAGES: MessageDictionary = {
   "Sisa \"{0}\" di Surat Jalan {1} hanya {2} {3}, tidak bisa ditutup {4}.": "Only {2} {3} of \"{0}\" is left on Delivery Order {1}, so {4} cannot be closed.",
   "Surat Jalan {0} tidak punya sisa yang belum ditagih.": "Delivery Order {0} has no unbilled rest.",
   "Sisa ini sudah dibuka kembali.": "This rest is already reopened.",
-  "Sisa Surat Jalan menunggu persetujuan manajer sebelum diproses.": "The rest of the Delivery Order waits for a manager's approval before it is processed.",
+  "Sisa Surat Jalan menunggu persetujuan sebelum diproses.": "The rest of the Delivery Order waits for approval before it is processed.",
   "Harga Surat Jalan {0} belum diisi, jadi PPN sisanya belum bisa dihitung. Isi harganya dulu.": "Delivery Order {0} has no price yet, so the VAT on its rest cannot be calculated. Enter the price first.",
 };

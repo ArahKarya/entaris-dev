@@ -285,7 +285,7 @@
   "invoiceForm": {
     "toastUploadFailed": "Attachment upload failed: {{error}}",
     "toastResubmitted": "Request updated and resubmitted for approval.",
-    "toastPendingApproval": "Invoice sent for manager approval. It will be processed once approved.",
+    "toastPendingApproval": "Invoice sent for approval. It will be processed once approved.",
     "errorSave": "Could not save the invoice.",
     "title": "New purchase invoice",
     "description": "Draft • not saved yet",

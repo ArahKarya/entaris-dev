@@ -161,7 +161,7 @@ router.post('/:id/post', async (req: AuthRequest, res) => {
     });
     return res.status(202).json({
       pendingApproval: true, request,
-      message: below ? 'HPP di bawah hitungan sistem, jadi data produksi ini menunggu persetujuan sebelum diproses.' : 'Data produksi menunggu persetujuan manajer sebelum diproses.',
+      message: below ? 'HPP di bawah hitungan sistem, jadi data produksi ini menunggu persetujuan sebelum diproses.' : 'Data produksi menunggu persetujuan sebelum diproses.',
     });
   } catch (error) {
     if (error instanceof BusinessError && error.code !== SCHEDULE_OTHER_MAKER) {

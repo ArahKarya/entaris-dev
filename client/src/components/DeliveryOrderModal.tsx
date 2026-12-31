@@ -42,6 +42,7 @@ import { NO_PRICE, priceFromLine, priceValues, typedTaxPct, type NotePrice } fro
 import { showsVat } from './sales-a/sales-vat';
 import { useSalesVat } from './sales-a/useSalesVat';
 import { StockShortageNotice, type StockShortage } from './delivery/StockShortageNotice';
+import { approverName } from './approvals/approverName';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -255,7 +256,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     },
     onSuccess: (data: any) => {
       if (data?.pendingApproval) {
-        toast.success(sale ? t('deliveryOrderModal.toast.pendingApproval') : t('delivery:form.pendingFreeGoods'));
+        toast.success(t(sale ? 'deliveryOrderModal.toast.pendingApproval' : 'delivery:form.pendingFreeGoods', { approver: approverName(data) }));
       } else {
         toast.success(
           isEdit

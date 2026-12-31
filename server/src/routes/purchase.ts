@@ -280,7 +280,7 @@ router.post('/', async (req: AuthRequest, res) => {
         title: '🔔 Persetujuan: Invoice Pembelian',
         message: `Invoice Pembelian senilai Rp ${amount.toLocaleString('id-ID')} dari ${requester?.fullName ?? 'staf'}${viaAiraNote(req.user)} menunggu persetujuan Anda.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
       });
-      return res.status(202).json({ pendingApproval: true, request, message: 'Invoice menunggu persetujuan manajer sebelum diproses.' });
+      return res.status(202).json({ pendingApproval: true, request, message: 'Invoice menunggu persetujuan sebelum diproses.' });
     }
     const result = await prisma.$transaction(
       (tx) => submitPurchaseInvoiceInTx(tx, body, req.user!.userId),

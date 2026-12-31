@@ -575,7 +575,7 @@
   },
   "pendingNotice": {
     "badge": "Awaiting approval",
-    "message": "<strong>Awaiting approval.</strong> {{what}} is not applied yet and cannot be submitted again until a manager decides."
+    "message": "<strong>Awaiting approval.</strong> {{what}} is not applied yet and cannot be submitted again until the request is decided."
   },
   "poSummary": {
     "loading": "Loading PO…",
@@ -680,5 +680,13 @@
     "none": "Not stored",
     "changed": "The result now differs from the one submitted. Approval will be refused; ask the requester to submit again.",
     "missing": "This request has no stored preview. Approval will be refused; ask the requester to submit again."
+  },
+  "noteCost": {
+    "line": "Type {{type}}, not billed. Its cost goes to account {{account}}.",
+    "noAccount": "Type {{type}}, not billed. Its cost account is not mapped in System Accounts yet."
+  },
+  "approver": {
+    "role": "the {{role}} role",
+    "any": "someone who may approve"
   }
 }

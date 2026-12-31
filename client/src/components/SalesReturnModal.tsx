@@ -25,6 +25,7 @@ import { useSalesReturnPreview, type DeliveryReturnPreview, type SalesReturnPrev
 import { DOCUMENT_PICKER_LIMIT, useDocumentPicker } from '@/hooks/useDocumentPicker';
 import { returnSourceLabel, type ReturnSource } from '@/lib/returnSource';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { approverName } from './approvals/approverName';
 
 type SourceKind = 'invoice' | 'delivery';
 
@@ -128,7 +129,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId, pref
       queryClient.invalidateQueries({ queryKey: ['sales-returns'] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoices'] });
       if (fromNote) for (const key of ['delivery-orders', 'delivery-orders-pending', 'delivery-order-detail']) queryClient.invalidateQueries({ queryKey: [key] });
-      if (res?.pendingApproval) toast.success(t('salesReturnModal.toast.pendingApproval'));
+      if (res?.pendingApproval) toast.success(t('salesReturnModal.toast.pendingApproval', { approver: approverName(res) }));
       else toast.success(t('salesReturnModal.toast.created'));
       onClose();
     },
