@@ -24,7 +24,7 @@ async function windowMonths(tx: Tx, fiscalYearId: string): Promise<string[]> {
 
 /** Posts what is missing. A note without cost, price or VAT answer is left to the closing checks, which name it. */
 export async function accrueForYearClose(prisma: PrismaClient, { fiscalYearId, userId }: { fiscalYearId: string; userId: string }): Promise<void> {
-  for (const month of await windowMonths(prisma, fiscalYearId)) {
+  for (const month of await prisma.$transaction((tx) => windowMonths(tx, fiscalYearId))) {
     await runMonthAccrual(prisma, month, { actorId: userId, byPerson: true, missingOnly: true });
   }
 }
