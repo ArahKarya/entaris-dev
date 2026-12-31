@@ -263,6 +263,14 @@ d('tax report: beside the events', () => {
     expect((await report(tx)).belumDiakrual).toEqual([{ month: NOV, notes: 0, vat: 0, unknown: 1 }, { month: DEC, notes: 1, vat: 396_000, unknown: 1 }]);
   }, { today: `${NOV}-25` }));
 
+  it('an open month further back than the one before still names the notes whose PPN is not known', () => inWorld(async (tx, w) => {
+    await pricedNote(tx, w, `${NOV}-21`, 1, null);
+    await goTo(w, `${JAN}-05`);
+    expect((await report(tx)).belumDiakrual).toEqual([NOV, DEC, JAN].map((month) => ({ month, notes: 0, vat: 0, unknown: 1 })));
+    await tx.periodLock.upsert({ where: { id: 1 }, create: { id: 1, lockDate: new Date(`${NOV}-30T00:00:00Z`) }, update: { lockDate: new Date(`${NOV}-30T00:00:00Z`) } });
+    expect((await report(tx)).belumDiakrual.map((p) => p.month)).toEqual([DEC, JAN]);
+  }, { today: `${NOV}-25` }));
+
   it('refuses missing, wrong and reversed days, and details over more than one month', () => inWorld(async (tx) => {
     const viewer = await createCapUser(tx, [], { perms: { reports: 'view' } });
     const ask = async (path: string, query: Record<string, string>) => (await callRoute(taxRouter, 'get', path, { query, ...viewer })).status;

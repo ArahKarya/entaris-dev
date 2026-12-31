@@ -2,7 +2,7 @@
 // report counts what the ledger holds, so a month that is not over is only complete with this figure beside it.
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { addDays, businessToday, monthKeys, startOfBusinessDay } from '../../utils/businessDate';
+import { businessToday, monthKeys, startOfBusinessDay } from '../../utils/businessDate';
 import { fiscalYearOn } from '../../utils/periodGuard';
 import { accrualScope, monthEnd, monthOf } from '../accrual/accrualMonths';
 import { planNotes, type NoteAccrual } from '../accrual/accrualPlan';
@@ -31,13 +31,15 @@ async function monthIsOpen(tx: Tx, month: string): Promise<boolean> {
   return year !== null && !year.isClosed;
 }
 
-/** The running month, and the one before it while its accrual is still to be posted; locked months are final. */
+/**
+ * Every accrued month of the range up to the running one that can still be booked: its figures are provisional (design-vat
+ * 3.5). A month the job left out, or whose notes it skipped, stays here as long as it is open. Locked months are final.
+ */
 export async function pendingDeliveryVat(tx: Tx, { startDay, endDay }: { startDay: string; endDay: string }): Promise<PendingDeliveryVat[]> {
   const scope = await accrualScope(tx);
   if (!scope) return [];
   const running = monthOf(businessToday());
-  const months = [monthOf(addDays(`${running}-01`, -1)), running]
-    .filter((m) => m >= scope.firstMonth && monthKeys(startDay, endDay).includes(m));
+  const months = monthKeys(startDay, endDay).filter((m) => m >= scope.firstMonth && m <= running);
   const pending: PendingDeliveryVat[] = [];
   for (const month of months) {
     if (!(await monthIsOpen(tx, month))) continue;
