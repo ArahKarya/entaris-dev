@@ -9,6 +9,7 @@ import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { CreateProductionRunSchema } from '../utils/schemas';
 import { sumKg } from '../utils/massUnits';
+import { assertConsignmentRun } from './production/consignmentRun';
 import { assertCostBasesHaveMass } from './production/productionCosting';
 import { assertManualHppAllowed, resolveRunConversionCosts } from './production/productionCostContext';
 import { hppRule, withHppQuote } from './production/hppApproval';
@@ -32,6 +33,8 @@ export interface DraftSummary {
   outputCount: number;
   mainOutput: string | null;
   inputNames: string[];
+  /** The Customer the run processes consigned goods for. */
+  consignmentOwner?: string;
 }
 
 const fmtQty = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
@@ -107,7 +110,8 @@ async function describe(tx: Tx, body: Body) {
   const names = await loadItemNames(tx, body);
   const summary = summarizeDraftPayload(body, new Map([...names].map(([k, v]) => [k, v.name])));
   const warnings = await stockWarnings(tx, body, names);
-  return { summary: summary as unknown as Prisma.InputJsonValue, warnings };
+  const owner = body.consignmentOwnerId ? await tx.party.findUnique({ where: { id: body.consignmentOwnerId }, select: { name: true } }) : null;
+  return { summary: { ...summary, ...(owner && { consignmentOwner: owner.name }) } as unknown as Prisma.InputJsonValue, warnings };
 }
 
 /**
@@ -116,6 +120,7 @@ async function describe(tx: Tx, body: Body) {
  * saver's production.hpp_override (E6-R7): posting checks them again with the poster's (or approver's).
  */
 export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string, session?: RequestSession) {
+  await assertConsignmentRun(tx, body);
   await resolveRunConversionCosts(tx, body, { actingUserId: userId });
   await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
@@ -138,6 +143,7 @@ export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: 
 
 /** Update hanya selagi status Draft (atomik lewat updateMany + guard status). */
 export async function updateDraft(tx: Tx, id: string, body: Body, rawBody: unknown, userId: string) {
+  await assertConsignmentRun(tx, body);
   await resolveRunConversionCosts(tx, body, { actingUserId: userId });
   await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
@@ -213,6 +219,7 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string, s
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   const body = parseDraftPayload(draft.payload);
   await claimDraft(tx, id, 'PendingApproval', userId);
+  await assertConsignmentRun(tx, body);
   // The approval amount is the input in kg (E6-R5), as the notification labels it; lines in
   // another unit are left out.
   const units = await loadItemNames(tx, body);

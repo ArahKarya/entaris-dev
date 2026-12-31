@@ -172,8 +172,9 @@ d('STT item baru (tanpa averageCost)', () => {
 
   it('barang titipan customer tetap diterima tanpa harga (GL nol)', async () => {
     await rollback(async (tx) => {
+      const owner = await tx.party.create({ data: { name: 'IT Pemilik titipan', partyType: 'Customer', isActive: true } });
       const item = await newItem(tx, stampOf());
-      const stt = await submitGoodsReceiptInTx(tx, { date: today(), partyId: supplierId, isCustomerOwned: true, items: [line(item)] }, userId);
+      const stt = await submitGoodsReceiptInTx(tx, { date: today(), partyId: owner.id, isCustomerOwned: true, items: [line(item)] }, userId);
       expect(await tx.journalEntry.findUnique({ where: { entryNumber: `JV-${stt.sttNumber}` } })).toBeNull();
       expect(Number((await tx.inventoryItem.findUnique({ where: { id: item.id } })).averageCost)).toBe(0);
     });

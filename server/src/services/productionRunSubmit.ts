@@ -4,6 +4,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { assertNoConsignedPrices, withConsignedOutputs } from './production/consignmentRun';
 import { passHppApproval } from './production/hppPosting';
 import {
   lockProductionStockInTx,
@@ -20,6 +21,8 @@ export interface SubmitProductionRunInput {
   // location. Otherwise resolveWarehouseId falls back to the default. One of
   // the two must resolve, else the service throws.
   warehouseId?: string | null;
+  // The Customer the run processes consigned goods for; without one it runs on own goods only.
+  consignmentOwnerId?: string | null;
   // Optional batch tracking: sourceMovementId is the picked inbound batch, traceability only (its
   // remaining quantity is checked; the value ledger values every input). batchUnitCost is still
   // accepted from old drafts and ignored.
@@ -89,17 +92,17 @@ export interface ProductionPostingActor {
  */
 export async function submitProductionRunInTx(
   tx: Tx,
-  body: SubmitProductionRunInput,
+  sent: SubmitProductionRunInput,
   userId: string,
   actor: ProductionPostingActor = {},
 ) {
   const actingUserId = actor.actingUserId ?? userId;
-  const txDate = new Date(body.date);
+  const txDate = new Date(sent.date);
   const fiscalYear = await getOpenFiscalYear(tx, txDate, { label: 'produksi' });
 
   // A warehouse is required so inventory_stocks stays in sync with inventory_items.currentStock
-  // (a null warehouse causes drift). Use body.warehouseId, else the default, else reject.
-  const productionWarehouseId = await resolveWarehouseId(tx, body.warehouseId);
+  // (a null warehouse causes drift). Use sent.warehouseId, else the default, else reject.
+  const productionWarehouseId = await resolveWarehouseId(tx, sent.warehouseId);
   if (!productionWarehouseId) {
     throw new BusinessError(
       'Gudang produksi wajib dipilih. Pilih gudang di form atau jadikan salah satu gudang sebagai bawaan.',
@@ -108,6 +111,8 @@ export async function submitProductionRunInTx(
 
   // Lock order (productionPosting.ts): the PR number, then the items, then SM/JV numbers.
   const runNumber = await generateDocumentNumber(tx, 'PR', txDate, fiscalYear.id);
+  const body = await withConsignedOutputs(tx, sent);
+  assertNoConsignedPrices(body);
   await lockProductionStockInTx(tx, { warehouseId: productionWarehouseId, inputs: body.inputs, outputs: body.outputs });
 
   const { itemMap, inputs: costedInputs } = await loadProductionCostContext(tx, body, {
@@ -128,6 +133,7 @@ export async function submitProductionRunInTx(
       runNumber,
       date: txDate,
       notes: body.notes || null,
+      consignmentOwnerId: body.consignmentOwnerId || null,
       referenceType: body.referenceType || null,
       referenceId: body.referenceId || null,
       referenceNumber: body.referenceNumber || null,

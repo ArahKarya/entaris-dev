@@ -126,7 +126,7 @@ export interface ItemMasterPatch {
 
 /**
  * PUT: one entry point for the master fields stock depends on. Call it in the transaction that holds
- * the item row lock. Unit: refused while the item has an active movement or any stock. Deactivating: refused while the item has stock or an uninvoiced delivery order. Account: see
+ * the item row lock. Unit: refused while the item has an active movement or any stock, or is the base or the variant of consigned goods. Deactivating: refused while the item has stock or an uninvoiced delivery order. Account: see
  * assertItemAccountChange. Anything else on the item (name, category, minimum stock) is free.
  */
 export async function assertItemChangeAllowed(tx: Tx, itemId: string, patch: ItemMasterPatch): Promise<void> {
@@ -137,6 +137,13 @@ export async function assertItemChangeAllowed(tx: Tx, itemId: string, patch: Ite
   if (!item) return;
 
   if (patch.unit !== undefined && patch.unit !== item.unit) {
+    // Consigned goods move in the unit of their base item, so neither side changes alone.
+    if ((await tx.inventoryItem.count({ where: { OR: [{ id: itemId, baseItemId: { not: null } }, { baseItemId: itemId }] } })) > 0) {
+      throw new BusinessError(
+        'Satuan item tidak dapat diganti karena item ini dipakai bersama barang titipan Customer. Buat item baru dengan satuan yang diinginkan.',
+        ITEM_UNIT_IN_USE,
+      );
+    }
     const used = (await tx.stockMovement.count({ where: { itemId, isCancelled: false } })) > 0
       || (await itemHoldsStock(tx, itemId, item.currentStock));
     if (used) {
