@@ -94,7 +94,19 @@ describe('planPurchaseInvoiceLines', () => {
     expect(await codeOf(planPurchaseInvoiceLines(db, { items: [mesin, { ...potongan, accountId: 'acc-fa2' }] }))).toBe(PI_ASSET_LINE_NEGATIVE);
   });
 
-  it('refuses PPN and PPh on a fixed asset line only', async () => {
+  it('splits the PPN of a fixed asset line once the company answered its VAT status; the net on the account counts the cost', async () => {
+    const pkp = { ...db, companySettings: { findFirst: async () => ({ taxStatus: 'PKP', pkpSince: new Date('2026-01-01'), pkpUntil: null, defaultVatPct: null, sharedVatCreditPct: null }) } } as unknown as typeof db;
+    const mesin = { itemName: 'Mesin giling', quantity: 1, rate: 100_000_000, taxPct: 11, accountId: 'acc-fa' };
+    const costOf = async (vatTreatment: 'CREDITABLE' | 'NON_CREDITABLE') =>
+      (await planPurchaseInvoiceLines(pkp, { date: '2026-05-01', items: [{ ...mesin, vatTreatment }] })).costs[0]!.toNumber();
+    expect([await costOf('CREDITABLE'), await costOf('NON_CREDITABLE')]).toEqual([100_000_000, 111_000_000]);
+    const potongan = { itemName: 'Potongan', quantity: 1, rate: -105_000_000, accountId: 'acc-fa' };
+    const both = (vatTreatment: 'CREDITABLE' | 'NON_CREDITABLE') => codeOf(planPurchaseInvoiceLines(pkp, { date: '2026-05-01', items: [{ ...mesin, vatTreatment }, potongan] }));
+    expect([await both('CREDITABLE'), await both('NON_CREDITABLE')]).toEqual([PI_ASSET_LINE_NEGATIVE, 'NO_ERROR']);
+    expect(await codeOf(planPurchaseInvoiceLines(pkp, { date: '2026-05-01', items: [{ ...mesin, vatTreatment: 'CREDITABLE', pphPct: 2 }] }))).toBe(PI_ASSET_LINE_TAX);
+  });
+
+  it('refuses PPh on a fixed asset line only, and PPN while the VAT status is not set', async () => {
     const mesin = { itemName: 'Mesin giling', quantity: 1, rate: 100_000_000, accountId: 'acc-fa' };
     expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...mesin, taxPct: 11 }] }))).toBe(PI_ASSET_LINE_TAX);
     expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...mesin, pphPct: 2 }] }))).toBe(PI_ASSET_LINE_TAX);

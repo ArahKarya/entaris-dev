@@ -1,7 +1,9 @@
 // Bodies of the fixed asset routes (routes/fixedAssets.ts); the summary of an AIRA request that waits
 // for approval reads a request with the same ones (mcp/requestFinance.ts).
+import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { VatTreatmentField } from '../../utils/schemas';
+import { assetVatAmount } from './assetPurchaseVat';
 import { REGISTRATION_SOURCES } from './fixedAssetAcquisition';
 import { DEPRECIATION_METHODS } from './fixedAssetCreate';
 import { DISPOSAL_KINDS } from './fixedAssetDisposal';
@@ -10,12 +12,14 @@ import { CLOSED_MONTHS_DECISIONS } from './fixedAssetOpening';
 // Optional EAM asset link (GaAsset id); '' or null = not linked.
 export const GaAssetIdField = z.string().trim().max(100).nullable().optional();
 
-export const CreateFixedAssetSchema = z.object({
+/** Fields of a registration, before the rule on the cost (withAcquisitionCost). */
+export const FixedAssetFields = z.object({
   name: z.string().min(1, 'Nama aset wajib diisi.').max(200),
   category: z.string().min(1, 'Kategori wajib diisi.').max(100),
   description: z.string().max(500).nullable().optional(),
   acquisitionDate: z.string().min(1, 'Tanggal akuisisi wajib diisi.'),
-  acquisitionCost: z.coerce.number().positive('Harga perolehan harus lebih dari 0.'),
+  // Left out when purchasePrice is given: the server derives it.
+  acquisitionCost: z.coerce.number().positive('Harga perolehan harus lebih dari 0.').optional(),
   // Not needed for method none, like the two depreciation accounts; services/assets/fixedAssetCreate.ts
   // refuses a depreciated asset without them.
   usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200).optional(),
@@ -43,6 +47,36 @@ export const CreateFixedAssetSchema = z.object({
   isLandOrBuilding: z.boolean().nullable().optional(),
   gaAssetId: GaAssetIdField,
 });
+
+interface CostFields { acquisitionCost?: number; purchasePrice?: number; vatPct?: number; vatAmount?: number }
+
+/** Exactly one of the acquisition cost and the purchase price: the caller never types both. */
+function refineCost({ acquisitionCost, purchasePrice }: CostFields, ctx: z.RefinementCtx): void {
+  if ((acquisitionCost === undefined) !== (purchasePrice === undefined)) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['acquisitionCost'],
+    message: acquisitionCost === undefined
+      ? 'Isi harga perolehan (acquisitionCost), atau harga beli tanpa PPN (purchasePrice) dengan PPN-nya.'
+      : 'Isi harga beli tanpa PPN (purchasePrice) atau harga perolehan (acquisitionCost), jangan keduanya. Harga perolehan dihitung dari harga beli dan PPN.',
+  });
+}
+
+/**
+ * Fills acquisitionCost of a body with a purchase price with price + PPN: what is paid, and so what the
+ * approver of a held request sees. The registration takes the PPN that is credited off it (assetPurchaseVat.ts).
+ */
+const withCost = <T extends CostFields>(body: T): T & { acquisitionCost: number } => ({
+  ...body,
+  acquisitionCost: body.acquisitionCost ?? new Decimal(body.purchasePrice ?? 0).plus(paidVat(body)).toNumber(),
+});
+
+/** A PPN that contradicts its percentage is refused by the registration, which knows the row. */
+function paidVat({ vatAmount, ...body }: CostFields): Decimal {
+  return vatAmount === undefined ? assetVatAmount(body) : new Decimal(vatAmount);
+}
+
+export const CreateFixedAssetSchema = FixedAssetFields.superRefine(refineCost).transform(withCost);
 
 export const DepreciateSchema = z.object({
   entryId: z.string().uuid('entryId harus UUID valid.'),
@@ -96,10 +130,10 @@ export const DisposalPreviewQuerySchema = z.object({
 });
 
 // Import of a file: the acquisition source and its accounts or journal for all rows, the rest per row.
-export const ImportFixedAssetsSchema = CreateFixedAssetSchema.pick({
+export const ImportFixedAssetsSchema = FixedAssetFields.pick({
   acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true,
 }).extend({
-  assets: z.array(CreateFixedAssetSchema.omit({
+  assets: z.array(FixedAssetFields.omit({
     acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
-  })).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
+  }).superRefine(refineCost).transform(withCost)).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
 });

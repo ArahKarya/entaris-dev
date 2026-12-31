@@ -30,7 +30,7 @@ import { acquisitionDayOf } from '../services/assets/fixedAssetCreate';
 import { acquisitionInputOf, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
 import { importFixedAssetsInTx, importIssueMessage } from '../services/assets/fixedAssetImport';
 import {
-  BulkDepreciateSchema, CreateFixedAssetSchema, DepreciateSchema, DepreciationArrearsSchema, DisposalPreviewQuerySchema, DisposeSchema, GaAssetIdField, ImportFixedAssetsSchema,
+  BulkDepreciateSchema, CreateFixedAssetSchema, DepreciateSchema, DepreciationArrearsSchema, DisposalPreviewQuerySchema, DisposeSchema, FixedAssetFields, GaAssetIdField, ImportFixedAssetsSchema,
 } from '../services/assets/fixedAssetSchemas';
 import { ASSET_CANCELLED } from '../services/assets/assetJournalLink';
 import {
@@ -89,7 +89,7 @@ const assetExists = async (id: string): Promise<boolean> =>
 // Confirming an asset registered before acquisition sources existed; same fields as a registration.
 const ConfirmLegacySchema = z.object({
   acquisitionSource: z.enum(CONFIRMATION_SOURCES, { error: 'Pilih cara memastikan aset: OPENING (saldo awal yang sudah ada di buku besar) atau LINK_JOURNAL (tautkan jurnal pembeliannya).' }),
-  ...CreateFixedAssetSchema.pick({
+  ...FixedAssetFields.pick({
     openingAccumulated: true, remainingMonths: true, acquisitionJournalEntryId: true, closedMonths: true,
   }).shape,
 });

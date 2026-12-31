@@ -15,7 +15,8 @@
 //   OPENING       owned before the cut-over date: DR asset / CR accumulated depreciation and opening
 //                 equity on that date, or nothing when the ledger holds it already (alreadyInGl). See
 //                 fixedAssetOpening.ts for both this and the closed months.
-// None computes VAT: the cost is what the caller enters (owner decision #22).
+// NEW_JOURNAL also takes the price without PPN, the PPN and its treatment, and derives the cost from them
+// (assetPurchaseVat.ts); the credited PPN is then a debit of its own. The others take the cost as entered.
 // Lock order (§2.4): Purchase Invoice row, linked journal row, fiscal year, all numbers, all accounts, company settings.
 
 import Decimal from 'decimal.js';
@@ -27,10 +28,12 @@ import { assertPeriodOpen, businessDay, fiscalYearOn, PERIOD_CLOSED } from '../.
 import { lockAccounts } from '../coa/accountStructure';
 import { assertPostableAccount, DOCUMENT_RULE, REGISTER_ACCOUNT_ROLES, TAX_ACCOUNT_ROLES, type PostableRule } from '../ledger/accountGuard';
 import { sourceKeys } from '../ledger/journalSource';
+import { postableMappedAccount } from '../ledger/systemRoleAccounts';
 import { postJournal } from '../ledger/postJournal';
 import { mappedAccount } from '../systemAccounts';
 import { ASSET_CANCELLED } from './assetJournalLink';
 import { claimPurchaseInvoice } from './assetPurchaseInvoice';
+import { assetPurchaseVat, assetVatColumns, loadAssetVatSettings, type AssetPurchaseInput, type AssetPurchaseVat } from './assetPurchaseVat';
 import type { AcquisitionSource } from './assetRegisterAsOf';
 import {
   assetFigures, assetSchedule, createFixedAssetInTx, depreciationAccountsOf, loadDepreciationStart, type FixedAssetInput, type OpeningPosition,
@@ -73,6 +76,15 @@ const roleRule = (label: string, role: 'FIXED_ASSET' | 'ACCUM_DEPRECIATION' | 'D
 const ASSET_ACCOUNT_RULE = roleRule('Akun aset tetap', 'FIXED_ASSET');
 const ACCUMULATED_ACCOUNT_RULE = roleRule('Akun akumulasi penyusutan', 'ACCUM_DEPRECIATION');
 const EXPENSE_ACCOUNT_RULE = roleRule('Akun beban penyusutan', 'DEPRECIATION_EXPENSE');
+
+/** PPN Masukan, set by the server from its role; opened for its own line only. */
+const INPUT_VAT_RULE: PostableRule = {
+  label: 'Akun PPN Masukan',
+  requireRoles: ['TAX_INPUT'],
+  allowControl: ['TAX_INPUT'],
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES],
+  controlHint: 'Perbaiki pemetaannya di Akun Sistem.',
+};
 
 /**
  * The counter account of an acquisition journal: an account mapped to CASH, or an active detail
@@ -171,17 +183,20 @@ export function acquisitionInputOf(body: AcquisitionRequest): AcquisitionInput {
   }
 }
 
-export interface RegisterFixedAssetInput extends FixedAssetInput {
+/** With `purchasePrice` the acquisition cost is derived, and `acquisitionCost` of the request is not used. */
+export interface RegisterFixedAssetInput extends FixedAssetInput, AssetPurchaseInput {
   /** Acquisition business day, `YYYY-MM-DD` (acquisitionDayOf); it decides the first month (depreciationStartOf). */
   acquisitionDay: string;
   acquisition: AcquisitionInput;
 }
 
-/** The journal a registration posts: DR the asset account at cost, CR `credits`. */
+/** The journal a registration posts: DR the asset account at cost and `inputVat`, CR `credits`. */
 interface AcquisitionJournal {
   date: Date;
   title: string;
   credits: Array<{ accountId: string; amount: Decimal }>;
+  /** The credited PPN of the purchase. */
+  inputVat?: { accountId: string; amount: Decimal };
   sourceType: JournalSourceType;
   /** Rule of the credit accounts, except the accumulated depreciation account. */
   creditRule: PostableRule;
@@ -208,6 +223,8 @@ interface RegistrationPlan {
   linkedJournalDay?: string;
   /** The ledger must not hold the cost yet. */
   refuseDuplicate?: boolean;
+  /** The split PPN of the purchase, stored on the asset. */
+  purchase?: AssetPurchaseVat;
 }
 
 const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
@@ -227,18 +244,22 @@ function closedMonths(tx: Tx, schedule: readonly MonthlyScheduleRow[], recognise
 }
 
 async function planNewJournal(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'NEW_JOURNAL' }>, start: DepreciationStart,
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'NEW_JOURNAL' }>,
+  { start, purchase }: { start: DepreciationStart; purchase: AssetPurchaseVat | null },
 ): Promise<SourcePlan> {
   const date = dateOf(input.acquisitionDay);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'jurnal');
   const closed = await closedMonths(tx, assetSchedule(input, { acquisitionDay: input.acquisitionDay, start }), input.acquisitionDay, start);
   if (closed.length > 0) throw newJournalTooEarlyError(closed);
+  const credited = purchase?.credited ?? new Decimal(0);
   return {
     fiscalYear,
+    ...(purchase ? { purchase } : {}),
     journal: {
       date,
       title: 'Perolehan aset',
-      credits: [{ accountId: acquisition.counterAccountId, amount: assetFigures(input).cost }],
+      credits: [{ accountId: acquisition.counterAccountId, amount: assetFigures(input).cost.plus(credited) }],
+      ...(credited.isZero() ? {} : { inputVat: { accountId: (await postableMappedAccount(tx, 'TAX_INPUT')).id, amount: credited } }),
       sourceType: 'SYSTEM_DOC',
       creditRule: ACQUISITION_COUNTER_RULE,
     },
@@ -368,7 +389,8 @@ async function planOpening(
 
 /** `earlier` = the inputs registered before this one in the same call: what they link to a journal is taken. */
 async function planRegistration(
-  tx: Tx, input: RegisterFixedAssetInput, ctx: { now: Date; start: DepreciationStart; earlier: readonly RegisterFixedAssetInput[] },
+  tx: Tx, input: RegisterFixedAssetInput,
+  ctx: { now: Date; start: DepreciationStart; purchase: AssetPurchaseVat | null; earlier: readonly RegisterFixedAssetInput[] },
 ): Promise<RegistrationPlan> {
   return { start: ctx.start, ...(await planSource(tx, input, ctx)) };
 }
@@ -376,7 +398,7 @@ async function planRegistration(
 function planSource(tx: Tx, input: RegisterFixedAssetInput, ctx: Parameters<typeof planRegistration>[2]): Promise<SourcePlan> {
   const { acquisition } = input;
   switch (acquisition.source) {
-    case 'NEW_JOURNAL': return planNewJournal(tx, input, acquisition, ctx.start);
+    case 'NEW_JOURNAL': return planNewJournal(tx, input, acquisition, ctx);
     case 'LINK_JOURNAL':
     case 'LINK_PI': return planLinked(tx, input, acquisition, ctx);
     case 'OPENING': return planOpening(tx, input, acquisition, ctx.start);
@@ -416,15 +438,16 @@ export async function registerFixedAssetInTx(
  */
 export async function registerFixedAssetsInTx(
   tx: Tx,
-  inputs: readonly RegisterFixedAssetInput[],
+  requested: readonly RegisterFixedAssetInput[],
   actorId: string,
   { now = new Date(), inRow = plainScope }: { now?: Date; inRow?: RowScope } = {},
 ): Promise<RegisteredAsset[]> {
+  const { inputs, purchases } = await resolvePurchases(tx, requested, inRow);
   const startOf = await loadDepreciationStart(tx);
   const plans: RegistrationPlan[] = [];
   for (const [index, input] of inputs.entries()) {
     plans.push(await inRow(index, () => planRegistration(tx, input, {
-      now, start: startOf(input.acquisitionDay), earlier: inputs.slice(0, index),
+      now, start: startOf(input.acquisitionDay), purchase: purchases[index], earlier: inputs.slice(0, index),
     })));
   }
 
@@ -438,7 +461,7 @@ export async function registerFixedAssetsInTx(
   // holding one each would then wait for the other's posting.
   await lockAccounts(tx, inputs.flatMap((input, index) => [
     input.assetAccountId, input.depreciationAccountId, input.accumulatedDepAccountId, plans[index].arrears?.retainedEarningsId,
-    ...(plans[index].journal?.credits ?? []).map((c) => c.accountId),
+    ...(plans[index].journal?.credits ?? []).map((c) => c.accountId), plans[index].journal?.inputVat?.accountId,
   ]));
   await assertRegistrationAccounts(tx, inputs, inRow);
   for (const day of new Set(plans.flatMap((p) => p.openingDay ?? []))) await settleOpeningDay(tx, day, actorId);
@@ -455,6 +478,21 @@ export async function registerFixedAssetsInTx(
     })));
   }
   return registered;
+}
+
+/** The inputs with the cost their purchase price and PPN give, and that split per input. */
+async function resolvePurchases(
+  tx: Tx, requested: readonly RegisterFixedAssetInput[], inRow: RowScope,
+): Promise<{ inputs: RegisterFixedAssetInput[]; purchases: Array<AssetPurchaseVat | null> }> {
+  const settings = await loadAssetVatSettings(tx, requested);
+  const purchases: Array<AssetPurchaseVat | null> = [];
+  for (const [index, input] of requested.entries()) {
+    purchases.push(await inRow(index, async () => assetPurchaseVat(input, { source: input.acquisition.source, day: input.acquisitionDay, settings })));
+  }
+  return {
+    purchases,
+    inputs: requested.map((input, index) => ({ ...input, acquisitionCost: purchases[index]?.cost.toNumber() ?? input.acquisitionCost })),
+  };
 }
 
 /** Each account of `inputs` under the rule of its use, checked once however many assets share it. */
@@ -524,6 +562,7 @@ async function createRegistration(
     narration,
     lines: [
       { accountId: input.assetAccountId, debit: cost, credit: 0, description: narration },
+      ...(journal.inputVat ? [{ accountId: journal.inputVat.accountId, debit: journal.inputVat.amount, credit: 0, description: `PPN Masukan ${narration}` }] : []),
       ...journal.credits.map((c) => ({ accountId: c.accountId, debit: 0, credit: c.amount, description: narration })),
     ],
     sourceType: journal.sourceType,
@@ -534,12 +573,13 @@ async function createRegistration(
     lineRules: new Map([
       ...(accounts ? [[accounts.accumulatedId, ACCUMULATED_ACCOUNT_RULE] as const] : []),
       [input.assetAccountId, ASSET_ACCOUNT_RULE] as const,
+      ...(journal.inputVat ? [[journal.inputVat.accountId, INPUT_VAT_RULE] as const] : []),
     ]),
     partyRule: 'off',
     expectFiscalYearId: plan.fiscalYear.id,
     now,
   });
-  await tx.fixedAsset.update({ where: { id }, data: { acquisitionJournalEntryId: posted.id } });
+  await tx.fixedAsset.update({ where: { id }, data: { acquisitionJournalEntryId: posted.id, ...(plan.purchase ? assetVatColumns(plan.purchase) : {}) } });
   return { id, assetNumber, journalEntryId: posted.id, scheduleEntries };
 }
 
