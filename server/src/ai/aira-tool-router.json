@@ -3416,7 +3416,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}.",
+      "outputSummary": "Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}: itemCount, totalQty dan unit tentang sisa yang belum ditagih; ageDays dalam hari kerja (WIB).",
       "handler": "GET /api/dashboard/pending-do",
       "permAction": "view",
       "enabled": true,
@@ -14028,6 +14028,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
+      "orModule": "stock_opname_draft",
       "desc": "Batas wajar selisih stok per barang di satu gudang: rata-rata susut produksi 12 bulan dikali qty yang diproses, dikurangi yang sudah dipakai opname lain di bulan itu. Dipakai sebelum opn_create atau opn_draft_post untuk tahu baris mana yang butuh alasan. Barang yang tidak muncul di items batasnya 0.",
       "risk": "read",
       "roles": [

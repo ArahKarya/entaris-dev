@@ -2,6 +2,7 @@
 // Jalan has left to bill, and what happens to money paid too much. Quantities and values come from the plan
 // the route itself posts with; the reason is text of whoever filled it in, and stays apart.
 
+import type { InvoiceStatus } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { CloseDeliveryRestSchema, prepareDeliveryRestApproval, ReopenDeliveryRestSchema, type RestRequest } from '../services/deliveryRestRequest';
@@ -26,11 +27,11 @@ const deliveryRest = (request: (input: CallInput) => RestRequest) => async (inpu
   };
 };
 
-const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
+const OPEN_STATUSES: InvoiceStatus[] = ['Submitted', 'PartiallyPaid', 'Overdue'];
 
 /** The Invoice the rest moves to, only when it is one of the same party. */
 async function targetInvoice(paymentType: string, partyId: string, id: string): Promise<{ invoiceNumber: string; outstanding: { toString(): string } }> {
-  const query = { where: { id, partyId, status: { in: [...OPEN_STATUSES] } }, select: { invoiceNumber: true, outstanding: true } } as const;
+  const query = { where: { id, partyId, status: { in: OPEN_STATUSES } }, select: { invoiceNumber: true, outstanding: true } };
   const found = await (paymentType === 'Receive' ? prisma.salesInvoice.findFirst(query) : prisma.purchaseInvoice.findFirst(query));
   if (!found) throw refused();
   return found;

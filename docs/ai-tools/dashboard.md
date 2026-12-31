@@ -42,7 +42,7 @@ Toolset **dasbor** adalah ringkasan angka cepat yang sama dengan kartu dan grafi
 - `rpt_dash_aging_summary` memakai rekonstruksi yang sama dengan `rpt_aging` (laporan) per akhir tanggal `asOf`: Invoice bersisa dan saldo awal pihak pada tanggal itu. Umur = hari kalender WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Bucket: Belum JT, 1-30, 31-60, 61-90, >90 hari, ditambah "Penyesuaian & selisih buku besar" bila ada penyesuaian manual atau selisih. `totalReceivable`/`totalPayable` = saldo buku besar Piutang/Hutang pada tanggal itu.
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
 - `rpt_dash_stock_alerts`: item aktif dengan `minimumStock > 0` dan stok <= minimum. `rpt_dash_negative_stock`: stok item atau stok gudang < 0 (hasil bypass stok negatif oleh admin; lihat capability `inventory.negative_stock`).
-- `rpt_dash_pending_do`: Surat Jalan penjualan yang masih punya sisa belum ditagih; `ageDays` = umur sejak tanggalnya. Sisa itu berarti pendapatan belum tercatat, padahal HPP-nya sudah. Nilainya per Surat Jalan ada di `do_unbilled` (toolset penjualan).
+- `rpt_dash_pending_do`: Surat Jalan penjualan yang masih punya sisa belum ditagih; `totalQty`, `itemCount` dan `unit` menghitung sisa itu saja, `ageDays` = umur dalam hari kerja (WIB) sejak tanggalnya. Sampel, sumbangan, pengganti dan sisa yang sudah ditutup tidak tampil. HPP-nya sudah dijurnal saat Surat Jalan; bila akrual aktif, pendapatannya juga sudah masuk buku besar di akhir bulan, jadi sisa ini berarti belum ditagih, bukan pendapatan yang hilang. Nilainya per Surat Jalan ada di `do_unbilled` (toolset penjualan).
 - `rpt_fa_dashboard`: jumlah dan nilai hanya aset berstatus Active; penyusutan bulan ini/YTD juga memuat bulan yang sudah diposting dari aset yang kini dilepas.
 - `rpt_dash_maintenance`: tidak dipasang di belakang izin `reports`. Handler mengecek tiga izin view: `ga_maintenance` (jadwal PM & work order), `ga_vehicle` (pajak & asuransi kendaraan), `ga_documents` (dokumen legal). Hanya sumber yang diizinkan yang dimuat; ketiganya ditolak = HTTP 403. State jatuh tempo: `overdue`, `today`, `soon` (<= 7 hari), `scheduled`; daftar akan datang dipotong 8 baris.
 
@@ -510,11 +510,11 @@ Toolset **dasbor** adalah ringkasan angka cepat yang sama dengan kartu dan grafi
 {
   "ok": true,
   "status": 200,
-  "data": "<Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}.>"
+  "data": "<Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}: itemCount, total>"
 }
 ```
 
-**Isi hasil:** Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}.
+**Isi hasil:** Array {id, doNumber, date, customer, itemCount, totalQty, unit, ageDays}: itemCount, totalQty dan unit tentang sisa yang belum ditagih; ageDays dalam hari kerja (WIB).
 
 ### rpt_dash_stock_alerts
 

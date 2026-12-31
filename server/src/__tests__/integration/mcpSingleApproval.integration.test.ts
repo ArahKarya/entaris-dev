@@ -161,7 +161,7 @@ d('An Accountant on level Standar: one request per document', () => {
     // The settings say so.
     const { body: tools } = await mcp.api(c.approver, 'GET', '/ai/config/tools');
     expect((tools as { name: string; documentApproval: boolean }[]).filter((t) => t.documentApproval).map((t) => t.name).sort())
-      .toEqual(['pi_create', 'pi_revise_price', 'pret_create', 'prod_draft_post', 'prod_run_update', 'si_close_remainder', 'sret_create']);
+      .toEqual(['do_close_remainder', 'do_reopen_remainder', 'pi_create', 'pi_revise_price', 'pret_create', 'prod_draft_post', 'prod_run_update', 'si_close_remainder', 'sret_create']);
 
     await c.tx.aiToolConfig.deleteMany();
     const group = await mcp.call(c.token, 'pi_create', purchase(1_002), { uid: c.person.userId, ch: 'telegram', gf: true });

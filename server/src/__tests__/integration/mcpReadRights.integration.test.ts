@@ -34,8 +34,8 @@ const REFERENCE = [NEW_TOOL, 'fy_list', 'payreqtype_list', 'sysacct_get', 'tax_g
 /** Shown to some roles whose call the route then refuses, as before: it asks for more than the tool's module. */
 const ROUTE_ASKS_MORE = ['eambill_list', 'eambill_summary', 'gr_landed_targets'];
 /** Owner decisions of step 14: only a super-admin imports (30), StaffProduksi fills in count drafts without posting (32). */
-const LOST: Readonly<Record<string, readonly string[]>> = { Accountant: ['fa_import'] };
-const DRAFT_TOOLS = ['opn_draft_create', 'opn_draft_discard', 'opn_draft_get', 'opn_draft_list', 'opn_draft_recheck', 'opn_draft_update', 'opn_system_stock'];
+const LOST: Readonly<Record<string, readonly string[]>> = { Accountant: ['fa_import', 'fa_import_check'] };
+const DRAFT_TOOLS = ['opn_draft_create', 'opn_draft_discard', 'opn_draft_get', 'opn_draft_list', 'opn_draft_recheck', 'opn_draft_update', 'opn_shrinkage', 'opn_system_stock'];
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 const READ = listTools().filter((t) => t.risk === 'read');
 

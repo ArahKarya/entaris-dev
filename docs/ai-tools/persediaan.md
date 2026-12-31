@@ -1925,7 +1925,7 @@ Barang titipan adalah milik Customer: tercatat sebagai barang tersendiri per pem
 **Ringkasan:** Batas wajar selisih stok per barang di satu gudang: rata-rata susut produksi 12 bulan dikali qty yang diproses, dikurangi yang sudah dipakai opname lain di bulan itu. Dipakai sebelum opn_create atau opn_draft_post untuk tahu baris mana yang butuh alasan. Barang yang tidak muncul di items batasnya 0.
 
 - **Risk:** `read`, dijalankan langsung
-- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` / `view`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `stock_opname` atau `stock_opname_draft` / `view`)
 - **Handler:** `GET /api/stock-opname/shrinkage` (src/routes/stockOpnameLimits.ts)
 - **Status bawaan:** aktif (dapat dinonaktifkan per tool di Pengaturan → AIRA)
 
