@@ -196,14 +196,19 @@ d('financial reports with the accrual', () => {
 });
 
 d('dashboard: Surat Jalan to bill', () => {
-  it('counts what is left of a partly billed note and leaves out what is never billed', () => inWorld(async (tx, w) => {
+  it('counts what is left of a partly billed note and leaves out what is never billed or waits for a decision', () => inWorld(async (tx, w) => {
     const pending = async () => ((await get(dashboardRouter, '/pending-do')) as Array<{ id: string; totalQty: number; itemCount: number; ageDays: number }>);
     const [partly, billed, sample] = [await pricedNote(tx, w, `${NOV}-20`, 100), await pricedNote(tx, w, `${NOV}-20`, 10), await pricedNote(tx, w, `${NOV}-20`, 5)];
     await tx.deliveryOrder.update({ where: { id: sample.id }, data: { noteType: 'SAMPLE', billingStatus: 'NotBillable' } });
     await bill(tx, w, `${NOV}-25`, partly, 60);
     await bill(tx, w, `${NOV}-25`, billed, 10);
+    // An old note partly billed by an Invoice that posted the cost of its own lines: its rest waits for the
+    // transition decision, and the Invoice form does not offer it either.
+    const undecided = await pricedNote(tx, w, `${NOV}-20`, 20);
+    await bill(tx, w, `${NOV}-25`, undecided, 5);
+    await tx.deliveryOrder.update({ where: { id: undecided.id }, data: { costPostedBy: 'INVOICE', cogsJournalId: null } });
     setToday(`${DEC}-05`);
-    const rows = (await pending()).filter((r) => [partly.id, billed.id, sample.id].includes(r.id));
+    const rows = (await pending()).filter((r) => [partly.id, billed.id, sample.id, undecided.id].includes(r.id));
     expect(rows).toMatchObject([{ id: partly.id, totalQty: 40, itemCount: 1, ageDays: 15 }]);
     await bill(tx, w, `${DEC}-05`, partly, 40);
     expect((await pending()).some((r) => r.id === partly.id)).toBe(false);
