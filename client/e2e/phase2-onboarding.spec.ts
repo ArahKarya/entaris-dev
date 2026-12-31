@@ -17,7 +17,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const shot = (testInfo: TestInfo, name: string) => path.join(SHOT_DIR, `${testInfo.project.name}__onboarding-${name}.png`)
 
 /** Theme pinned to the project; the legacy suppression flag is removed so the wizard can open. */
-async function prepare(page: Page, testInfo: TestInfo, onboardedAt: string | null) {
+async function prepare(page: Page, testInfo: TestInfo, onboardedAt: string | null, taxStatus: string | null = null) {
   const theme = testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light'
   await page.addInitScript((t: string) => {
     try {
@@ -32,8 +32,8 @@ async function prepare(page: Page, testInfo: TestInfo, onboardedAt: string | nul
     if (route.request().method() !== 'GET') return route.fulfill({ json: {} })
     const res = await route.fetch()
     const body = await res.json()
-    // A fresh install (onboardedAt null) has no company name yet, whatever the dev DB holds.
-    const fresh = onboardedAt === null ? { companyName: '' } : {}
+    // A fresh install (onboardedAt null) has no company name or tax status yet, whatever the dev DB holds.
+    const fresh = onboardedAt === null ? { companyName: '', taxStatus } : {}
     await route.fulfill({ response: res, json: { ...body, ...fresh, onboardedAt } })
   })
   await page.route('**/api/settings/company/onboarding', (route) =>
@@ -70,6 +70,8 @@ test.describe('onboarding', () => {
 
     await page.getByRole('textbox', { name: /Nama perusahaan/ }).fill('PT Contoh Sejahtera')
     await page.getByRole('textbox', { name: 'Alamat' }).fill('Jl. Merdeka No. 10, Bandung')
+    await page.getByRole('combobox', { name: /Status pajak perusahaan/ }).click()
+    await page.getByRole('option', { name: 'Non PKP' }).click()
     await page.getByRole('button', { name: 'Simpan & lanjut' }).click()
     await expect(page.getByRole('dialog', { name: 'Tahun buku' })).toBeVisible()
     await settle(page)
@@ -97,8 +99,16 @@ test.describe('onboarding', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test('escape skips and never blocks', async ({ page }, testInfo) => {
+  test('escape skips the rest, but not the tax status', async ({ page }, testInfo) => {
     await prepare(page, testInfo, null)
+    await page.goto('/')
+    await expect(page.getByRole('dialog', { name: 'Selamat datang di Entaris' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Profil perusahaan' })).toBeVisible()
+  })
+
+  test('escape skips once the tax status is known', async ({ page }, testInfo) => {
+    await prepare(page, testInfo, null, 'NON_PKP')
     await page.goto('/')
     await expect(page.getByRole('dialog', { name: 'Selamat datang di Entaris' })).toBeVisible()
     const persisted = page.waitForRequest((r) => r.url().endsWith('/api/settings/company/onboarding') && r.method() === 'POST')

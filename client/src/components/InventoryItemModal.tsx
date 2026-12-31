@@ -11,6 +11,8 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field } from '@/components/shared';
+import { VatStatusSelect } from '@/components/inventory/VatStatusSelect';
+import type { VatStatus } from '@/components/inventory/vat-status';
 import { refreshItemLists } from '@/lib/inventoryItemLists';
 import {
   FormError,
@@ -20,13 +22,24 @@ import {
   pinnedDialogClass,
 } from '@/components/overlays/dialog-parts';
 
+interface ItemForm {
+  code: string;
+  name: string;
+  unit: string;
+  category: string;
+  description: string;
+  minimumStock: number;
+  accountId: string;
+  vatStatus: VatStatus | null;
+}
+
 interface InventoryItemModalProps {
   isOpen: boolean;
   onClose: () => void;
   editItem: any | null;
 }
 
-const defaultForm = {
+const defaultForm: ItemForm = {
   code: '',
   name: '',
   unit: '',
@@ -34,12 +47,13 @@ const defaultForm = {
   description: '',
   minimumStock: 0,
   accountId: '',
+  vatStatus: null,
 };
 
 const NO_ACCOUNT = '__none';
 
 export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemModalProps) {
-  const { t } = useTranslation('inventory');
+  const { t } = useTranslation(['inventory', 'vat']);
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const [form, setForm] = useState({ ...defaultForm });
   const [error, setError] = useState('');
@@ -58,6 +72,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
           description: editItem.description ?? '',
           minimumStock: Number(editItem.minimumStock),
           accountId: editItem.accountId ?? '',
+          vatStatus: editItem.vatStatus ?? null,
         });
       } else {
         setForm({ ...defaultForm });
@@ -114,6 +129,7 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
       description: form.description.trim() || null,
       minimumStock: Number(form.minimumStock),
       accountId: form.accountId || null,
+      vatStatus: form.vatStatus,
     });
   };
 
@@ -203,6 +219,9 @@ export function InventoryItemModal({ isOpen, onClose, editItem }: InventoryItemM
                   </SelectContent>
                 </Select>
               )}
+            </Field>
+            <Field label={t('vat:item.label')} hint={t('vat:item.hint')}>
+              {(control) => <VatStatusSelect {...control} value={form.vatStatus} onChange={(vatStatus) => setForm(f => ({ ...f, vatStatus }))} />}
             </Field>
             <FormError message={error} />
           </PinnedBody>

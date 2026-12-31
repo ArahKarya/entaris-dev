@@ -37,11 +37,13 @@ describe('ServiceItemModal — akun pendapatan layanan (E4-R11)', () => {
 
     fireEvent.change(screen.getByPlaceholderText('JSG-001'), { target: { value: 'JSG-9' } });
     fireEvent.change(screen.getByPlaceholderText('Jasa Maklon Produksi'), { target: { value: 'Jasa giling' } });
-    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Status PPN' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Dibebaskan' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /Akun/ }));
     fireEvent.click(await screen.findByRole('option', { name: '4.2 · Pendapatan Jasa' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Layanan' }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(post).toHaveBeenCalledWith('/service-items', expect.objectContaining({ code: 'JSG-9', accountId: 'acc-42' }), { idempotencyKey: expect.any(String) });
+    expect(post).toHaveBeenCalledWith('/service-items', expect.objectContaining({ code: 'JSG-9', accountId: 'acc-42', vatStatus: 'EXEMPT' }), { idempotencyKey: expect.any(String) });
   });
 });

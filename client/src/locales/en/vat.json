@@ -24,5 +24,74 @@
       "history": "Input VAT {{amount}}"
     },
     "returnCredited": "Credited VAT reversed"
+  },
+  "sales": {
+    "pct": "VAT %",
+    "pctRow": "VAT percent, line {{row}}",
+    "total": "VAT",
+    "statusMissing": "VAT status not set",
+    "taxableZero": "Taxable, rate 0%",
+    "twoMonths": "This Invoice covers delivery notes (Surat Jalan) of {{months}}. Tax invoices are made separately per month."
+  },
+  "item": {
+    "label": "VAT status",
+    "hint": "Decides the VAT filled in on quotations, orders and Invoices.",
+    "none": "Not set",
+    "TAXABLE": "Taxable",
+    "EXEMPT": "Exempt",
+    "NOT_TAXABLE": "Not subject to VAT",
+    "filterAll": "All VAT statuses",
+    "filterEmpty": "VAT status not set",
+    "setMany": "Set VAT status",
+    "setManyTitle": "Set VAT status",
+    "setManyDescription": "The chosen status is set on every ticked item of this page.",
+    "selectAll": "Select all",
+    "save_one": "Set {{count}} item",
+    "save_other": "Set {{count}} items",
+    "cancel": "Cancel",
+    "saved_one": "VAT status of {{count}} item saved.",
+    "saved_other": "VAT status of {{count}} items saved.",
+    "failed": "Failed to save the VAT status."
+  },
+  "company": {
+    "title": "Company tax status",
+    "description": "Decides whether sales charge VAT and whether VAT on purchases is credited.",
+    "status": {
+      "label": "Company tax status",
+      "hint": "Change it in Settings when the status of the company changes.",
+      "placeholder": "Choose a status…",
+      "PKP": "PKP (charges VAT)",
+      "NON_PKP": "Non PKP"
+    },
+    "since": "PKP since",
+    "until": "PKP until",
+    "untilHint": "The last day the company was PKP. Leave empty if it never was.",
+    "rate": "VAT rate (%)",
+    "shared": "Shared input VAT: part that is credited (%)",
+    "sharedHint": "For purchases used for both taxable and exempt goods.",
+    "deliveryAccrualFrom": "Revenue accrual starts",
+    "deliveryAccrualFromHint": "Always the 1st. From this month on, delivery notes not yet billed are recognised at month end.",
+    "purchaseMonthDepreciationFrom": "Depreciation from the purchase month starts",
+    "purchaseMonthDepreciationFromHint": "Assets bought from this day on depreciate from the month of purchase.",
+    "superAdminOnly": "Only a Super Admin can change this.",
+    "errors": {
+      "statusRequired": "Choose the company tax status. The setup cannot be finished without it.",
+      "sinceRequired": "Enter the PKP start date.",
+      "rateInvalid": "Enter a VAT rate between 0 and 100.",
+      "sharedInvalid": "Enter a number between 0 and 100.",
+      "untilBeforeSince": "The PKP end date must be on or after the start date.",
+      "accrualFirstDay": "Choose the 1st of a month."
+    },
+    "confirm": {
+      "title": "Save the tax status?",
+      "save": "Save",
+      "pkp": "From {{date}} on, sales of taxable goods charge {{rate}} VAT, and every purchase with VAT asks whether that VAT is credited. Recorded documents do not change.",
+      "nonPkpAfter": "After {{date}}, sales charge no VAT and VAT on purchases is part of the cost of the goods. Recorded documents do not change.",
+      "nonPkpAll": "For every date, sales charge no VAT and VAT on purchases is part of the cost of the goods. Recorded documents do not change."
+    }
+  },
+  "checklist": {
+    "label": "Set the company tax status (PKP)",
+    "hint": "Decides the VAT on sales and purchases."
   }
 }

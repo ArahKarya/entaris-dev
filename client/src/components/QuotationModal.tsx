@@ -8,6 +8,9 @@ import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSele
 import { cents } from '@/components/sales-a/sales-order-share';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
+import { pickedVatPct, showsVat, vatHint } from '@/components/sales-a/sales-vat';
+import { useSalesVat } from '@/components/sales-a/useSalesVat';
+import { VatPctInput } from '@/components/sales-a/VatPctInput';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -103,6 +106,13 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
       return res.data.data ?? res.data;
     },
   });
+
+  const isWapu = !!partyPicker.selectedParty?.isWapu;
+  const vat = useSalesVat(date, isWapu);
+  // A stored document keeps its rates; on a new one a WAPU Customer is charged no PPN.
+  useEffect(() => {
+    if (isWapu && !isEdit) setItems((prev) => prev.map((it) => (it.taxPct > 0 ? { ...it, taxPct: 0 } : it)));
+  }, [isWapu, isEdit]);
 
   // Hydrate form when editTarget changes
   useEffect(() => {
@@ -205,6 +215,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
         inventoryItemId: id,
         itemName: inv.name,
         unit: inv.unit || 'Kg',
+        taxPct: pickedVatPct(inv.vatStatus, vat, next[idx].taxPct),
       };
     } else {
       next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
@@ -223,6 +234,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
         unit: svc.unit || 'Jasa',
         rate: svc.defaultRate ? Number(svc.defaultRate) : next[idx].rate,
         accountId: svc.accountId || '',
+        taxPct: pickedVatPct(svc.vatStatus, vat, next[idx].taxPct),
       };
     } else {
       next[idx] = { ...next[idx], serviceItemId: '', itemName: '', accountId: '' };
@@ -253,6 +265,8 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const taxAmount = items.reduce((s, it) => s + lineTotal(it) * (it.taxPct / 100), 0);
   const pphAmount = items.reduce((s, it) => s + lineTotal(it) * (it.pphPct / 100), 0);
   const grandTotal = cents(subtotal + taxAmount - pphAmount - potongan + biayaLain);
+
+  const showVat = showsVat(vat, items);
 
   const lineCheck = useLineCheck(items, {
     isBlank: isBlankSalesLine,
@@ -443,10 +457,11 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                         <NumberInput step="0.01" min={0} max={100} value={it.discount || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'discount', Math.min(100, Number(e.target.value) || 0))} />
                       </Field>
-                      <Field label={t('quotationModal.items.vatPct')} className="col-span-6 md:col-span-2">
-                        <NumberInput step="0.01" min={0} max={100} value={it.taxPct || ''} className={compactNum}
-                          onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
-                      </Field>
+                      {showVat && (
+                        <Field label={t('quotationModal.items.vatPct')} className="col-span-6 md:col-span-2">
+                          {() => <VatPctInput label={t('quotationModal.items.vatPct')} value={it.taxPct} onChange={(pct) => updateItem(idx, 'taxPct', pct)} hint={vatHint(it, inventoryItems, serviceItems, vat)} />}
+                        </Field>
+                      )}
                       <Field label={t('quotationModal.items.pphPct')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.01" min={0} max={100} value={it.pphPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'pphPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
@@ -474,8 +489,10 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
               <div className="space-y-2 rounded-lg bg-muted/40 p-4 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">{t('quotationModal.summary.subtotal')}</span>
                   <span className="tabular-nums">{formatRupiah(subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">{t('quotationModal.summary.vat')}</span>
-                  <span className="tabular-nums">{formatRupiah(taxAmount)}</span></div>
+                {showVat && (
+                  <div className="flex justify-between"><span className="text-muted-foreground">{t('quotationModal.summary.vat')}</span>
+                    <span className="tabular-nums">{formatRupiah(taxAmount)}</span></div>
+                )}
                 <div className="flex justify-between"><span className="text-muted-foreground">{t('quotationModal.summary.pph')}</span>
                   <span className="tabular-nums">−{formatRupiah(pphAmount)}</span></div>
                 <div className="flex flex-wrap items-center gap-2">

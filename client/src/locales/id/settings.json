@@ -645,6 +645,18 @@
         "past-year-open": {
           "title": "Tahun buku lalu masih terbuka",
           "hint": "Tutup tahun buku ini sebelum tanggal batasnya. Setelah batas, tahun yang sudah ditutup tidak bisa dibuka lagi dan koreksi dicatat ke Laba Ditahan."
+        },
+        "vat-status-unset": {
+          "title": "Status pajak perusahaan terisi",
+          "hint": "Isi PKP atau Non PKP di Pengaturan > Perusahaan. Selama kosong, PPN dicatat seperti yang diketik di dokumen."
+        },
+        "vat-item-status-missing": {
+          "title": "Barang dan jasa yang terjual punya status PPN",
+          "hint": "Isi Status PPN di Persediaan (filter \"Status PPN kosong\") atau di daftar layanan, lalu periksa tarif PPN dokumen periode ini."
+        },
+        "vat-taxable-zero": {
+          "title": "Barang kena PPN tidak ditagih 0%",
+          "hint": "Customer ini bukan pemungut PPN (WAPU), tetapi Invoice-nya memakai tarif 0%. Periksa Invoice itu; nilainya adalah jumlah sebelum PPN."
         }
       },
       "roles": {

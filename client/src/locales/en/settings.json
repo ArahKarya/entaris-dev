@@ -645,6 +645,18 @@
         "past-year-open": {
           "title": "Past fiscal year still open",
           "hint": "Close this fiscal year before its last day. After that day a closed year cannot be reopened, and corrections go to Retained Earnings."
+        },
+        "vat-status-unset": {
+          "title": "Company tax status is set",
+          "hint": "Choose PKP or Non PKP under Settings > Company. Until then VAT is recorded as typed on each document."
+        },
+        "vat-item-status-missing": {
+          "title": "Items and services sold have a VAT status",
+          "hint": "Set the VAT status under Inventory (filter \"VAT status empty\") or in the service list, then check the VAT rates on this period's documents."
+        },
+        "vat-taxable-zero": {
+          "title": "Taxable goods are not billed at 0% VAT",
+          "hint": "This Customer does not collect VAT itself (WAPU), yet its Invoice uses a 0% rate. Check the Invoice; the amount shown is before VAT."
         }
       },
       "roles": {

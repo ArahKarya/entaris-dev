@@ -46,7 +46,7 @@ describe('SalesOrderModal PPh', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Simpan sebagai Draft' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post.mock.calls[0]![1]).toMatchObject({ quotationId: 'q-1', taxPct: 11, items: [{ pphPct: 0 }, { pphPct: 2 }] });
+    expect(post.mock.calls[0]![1]).toMatchObject({ quotationId: 'q-1', items: [{ taxPct: 11, pphPct: 0 }, { taxPct: 11, pphPct: 2 }] });
   });
 
   it('keeps the PPh of an order being edited, and saves what is typed', async () => {

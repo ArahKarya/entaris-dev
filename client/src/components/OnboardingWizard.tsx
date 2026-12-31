@@ -9,6 +9,7 @@ import { useCompanySettings } from '@/contexts/CompanySettingsContext';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { BrandMark } from '@/components/shared/brand-mark';
+import { taxFormOf, taxPayload, taxStatusErrors } from '@/components/settings/tax-status';
 import {
   completeOnboarding,
   companyUpdatePayload,
@@ -18,6 +19,7 @@ import {
   realCompanyName,
   shouldShowWizard,
   STEPS,
+  taxStatusAnswered,
   type FiscalYearLite,
   type StepId,
   type OnboardingCompany,
@@ -39,7 +41,11 @@ interface OnboardingWizardProps {
 }
 
 const COMPANY_KEY = ['company-settings'] as const;
-
+const COMPANY_STEP = STEPS.findIndex((s) => s.id === 'company');
+/** The profile as it is stored, a placeholder name included. */
+const storedProfile = (company: OnboardingCompany) => ({
+  companyName: company.companyName, address: company.address, phone: company.phone, email: company.email, taxId: company.taxId,
+});
 
 function errorMessage(err: unknown, fallback: string): string {
   const data = (err as { response?: { data?: { error?: unknown } } })?.response?.data;
@@ -64,7 +70,7 @@ const OnboardingWizard = ({ onComplete }: OnboardingWizardProps) => {
 };
 
 function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClose: () => void }) {
-  const { t } = useTranslation(['shell', 'common']);
+  const { t } = useTranslation(['shell', 'common', 'vat']);
   const queryClient = useQueryClient();
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -78,6 +84,9 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
     taxId: company.taxId ?? '',
   }));
   const [savedCompanyForm, setSavedCompanyForm] = useState(companyForm);
+  const [taxForm, setTaxForm] = useState(() => taxFormOf(company));
+  const [savedTax, setSavedTax] = useState(() => taxFormOf(company));
+  const [taxTried, setTaxTried] = useState(false);
   const [passwordForm, setPasswordForm] = useState<PasswordForm>({
     currentPassword: '',
     newPassword: '',
@@ -117,23 +126,45 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
     }
   };
 
+  const askTaxStatus = () => {
+    setTaxTried(true);
+    setStep(COMPANY_STEP);
+  };
+
+  /** The tax status alone, for a setup that is skipped; the stored profile stays. */
+  const saveTaxStatus = async (): Promise<boolean> => {
+    if (JSON.stringify(taxForm) === JSON.stringify(savedTax)) return true;
+    try {
+      await api.put('/settings/company', { ...companyUpdatePayload(company, storedProfile(company)), ...taxPayload(taxForm, company) });
+      setSavedTax(taxForm);
+      return true;
+    } catch (err) {
+      setCompanyError(errorMessage(err, t('onboarding.company.saveFailed')));
+      setStep(COMPANY_STEP);
+      return false;
+    }
+  };
+
+  /** Ends the setup, finished or skipped. Without a tax status it goes to that question instead. */
   const finish = async () => {
     if (busy) return;
+    if (!taxStatusAnswered(taxForm)) return askTaxStatus();
     setBusy(true);
-    await persist();
+    const saved = await saveTaxStatus();
+    if (saved) await persist();
     setBusy(false);
-    onClose();
+    if (saved) onClose();
   };
 
   const saveCompany = async (): Promise<boolean> => {
-    if (!companyForm.companyName.trim()) {
-      setCompanyError(t('onboarding.company.nameRequired'));
-      return false;
-    }
-    setCompanyError(undefined);
+    const nameMissing = !companyForm.companyName.trim();
+    setCompanyError(nameMissing ? t('onboarding.company.nameRequired') : undefined);
+    setTaxTried(true);
+    if (nameMissing || !taxStatusAnswered(taxForm)) return false;
     try {
-      await api.put('/settings/company', companyUpdatePayload(company, companyForm));
+      await api.put('/settings/company', { ...companyUpdatePayload(company, companyForm), ...taxPayload(taxForm, company) });
       setSavedCompanyForm(companyForm);
+      setSavedTax(taxForm);
       await queryClient.invalidateQueries({ queryKey: COMPANY_KEY });
       return true;
     } catch (err) {
@@ -226,7 +257,8 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
 
         <div ref={bodyRef}>
           {stepId === 'welcome' && <WelcomeStep />}
-          {stepId === 'company' && <CompanyStep form={companyForm} onChange={setCompanyForm} error={companyError} />}
+          {stepId === 'company' && <CompanyStep form={companyForm} onChange={setCompanyForm} error={companyError}
+            tax={{ form: taxForm, onChange: setTaxForm, errors: taxTried ? taxStatusErrors(taxForm, true) : {} }} />}
           {stepId === 'fiscal' && <FiscalStep years={fiscalYears} loading={fiscalLoading} />}
           {stepId === 'security' && <SecurityStep form={passwordForm} onChange={setPasswordForm} error={passwordError} />}
           {stepId === 'done' && <DoneStep companyName={realCompanyName(companyForm.companyName)} />}

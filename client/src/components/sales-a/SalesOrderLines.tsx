@@ -88,12 +88,13 @@ export function SalesOrderLines({ so }: { so: any }) {
 }
 
 export function SalesOrderTotals({ so }: { so: any }) {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'vat']);
   const pph = storedSoPph(so);
+  const tax = storedSoTax(so);
   const rows = [
     { key: 'subtotal', label: t('salesOrderDetailDrawer.totals.subtotal'), value: formatRupiah(Number(so.subtotal)), show: true },
     { key: 'potongan', label: t('salesOrderDetailDrawer.totals.discount'), value: `−${formatRupiah(Number(so.potongan))}`, show: Number(so.potongan) > 0 },
-    { key: 'tax', label: t('salesOrderDetailDrawer.totals.tax', { pct: formatNumber(so.taxPct, { maxDecimals: 2 }) }), value: formatRupiah(storedSoTax(so)), show: Number(so.taxPct) > 0 },
+    { key: 'tax', label: Number(so.taxPct) > 0 ? t('salesOrderDetailDrawer.totals.tax', { pct: formatNumber(so.taxPct, { maxDecimals: 2 }) }) : t('vat:sales.total'), value: formatRupiah(tax), show: tax > 0 },
     { key: 'pph', label: t('salesOrderDetailDrawer.totals.pph'), value: `−${formatRupiah(pph)}`, show: pph > 0 },
     { key: 'biaya', label: t('salesOrderDetailDrawer.totals.otherCosts'), value: formatRupiah(Number(so.biayaLain)), show: Number(so.biayaLain) > 0 },
   ].filter((row) => row.show);

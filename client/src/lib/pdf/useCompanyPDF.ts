@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '../api';
 import { pdfT } from './pdfFormat';
+import type { CompanyVatSettings } from '@/components/purchase/purchase-vat';
 
 export interface InvoiceFormatSettings {
   sales?: {
@@ -24,6 +25,8 @@ export interface CompanyPDF {
   taxId: string | null;
   logoUrl: string | null;
   invoiceSettings: InvoiceFormatSettings | null;
+  /** VAT status, read with regimeOn on the day of the document. */
+  vat?: CompanyVatSettings;
 }
 
 const fallback = (): CompanyPDF => ({
@@ -60,5 +63,6 @@ export function useCompanyPDF(): CompanyPDF {
     taxId:   data.taxId        || null,
     logoUrl: data.logoUrl      || null,
     invoiceSettings: data.invoiceSettings || null,
+    vat: { taxStatus: data.taxStatus, pkpSince: data.pkpSince, pkpUntil: data.pkpUntil },
   };
 }

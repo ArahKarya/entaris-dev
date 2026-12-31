@@ -34,9 +34,8 @@ export interface SalesOrderPrefill {
   notes: string;
   potongan: number;
   biayaLain: number;
-  taxPct: number;
-  /** Total of the quotation, and its PPN rates when an SO (one rate) cannot hold them. */
-  source: { total: number; mixedTaxRates: number[] };
+  /** Total of the quotation. */
+  source: { total: number };
   items: Array<{
     inventoryItemId: string;
     itemName: string;
@@ -44,6 +43,7 @@ export interface SalesOrderPrefill {
     unit: string;
     rate: number;
     discount: number;
+    taxPct: number;
     pphPct: number;
     description: string;
   }>;
@@ -54,14 +54,7 @@ export function canCreateSalesOrderFromQuotation(q: QuotationForSalesOrder | nul
   return !!q && q.status === 'Accepted' && !q.salesInvoice && (q.salesOrders ?? []).length === 0;
 }
 
-/** PPN rates of the lines that have a value. */
-function taxRates(items: NonNullable<QuotationForSalesOrder['items']>): number[] {
-  const priced = items.filter((it) => Number(it.quantity) * Number(it.rate) > 0);
-  return [...new Set(priced.map((it) => Number(it.taxPct ?? 0)))].sort((a, b) => a - b);
-}
-
 export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOrderPrefill {
-  const rates = taxRates(q.items ?? []);
   return {
     quotationId: q.id,
     quotationNumber: q.quotationNumber,
@@ -69,8 +62,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
     notes: q.notes ?? '',
     potongan: Number(q.potongan ?? 0),
     biayaLain: Number(q.biayaLain ?? 0),
-    taxPct: rates.length === 1 ? rates[0]! : 0,
-    source: { total: Number(q.grandTotal ?? 0), mixedTaxRates: rates.length > 1 ? rates : [] },
+    source: { total: Number(q.grandTotal ?? 0) },
     items: (q.items ?? []).map((it) => ({
       inventoryItemId: it.inventoryItemId ?? '',
       itemName: it.itemName,
@@ -78,6 +70,7 @@ export function quotationToSalesOrderPrefill(q: QuotationForSalesOrder): SalesOr
       unit: it.unit || 'Kg',
       rate: Number(it.rate),
       discount: Number(it.discount ?? 0),
+      taxPct: Number(it.taxPct ?? 0),
       pphPct: Number(it.pphPct ?? 0),
       description: it.description ?? '',
     })),

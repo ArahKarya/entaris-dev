@@ -6,6 +6,8 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { formatDateRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Trans, useTranslation } from 'react-i18next';
+import { TaxStatusFields } from '@/components/settings/TaxStatusFields';
+import type { TaxStatusErrors, TaxStatusForm } from '@/components/settings/tax-status';
 import { STEPS, type FiscalYearLite } from './onboarding-state';
 
 export interface CompanyForm {
@@ -93,10 +95,12 @@ export function CompanyStep({
   form,
   onChange,
   error,
+  tax,
 }: {
   form: CompanyForm;
   onChange: (next: CompanyForm) => void;
   error?: string;
+  tax: { form: TaxStatusForm; onChange: (next: TaxStatusForm) => void; errors: TaxStatusErrors };
 }) {
   const { t } = useTranslation('shell');
   const set = (key: keyof CompanyForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -120,6 +124,7 @@ export function CompanyStep({
       <Field label={t('onboarding.company.taxId')} hint={t('onboarding.company.taxIdHint')}>
         <Input value={form.taxId} onChange={set('taxId')} inputMode="numeric" />
       </Field>
+      <TaxStatusFields {...tax} required />
     </div>
   );
 }

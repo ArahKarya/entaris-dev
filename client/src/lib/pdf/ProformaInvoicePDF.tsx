@@ -1,5 +1,6 @@
 import React from 'react';
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
+import { regimeOn } from '@/components/purchase/purchase-vat';
 import type { CompanyPDF } from './useCompanyPDF';
 import { C, F, FOOTER_SPACE } from './theme';
 import { pdfDateShort, pdfNum, pdfRp, pdfT, type PdfT } from './pdfFormat';
@@ -83,6 +84,8 @@ const columns = (t: PdfT): PdfColumn[] => [
 
 const ProformaInvoicePDF: React.FC<Props> = ({ proforma, company }) => {
   const t = pdfT();
+  // Whether a tax invoice follows is no question at a Non PKP company.
+  const nonPkp = regimeOn(company.vat, proforma.date.slice(0, 10)) === 'NON_PKP';
   const items = (proforma.items ?? []).map((it) => ({
     ...it,
     quantity: Number(it.quantity),
@@ -132,7 +135,7 @@ const ProformaInvoicePDF: React.FC<Props> = ({ proforma, company }) => {
         <PdfHeader
           company={company}
           title={t('proforma.title')}
-          subtitle={t('proforma.subtitle')}
+          subtitle={nonPkp ? undefined : t('proforma.subtitle')}
           number={proforma.proformaNumber}
           dateLine={t('common.dateLine', { date: pdfDateShort(proforma.date) })}
           extraLines={[t('proforma.validUntilLine', { date: pdfDateShort(proforma.validUntil) })]}
@@ -186,7 +189,7 @@ const ProformaInvoicePDF: React.FC<Props> = ({ proforma, company }) => {
           ]}
         />
 
-        <Text style={S.disclaimer}>{t('proforma.disclaimer')}</Text>
+        <Text style={S.disclaimer}>{nonPkp ? t('proforma.disclaimerNonPkp') : t('proforma.disclaimer')}</Text>
 
         <PdfFooter company={company.name} docRef={proforma.proformaNumber} />
       </Page>

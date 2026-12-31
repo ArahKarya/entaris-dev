@@ -18,6 +18,8 @@ import { BatchSelect } from '../overlays/BatchSelect';
 import { numberInputClass } from './overlay-classes';
 import { UNITS } from './invoice-units';
 import { cardsBelowXl as cards } from './line-cards';
+import { VatPctInput } from './VatPctInput';
+import type { VatHint } from './sales-vat';
 
 export interface InvoiceItem {
   id: string;
@@ -52,6 +54,9 @@ interface InvoiceLineRowProps {
   lineAmount: number;
   /** A save was tried while this price is empty. */
   rateMissing?: boolean;
+  /** Non PKP forms have no VAT column. */
+  showVat: boolean;
+  vatHint: VatHint | null;
   inventoryOptions: PickerOption[];
   serviceOptions: PickerOption[];
   updateItem: (idx: number, field: keyof InvoiceItem, value: any) => void;
@@ -70,6 +75,8 @@ export function InvoiceLineRow({
   canRemove,
   lineAmount,
   rateMissing = false,
+  showVat,
+  vatHint,
   inventoryOptions,
   serviceOptions,
   updateItem,
@@ -249,18 +256,11 @@ export function InvoiceLineRow({
           className={numberInputClass}
         />
       </td>
-      <td data-label={t('salesInvoiceModal.columns.vatPct')} className={cn('px-2 py-3', cards.cell)}>
-        <NumberInput
-          step="0.01"
-          aria-label={t('invoiceLineRow.vatAria', { n })}
-          value={item.taxPct || ''}
-          onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value))))}
-          placeholder="0"
-          min={0}
-          max={100}
-          className={numberInputClass}
-        />
-      </td>
+      {showVat && (
+        <td data-label={t('salesInvoiceModal.columns.vatPct')} className={cn('px-2 py-3', cards.cell)}>
+          <VatPctInput label={t('invoiceLineRow.vatAria', { n })} value={item.taxPct} onChange={(pct) => updateItem(idx, 'taxPct', pct)} hint={vatHint} />
+        </td>
+      )}
       <td data-label={t('salesInvoiceModal.columns.pphPct')} className={cn('px-2 py-3', cards.cell)}>
         <NumberInput
           step="0.01"

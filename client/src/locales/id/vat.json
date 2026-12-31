@@ -24,5 +24,74 @@
       "history": "PPN Masukan {{amount}}"
     },
     "returnCredited": "PPN dikreditkan yang dibalik"
+  },
+  "sales": {
+    "pct": "PPN %",
+    "pctRow": "PPN persen baris {{row}}",
+    "total": "PPN",
+    "statusMissing": "Status PPN belum diisi",
+    "taxableZero": "Kena PPN, tarif 0%",
+    "twoMonths": "Invoice ini memuat Surat Jalan dari {{months}}. Faktur Pajak dibuat terpisah per bulan."
+  },
+  "item": {
+    "label": "Status PPN",
+    "hint": "Menentukan PPN otomatis di Penawaran, pesanan, dan Invoice.",
+    "none": "Belum diisi",
+    "TAXABLE": "Kena PPN",
+    "EXEMPT": "Dibebaskan",
+    "NOT_TAXABLE": "Tidak kena PPN",
+    "filterAll": "Semua status PPN",
+    "filterEmpty": "Status PPN kosong",
+    "setMany": "Isi status PPN",
+    "setManyTitle": "Isi status PPN",
+    "setManyDescription": "Status yang dipilih diisi ke semua item yang dicentang di halaman ini.",
+    "selectAll": "Pilih semua",
+    "save_one": "Isi {{count}} item",
+    "save_other": "Isi {{count}} item",
+    "cancel": "Batal",
+    "saved_one": "Status PPN {{count}} item disimpan.",
+    "saved_other": "Status PPN {{count}} item disimpan.",
+    "failed": "Gagal menyimpan status PPN."
+  },
+  "company": {
+    "title": "Status pajak perusahaan",
+    "description": "Menentukan apakah penjualan memungut PPN dan apakah PPN pembelian dikreditkan.",
+    "status": {
+      "label": "Status pajak perusahaan",
+      "hint": "Bisa diubah di Pengaturan bila status perusahaan berubah.",
+      "placeholder": "Pilih status…",
+      "PKP": "PKP (memungut PPN)",
+      "NON_PKP": "Non PKP"
+    },
+    "since": "PKP sejak tanggal",
+    "until": "PKP sampai tanggal",
+    "untilHint": "Hari terakhir perusahaan masih PKP. Kosongkan bila tidak pernah PKP.",
+    "rate": "Tarif PPN (%)",
+    "shared": "PPN masukan dipakai bersama: bagian yang dikreditkan (%)",
+    "sharedHint": "Untuk pembelian yang dipakai barang kena PPN dan barang yang dibebaskan.",
+    "deliveryAccrualFrom": "Akrual pendapatan mulai",
+    "deliveryAccrualFromHint": "Selalu tanggal 1. Sejak bulan ini Surat Jalan yang belum ditagih diakui di akhir bulan.",
+    "purchaseMonthDepreciationFrom": "Penyusutan dari bulan beli mulai",
+    "purchaseMonthDepreciationFromHint": "Aset yang dibeli sejak tanggal ini disusutkan mulai bulan pembeliannya.",
+    "superAdminOnly": "Hanya Super Admin yang dapat mengubahnya.",
+    "errors": {
+      "statusRequired": "Pilih status pajak perusahaan. Penyiapan tidak bisa diselesaikan tanpa status ini.",
+      "sinceRequired": "Isi tanggal mulai PKP.",
+      "rateInvalid": "Isi tarif PPN antara 0 dan 100.",
+      "sharedInvalid": "Isi angka antara 0 dan 100.",
+      "untilBeforeSince": "Tanggal akhir PKP harus sama dengan atau sesudah tanggal mulai.",
+      "accrualFirstDay": "Pilih tanggal 1."
+    },
+    "confirm": {
+      "title": "Simpan status pajak?",
+      "save": "Simpan",
+      "pkp": "Mulai {{date}} penjualan barang kena PPN memungut PPN {{rate}}, dan setiap pembelian ber-PPN menanyakan apakah PPN-nya dikreditkan. Dokumen yang sudah tercatat tidak berubah.",
+      "nonPkpAfter": "Sesudah {{date}} penjualan tidak memungut PPN dan PPN pembelian masuk harga barang. Dokumen yang sudah tercatat tidak berubah.",
+      "nonPkpAll": "Untuk semua tanggal, penjualan tidak memungut PPN dan PPN pembelian masuk harga barang. Dokumen yang sudah tercatat tidak berubah."
+    }
+  },
+  "checklist": {
+    "label": "Isi status PKP perusahaan",
+    "hint": "Menentukan PPN di penjualan dan pembelian."
   }
 }

@@ -22,7 +22,7 @@ import {
  * wizard (`onboardedAt` set) while tasks are open, hidden for good once dismissed.
  */
 export function SetupChecklistCard() {
-  const { t } = useTranslation(['shell', 'common']);
+  const { t } = useTranslation(['shell', 'common', 'vat']);
   const company = useCompanySettings() as OnboardingCompany | null;
   const [canManage] = useState(() => can('settings', 'edit'));
   const [canSeeUsers] = useState(() => can('users', 'view'));

@@ -7,7 +7,7 @@ import { Upload, X, ImageIcon, Plus, Trash2, Sun, Moon } from 'lucide-react';
 import api from '../../lib/api';
 import { can } from '../../lib/permissions';
 import { cn } from '../../lib/utils';
-import { Field, LoadError } from '@/components/shared';
+import { ConfirmDialog, Field, LoadError } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormNumberInput } from '@/components/ui/number-input';
@@ -18,6 +18,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DEFAULT_LANGUAGE, LANGUAGE_OPTIONS, normalizeLanguage, type Language } from '@/i18n/language';
 import { SettingsCard } from '../../components/settings/SettingsCard';
 import { SaveBar } from '../../components/settings/SaveBar';
+import { statusEffect, taxFormOf, taxPayload, taxStatusErrors, type TaxStatusForm } from '../../components/settings/tax-status';
+import { formatDate, formatPercentRate } from '../../lib/format';
+import { CompanyTaxCard } from './CompanyTaxCard';
 import { companySettingsPayload } from './companySettingsPayload';
 
 interface InvoiceSectionSettings {
@@ -110,7 +113,7 @@ function invoiceFromSettings(s: InvoiceFormatSettings): InvoiceFormatSettings {
 }
 
 export const CompanySettingsTab: React.FC = () => {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'vat']);
   const queryClient = useQueryClient();
   const canEdit = can('settings', 'edit');
   const fileInputRefLight = useRef<HTMLInputElement>(null);
@@ -119,6 +122,8 @@ export const CompanySettingsTab: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
   const [formData, setFormData] = useState<CompanyForm>(EMPTY_FORM);
   const [invoiceSettings, setInvoiceSettings] = useState<InvoiceFormatSettings>(DEFAULT_INVOICE);
+  const [taxForm, setTaxForm] = useState<TaxStatusForm>(() => taxFormOf(null));
+  const [confirmingStatus, setConfirmingStatus] = useState(false);
 
   const { data: settings, isLoadingError, error, refetch } = useQuery({
     queryKey: ['company-settings'],
@@ -131,6 +136,7 @@ export const CompanySettingsTab: React.FC = () => {
 
   const applySettings = useCallback((s: any) => {
     setFormData((prev) => formFromSettings(s, prev));
+    setTaxForm(taxFormOf(s));
     if (s.invoiceSettings) setInvoiceSettings(invoiceFromSettings(s.invoiceSettings as InvoiceFormatSettings));
   }, []);
 
@@ -157,22 +163,28 @@ export const CompanySettingsTab: React.FC = () => {
       setSubmitted(false);
       toast.success(t('company.toast.saved'));
     },
-    onError: () => toast.error(t('company.toast.saveError')),
+    // The server names what stands in the way of a tax status, e.g. posted documents with VAT.
+    onError: (err: { response?: { data?: { error?: string } } }) => toast.error(err.response?.data?.error ?? t('company.toast.saveError')),
   });
+
+  const effect = statusEffect(taxForm, settings);
+  const save = () => saveMutation.mutate({ ...companySettingsPayload(formData, invoiceSettings, settings), ...taxPayload(taxForm, settings) });
 
   const handleSave = () => {
     setSubmitted(true);
-    if (Object.keys(validate(formData, t)).length > 0) {
+    if (Object.keys(validate(formData, t)).length > 0 || Object.keys(taxStatusErrors(taxForm, false)).length > 0) {
       // Move focus to the first invalid field once errors have rendered.
       requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-settings-form] [aria-invalid="true"]')?.focus());
       return;
     }
-    saveMutation.mutate(companySettingsPayload(formData, invoiceSettings, settings));
+    if (effect) setConfirmingStatus(true);
+    else save();
   };
 
   const handleReset = () => {
     setInvoiceSettings(DEFAULT_INVOICE);
     setFormData(EMPTY_FORM);
+    setTaxForm(taxFormOf(null));
     if (settings) applySettings(settings);
     setIsDirty(false);
     setSubmitted(false);
@@ -273,6 +285,13 @@ export const CompanySettingsTab: React.FC = () => {
           </div>
         </SettingsCard>
 
+        <CompanyTaxCard
+          form={taxForm}
+          onChange={(next) => { setTaxForm(next); setIsDirty(true); }}
+          errors={submitted ? taxStatusErrors(taxForm, false) : {}}
+          disabled={!canEdit}
+        />
+
         <SettingsCard title={t('company.salesInvoice.title')} description={t('company.salesInvoice.description')}>
           <div className="space-y-4">
             <Field label={t('company.salesInvoice.bankAccounts')} hint={t('company.salesInvoice.bankAccountsHint')}>
@@ -340,6 +359,14 @@ export const CompanySettingsTab: React.FC = () => {
       ) : (
         <p className="text-sm text-muted-foreground">{t('company.viewOnly')}</p>
       )}
+      <ConfirmDialog
+        open={confirmingStatus}
+        onOpenChange={setConfirmingStatus}
+        title={t('vat:company.confirm.title')}
+        description={effect ? t(`vat:company.confirm.${effect.effect}`, { date: formatDate(effect.day), rate: formatPercentRate(taxForm.defaultVatPct) }) : undefined}
+        confirmLabel={t('vat:company.confirm.save')}
+        onConfirm={save}
+      />
     </div>
   );
 };

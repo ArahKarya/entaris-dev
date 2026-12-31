@@ -407,6 +407,8 @@ describe('sales order totals', () => {
     expect(texts[texts.indexOf('PPN') + 1]).toBe(pdfRp(110_000));
     expect(texts).toContain(pdfRp(1_090_000));
     expect(print({ grandTotal: 1_110_000, items: [{ ...item, pphPct: '0' }] })).not.toContain('PPh');
+    const perLine = print({ taxPct: 0, grandTotal: 1_110_000, items: [{ ...item, pphPct: '0', taxPct: '11' }] });
+    expect(perLine[perLine.indexOf('PPN') + 1]).toBe(pdfRp(110_000));
   });
 });
 
@@ -444,6 +446,15 @@ describe('payment status of an invoice (UI audit finding 6)', () => {
     const valueOf = (label: string) => texts[texts.indexOf(label) + 1];
     expect(valueOf('Bayar Tunai/Bank')).toBe(pdfRp(4_000_000));
     expect(valueOf('Retur RN-1, RN-2')).toBe(pdfRp(5_760_225));
+  });
+
+  it('prints no PPN column at a Non PKP company, unless the Invoice has PPN', () => {
+    const t = pdfT();
+    const column = t('invoice.columns.vat');
+    const nonPkp = { ...company, vat: { taxStatus: 'NON_PKP' } };
+    expect(invoicePdf({})).toContain(column);
+    expect(invoicePdf({ company: nonPkp })).not.toContain(column);
+    expect(invoicePdf({ company: nonPkp, taxSummary: { subtotal: 1, ppn: 1, pph: 0, perLine: true } })).toContain(column);
   });
 
   it('says nothing about payment on a cancelled invoice', () => {

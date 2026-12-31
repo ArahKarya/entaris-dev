@@ -19,6 +19,8 @@ export interface OrderBilling {
 
 interface NoteLine {
   quantity: number | string;
+  /** VAT rate to bill (sales-vat.ts notesWithVat). */
+  billTaxPct?: number;
   salesOrderItem?: { rate: number | string; discount: number | string; pphPct?: number | string | null } | null;
 }
 
@@ -46,6 +48,7 @@ export const cents = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100
 
 const lineValue = ({ quantity, salesOrderItem: ordered }: NoteLine) =>
   (ordered ? cents(Number(quantity) * Number(ordered.rate) * (1 - Number(ordered.discount) / 100)) : 0);
+const lineTax = (line: NoteLine) => (lineValue(line) * (line.billTaxPct ?? 0)) / 100;
 const linePph = (line: NoteLine) => (lineValue(line) * Number(line.salesOrderItem?.pphPct ?? 0)) / 100;
 
 const shareUpTo = (total: number, subtotal: number, amount: number) => {
@@ -61,7 +64,7 @@ export function headerShare(total: number, subtotal: number, billed: number, amo
 }
 
 /** Header amounts of an invoice of these notes, and per Sales Order its total and the part billed here. */
-export function headerOfNotes(notes: readonly NoteToBill[], isWapu: boolean): NotesHeader {
+export function headerOfNotes(notes: readonly NoteToBill[]): NotesHeader {
   const orders = [...new Map(notes.flatMap((n) => (n.salesOrder ? [[n.salesOrder.id, n.salesOrder] as const] : []))).values()];
   const parts = orders.map((o) => {
     const lines = notes.filter((n) => n.salesOrder?.id === o.id).flatMap((n) => n.items);
@@ -69,7 +72,7 @@ export function headerOfNotes(notes: readonly NoteToBill[], isWapu: boolean): No
     const pph = lines.reduce((s, l) => s + linePph(l), 0);
     const potongan = headerShare(o.potongan, o.subtotal, o.billedAmount, amount, o.billedPotongan);
     const biayaLain = headerShare(o.biayaLain, o.subtotal, o.billedAmount, amount, o.billedBiayaLain);
-    const tax = isWapu ? 0 : (amount * o.taxPct) / 100;
+    const tax = lines.reduce((s, l) => s + lineTax(l), 0);
     return { id: o.id, soNumber: o.soNumber, grandTotal: o.grandTotal, expected: cents(amount + tax - pph - potongan + biayaLain), potongan, biayaLain };
   });
   return {

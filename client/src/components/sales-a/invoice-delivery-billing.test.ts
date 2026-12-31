@@ -22,7 +22,7 @@ describe('notesDatedAfter', () => {
 describe('rowsWithoutPrice', () => {
   const rows = (line: object) => rowsOfNote({
     id: 'n', doNumber: 'DO-1', date: '2026-12-01', items: [{ id: 'l', inventoryItemId: 'i', warehouseId: 'w', itemName: 'Beras', quantity: 5, unit: 'Kg', ...line }],
-  } as unknown as PendingDO, false);
+  } as unknown as PendingDO);
 
   it('names goods billed at Rp 0, by price or by a 100% discount, unless the Sales Order gave them free', () => {
     expect(rowsWithoutPrice(rows({ price: null }))).toEqual([1]);

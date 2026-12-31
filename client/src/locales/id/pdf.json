@@ -765,7 +765,8 @@
     "remaining": "Sisa Tagihan",
     "regards": "Hormat Kami,",
     "receivedBy": "Diterima Oleh,",
-    "disclaimer": "Proforma Invoice ini adalah tagihan awal dan bukan faktur pajak. Pesanan diproses setelah pembayaran diterima. Faktur pajak diterbitkan sesuai transaksi sebenarnya."
+    "disclaimer": "Proforma Invoice ini adalah tagihan awal dan bukan faktur pajak. Pesanan diproses setelah pembayaran diterima. Faktur pajak diterbitkan sesuai transaksi sebenarnya.",
+    "disclaimerNonPkp": "Proforma Invoice ini adalah tagihan awal. Pesanan diproses setelah pembayaran diterima."
   },
   "paymentRequest": {
     "docTitle": "Pengajuan Pembayaran {{number}}",

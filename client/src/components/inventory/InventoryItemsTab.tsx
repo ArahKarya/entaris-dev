@@ -6,7 +6,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil, Plus, Power, PowerOff, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil, Plus, Power, PowerOff, ReceiptText, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
@@ -32,6 +32,8 @@ import {
 import { SelectFilter, WarehouseFilter } from './filters';
 import { withUnit } from './list-helpers';
 import { ItemStockCardSheet } from './ItemStockCardSheet';
+import { ItemVatStatusDialog } from './ItemVatStatusDialog';
+import { NO_VAT_STATUS, VAT_STATUSES } from './vat-status';
 import {
   ITEM_FILTER_KEYS,
   errorMessage,
@@ -55,7 +57,7 @@ interface InventoryItemsTabProps {
 const stockValue = (i: InventoryItemRow) => (toNumber(i.currentStock) ?? 0) * (toNumber(i.averageCost) ?? 0);
 
 export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowMovements }: InventoryItemsTabProps) {
-  const { t } = useTranslation('inventory');
+  const { t } = useTranslation(['inventory', 'vat']);
   const list = useListState({ filters: ITEM_FILTER_KEYS, defaultSort: { id: 'currentStock', desc: true } });
   // The stock card is movement history with values: inventory view, like the movement list.
   const canViewCard = can('inventory');
@@ -79,6 +81,11 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
     { value: 'true', label: t('inventoryItemsTab.active') },
     { value: 'false', label: t('inventoryItemsTab.inactive') },
   ];
+  const vatFilter = [
+    { value: NO_VAT_STATUS, label: t('vat:item.filterEmpty') },
+    ...VAT_STATUSES.map((status) => ({ value: status as string, label: t(`vat:item.${status}`) })),
+  ];
+  const [settingVat, setSettingVat] = useState(false);
   const [density, setDensity] = useTableDensity();
   const [exporting, setExporting] = useState(false);
   const perWarehouse = !!list.filters.warehouseId;
@@ -95,6 +102,9 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
   });
 
   const total = itemsQuery.data?.total;
+  const pageItems = itemsQuery.data?.data ?? [];
+  // Items of the previous filter stay on screen while the next page loads; they must not be set.
+  const canSetVat = canEdit && list.filters.vatStatus === NO_VAT_STATUS && pageItems.length > 0 && !itemsQuery.isPlaceholderData;
   const summary = summaryQuery.data;
   const kpiLoading = !summary && !summaryQuery.isError;
   const categoryOptions = useMemo(
@@ -264,10 +274,18 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
           searchPlaceholder={t('inventoryItemsTab.searchPlaceholder')}
           status={{ options: stockFilter, key: 'stockStatus', label: t('inventoryItemsTab.stockStatusFilter'), allLabel: t('inventoryItemsTab.allStock') }}
           actions={
-            <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
-              <Download aria-hidden />
-              <span className="sr-only sm:not-sr-only">{t('inventoryItemsTab.exportExcel')}</span>
-            </Button>
+            <>
+              {canSetVat && (
+                <Button variant="outline" onClick={() => setSettingVat(true)}>
+                  <ReceiptText aria-hidden />
+                  {t('vat:item.setMany')}
+                </Button>
+              )}
+              <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!total}>
+                <Download aria-hidden />
+                <span className="sr-only sm:not-sr-only">{t('inventoryItemsTab.exportExcel')}</span>
+              </Button>
+            </>
           }
         >
           <SelectFilter
@@ -286,6 +304,13 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
               onChange={(v) => list.setFilter('category', v)}
             />
           )}
+          <SelectFilter
+            label={t('vat:item.label')}
+            allLabel={t('vat:item.filterAll')}
+            options={vatFilter}
+            value={list.filters.vatStatus}
+            onChange={(v) => list.setFilter('vatStatus', v)}
+          />
           <WarehouseFilter
             value={list.filters.warehouseId}
             onChange={(v) => list.setFilter('warehouseId', v)}
@@ -327,6 +352,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
         confirmLabel={t('inventoryItemsTab.deactivate.confirm')}
         onConfirm={() => (deactivating ? setActive(deactivating, false) : undefined)}
       />
+      {settingVat && <ItemVatStatusDialog items={pageItems} onClose={() => setSettingVat(false)} />}
       <ItemStockCardSheet item={stockCardItem} onClose={() => setStockCardItem(null)} />
     </div>
   );

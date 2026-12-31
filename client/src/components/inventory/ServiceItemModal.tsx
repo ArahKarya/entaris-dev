@@ -16,6 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Field } from '@/components/shared';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { errorMessage, type ServiceItemRow } from './inventory-rows';
+import { VatStatusSelect } from './VatStatusSelect';
+import type { VatStatus } from './vat-status';
 
 interface ServiceItemModalProps {
   /** null = create. */
@@ -29,9 +31,19 @@ interface RevenueAccount {
   name: string;
 }
 
+interface ServiceForm {
+  code: string;
+  name: string;
+  unit: string;
+  defaultRate: string;
+  accountId: string;
+  description: string;
+  vatStatus: VatStatus | null;
+}
+
 const NO_ACCOUNT = '__none';
 
-const initialForm = (svc: ServiceItemRow | null) =>
+const initialForm = (svc: ServiceItemRow | null): ServiceForm =>
   svc
     ? {
         code: svc.code,
@@ -40,11 +52,12 @@ const initialForm = (svc: ServiceItemRow | null) =>
         defaultRate: svc.defaultRate ? String(Number(svc.defaultRate)) : '',
         accountId: svc.accountId || svc.account?.id || '',
         description: svc.description || '',
+        vatStatus: svc.vatStatus ?? null,
       }
-    : { code: '', name: '', unit: 'Jasa', defaultRate: '', accountId: '', description: '' };
+    : { code: '', name: '', unit: 'Jasa', defaultRate: '', accountId: '', description: '', vatStatus: null };
 
 export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps) {
-  const { t } = useTranslation('inventory');
+  const { t } = useTranslation(['inventory', 'vat']);
   const { key: idempotencyKey } = useIdempotencyKey();
   const queryClient = useQueryClient();
   const [serviceForm, setServiceForm] = useState(() => initialForm(editService));
@@ -148,6 +161,9 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
                   </SelectContent>
                 </Select>
               )}
+            </Field>
+            <Field label={t('vat:item.label')} hint={t('vat:item.hint')}>
+              {(control) => <VatStatusSelect {...control} value={serviceForm.vatStatus} onChange={(vatStatus) => set({ vatStatus })} />}
             </Field>
             <Field label={t('serviceItemModal.fields.description')}>
               <Input

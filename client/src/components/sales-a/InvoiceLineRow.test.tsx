@@ -19,7 +19,7 @@ const base: InvoiceItem = {
   accountId: '', description: '', quantity: 600, unit: 'kg', rate: 12000, discount: 0, taxPct: 0, pphPct: 0,
 };
 
-function renderRows(items: InvoiceItem[], removeItemAt = vi.fn()) {
+function renderRows(items: InvoiceItem[], removeItemAt = vi.fn(), showVat = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -33,6 +33,8 @@ function renderRows(items: InvoiceItem[], removeItemAt = vi.fn()) {
               items={items}
               canRemove={items.length > 1}
               lineAmount={0}
+              showVat={showVat}
+              vatHint={null}
               inventoryOptions={[]}
               serviceOptions={[]}
               updateItem={vi.fn()}
@@ -99,4 +101,10 @@ it('every field cell names itself on a card', () => {
   renderRows([base]);
   const labels = [...document.querySelectorAll('td[data-label]')].map((td) => td.getAttribute('data-label'));
   expect(labels).toEqual(['Nama Barang / Jasa', 'Qty', 'Satuan', 'Harga Satuan', 'Diskon %', 'PPN %', 'PPh %', 'Jumlah']);
+});
+
+it('has no VAT cell at a Non PKP company', () => {
+  renderRows([base], vi.fn(), false);
+  expect(screen.queryByLabelText('PPN persen baris 1')).not.toBeInTheDocument();
+  expect(document.querySelector('td[data-label="PPN %"]')).toBeNull();
 });
