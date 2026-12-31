@@ -240,7 +240,7 @@ export const REFERENCE_NAMES: MessageDictionary = {
   "Uang muka": "Deposit",
   "Jurnal": "Journal",
   "Aset tetap": "Fixed asset",
-  "Surat Jalan Sementara": "Temporary delivery note",
+  "Surat Jalan Sementara": "Temporary delivery order",
   "Uang jaminan": "Project guarantee",
   "Jaminan tanpa jurnal": "Guarantee without a journal",
   "Akun": "Account",

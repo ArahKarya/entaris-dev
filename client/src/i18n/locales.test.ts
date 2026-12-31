@@ -44,4 +44,9 @@ describe('locale files', () => {
       }
     });
   }
+
+  it('English says Delivery Order, never Surat Jalan or delivery note (screen check M2)', () => {
+    const mixed = [...en].flatMap(([ns, texts]) => [...texts].filter(([, text]) => /surat jalan|delivery note/i.test(text)).map(([key]) => `${ns}:${key}`));
+    expect(mixed).toEqual([]);
+  });
 });

@@ -30,7 +30,7 @@ export const VAT_MESSAGES: MessageDictionary = {
   "Perubahan ini mengenai tahun buku {0} yang sudah ditutup. Pilih tanggal sesudahnya.": "This change affects fiscal year {0}, which is closed. Choose a later date.",
   "Ada {0} dokumen dengan PPN keluaran atau PPN masukan yang dikreditkan pada hari yang akan menjadi Non PKP: {1}{2}. Sesuaikan tanggal mulai atau akhir PKP supaya hari dokumen itu tetap PKP.": "{0} documents with output VAT or credited input VAT are dated on days that would become Non PKP: {1}{2}. Adjust the PKP start or end date so those days stay PKP.",
   "Sudah ada {0} akrual Surat Jalan sebelum tanggal mulai yang baru. Tanggal mulai akrual tidak bisa digeser melewati bulan itu.": "{0} delivery accruals already exist before the new start date. The accrual start cannot be moved past those months.",
-  "Harga '{0}' tidak boleh Rp0. Untuk barang yang diberikan gratis, buat Surat Jalan jenis Sampel, Sumbangan atau Pengganti, tanpa Sales Order.": "The price of '{0}' cannot be Rp0. For goods given away, create a Delivery Note of type Sample, Donation or Replacement, without a Sales Order.",
+  "Harga '{0}' tidak boleh Rp0. Untuk barang yang diberikan gratis, buat Surat Jalan jenis Sampel, Sumbangan atau Pengganti, tanpa Sales Order.": "The price of '{0}' cannot be Rp0. For goods given away, create a Delivery Order of type Sample, Donation or Replacement, without a Sales Order.",
   "Surat Jalan titipan yang dipilih bukan pengembalian titipan aktif milik Customer ini.": "The selected consignment note is not an active consignment return of this Customer.",
   "Filter status PPN tidak dikenal.": "Unknown VAT status filter.",
   "Gagal mengubah status PPN item stok.": "Failed to change the VAT status of the items.",

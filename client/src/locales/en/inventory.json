@@ -765,13 +765,13 @@
       "notPrinted": "not printed yet",
       "number": "Number",
       "printed": "Printed",
-      "printedTitle": "Inter-warehouse delivery note printed",
+      "printedTitle": "Inter-warehouse Delivery Order printed",
       "route": "From → To",
       "status": "Status",
       "vehicle": "Vehicle no."
     },
     "create": "New transfer",
-    "description": "Move stock between warehouses and print an inter-warehouse delivery note (SJG) for the driver. Stock moves when the transfer is saved.",
+    "description": "Move stock between warehouses and print an inter-warehouse Delivery Order (SJG) for the driver. Stock moves when the transfer is saved.",
     "empty": {
       "action": "Create the first transfer",
       "description": "Transfers between warehouses that you create will appear here.",
@@ -859,7 +859,7 @@
       "title": "Cancel stock transfer"
     },
     "cancelledNotice": "This transfer has been cancelled. Stock has been returned to the source warehouse.",
-    "description": "Inter-warehouse delivery note (SJG)",
+    "description": "Inter-warehouse Delivery Order (SJG)",
     "generating": "Generating…",
     "items": {
       "code": "Code",
