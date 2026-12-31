@@ -44,6 +44,7 @@ vi.mock('@/hooks/usePartyPicker', () => ({
 
 import PaymentModal from './PaymentModal';
 
+const tr = i18n.getFixedT(null, 'paymentRest') as unknown as (key: string, opts?: Record<string, unknown>) => string;
 const tf = i18n.getFixedT(null, 'finance') as unknown as (key: string, opts?: Record<string, unknown>) => string;
 
 let openInvoices = OPEN;
@@ -89,26 +90,34 @@ describe('PaymentModal allocation picker', () => {
     }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 
-  it('INV-B only: the rest shows the mode choice, blocks saving until "make it a deposit", then sends allocations + overpayment', async () => {
+  it('INV-B only: the rest is shown as a deposit already chosen and saved as one (27)', async () => {
     await openForm('Receive', 10_000_000);
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('region', { name: tr('form.label') })).toBeNull();
 
     fireEvent.click(screen.getByRole('checkbox', { name: tf('paymentModal.allocation.rowSelect', { number: 'INV-A' }) }));
     expect(amountInput('INV-A').value).toBe('');
-    expect(amountInput('INV-B').value).toBe('5.000.000');
 
-    const deposit = screen.getByRole('radio', { name: new RegExp(tf('paymentModal.overpayment.depositCustomer').replace(/[()]/g, '\\$&')) });
-    const choice = screen.getByRole('group', { name: tf('paymentModal.overpayment.legend') });
-    expect(within(choice).getAllByText(/5\.000\.000/).length).toBeGreaterThan(0);
-    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
-
-    fireEvent.click(deposit);
-    expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
+    const choice = screen.getByRole('region', { name: tr('form.label') });
+    expect(within(choice).getByText(/5\.000\.000/)).toBeTruthy();
+    expect(within(choice).getByText(tr('form.deposit'))).toBeTruthy();
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const body = post.mock.calls[0][1];
     expect(body.allocations).toEqual([{ invoiceType: 'SalesInvoice', invoiceId: 'inv-b', amount: 5_000_000 }]);
     expect(body.overpayment).toBe('deposit');
+  });
+
+  it('the rest can go to the other open Invoices, or the amount can be changed (27)', async () => {
+    await openForm('Pay', 7_000_000);
+    fireEvent.click(screen.getByRole('checkbox', { name: tf('paymentModal.allocation.rowSelect', { number: 'INV-B' }) }));
+    fireEvent.click(screen.getByRole('button', { name: tr('form.changeAmount') }));
+    expect(screen.getByLabelText('Jumlah dibayar (Rp)')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: tr('form.spread') }));
+    expect(amountInput('INV-B').value).toBe('2.000.000');
+    expect(screen.queryByRole('region', { name: tr('form.label') })).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toEqual(expect.objectContaining({ overpayment: 'reject', allocations: [expect.objectContaining({ amount: 5_000_000 }), expect.objectContaining({ amount: 2_000_000 })] }));
   });
 
   it('a payment to a Supplier names the Invoices as purchase Invoices', async () => {
@@ -152,7 +161,7 @@ describe('PaymentModal allocation picker', () => {
     await openForm('Pay', 1_000_000);
     expect(amountInput('INV-LATE').disabled).toBe(true);
     // 10 jt payable - 5 jt on the Invoice = 5 jt opening, which takes the whole payment.
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('region', { name: tr('form.label') })).toBeNull();
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toEqual(expect.objectContaining({ allocations: [], overpayment: 'reject' }));
@@ -163,13 +172,15 @@ describe('PaymentModal allocation picker', () => {
     openInvoices = [{ id: 'inv-a', invoiceNumber: 'INV-A', date: '2020-01-01', outstanding: '5000000' }];
     await openForm('Receive', 6_000_000);
     // The form believes the 5 jt opening takes the 1 jt rest.
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('region', { name: tr('form.label') })).toBeNull();
     fireEvent.click(saveButton());
     expect(await screen.findByText('Sisa pembayaran Rp 1000000.00 tidak teralokasi.')).toBeTruthy();
-    expect(screen.getByText(tf('paymentModal.overpayment.titleServer'))).toBeTruthy();
+    expect(post.mock.calls[0]![1].overpayment).toBe('reject');
+    expect(screen.getByText(tr('form.titleServer'))).toBeTruthy();
 
     post.mockResolvedValueOnce({ data: { id: 'pay-2', depositCredit: { id: 'dep-1', paymentNumber: 'PAY-2020-0002', amount: 1_000_000 } } });
-    fireEvent.click(screen.getByRole('radio', { name: new RegExp(tf('paymentModal.overpayment.depositCustomer').replace(/[()]/g, '\\$&')) }));
+    // The second press of a double click never accepts what the user has not read yet.
+    fireEvent.click(screen.getByText(tr('form.titleServer')));
     fireEvent.click(saveButton());
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(post.mock.calls[1][1]).toEqual(expect.objectContaining({

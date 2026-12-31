@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
@@ -33,7 +33,9 @@ import {
   type AllocationLines, type OpenInvoiceRow,
 } from '@/lib/paymentAllocation';
 import { depositRefundBody, paymentBody, type PaymentFormType as PaymentType } from '@/lib/paymentBody';
-import { AllocationPicker, OverpaymentChoice } from './payments/AllocationPicker';
+import { AllocationPicker } from './payments/AllocationPicker';
+import { OverpaymentChoice } from './payments/OverpaymentChoice';
+import { spreadExcess } from './payments/overpayment';
 
 // Allocation errors that mean the open Invoice list the form showed is out of date.
 const STALE_ALLOCATION_CODES = new Set([
@@ -76,13 +78,13 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [ownInvoice, setOwnInvoice] = useState<{ id: string; outstanding: number } | null>(null);
   /** The amount was empty when Invoices were ticked: it follows their total until it is typed. */
   const [amountFromLines, setAmountFromLines] = useState(false);
-  const [depositChosen, setDepositChosen] = useState(false);
   // Shown after a PAYMENT_OVERPAYMENT refusal even when the form's own estimate saw no excess.
   const [serverOverpayment, setServerOverpayment] = useState(false);
   const [savedDeposit, setSavedDeposit] = useState<{ paymentNumber: string; amount: number } | null>(null);
 
   const queryClient = useQueryClient();
   const questions = useSaveQuestions();
+  const amountRef = useRef<HTMLInputElement>(null);
 
   // Reset form when opened
   useEffect(() => {
@@ -102,7 +104,6 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setManualLines(null);
       setOwnInvoice(forInvoice ? { id: forInvoice.id, outstanding: forInvoice.outstanding } : null);
       setAmountFromLines(false);
-      setDepositChosen(false);
       setServerOverpayment(false);
       setSavedDeposit(null);
     }
@@ -128,7 +129,6 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     setManualLines(null);
     setOwnInvoice(null);
     if (amountFromLines) changeAmount('');
-    setDepositChosen(false);
     setServerOverpayment(false);
   };
   const choosePartyId = (id: string) => {
@@ -231,8 +231,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     !isAllocationFlow ||
     (!!openInvoices &&
       invalidAllocationIds(openInvoices, allocationLines, date).size === 0 &&
-      allocationSummary.remainder >= -ALLOCATION_TOLERANCE &&
-      (!hasExcess || depositChosen));
+      allocationSummary.remainder >= -ALLOCATION_TOLERANCE);
+  // Becomes a deposit once the user has seen it (OverpaymentChoice); before that the server refuses it.
+  const showsOverpayment = isAllocationFlow && numAmount > 0 && (hasExcess || serverOverpayment);
+  const spreadLines = hasExcess ? spreadExcess(openInvoices ?? [], allocationLines, allocationSummary.excess, date) : allocationLines;
 
   const mutation = useMutation({
     mutationFn: (data: any) => {
@@ -360,7 +362,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       notes,
       openInvoices: openInvoices ?? [],
       allocationLines,
-      depositChosen,
+      depositChosen: showsOverpayment,
       splits: splitMode ? splits : null,
       refundSourcePaymentId,
     }));
@@ -604,6 +606,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           : undefined}
       >
         <NumberInput
+          ref={amountRef}
           step="0.01"
           value={amount}
           onChange={(e) => changeAmount(e.target.value === '' ? '' : Number(e.target.value))}
@@ -724,14 +727,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         </Callout>
       )}
 
-      {isAllocationFlow && numAmount > 0 && (hasExcess || serverOverpayment) && !savedId && (
+      {showsOverpayment && !savedId && (
         <OverpaymentChoice
           excess={allocationSummary.excess}
           side={isReceive ? 'receivable' : 'payable'}
-          depositChosen={depositChosen}
-          onChange={(v) => {
-            setDepositChosen(v);
+          onSpread={spreadLines === allocationLines ? undefined : () => {
+            setManualLines(spreadLines);
             setError('');
+          }}
+          onChangeAmount={() => {
+            amountRef.current?.focus();
+            amountRef.current?.select();
           }}
         />
       )}
