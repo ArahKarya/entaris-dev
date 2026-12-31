@@ -7,7 +7,7 @@
  * tagged and removed in afterAll, audit rows through auditPurge; the others run in a rolled-back transaction.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Prisma, type FiscalYear } from '@prisma/client';
