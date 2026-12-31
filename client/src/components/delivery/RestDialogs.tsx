@@ -41,9 +41,9 @@ export function CloseRestDialog({ noteId, doNumber, rest, items, onClose }: Clos
           {REST_CLOSE_KINDS.map((value) => (
             <label key={value} className="flex cursor-pointer items-start gap-2 text-sm max-sm:min-h-11">
               <input type="radio" name={name} value={value} checked={kind === value} onChange={() => setKind(value)} className="mt-1 accent-primary" />
-              <span>
-                <span className="font-medium text-foreground">{t(`rest.kinds.${value}`)}</span>
-                <span className="block text-xs text-muted-foreground">{t(`rest.kindHints.${value}`)}</span>
+              <span className="font-medium text-foreground">
+                {t(`rest.kinds.${value}`)}
+                <span className="block text-xs font-normal text-muted-foreground">{t(`rest.kindHints.${value}`)}</span>
               </span>
             </label>
           ))}
