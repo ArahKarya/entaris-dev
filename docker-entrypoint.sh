@@ -47,16 +47,16 @@ echo "[DB] PostgreSQL is ready."
 export DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:5432/${POSTGRES_DB}?schema=public"
 echo "export DATABASE_URL=\"$DATABASE_URL\"" > /etc/profile.d/entaris.sh
 
-# ── 4. Run Prisma migrations ───────────────────────────────────────────────
-echo "[APP] Running database migrations..."
+# ── 4. Bring the database to this version ──────────────────────────────────
+# Migrations, loose SQL and the upgrade checks (server/prisma/upgrade-database.mjs). A failure stops
+# the container: the code reads columns those files add. Baca MIGRATION.md bila berhenti di sini.
+echo "[APP] Upgrading database..."
 cd /app/server
-npx prisma migrate deploy
-echo "[APP] Migrations complete."
-
-# Migrasi .sql lepas: hanya yang belum tercatat di _loose_sql_migrations.
-echo "[APP] Applying loose SQL migrations..."
-node prisma/apply-loose-sql.mjs \
-  || echo "[APP] PERINGATAN: ada migrasi SQL yang gagal, lihat baris [SQL] GAGAL di atas."
+if ! node prisma/upgrade-database.mjs; then
+  echo "[APP] BERHENTI: upgrade database gagal, aplikasi tidak dinyalakan. Lihat pesan di atas."
+  su-exec postgres pg_ctl -D "$PGDATA" stop -w -m fast
+  exit 1
+fi
 
 # ── 4b. Auto-seed jika database masih kosong (pertama kali) ────────────────
 # Seed only when the users table is readable and empty. A failed query must never

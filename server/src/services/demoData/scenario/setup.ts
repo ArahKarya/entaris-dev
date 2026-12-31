@@ -2,6 +2,7 @@
 // opening balances (capital journal + opening stock). Masters are recorded for deletion.
 
 import { prisma } from '../../../lib/prisma';
+import { businessDayOf } from '../../../utils/businessDate';
 import { DEMO_SPAN_DAYS, addDays, ymd, type DemoContext, type DemoItem } from '../context';
 import type { DemoActor, DemoApi } from '../api';
 
@@ -33,15 +34,17 @@ export async function ensurePeriodUnlocked(today: Date): Promise<void> {
  * non-calendar FY) is reported instead of guessed.
  */
 export async function ensureFiscalYears(api: DemoApi, admin: DemoActor, today: Date, record: DemoContext['record']): Promise<void> {
-  const years = await prisma.fiscalYear.findMany({ select: { startDate: true, endDate: true, isClosed: true } });
-  const coveredBy = (d: Date) => years.filter((fy) => fy.startDate <= d && fy.endDate >= d);
+  const rows = await prisma.fiscalYear.findMany({ select: { startDate: true, endDate: true, isClosed: true } });
+  // Calendar days, not instants: a year is stored from UTC midnight, a demo day starts at local midnight.
+  const years = rows.map((fy) => ({ first: businessDayOf(fy.startDate), last: businessDayOf(fy.endDate), isClosed: fy.isClosed }));
+  const coveredBy = (day: string) => years.filter((fy) => fy.first <= day && fy.last >= day);
   const missingYears = new Set<number>();
   for (let d = firstDemoDay(today); d <= today; d = addDays(d, 1)) {
-    const fys = coveredBy(d);
+    const fys = coveredBy(ymd(d));
     if (fys.some((fy) => !fy.isClosed)) continue;
     if (fys.length) throw new DemoSetupError(`Tahun buku untuk ${ymd(d)} sudah ditutup. Buka kembali tahun buku itu sebelum membuat data uji coba.`);
     const y = d.getFullYear();
-    const touchesYear = years.some((fy) => fy.startDate <= new Date(y, 11, 31) && fy.endDate >= new Date(y, 0, 1));
+    const touchesYear = years.some((fy) => fy.first <= `${y}-12-31` && fy.last >= `${y}-01-01`);
     if (touchesYear) throw new DemoSetupError(`Belum ada tahun buku untuk ${ymd(d)}. Buat tahun buku yang mencakup tanggal itu di Pengaturan > Tahun Buku.`);
     missingYears.add(y);
   }

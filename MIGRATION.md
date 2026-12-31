@@ -16,18 +16,155 @@ git checkout vX.Y.Z          # lihat tag di GitHub Releases
 docker compose build
 docker compose up -d
 
-# 4. Migrasi DB otomatis jalan via entrypoint (prisma migrate deploy)
+# 4. Migrasi DB otomatis jalan via entrypoint (server/prisma/upgrade-database.mjs).
+#    Bila gagal, aplikasi tidak dinyalakan: baca log-nya.
 
 # 5. Verifikasi
 curl -fsS http://localhost:3001/health
 docker compose logs -f app | head -40
 ```
 
+**Dari v4.2.5 ke v5:** ikuti [Upgrade dari v4.2.5 ke v5](#upgrade-dari-v425-ke-v5), bukan prosedur singkat ini.
+
 Kalau salah satu step gagal, restore dari backup:
 
 ```bash
 bash scripts/restore.sh simple_erp_YYYY-MM-DD_HHMMSS.sql.gz
 ```
+
+## Upgrade dari v4.2.5 ke v5
+
+Urutan ini untuk satu instalasi. Tiap perusahaan punya database sendiri, jadi ulangi seluruhnya per
+instalasi. Versi 5 dipasang **sebelum** buku 2026 ditutup: nilai awal stok jatuh di tahun buku terbuka yang
+paling awal, dan HPP Surat Jalan 2026 hanya bisa masuk 2026 selama tahun itu terbuka. Desember 2026 dan
+Januari 2027 tidak dikunci di v4.2.5.
+
+Satu jalur dipakai `deploy.sh` dan kedua image: `server/prisma/upgrade-database.mjs` (migrasi, SQL lepas,
+pemeriksaan). Bila salah satu langkahnya gagal, **aplikasi tidak dinyalakan**, juga di image all-in-one.
+Baca pesan terakhir di log, bereskan, lalu jalankan lagi. Mengulanginya aman.
+
+### Menjalankan skrip pemeriksaan
+
+Skrip ada di `server/prisma/pre-upgrade/` dan berjalan di database v4.2.5 selama aplikasi lama masih hidup.
+Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` di bawah dijalankan begini:
+
+| Cara pasang | Perintah |
+|---|---|
+| Server tanpa Docker | dari `server/` versi baru: `node -r dotenv/config prisma/pre-upgrade/<skrip>` |
+| Docker Compose | `docker compose build`, lalu `docker compose run --rm --no-deps --entrypoint node app prisma/pre-upgrade/<skrip>` (image baru, container lama tetap berjalan) |
+| All-in-one | `docker cp server/prisma/pre-upgrade <container>:/app/server/prisma/`, lalu `docker exec <container> sh -lc "cd /app/server && node prisma/pre-upgrade/<skrip>"` |
+
+### Sebelum hari rilis
+
+1. **Tahun buku 2027.** Menurut pemilik sudah dibuat. Periksa di kedua instalasi bahwa tahun 2027 ada, berjalan
+   1 Januari s.d. 31 Desember 2027, dan terbuka. `check-before-upgrade.mjs` menolak bila salah satunya tidak terpenuhi.
+2. **Gladi di salinan produksi terbaru**, termasuk langkah stok di bawah. Jalankan
+   `check-before-upgrade.mjs --year 2026`. Baris `GAGAL` harus beres semua (exit code 0):
+   - tahun 2026 terbuka, tahun sebelumnya tertutup, tahun 2027 ada (1 Januari s.d. 31 Desember 2027) dan terbuka,
+     Desember 2026 tidak terkunci;
+   - ada Super Admin yang aktif;
+   - tidak ada pengajuan Invoice Pembelian atau permintaan AIRA yang masih menunggu;
+   - setiap akun yang dipakai Surat Jalan adalah akun rinci yang aktif. Bila HPP masih di akun grup 5, akuntan
+     memetakannya ke akun rinci, misalnya 5.1. `check-accounts.mjs` memeriksa bagian ini saja, dan bisa
+     dijalankan lagi sesudah upgrade.
+3. **Daftar untuk pemilik dan akuntan**, dicetak skrip yang sama:
+   - barang yang total stoknya berbeda dengan jumlah di gudang;
+   - Surat Jalan yang belum ditagih, per tahun, dan yang harganya harus diisi;
+   - Surat Jalan 2026 yang Invoice-nya bertanggal sesudah 2026. HPP-nya pindah ke 31 Desember 2026 hanya lewat daftar
+     yang disetujui pemilik (tahap R5);
+   - Surat Jalan sebelum 2026 yang Invoice-nya bertanggal sesudah 2026, sebagai daftar terpisah. Tahap R5 juga
+     memindahkan HPP-nya, tetapi ke 3.2 Laba Ditahan, bukan ke HPP 2026;
+   - Sales Order dengan barang Rp 0. Surat Jalan penjualan Rp 0 ditolak di v5: pakai jenis Sampel, Sumbangan, atau
+     Pengganti barang;
+   - dokumen bertanggal 31 Desember 2026 yang dimasukkan sesudahnya. Mungkin aslinya Januari 2027 dan diberi tanggal
+     itu karena tahun 2027 belum ada. **Tanyakan ke yang memasukkannya**, juga dokumen mana yang mereka tunda. Yang
+     salah tanggal dibatalkan dan dibuat ulang; yang ditunda dimasukkan sesudah tahun 2027 ada;
+   - "HPP manual sebelum v5": hitungan sistem, HPP yang diketik, selisih, dan akunnya. Untuk diketahui, tidak dijurnal
+     ulang;
+   - akun sistem yang harus dipetakan dengan tangan sesudah upgrade.
+4. **Batas wajar opname** dihitung dari rata-rata susut produksi, tanpa batas maksimum. Di gladi, buka Stok Opname dan
+   serahkan angka per barang ke pemilik. Produksi yang selalu mencatat hasil dalam karung, sak, atau pcs tidak bisa
+   dihitung susutnya, jadi batasnya 0 dan setiap selisihnya butuh alasan.
+
+### Hari rilis
+
+1. Hitung fisik tiap gudang di kertas, pada atau dekat 31 Desember 2026.
+2. Jalankan `check-before-upgrade.mjs --year 2026` di produksi. Harus exit code 0.
+3. Hentikan aplikasi. Buat cadangan, catat nama berkas dan jamnya. Simpan Neraca Saldo, nilai stok, piutang, dan
+   hutang sebagai pembanding. Image all-in-one memuat databasenya, jadi container-nya tetap jalan sampai langkah 4
+   selesai: tutup dulu akses pengguna (proxy), lalu hentikan.
+4. Hanya bila ada selisih stok dengan gudang:
+   ```bash
+   place-stock-drift.mjs                    # daftar dan hash; tidak mengubah apa pun
+   place-stock-drift.mjs --apply --memo <nomor memo> --approved-by <username Super Admin> --hash <hash daftar>
+   ```
+   Selisihnya dicatat di gudang baru "Gudang Selisih"; bila gudang memuat lebih banyak dari total, jumlahnya minus.
+   Total stok, nilainya, dan jurnal tidak berubah. Tanpa nomor memo, Super Admin yang aktif, atau hash daftar yang
+   sama, skrip menolak.
+5. Pasang versi baru (`bash deploy.sh`, atau `docker compose up -d`, atau container all-in-one dengan volume yang
+   sama). Bila berhenti di tengah migrasi dan tidak bisa dibereskan: pulihkan cadangan dan nyalakan versi lama.
+   - "total stoknya berbeda dengan jumlah di gudang": belum ada yang dimigrasi. Ulangi langkah 4.
+   - "Migrasi ... pernah gagal": jalankan `npx prisma migrate resolve --rolled-back <nama migrasi>`, lalu ulangi.
+   - Docker mencoba lagi terus-menerus selama galatnya ada: `docker compose stop app` dulu.
+6. Bandingkan Neraca Saldo, nilai stok, piutang, dan hutang dengan langkah 3. Harus sama persis.
+7. **Sebelum posting pertama**, dan sebelum pengguna masuk:
+   - Pengaturan > Akun Sistem: HPP ke akun rinci, Selisih Persediaan ke 6.38 (bukan akun pembulatan), dan peran baru
+     (Piutang Belum Ditagih, Hutang Reimburse Karyawan, Varians Produksi, Sampel, Sumbangan, Penggantian Barang Rusak,
+     Kehilangan Persediaan). `check-accounts.mjs` harus `LULUS`;
+   - Pengaturan > Perusahaan: PKP atau Non PKP, "PKP sejak", tarif, dan persentase PPN dipakai bersama. **Biarkan awal
+     akrual Surat Jalan kosong**: tahap R5 yang mengisinya;
+   - akun kas dan bank, dan Status PPN tiap barang (daftar barang punya filter "Status PPN kosong");
+   - Jejak Audit > Perbaikan Data: Super Admin mengonfirmasi daftar "Gudang Selisih" yang menunggu.
+8. Buka Pemeriksaan Sistem, lalu buka akses pengguna. Minta semua orang memuat ulang tab Entaris.
+
+Sesudah posting pertama di v5, memulihkan cadangan berarti kehilangan posting itu. Sejak saat itu kesalahan
+dibetulkan ke depan.
+
+### Perbaikan data sesudah upgrade
+
+Setiap run butuh daftar, memo, dan persetujuan Super Admin di layar. Perintahnya dari `server/`:
+
+```bash
+# 1. Daftar (tidak mengubah apa pun)
+node dist/scripts/repair/<skrip>.js --out <a>.csv
+# 2. Akuntan mengisi keputusan, lalu operator mengajukan
+node dist/scripts/repair/<skrip>.js --decisions <keputusan>.csv --out <b>.csv --request-approval --operator-user <username>
+# 3. Super Admin menyetujui di Jejak Audit > Perbaikan Data dengan nomor memo
+# 4. Backup, lalu jalankan dengan nomor persetujuan itu
+node dist/scripts/repair/<skrip>.js --apply --approved-plan <b>.manifest.json --approval <id> \
+  --decisions <keputusan>.csv --operator-user <username> --out <hasil>.csv
+```
+
+Persetujuan berlaku 7 hari, sekali pakai, dan hanya untuk daftar yang persis sama; bila data berubah, mulai lagi dari
+langkah 1. `--undo <runId>` diajukan dan disetujui dengan cara yang sama. Pilihan lama `--approved-by`, `--approval-ref`,
+dan `--approved-hash` ditolak. Titik awal selisih (`e1-close-baseline`) juga butuh `--reason`.
+
+**Berkas jawaban aset yang sudah pernah diisi harus diisi ulang** (`e11-fixed-asset-register`): `booked:<akun>` diganti
+`booked:<jurnal>`, dengan `@<akun>` di belakangnya bila dua baris jurnal cocok, dan `bank_proof` wajib untuk aset yang
+dijual.
+
+Urutannya:
+
+| Tahap | Isi |
+|---|---|
+| R1 | Pemeriksaan sumber jurnal, struktur akun, saldo awal, dan akun sistem (`e1-journal-source-backfill`, `e2-coa-structure-check`, `e2-opening-balance-audit`, `e2-system-account-audit`) |
+| R2-R4 | Buku besar terhadap jurnal, tahun buku, lalu saldo tersimpan (`e1-stt-cancel-model`, `e2-orphan-ale-repair`, `e11-ale-stale-void`, `e11-ale-resync`, `e11-fiscal-year-retag`, `e2-stored-balance-recalc`) |
+| Stok | Kosongkan Gudang Selisih: barang yang ditemukan lewat Pindah Gudang, sisanya lewat Stok Opname. Lalu opname tiap gudang dari hitungan kertas, bertanggal 31 Desember 2026 bila tidak ada mutasi sesudahnya |
+| R5 | `e11-cogs-queue-legacy` -> `e11-inventory-value-correction` -> `e11-cancelled-pi-revisions` -> `e11-cogs-queue-legacy` lagi -> `e11-delivery-order-split` -> **`e12-delivery-cost-transition`** -> `e11-inventory-gl-align` |
+| Harga | Isi harga Surat Jalan tanpa Sales Order. Putuskan Surat Jalan tahun lama yang belum ditagih: tagih, atau tutup dengan alasan |
+| R6-R8 | Saldo pihak, kelebihan bayar, koreksi per temuan, lalu aset: jadwal penyusutan, pastikan aset lama, impor, pelepasan lama |
+| Tutup | Akrual Desember dan laporan pajak Desember, kunci 31 Desember 2026, terima sisa selisih sebagai titik awal (alasan dan memo), lalu tutup 2026 |
+
+`e12-delivery-cost-transition` mencatat HPP Surat Jalan lama tepat satu kali, di tahun barangnya dikirim. Ia juga
+memindahkan HPP Surat Jalan 2026 yang ditagih Januari 2027 ke 31 Desember 2026, dan mengisi awal akrual Surat Jalan. Ia
+menolak jalan selama skrip sebelumnya masih punya baris yang belum diputus, dan Desember 2026 serta Januari 2027 harus
+belum dikunci. Sampai tahap ini selesai, Surat Jalan dari tahun sebelum 2026 yang belum ditagih belum bisa ditagih.
+
+Jurnal lama ke akun kontrol (Piutang, Hutang, Persediaan, Uang Muka) yang tidak punya alasan: Buku Besar, filter "Jurnal
+ke akun kontrol". Untuk diketahui akuntan, tidak diubah.
+
+Tahun 2026 yang sudah ditutup masih bisa dibuka lagi oleh Super Admin sampai 30 April 2027, dengan alasan. Sesudahnya
+koreksi masuk ke 3.2 Laba Ditahan.
 
 ## Versi & Semver
 
@@ -94,7 +231,8 @@ Yang masih perlu fork/custom build: favicon, PWA icon, PWA manifest name. Sisany
 
 ## Kalau migration gagal
 
-Migration Prisma jalan otomatis di `docker-app-entrypoint.sh` via `npx prisma migrate deploy`. Kalau gagal:
+Migrasi Prisma dan SQL lepas jalan otomatis saat container naik lewat `server/prisma/upgrade-database.mjs`.
+Kalau salah satunya gagal, aplikasi tidak dinyalakan (dulu SQL lepas yang gagal hanya memberi peringatan):
 
 1. Container app restart-loop — cek log: `docker compose logs app`
 2. Cek migration file paling akhir di `server/prisma/migrations/`

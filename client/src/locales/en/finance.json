@@ -1487,17 +1487,6 @@
       "loadFailed": "The open Invoice list could not be loaded, so the payment cannot be allocated yet.",
       "loadRetry": "Load again"
     },
-    "overpayment": {
-      "legend": "Overpayment",
-      "title": "An overpayment of {{amount}} goes to no Invoice and no opening balance.",
-      "titleServer": "The server refused the unallocated rest of the payment. Choose how to handle it.",
-      "reject": "Change the amount or the Invoices",
-      "rejectHint": "The payment cannot be saved while there is an overpayment.",
-      "depositCustomer": "Make it a Customer deposit",
-      "depositSupplier": "Make it a Supplier deposit",
-      "depositHintCustomer": "The {{amount}} overpayment is recorded as a Customer deposit with its own PAY number, to use on a later Invoice or refund.",
-      "depositHintSupplier": "The {{amount}} overpayment is recorded as a Supplier deposit with its own PAY number, to use on a later Invoice or refund."
-    },
     "depositCreated": "Deposit {{number}} of {{amount}} created from the overpayment.",
     "amountReceive": "Amount received (Rp)",
     "amountPay": "Amount paid (Rp)",

@@ -1487,17 +1487,6 @@
       "loadFailed": "Daftar Invoice terbuka gagal dimuat, jadi pembayaran belum bisa dialokasikan.",
       "loadRetry": "Muat ulang"
     },
-    "overpayment": {
-      "legend": "Kelebihan bayar",
-      "title": "Ada kelebihan bayar {{amount}} yang tidak masuk ke Invoice maupun saldo awal.",
-      "titleServer": "Server menolak sisa pembayaran yang tidak teralokasi. Pilih cara menanganinya.",
-      "reject": "Ubah jumlah atau pilihan Invoice",
-      "rejectHint": "Pembayaran belum bisa disimpan selama masih ada kelebihan bayar.",
-      "depositCustomer": "Jadikan Uang Muka Customer",
-      "depositSupplier": "Jadikan Uang Muka Supplier",
-      "depositHintCustomer": "Kelebihan {{amount}} dicatat sebagai Uang Muka Customer bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund.",
-      "depositHintSupplier": "Kelebihan {{amount}} dicatat sebagai Uang Muka Supplier bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund."
-    },
     "depositCreated": "Uang Muka {{number}} sebesar {{amount}} dibuat dari kelebihan bayar.",
     "amountReceive": "Jumlah diterima (Rp)",
     "amountPay": "Jumlah dibayar (Rp)",

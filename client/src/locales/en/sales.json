@@ -922,8 +922,7 @@
     "cancel": "Cancel",
     "saving": "Saving…",
     "saveChanges": "Save changes",
-    "saveDraft": "Save as draft",
-    "mixedTax": "This quotation uses several VAT rates ({{rates}}), but a Sales Order has one rate. VAT is left empty: enter the right rate, then adjust VAT per line on the Invoice."
+    "saveDraft": "Save as draft"
   },
   "salesOrderDetailDrawer": {
     "title": "Sales order details",

@@ -1,6 +1,7 @@
 // Sales chains, all through the real handlers:
 //   SO -> DO (full or partial, linking a temporary note) -> invoice from DO lines -> receipt
 //   direct DO -> invoice, service invoice (milling fee), sales return, customer deposit + apply
+//   goods delivered just before a month end and billed in the next month, so closing that month accrues them
 //   last window only: inquiry -> quotation -> SO, open/rejected quotations, open temporary note
 // Invoices of the two older windows are collected in the next window, except one customer that
 // stays overdue; the latest window stays open as receivables.
@@ -163,6 +164,23 @@ function scheduleWindow(ctx: DemoContext, state: SalesState, w: number): void {
   collectLater(ctx, w, 'lumbungPangan', () => s.inv, 12);
 }
 
+/** Days before the end of the last finished month that the goods leave, and the day of the next month they are billed. */
+const MONTH_END_DELIVERY = { daysBefore: 2, billedOn: 4 };
+
+function scheduleMonthEndDelivery(ctx: DemoContext, state: SalesState): void {
+  const monthEnd = new Date(ctx.today.getFullYear(), ctx.today.getMonth(), 0);
+  const delivered = addDays(monthEnd, -MONTH_END_DELIVERY.daysBefore);
+  const billed = addDays(monthEnd, MONTH_END_DELIVERY.billedOn);
+  let lines: Line[] = [];
+  ctx.schedule(delivered, 'Surat Jalan akhir bulan', async () => {
+    const so = await createSalesOrder(ctx, delivered, 'kateringBoga', [{ key: 'gula', qty: 40 }, { key: 'tepung', qty: 40 }]);
+    lines = await deliverFromOrder(ctx, delivered, so, 1);
+  });
+  ctx.schedule(billed, 'Invoice bulan berikutnya', async () => {
+    await invoiceDelivery(ctx, state, 2, billed, 'kateringBoga', lines);
+  });
+}
+
 export function scheduleSales(ctx: DemoContext, state: SalesState): void {
   // A temporary delivery note goes out before the order is processed and is linked to the DO later.
   ctx.schedule(windowDate(ctx, 2, 3), 'Surat Jalan Sementara', async () => {
@@ -177,4 +195,5 @@ export function scheduleSales(ctx: DemoContext, state: SalesState): void {
     ctx.temporaryNote = data.id;
   });
   for (let w = 0; w < 3; w++) scheduleWindow(ctx, state, w);
+  scheduleMonthEndDelivery(ctx, state);
 }

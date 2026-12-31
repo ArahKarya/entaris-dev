@@ -18,18 +18,11 @@ until wget -qO- http://localhost:3001/health 2>/dev/null || node -e "
 done
 echo "[APP] Database connected."
 
-# ── 2. Run migrations ──────────────────────────────────────────────────────
-echo "[APP] Running database migrations..."
-npx prisma migrate deploy
-echo "[APP] Migrations complete."
-
-# ── 2b. Apply loose SQL migrations ──────────────────────────────────────────
-# Migrasi berupa file .sql lepas (bukan folder Prisma) tidak dijalankan oleh
-# `prisma migrate deploy`. Skrip ini menjalankan yang belum tercatat di tabel
-# _loose_sql_migrations dan menampilkan galat apa adanya (tidak disembunyikan).
-echo "[APP] Applying loose SQL migrations..."
-node prisma/apply-loose-sql.mjs \
-  || echo "[APP] PERINGATAN: ada migrasi SQL yang gagal, lihat baris [SQL] GAGAL di atas."
+# ── 2. Bring the database to this version ──────────────────────────────────
+# Migrations, loose SQL and the upgrade checks (server/prisma/upgrade-database.mjs). A failure stops
+# the container: the code reads columns those files add. Baca MIGRATION.md bila berhenti di sini.
+echo "[APP] Upgrading database..."
+node prisma/upgrade-database.mjs
 
 # ── 3. Auto-seed jika database kosong ───────────────────────────────────────
 # Seed only when the users table is readable and empty. A failed query must never
