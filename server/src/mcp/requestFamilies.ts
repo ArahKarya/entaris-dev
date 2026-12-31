@@ -17,7 +17,7 @@ import { paymentRequestViewer } from '../services/paymentRequestViewer';
 import { isOpeningDeposit } from '../services/paymentSubmit';
 import { sameUnit } from '../services/purchasing/poPricing';
 import { lineAmount, salesDocTotals } from '../services/salesDocTotals';
-import { ownRevenueAccountId } from '../services/salesInvoiceSubmit';
+import { ownRevenueAccountId, ratedInvoiceItems } from '../services/salesInvoiceSubmit';
 import { systemAccounts } from '../services/systemAccounts';
 import { BusinessError } from '../utils/errors';
 import { businessDay } from '../utils/periodGuard';
@@ -248,7 +248,9 @@ async function salesInvoice(input: FamilyInput): Promise<FamilySummary> {
     systemAccounts.getAccountId('SERVICE_REVENUE'),
     prisma.deliveryOrder.findMany({ where: { items: { some: { id: { in: ids(body.items.map((l) => l.deliveryOrderItemId)) } } } }, select: { doNumber: true }, orderBy: { doNumber: 'asc' } }),
   ]);
-  const amounts = body.items.map((l) => ({ amount: lineAmount(l.quantity, l.rate, l.discount), taxPct: l.taxPct ?? 0, pphPct: l.pphPct }));
+  // A rate left out comes from the order, the Surat Jalan or the item, as when it posts.
+  const rated = await ratedInvoiceItems(prisma, body);
+  const amounts = rated.map((l) => ({ amount: lineAmount(l.quantity, l.rate, l.discount), taxPct: l.taxPct, pphPct: l.pphPct }));
   const totals = salesDocTotals(amounts, body.potongan, body.biayaLain);
   const parts = [
     { kode: 'subtotal' as const, jumlah: totals.subtotal }, { kode: 'ppn' as const, jumlah: totals.taxAmount }, { kode: 'pph' as const, jumlah: totals.pphAmount },
@@ -440,9 +442,22 @@ export interface ContentReader {
 }
 const byId = (read: (id: string) => Promise<unknown>): ContentReader => ({ read: ({ args }) => read(String(args.id ?? '')), fixed: (content) => content });
 
+/** The rates an Invoice request leaves out as the approver reads them; null when all were sent. Their source can change while it waits. */
+async function invoiceRates(input: CallInput): Promise<number[] | null> {
+  try {
+    const body = parseBody(CreateSalesInvoiceSchema, input);
+    if (body.items.every((l) => l.taxPct !== undefined)) return null;
+    return (await ratedInvoiceItems(prisma, body)).map((l) => l.taxPct);
+  } catch (err) {
+    if (err instanceof BusinessError || err instanceof ArgsError) return null;
+    throw err;
+  }
+}
+
 /** Per tool, what it only points at; null when that does not exist. A person or an agent can still change it while the request waits. */
 export const DAILY_READERS: Readonly<Record<string, ContentReader>> = {
   gr_create: { read: goodsReceiptContent, fixed: (content) => borrowedValues(content as GoodsReceiptContent), sameButRounding },
+  si_create: { read: invoiceRates, fixed: (content) => content },
   kas_draft_posting: byId(cashBookContent),
   payreq_pay: byId(paymentRequestContent),
 };

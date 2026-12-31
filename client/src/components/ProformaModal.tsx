@@ -9,6 +9,9 @@ import { cents } from '@/components/sales-a/sales-order-share';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { OptionSelect } from '@/components/sales-a/OptionSelect';
+import { carriedVatPct, pickedVatPct, salesVatOn, showsVat, vatHint } from '@/components/sales-a/sales-vat';
+import { useSalesVat, useVatSettings } from '@/components/sales-a/useSalesVat';
+import { VatPctInput } from '@/components/sales-a/VatPctInput';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -53,7 +56,7 @@ const defaultItem = (): ProformaItem => ({
   accountId: '', description: '', quantity: DEFAULT_LINE_QUANTITY, unit: 'Kg', rate: 0, discount: 0, taxPct: 0, pphPct: 0,
 });
 
-interface ApiRow { id: string; code?: string; name: string; unit?: string | null; isActive?: boolean; accountNumber?: string }
+interface ApiRow { id: string; code?: string; name: string; unit?: string | null; isActive?: boolean; accountNumber?: string; vatStatus?: string | null }
 interface ApiErr { response?: { data?: { error?: string } } }
 /** Sumber prefill / record yang diedit; field longgar karena datang dari API & dokumen sumber. */
 type EditTarget = {
@@ -61,9 +64,10 @@ type EditTarget = {
   quotationId?: string | null; salesOrderId?: string | null; customerRefNo?: string | null; requestedAmount?: number | string | null;
   notes?: string | null; terms?: string | null; potongan?: number | string; biayaLain?: number | string;
   labelPotongan?: string | null; labelBiaya?: string | null; date?: string; validUntil?: string;
-  items?: Array<Partial<ProformaItem> & { serviceItemId?: string | null }>;
-  /** Document a new proforma is made from. */
+  items?: Array<Partial<ProformaItem> & { serviceItemId?: string | null; vatStatus?: string | null }>;
+  /** Document a new proforma is made from, and its day. */
   source?: { kind: 'quotation' | 'salesOrder'; number: string; total: number };
+  sourceDate?: string;
 };
 
 interface Props {
@@ -118,6 +122,14 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
       return res.data.data ?? res.data;
     },
   });
+
+  const isWapu = !!partyPicker.selectedParty?.isWapu;
+  const vatSettings = useVatSettings();
+  const vat = useSalesVat(date, isWapu);
+  // A stored document keeps its rates; on a new one a WAPU Customer is charged no PPN.
+  useEffect(() => {
+    if (isWapu && !isEdit) setItems((prev) => prev.map((it) => (it.taxPct > 0 ? { ...it, taxPct: 0 } : it)));
+  }, [isWapu, isEdit]);
 
   // Hydrate form when editTarget changes
   useEffect(() => {
@@ -179,7 +191,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
               unit: it.unit ?? 'Kg',
               rate: Number(it.rate ?? 0),
               discount: Number(it.discount ?? 0),
-              taxPct: Number(it.taxPct ?? 0),
+              taxPct: carriedVatPct(it, pre.sourceDate, vatSettings, salesVatOn(vatSettings, today, false)),
               pphPct: Number(it.pphPct ?? 0),
             }))
           : [defaultItem()],
@@ -243,6 +255,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
         inventoryItemId: id,
         itemName: inv.name,
         unit: inv.unit || 'Kg',
+        taxPct: pickedVatPct(inv.vatStatus, vat, next[idx].taxPct),
       };
     } else {
       next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
@@ -261,6 +274,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
         unit: svc.unit || 'Jasa',
         rate: svc.defaultRate ? Number(svc.defaultRate) : next[idx].rate,
         accountId: svc.accountId || '',
+        taxPct: pickedVatPct(svc.vatStatus, vat, next[idx].taxPct),
       };
     } else {
       next[idx] = { ...next[idx], serviceItemId: '', itemName: '', accountId: '' };
@@ -291,6 +305,8 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
   const taxAmount = items.reduce((s, it) => s + lineTotal(it) * (it.taxPct / 100), 0);
   const pphAmount = items.reduce((s, it) => s + lineTotal(it) * (it.pphPct / 100), 0);
   const grandTotal = cents(subtotal + taxAmount - pphAmount - potongan + biayaLain);
+
+  const showVat = showsVat(vat, items);
 
   const lineCheck = useLineCheck(items, {
     isBlank: isBlankSalesLine,
@@ -477,10 +493,11 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
                         <NumberInput step="0.01" min={0} max={100} value={it.discount || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'discount', Math.min(100, Number(e.target.value) || 0))} />
                       </Field>
-                      <Field label={t('proformaModal.items.vatPct')} className="col-span-6 md:col-span-2">
-                        <NumberInput step="0.01" min={0} max={100} value={it.taxPct || ''} className={compactNum}
-                          onChange={(e) => updateItem(idx, 'taxPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
-                      </Field>
+                      {showVat && (
+                        <Field label={t('proformaModal.items.vatPct')} className="col-span-6 md:col-span-2">
+                          {() => <VatPctInput label={t('proformaModal.items.vatPct')} value={it.taxPct} onChange={(pct) => updateItem(idx, 'taxPct', pct)} hint={vatHint(it, inventoryItems, serviceItems, vat)} />}
+                        </Field>
+                      )}
                       <Field label={t('proformaModal.items.pphPct')} className="col-span-6 md:col-span-2">
                         <NumberInput step="0.01" min={0} max={100} value={it.pphPct || ''} className={compactNum}
                           onChange={(e) => updateItem(idx, 'pphPct', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} />
@@ -517,8 +534,10 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
               <div className="space-y-2 rounded-lg bg-muted/40 p-4 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaModal.summary.subtotal')}</span>
                   <span className="tabular-nums">{formatRupiah(subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaModal.summary.vat')}</span>
-                  <span className="tabular-nums">{formatRupiah(taxAmount)}</span></div>
+                {showVat && (
+                  <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaModal.summary.vat')}</span>
+                    <span className="tabular-nums">{formatRupiah(taxAmount)}</span></div>
+                )}
                 <div className="flex justify-between"><span className="text-muted-foreground">{t('proformaModal.summary.pph')}</span>
                   <span className="tabular-nums">−{formatRupiah(pphAmount)}</span></div>
                 <div className="flex flex-wrap items-center gap-2">

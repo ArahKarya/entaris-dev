@@ -10,16 +10,17 @@ import { BusinessError } from '../utils/errors';
 /** Error code: a line without pphPct that could mean more than one rate. */
 export const SALES_ORDER_PPH_UNCLEAR = 'SALES_ORDER_PPH_UNCLEAR';
 
-export interface PphLine {
+interface ItemOfLine {
   inventoryItemId?: string | null;
   itemName: string;
+}
+
+export interface PphLine extends ItemOfLine {
   /** Undefined or null: not sent. */
   pphPct?: number | null;
 }
 
-export interface StoredPphLine {
-  inventoryItemId?: string | null;
-  itemName: string;
+export interface StoredPphLine extends ItemOfLine {
   pphPct?: Prisma.Decimal | number | null;
 }
 
@@ -27,7 +28,7 @@ const nameOf = (line: { itemName: string }): string => line.itemName.trim().toLo
 const rateOf = (line: StoredPphLine): number => Number(line.pphPct ?? 0);
 
 /** The same stock item, or the same name when one of the two is not tied to one. */
-const sameItem = (a: PphLine, b: StoredPphLine): boolean =>
+export const sameItem = (a: ItemOfLine, b: ItemOfLine): boolean =>
   (a.inventoryItemId && b.inventoryItemId ? a.inventoryItemId === b.inventoryItemId : nameOf(a) === nameOf(b));
 
 const unclear = (itemName: string): BusinessError => new BusinessError(
@@ -50,8 +51,11 @@ export function resolveLinePph<T extends PphLine>(lines: readonly T[], stored: r
   });
 }
 
-/** Lines of the quotation a new order is made from; none without a quotation. */
-export async function quotationPphLines(tx: Pick<Prisma.TransactionClient, 'quotationItem'>, quotationId: string | null | undefined): Promise<StoredPphLine[]> {
-  if (!quotationId) return [];
-  return tx.quotationItem.findMany({ where: { quotationId }, select: { inventoryItemId: true, itemName: true, pphPct: true } });
+/** Day and lines of the quotation a new order is made from, with their PPh and PPN; no lines without a quotation. */
+export async function quotationTaxSource(tx: Pick<Prisma.TransactionClient, 'quotation'>, quotationId: string | null | undefined) {
+  const quotation = !quotationId ? null : await tx.quotation.findUnique({
+    where: { id: quotationId },
+    select: { date: true, items: { select: { inventoryItemId: true, itemName: true, pphPct: true, taxPct: true, vatStatus: true } } },
+  });
+  return { lines: quotation?.items ?? [], date: quotation?.date };
 }

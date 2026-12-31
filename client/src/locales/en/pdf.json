@@ -765,7 +765,8 @@
     "remaining": "Balance Due",
     "regards": "Sincerely,",
     "receivedBy": "Received by,",
-    "disclaimer": "This proforma invoice is a preliminary bill and not a tax invoice. The order is processed once payment is received. A tax invoice is issued for the actual transaction."
+    "disclaimer": "This proforma invoice is a preliminary bill and not a tax invoice. The order is processed once payment is received. A tax invoice is issued for the actual transaction.",
+    "disclaimerNonPkp": "This proforma invoice is a preliminary bill. The order is processed once payment is received."
   },
   "paymentRequest": {
     "docTitle": "Payment Request {{number}}",

@@ -1,3 +1,4 @@
+import type { VatStatus } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError, SALES_DOC_TOTAL_NEGATIVE } from '../utils/errors';
 
@@ -31,6 +32,7 @@ export interface ResolvedItem {
   amount: number;
   taxPct: number;
   pphPct: number;
+  vatStatus: VatStatus | null;
   description: string | null;
 }
 
@@ -46,6 +48,8 @@ export interface RawLineItem {
   discount?: Decimal.Value | null;
   taxPct?: Decimal.Value | null;
   pphPct?: Decimal.Value | null;
+  /** The VAT status the rate belongs to (services/vat/salesLineVat.ts). */
+  vatStatus?: VatStatus | null;
   description?: string | null;
 }
 
@@ -75,6 +79,7 @@ export function resolveItems(items: RawLineItem[]): ResolvedItem[] {
       amount: lineAmount(qty, rate, discount).toNumber(),
       taxPct: Number(it.taxPct ?? 0),
       pphPct: Number(it.pphPct ?? 0),
+      vatStatus: it.vatStatus ?? null,
       description: it.description ?? null,
     };
   });

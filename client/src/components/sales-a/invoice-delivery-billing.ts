@@ -22,13 +22,13 @@ export function notesDatedAfter(notes: readonly SelectedNote[], invoiceDay: stri
 /** What an invoice can still bill of a line. */
 export const openQtyOf = (line: Pick<PendingDOItem, 'quantity' | 'openQty'>): number => Number(line.openQty ?? line.quantity) || 0;
 
-/** Price of a line: its Sales Order line's, else the one typed on the note. PPN likewise; a WAPU customer is billed without it. */
-function pricesOf(note: PendingDO, line: PendingDOItem, isWapu: boolean): Pick<InvoiceItem, 'rate' | 'discount' | 'taxPct' | 'pphPct'> {
+/** Price of a line: its Sales Order line's, else the one typed on the note. Its PPN is the one notesWithVat found. */
+function pricesOf(line: PendingDOItem): Pick<InvoiceItem, 'rate' | 'discount' | 'taxPct' | 'pphPct'> {
   const ordered = line.salesOrderItem;
   return {
     rate: Number(ordered?.rate ?? line.price) || 0,
     discount: Number(ordered ? ordered.discount : line.priceDiscount) || 0,
-    taxPct: isWapu ? 0 : Number(note.salesOrder?.taxPct ?? line.priceTaxPct) || 0,
+    taxPct: line.billTaxPct ?? 0,
     pphPct: Number(ordered?.pphPct) || 0,
   };
 }
@@ -36,7 +36,7 @@ function pricesOf(note: PendingDO, line: PendingDOItem, isWapu: boolean): Pick<I
 const isFree = (row: Pick<InvoiceItem, 'rate' | 'discount'>): boolean => !((Number(row.rate) || 0) * (100 - (Number(row.discount) || 0)) > 0);
 
 /** Invoice rows for everything left to bill of a note. */
-export function rowsOfNote(note: PendingDO, isWapu: boolean): InvoiceItem[] {
+export function rowsOfNote(note: PendingDO): InvoiceItem[] {
   return note.items.filter((line) => openQtyOf(line) > 0).map((line) => ({
     id: crypto.randomUUID(),
     itemName: line.itemName || line.inventoryItem?.name || '',
@@ -48,7 +48,7 @@ export function rowsOfNote(note: PendingDO, isWapu: boolean): InvoiceItem[] {
     description: line.description ?? '',
     quantity: openQtyOf(line),
     unit: line.unit,
-    ...pricesOf(note, line, isWapu),
+    ...pricesOf(line),
     deliveryOrderItemId: line.id,
     deliveryOrderNumber: note.doNumber,
     openQty: openQtyOf(line),

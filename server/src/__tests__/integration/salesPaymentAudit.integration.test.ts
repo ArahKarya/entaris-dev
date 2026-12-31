@@ -173,6 +173,14 @@ async function buildWorld(tx: Tx) {
       { itemName: `Ongkos kirim ${tag}`, quantity: 3, unit: 'rit', rate: 250000, amount: 750000, pphPct: 2 },
     ] },
   } });
+  // A correct order with PPN per line: 100.000 at 11% and 100.000 exempt; its own rate is 0.
+  const mixedOrder = await tx.salesOrder.create({ data: {
+    ...base, soNumber: `SO-${tag}-MIX`, date: at('01-22'), partyId: w.customer.id, status: 'Submitted', taxPct: 0, subtotal: 200000, grandTotal: 211000,
+    items: { create: [
+      { itemName: w.item.name, inventoryItemId: w.item.id, quantity: 10, unit: 'kg', rate: 10000, amount: 100000, taxPct: 11 },
+      { itemName: `Beras ${tag}`, quantity: 10, unit: 'kg', rate: 10000, amount: 100000, taxPct: 0 },
+    ] },
+  } });
   // A pending legacy note of another Customer on that order, its itemless line on the first order line.
   const legacyNote = await tx.deliveryOrder.create({ data: {
     ...base, doNumber: `DO-${tag}-L`, date: at('01-25'), partyId: otherCustomer.id, salesOrderId: so.id,
@@ -248,7 +256,7 @@ async function buildWorld(tx: Tx) {
   const piOver = await pi('O', 1000, 1500);
 
   return {
-    w, note, noteLines, billed, billedLine, direct, fromInvoice, receive, refund, legacy, salesReturn, service, so, pphOrder, legacyNote, split, notCash,
+    w, note, noteLines, billed, billedLine, direct, fromInvoice, receive, refund, legacy, salesReturn, service, so, pphOrder, mixedOrder, legacyNote, split, notCash,
     cancelled, refunded, deposit, application, refundJournal, piSmall, piOver, otherCustomer, byPrefix, withheldSplit, lateApplication,
     returnCredit, otherSupplier,
   };
@@ -290,6 +298,7 @@ d('sales, payment and deposit audit (read-only)', () => {
       expect(rowOf(results, 'sales-totals', f.so.items[0]!.id, 'so-line-amount-differs')?.amount).toBe('1.00');
       expect(rowOf(results, 'sales-totals', f.so.id, 'total-changes-shared-formula')?.amount).toBe('111.11');
       expect(causesOf(results, 'sales-totals', f.pphOrder.id)).toEqual([]);
+      expect(causesOf(results, 'sales-totals', f.mixedOrder.id)).toEqual([]);
 
       // payment-splits: a split on AR; a payment on an expense account.
       expect(causesOf(results, 'payment-splits', (await tx.paymentSplit.findFirstOrThrow({ where: { paymentId: f.split.id } })).id)).toEqual(['split-control-account']);

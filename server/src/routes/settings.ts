@@ -3,14 +3,16 @@ import os from 'os';
 import path from 'path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { requirePerm } from '../middleware/auth';
+import { requirePerm, type AuthRequest } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { RUPIAH, UpdateCompanySettingsSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
-import { BusinessError } from '../utils/errors';
+import { BusinessError, handleRouteError } from '../utils/errors';
 import { FISCAL_YEAR_MISSING } from '../utils/periodGuard';
 import { peekCutoverDate } from '../services/ledger/openingBalance';
+import { isSuperAdminRole } from '../services/permissionService';
+import { assertTaxStatusAnswered, companyTaxData } from '../services/vat/companyTaxSettings';
 import dummyDataRouter from './settings/dummyData';
 import demoDataRouter from './settings/demoData';
 import fs from 'fs';
@@ -97,7 +99,7 @@ router.get('/company', async (req, res) => {
 });
 
 // PUT /api/settings/company (requires settings edit permission)
-router.put('/company', humanOnlyWhen('kendali_oleh_orang'), requirePerm('settings'), async (req, res) => {
+router.put('/company', humanOnlyWhen('kendali_oleh_orang'), requirePerm('settings'), async (req: AuthRequest, res) => {
   const rawBody = req.body;
   const mergedBody = {
     ...rawBody,
@@ -138,42 +140,41 @@ router.put('/company', humanOnlyWhen('kendali_oleh_orang'), requirePerm('setting
       }),
     };
 
-    const result = await prisma.companySettings.upsert({
-      where: { slug: 'default' },
-      update: data,
-      create: { ...data, slug: 'default' },
-    });
+    const isSuperAdmin = await isSuperAdminRole(req.user!.role);
+    const result = await prisma.$transaction(async (tx) => {
+      const saved = { ...data, ...(await companyTaxData(tx, body, isSuperAdmin)) };
+      return tx.companySettings.upsert({ where: { slug: 'default' }, update: saved, create: { ...saved, slug: 'default' } });
+    }, { timeout: 15000 }); // a change of the tax status waits for running postings
 
     return res.json(result);
   } catch (error) {
-    logger.error({ error }, 'PUT /settings/company error');
-    return res.status(500).json({ error: 'Gagal menyimpan pengaturan perusahaan.' });
+    return handleRouteError(res, error, 'PUT /settings/company', 'Gagal menyimpan pengaturan perusahaan.');
   }
 });
 
 // POST /api/settings/company/onboarding: mark initial setup done or skipped.
-// Requires settings edit permission. Idempotent: the first timestamp is kept.
+// Requires settings edit permission and an answered tax status (COMPANY_TAX_STATUS_REQUIRED).
+// Idempotent: the first timestamp is kept.
 // Minimal response so the audit log does not store the base64 logo.
 router.post('/company/onboarding', requirePerm('settings'), async (_req, res) => {
   try {
     const existing = await prisma.companySettings.findFirst({
       where: { slug: 'default' },
-      select: { id: true, onboardedAt: true },
+      select: { id: true, onboardedAt: true, taxStatus: true },
     });
     if (existing?.onboardedAt) {
       return res.json({ id: existing.id, onboardedAt: existing.onboardedAt });
     }
+    assertTaxStatusAnswered(existing);
 
-    const result = await prisma.companySettings.upsert({
+    const result = await prisma.companySettings.update({
       where: { slug: 'default' },
-      update: { onboardedAt: new Date() },
-      create: { slug: 'default', companyName: '', onboardedAt: new Date() },
+      data: { onboardedAt: new Date() },
       select: { id: true, onboardedAt: true },
     });
     return res.json(result);
   } catch (error) {
-    logger.error({ error }, 'POST /settings/company/onboarding error');
-    return res.status(500).json({ error: 'Gagal menyimpan status penyiapan awal.' });
+    return handleRouteError(res, error, 'POST /settings/company/onboarding', 'Gagal menyimpan status penyiapan awal.');
   }
 });
 

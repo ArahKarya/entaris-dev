@@ -27,6 +27,13 @@ function texts(node: ReactNode, out: string[] = []): string[] {
 const render = (p: Props['proforma']) => texts((ProformaInvoicePDF as unknown as (x: Props) => ReactElement)({ proforma: p, company }));
 
 describe('ProformaInvoicePDF', () => {
+  it('says nothing about tax invoices at a Non PKP company', () => {
+    const print = (vat?: object) => texts((ProformaInvoicePDF as unknown as (x: Props) => ReactElement)({ proforma, company: { ...company, vat } as Props['company'] })).join(' ');
+    expect(print({ taxStatus: 'NON_PKP' })).not.toMatch(/faktur pajak|tax invoice/i);
+    expect(print({ taxStatus: 'PKP', pkpSince: '2026-01-01' })).toMatch(/faktur pajak|tax invoice/i);
+    expect(print()).toMatch(/faktur pajak|tax invoice/i);
+  });
+
   it('menampilkan rekening bank dari pengaturan invoice', () => {
     expect(render(proforma).join(' ')).toContain('BCA 123456');
   });

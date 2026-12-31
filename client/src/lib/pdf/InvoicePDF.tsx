@@ -8,6 +8,7 @@ import { PdfFooter, PdfHeader, PdfSignatureBlock } from './kit';
 import { splitShare } from '../invoiceDeductions';
 import type { InvoiceTaxSummary } from '../invoiceTax';
 import { formatPercentRate } from '@/lib/format';
+import { regimeOn, type CompanyVatSettings } from '@/components/purchase/purchase-vat';
 
 // Register fonts (Helvetica is built-in: no download needed)
 Font.registerHyphenationCallback((word) => [word]);
@@ -200,6 +201,7 @@ export interface InvoicePDFProps {
     email?: string | null;
     taxId?: string | null;
     logoUrl?: string | null;
+    vat?: CompanyVatSettings;
   };
   invoiceSettings?: InvoiceFormatSettings | null;
   // Payments allocated to this invoice (for the payment breakdown section).
@@ -252,6 +254,8 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
   const { subtotal, ppn: taxAmount, pph: pphAmount, perLine: hasPerItemTax } = taxSummary;
   const hasPerItemPph = items.some(i => Number(i.pphPct ?? 0) > 0);
   const showTax = taxAmount > 0;
+  // A Non PKP company prints nothing about PPN on its sales Invoices.
+  const showVatColumn = showTax || !isSales || regimeOn(company.vat, date.slice(0, 10)) !== 'NON_PKP';
   const showPph = pphAmount > 0;
   const showPot = numPot > 0;
   const showBiaya = numBiaya > 0;
@@ -324,7 +328,7 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
             <Text style={[S.tableHeaderText, S.colUnit]}>{t('invoice.columns.unit')}</Text>
             <Text style={[S.tableHeaderText, S.colRate]}>{t('invoice.columns.rate')}</Text>
             <Text style={[S.tableHeaderText, S.colDisc]}>{t('invoice.columns.discount')}</Text>
-            <Text style={[S.tableHeaderText, S.colTax]}>{t('invoice.columns.vat')}</Text>
+            {showVatColumn && <Text style={[S.tableHeaderText, S.colTax]}>{t('invoice.columns.vat')}</Text>}
             {hasPerItemPph && <Text style={[S.tableHeaderText, S.colTax]}>{t('invoice.columns.wht')}</Text>}
             <Text style={[S.tableHeaderText, S.colAmount]}>{t('invoice.columns.amount')}</Text>
           </View>
@@ -368,9 +372,11 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
               <Text style={[S.tableCell, S.tableMono, S.colDisc, { color: Number(item.discount) > 0 ? C.orange : C.faint }]}>
                 {Number(item.discount) > 0 ? formatPercentRate(item.discount) : '—'}
               </Text>
-              <Text style={[S.tableCell, S.tableMono, S.colTax, { color: Number(item.taxPct) > 0 ? C.accent : C.faint }]}>
-                {Number(item.taxPct) > 0 ? formatPercentRate(item.taxPct) : '—'}
-              </Text>
+              {showVatColumn && (
+                <Text style={[S.tableCell, S.tableMono, S.colTax, { color: Number(item.taxPct) > 0 ? C.accent : C.faint }]}>
+                  {Number(item.taxPct) > 0 ? formatPercentRate(item.taxPct) : '—'}
+                </Text>
+              )}
               {hasPerItemPph && (
                 <Text style={[S.tableCell, S.tableMono, S.colTax, { color: Number(item.pphPct) > 0 ? C.orange : C.faint }]}>
                   {Number(item.pphPct) > 0 ? formatPercentRate(item.pphPct) : '—'}

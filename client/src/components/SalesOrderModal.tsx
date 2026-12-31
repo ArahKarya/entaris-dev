@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { Plus, Trash2 } from 'lucide-react';
-import { formatRupiah, formatNumber, formatPercentRate } from '@/lib/format';
+import { formatRupiah } from '@/lib/format';
 import { PickerSelect } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { cents } from '@/components/sales-a/sales-order-share';
@@ -26,6 +26,9 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { toast } from 'sonner';
 import { todayLocal } from '@/lib/date';
+import { carriedVatPct, pickedVatPct, salesVatOn, showsVat, vatHint } from './sales-a/sales-vat';
+import { useSalesVat, useVatSettings } from './sales-a/useSalesVat';
+import { VatPctInput } from './sales-a/VatPctInput';
 import { cardsBelowLg as cards } from './sales-a/line-cards';
 
 interface SOItem {
@@ -36,6 +39,7 @@ interface SOItem {
   unit: string;
   rate: number;
   discount: number;
+  taxPct: number;
   pphPct: number;
   description: string;
 }
@@ -50,6 +54,7 @@ const defaultItem = (): SOItem => ({
   unit: 'Kg',
   rate: 0,
   discount: 0,
+  taxPct: 0,
   pphPct: 0,
   description: '',
 });
@@ -61,7 +66,7 @@ interface Props {
 }
 
 const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
-  const { t } = useTranslation('sales');
+  const { t } = useTranslation(['sales', 'vat']);
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const isEdit = Boolean(editTarget?.id);
   const today = todayLocal();
@@ -73,7 +78,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const [notes, setNotes] = useState('');
   const [potongan, setPotongan] = useState(0);
   const [biayaLain, setBiayaLain] = useState(0);
-  const [taxPct, setTaxPct] = useState(0);
   const [items, setItems] = useState<SOItem[]>([defaultItem()]);
   // Source quotation link (edit keeps it; "dari penawaran" prefill sets it).
   const [quotationId, setQuotationId] = useState<string | null>(null);
@@ -95,6 +99,14 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
     },
   });
 
+  const isWapu = !!partyPicker.selectedParty?.isWapu;
+  const vatSettings = useVatSettings();
+  const vat = useSalesVat(date, isWapu);
+  // A stored order keeps its rates; on a new one a WAPU Customer is charged no PPN.
+  useEffect(() => {
+    if (isWapu && !isEdit) setItems((prev) => prev.map((it) => (it.taxPct > 0 ? { ...it, taxPct: 0 } : it)));
+  }, [isWapu, isEdit]);
+
   useEffect(() => {
     if (!isOpen) return;
     if (editTarget) {
@@ -107,7 +119,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
       setNotes(editTarget.notes || '');
       setPotongan(Number(editTarget.potongan) || 0);
       setBiayaLain(Number(editTarget.biayaLain) || 0);
-      setTaxPct(Number(editTarget.taxPct) || 0);
       if (editTarget.items?.length) {
         setItems(editTarget.items.map((it: any) => ({
           id: crypto.randomUUID(),
@@ -117,6 +128,8 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           unit: it.unit || 'Kg',
           rate: Number(it.rate) || 0,
           discount: Number(it.discount) || 0,
+          // An order from before PPN per line has one rate for all of it.
+          taxPct: carriedVatPct({ taxPct: it.taxPct ?? editTarget.taxPct, vatStatus: it.vatStatus }, editTarget.sourceDate, vatSettings, salesVatOn(vatSettings, today, false)),
           pphPct: Number(it.pphPct) || 0,
           description: it.description || '',
         })));
@@ -131,7 +144,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
       setNotes('');
       setPotongan(0);
       setBiayaLain(0);
-      setTaxPct(0);
       setItems([defaultItem()]);
       setQuotationId(null);
       setQuotationNumber('');
@@ -154,11 +166,11 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + computeAmount(it.quantity, it.rate, it.discount), 0);
     // Same formula as the server (services/salesDocTotals.ts): PPN and PPh on the lines before the discount.
-    const tax = Math.round(subtotal * taxPct) / 100;
+    const tax = cents(items.reduce((s, it) => s + (computeAmount(it.quantity, it.rate, it.discount) * it.taxPct) / 100, 0));
     const pph = cents(items.reduce((s, it) => s + (computeAmount(it.quantity, it.rate, it.discount) * it.pphPct) / 100, 0));
     const grandTotal = cents(subtotal + tax - pph - potongan + biayaLain);
     return { subtotal, tax, pph, grandTotal };
-  }, [items, potongan, biayaLain, taxPct]);
+  }, [items, potongan, biayaLain]);
 
   const updateItem = (id: string, patch: Partial<SOItem>) => {
     setItems((arr) => arr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -171,8 +183,13 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
       inventoryItemId: invId,
       itemName: inv.name,
       unit: inv.unit || 'Kg',
+      taxPct: pickedVatPct(inv.vatStatus, vat, items.find((it) => it.id === rowId)?.taxPct ?? 0),
     });
   };
+
+  const showVat = showsVat(vat, items);
+  /** Without a tax status one rate still serves the whole order, so a new line starts with the last one's. */
+  const newLine = (lines: readonly SOItem[]): SOItem => ({ ...defaultItem(), taxPct: vat.regime === 'UNSET' ? lines.at(-1)?.taxPct ?? 0 : 0 });
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -185,7 +202,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
         notes: notes || null,
         potongan,
         biayaLain,
-        taxPct,
         items: items.map((it) => ({
           inventoryItemId: it.inventoryItemId || null,
           itemName: it.itemName,
@@ -193,6 +209,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
           unit: it.unit,
           rate: it.rate,
           discount: it.discount,
+          taxPct: it.taxPct,
           pphPct: it.pphPct,
           amount: computeAmount(it.quantity, it.rate, it.discount),
           description: it.description || null,
@@ -249,11 +266,6 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                 {t('salesOrderModal.fromQuotation')} <span className="font-mono font-semibold">{quotationNumber || '—'}</span>
               </p>
             )}
-            {editTarget?.source?.mixedTaxRates.length > 0 && (
-              <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
-                {t('salesOrderModal.mixedTax', { rates: editTarget.source.mixedTaxRates.map(formatPercentRate).join(', ') })}
-              </p>
-            )}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
               <Field label={t('salesOrderModal.fields.date')}>
                 {(c) => <DateInput id={c.id} value={date} onChange={setDate} />}
@@ -290,6 +302,7 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                       <th scope="col" className="w-28 min-w-[104px] px-2 py-2 text-left text-xs font-medium">{t('salesOrderModal.table.unit')}</th>
                       <th scope="col" className="w-36 min-w-[150px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.rate')}</th>
                       <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.discount')}</th>
+                      {showVat && <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('vat:sales.pct')}</th>}
                       <th scope="col" className="w-24 min-w-[92px] px-2 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.pph')}</th>
                       <th scope="col" className="w-32 px-3 py-2 text-right text-xs font-medium">{t('salesOrderModal.table.subtotal')}</th>
                       <th scope="col" className="w-12 px-1 py-2"><span className="sr-only">{t('salesOrderModal.table.actions')}</span></th>
@@ -354,6 +367,16 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                             max={100}
                           />
                         </td>
+                        {showVat && (
+                          <td data-label={t('vat:sales.pct')} className={`px-2 py-2 ${cards.cell}`}>
+                            <VatPctInput
+                              label={t('vat:sales.pctRow', { row: idx + 1 })}
+                              value={it.taxPct}
+                              onChange={(pct) => updateItem(it.id, { taxPct: pct })}
+                              hint={vatHint(it, inventoryItems, undefined, vat)}
+                            />
+                          </td>
+                        )}
                         <td data-label={t('salesOrderModal.table.pph')} className={`px-2 py-2 ${cards.cell}`}>
                           <NumberInput
                             step="0.01"
@@ -388,19 +411,16 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                 </table>
               </TableRegion>
               <div className="border-t border-border bg-muted/30 px-3 py-2">
-                <Button variant="ghost" size="sm" className="text-primary max-sm:h-11" onClick={() => setItems((arr) => [...arr, defaultItem()])}>
+                <Button variant="ghost" size="sm" className="text-primary max-sm:h-11" onClick={() => setItems((arr) => [...arr, newLine(arr)])}>
                   <Plus aria-hidden /> {t('salesOrderModal.table.addRow')}
                 </Button>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-1">
+              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-1">
                 <Field label={t('salesOrderModal.fields.discountAmount')}>
                   <NumberInput step="0.01" value={potongan} onChange={num(setPotongan)} className={numberInputClass} min={0} />
-                </Field>
-                <Field label={t('salesOrderModal.fields.taxPct')}>
-                  <NumberInput step="0.01" value={taxPct} onChange={num(setTaxPct)} className={numberInputClass} min={0} max={100} />
                 </Field>
                 <Field label={t('salesOrderModal.fields.otherCosts')}>
                   <NumberInput step="0.01" value={biayaLain} onChange={num(setBiayaLain)} className={numberInputClass} />
@@ -411,10 +431,12 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
                   <span className="text-muted-foreground">{t('salesOrderModal.totals.subtotal')}</span>
                   <span className="tabular-nums">{formatRupiah(totals.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">{t('salesOrderModal.totals.tax', { pct: formatNumber(taxPct, { maxDecimals: 2 }) })}</span>
-                  <span className="tabular-nums">{formatRupiah(totals.tax)}</span>
-                </div>
+                {showVat && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">{t('vat:sales.total')}</span>
+                    <span className="tabular-nums">{formatRupiah(totals.tax)}</span>
+                  </div>
+                )}
                 {totals.pph > 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">{t('salesOrderModal.totals.pph')}</span>

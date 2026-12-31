@@ -1,5 +1,6 @@
 // Entry bundel SSR: dipakai server untuk merender PDF dengan templat YANG SAMA dengan UI.
 // Pemetaan payload API → props templat di sini meniru drawer terkait (satu-satunya tempat server tahu bentuk props).
+import type { CompanyVatSettings } from '@/components/purchase/purchase-vat';
 import React from 'react';
 import { renderToBuffer } from '@react-pdf/renderer';
 import i18n from '../i18n';
@@ -56,10 +57,11 @@ export interface PdfCompany {
   taxId: string | null;
   logoUrl: string | null;
   invoiceSettings: unknown;
+  vat?: CompanyVatSettings;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- payload API tak bertipe (sama dengan drawer) */
-const pdfCompany = (c: PdfCompany) => ({ name: c.name, address: c.address, phone: c.phone, email: c.email, taxId: c.taxId, logoUrl: c.logoUrl });
+const pdfCompany = (c: PdfCompany) => ({ name: c.name, address: c.address, phone: c.phone, email: c.email, taxId: c.taxId, logoUrl: c.logoUrl, vat: c.vat });
 const itemLine = (it: any) => ({ code: it.inventoryItem?.code ?? null, name: it.itemName, qty: Number(it.quantity), unit: it.unit, description: it.description });
 const numv = (v: unknown) => Number(v ?? 0);
 /** Sama dengan useCompanyPDF: pengaturan perusahaan → header PDF. */
@@ -72,6 +74,7 @@ export function companyFromSettings(data: any, fallbackName = 'Perusahaan'): Pdf
     taxId: data?.taxId || null,
     logoUrl: data?.logoUrl || null,
     invoiceSettings: data?.invoiceSettings || null,
+    vat: { taxStatus: data?.taxStatus, pkpSince: data?.pkpSince, pkpUntil: data?.pkpUntil },
   };
 }
 

@@ -111,7 +111,7 @@ router.get('/pending', async (req, res) => {
           orderBy: { id: 'asc' },
           include: {
             inventoryItem: true,
-            salesOrderItem: { select: { rate: true, discount: true, pphPct: true } },
+            salesOrderItem: { select: { rate: true, discount: true, pphPct: true, taxPct: true, vatStatus: true, salesOrder: { select: { date: true } } } },
             stockMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
           },
         },

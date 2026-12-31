@@ -5,11 +5,12 @@
 import i18n from '@/i18n';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import type { Paginated } from '@/components/shared';
+import type { VatStatus } from './vat-status';
 
 export type Qty = string | number;
 
 /** URL filter keys per list tab (each tab clears all of them on tab switch). */
-export const ITEM_FILTER_KEYS = ['stockStatus', 'isActive', 'category', 'warehouseId'] as const;
+export const ITEM_FILTER_KEYS = ['stockStatus', 'isActive', 'category', 'warehouseId', 'vatStatus'] as const;
 export const MOVEMENT_FILTER_KEYS = ['itemId', 'warehouseId', 'movementType', 'status', 'startDate', 'endDate'] as const;
 export const PRODUCTION_FILTER_KEYS = ['status', 'startDate', 'endDate'] as const;
 export const SERVICE_FILTER_KEYS = ['isActive'] as const;
@@ -30,6 +31,7 @@ export interface InventoryItemRow {
   minimumStock: Qty;
   isActive: boolean;
   accountId?: string | null;
+  vatStatus?: VatStatus | null;
   /** Present in list mode (server-derived). */
   stockStatus?: ItemStockStatus;
 }
@@ -298,6 +300,7 @@ export interface ServiceItemRow {
   defaultRate?: Qty | null;
   accountId?: string;
   description?: string | null;
+  vatStatus?: VatStatus | null;
   isActive: boolean;
   account?: { id: string; accountNumber: string; name: string } | null;
 }

@@ -173,10 +173,13 @@ export function salesAccountsSql(): Prisma.Sql {
   return ordered([lines, services]);
 }
 
+/** PPN rate of a Sales Order line: its own, else the order's. Read through to_jsonb: the audit also runs on a database from before the column. */
+const ORDER_LINE_TAX = Prisma.sql`COALESCE((to_jsonb(l) ->> 'tax_pct')::numeric, h.tax_pct)`;
+
 /** Totals by the shared formula (computeTotals in salesDocTotals.ts) from the lines as stored, per document (CTE). `linePph`: the lines have pph_pct. */
 const sharedTotals = (name: string, table: string, fk: string, { headerTaxPct, linePph }: { headerTaxPct: boolean; linePph: boolean }): Prisma.Sql => {
   const amount = lineAmount('l');
-  const tax = headerTaxPct ? Prisma.sql`SUM(${amount}) * MAX(h.tax_pct) / 100` : Prisma.sql`SUM(${amount} * l.tax_pct / 100)`;
+  const tax = headerTaxPct ? Prisma.sql`SUM(${amount} * ${ORDER_LINE_TAX} / 100)` : Prisma.sql`SUM(${amount} * l.tax_pct / 100)`;
   const pph = linePph ? Prisma.sql`SUM(${amount} * l.pph_pct / 100)` : Prisma.sql`0`;
   const header = headerTaxPct ? Prisma.sql`JOIN sales_orders h ON h.id = l.${Prisma.raw(fk)}` : Prisma.empty;
   return Prisma.sql`${Prisma.raw(name)} AS (

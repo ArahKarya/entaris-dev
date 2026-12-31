@@ -58,12 +58,13 @@ const SalesOrderPDF: React.FC<SalesOrderPDFProps> = ({ so, company }) => {
   const invoices = [...invMap.values()];
   const ds = so.depositSummary ?? {};
 
-  // An order with PPh prints how its total is made up; the others print as before.
+  // An order with PPh, or with PPN per line, prints how its total is made up; the others print as before.
   const pph = storedSoPph(so);
-  const breakdown = pph > 0 ? [
+  const tax = storedSoTax(so);
+  const breakdown = pph > 0 || (tax > 0 && items.some((it) => it.taxPct != null)) ? [
     { label: t('common.subtotal'), value: rp(so.subtotal), show: true },
-    { label: t('common.vat'), value: rp(storedSoTax(so)), show: Number(so.taxPct) > 0 },
-    { label: t('common.wht'), value: `-${rp(pph)}`, show: true },
+    { label: t('common.vat'), value: rp(tax), show: tax > 0 },
+    { label: t('common.wht'), value: `-${rp(pph)}`, show: pph > 0 },
     { label: t('common.deduction'), value: `-${rp(so.potongan)}`, show: Number(so.potongan) > 0 },
     { label: t('common.otherCosts'), value: rp(so.biayaLain), show: Number(so.biayaLain) !== 0 },
   ].filter((r) => r.show) : [];

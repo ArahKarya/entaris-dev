@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/i18n';
@@ -81,5 +81,44 @@ describe('InventoryItemsTab: deactivate an item (64)', () => {
   it('is not offered without the right to edit', async () => {
     await openMenu({}, false);
     expect(screen.queryByRole('menuitem', { name: /onaktifkan item/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('InventoryItemsTab: VAT status of many items', () => {
+  const two = [item, { ...item, id: 'i2', code: 'BRS', name: 'Beras' }];
+  const open = (url: string, canEdit = true) => {
+    api.get.mockImplementation(async (path: string) => ({ data: path === '/inventory/items' ? { data: two, total: 2, page: 1, limit: 25 } : { data: [] } }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[url]}>
+          <InventoryItemsTab canEdit={canEdit} onCreate={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onShowMovements={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('lists items without a status and sets it on the ticked ones', async () => {
+    api.put.mockResolvedValue({ data: { updated: 1 } });
+    open('/?vatStatus=empty');
+    fireEvent.click(await screen.findByRole('button', { name: 'Isi status PPN' }));
+    expect(api.get).toHaveBeenCalledWith('/inventory/items', { params: expect.objectContaining({ vatStatus: 'empty' }) });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Beras/ }));
+    expect(within(dialog).getByRole('button', { name: 'Isi 1 item' })).toBeDisabled();
+    fireEvent.keyDown(within(dialog).getByRole('combobox', { name: /Status PPN/ }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Kena PPN' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Isi 1 item' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/inventory/items/vat-status', { ids: ['i1'], vatStatus: 'TAXABLE' }));
+    expect(toast.success).toHaveBeenCalledWith('Status PPN 1 item disimpan.');
+  });
+
+  it('is offered only with that filter, to someone who may edit', async () => {
+    open('/');
+    await screen.findAllByText('Beras');
+    expect(screen.queryByRole('button', { name: 'Isi status PPN' })).not.toBeInTheDocument();
+    cleanup();
+    open('/?vatStatus=empty', false);
+    await screen.findAllByText('Beras');
+    expect(screen.queryByRole('button', { name: 'Isi status PPN' })).not.toBeInTheDocument();
   });
 });

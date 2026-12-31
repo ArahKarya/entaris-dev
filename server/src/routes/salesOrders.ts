@@ -14,7 +14,10 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { submitDeliveryOrderInTx } from '../services/deliveryOrderSubmit';
 import { recomputeDeliveredQtyInTx } from '../services/salesOrderDelivery';
 import { assertQuotationLinkable, resolveSalesOrderQuotationId } from '../services/salesDocumentLinks';
-import { quotationPphLines, resolveLinePph } from '../services/salesOrderPph';
+import { quotationTaxSource } from '../services/salesOrderPph';
+import { salesOrderLines } from '../services/salesOrderLines';
+import { refreshDeliveryAccrualInTx } from '../services/revenueAccrual';
+import { businessDay } from '../utils/periodGuard';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -25,7 +28,6 @@ import {
   summarizeSalesOrders,
 } from '../services/salesOrderList';
 import Decimal from 'decimal.js';
-import { computeTotals, lineAmount } from '../services/salesDocTotals';
 import { assertStockUnits } from '../services/inventory/stockUnit';
 import { salesOrderProformaDeposits } from '../services/salesOrderProformaDeposits';
 
@@ -33,33 +35,6 @@ const router = Router();
 
 // Akses modul 'sales_order' di-enforce di mount (index.ts).
 // Bypass stok minus = capability 'inventory.negative_stock'.
-
-type SalesOrderLineInput = {
-  inventoryItemId?: string | null; itemName: string; quantity: number; unit: string;
-  rate: number; discount: number; pphPct: number; description?: string | null;
-};
-
-/**
- * Lines and totals of a Sales Order, computed here: a line `amount` sent by the client is ignored.
- * The header PPN % applies to every line before the header discount and PPh is per line, the formula of
- * the Invoice (services/salesDocTotals.ts, E4-R12, owner decision #32), so the Sales Order equals its
- * Invoice.
- */
-function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan: number; biayaLain: number; taxPct?: number }) {
-  const lines = body.items.map((i) => ({
-    inventoryItemId: i.inventoryItemId ?? null,
-    itemName: i.itemName,
-    quantity: i.quantity,
-    unit: i.unit,
-    rate: i.rate,
-    discount: i.discount,
-    pphPct: i.pphPct,
-    amount: lineAmount(i.quantity, i.rate, i.discount).toNumber(),
-    description: i.description ?? null,
-  }));
-  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct ?? 0, pphPct: l.pphPct })), body.potongan, body.biayaLain);
-  return { lines, subtotal: totals.subtotal, grandTotal: totals.grandTotal };
-}
 
 // SO delivered-qty + status are derived from the linked DO lines via
 // recomputeDeliveredQtyInTx (services/salesOrderDelivery) — the single source
@@ -184,9 +159,7 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const items = resolveLinePph(body.items, await quotationPphLines(tx, body.quotationId));
-      const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals({ ...body, items });
-      await assertStockUnits(tx, lines);
+      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, await quotationTaxSource(tx, body.quotationId));
       const date = new Date(body.date);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fy = await getOpenFiscalYear(tx, date, { ignoreLock: true });
@@ -204,7 +177,7 @@ router.post('/', async (req: AuthRequest, res) => {
           status: 'Draft',
           notes: body.notes ?? null,
           subtotal,
-          taxPct: body.taxPct ?? 0,
+          taxPct,
           potongan: body.potongan,
           biayaLain: body.biayaLain,
           grandTotal,
@@ -233,8 +206,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (so.status !== 'Draft') {
         throw new BusinessError('Sales Order yang sudah dikonfirmasi tidak bisa diubah. Batalkan dulu bila perlu.');
       }
-      const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals({ ...body, items: resolveLinePph(body.items, so.items) });
-      await assertStockUnits(tx, lines);
+      const { lines, subtotal, grandTotal, taxPct } = await salesOrderLines(tx, body, { lines: so.items, headerPct: so.taxPct, date: so.date }, so.items);
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: so.id } });
       const updated = await tx.salesOrder.update({
@@ -247,7 +219,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
           quotationId,
           notes: body.notes ?? null,
           subtotal,
-          taxPct: body.taxPct ?? 0,
+          taxPct,
           potongan: body.potongan,
           biayaLain: body.biayaLain,
           grandTotal,
@@ -381,6 +353,8 @@ router.post('/:id/generate-do', async (req: AuthRequest, res) => {
 
       // delivered_qty + status derived from the actual linked DO lines.
       await recomputeDeliveredQtyInTx(tx, so.id);
+      // The submit ran before the link, so it saw no order price.
+      await refreshDeliveryAccrualInTx(tx, [doResult.id], { fromDay: businessDay(new Date(body.date)), byPerson: true, actorId: req.user!.userId });
 
       return tx.deliveryOrder.findUnique({
         where: { id: doResult.id },

@@ -5,6 +5,7 @@
  */
 import api from '@/lib/api';
 import i18n from '@/i18n';
+import { taxStatusErrors, type CompanyTaxFields, type TaxStatusForm } from '@/components/settings/tax-status';
 import { tenantName } from '@/components/auth/login-helpers';
 
 /** Wizard steps, in order. Label: `shell:onboarding.steps.<id>`. */
@@ -16,7 +17,7 @@ export const LOCAL_DONE_KEY = 'onboardingDone';
 export const CHECKLIST_DISMISSED_KEY = 'setupChecklist.dismissed';
 
 /** Subset of GET /settings/company the onboarding UI reads. */
-export interface OnboardingCompany {
+export interface OnboardingCompany extends CompanyTaxFields {
   id?: string;
   companyName?: string | null;
   address?: string | null;
@@ -106,6 +107,9 @@ export function companyUpdatePayload(
   };
 }
 
+/** The tax status is answered completely: the setup may end, also when the rest is skipped. */
+export const taxStatusAnswered = (form: TaxStatusForm): boolean => Object.keys(taxStatusErrors(form, true)).length === 0;
+
 /** Mirrors the server's ChangePasswordSchema so errors show before the request. */
 export function passwordProblem(password: string): string | null {
   const msg = (key: 'min' | 'upper' | 'digit' | 'special') =>
@@ -118,7 +122,7 @@ export function passwordProblem(password: string): string | null {
 }
 
 export interface ChecklistItem {
-  id: 'profile' | 'logo' | 'taxId' | 'fiscalYear' | 'team';
+  id: 'profile' | 'logo' | 'taxId' | 'taxStatus' | 'fiscalYear' | 'team';
   label: string;
   hint: string;
   /** Where in the app the task is done, e.g. "Pengaturan › Profil Perusahaan". */
@@ -127,7 +131,7 @@ export interface ChecklistItem {
   done: boolean;
 }
 
-type ChecklistId = ChecklistItem['id'];
+type ChecklistId = Exclude<ChecklistItem['id'], 'taxStatus'>;
 
 /** Translated label, hint and location of a checklist task (`shell:onboarding.checklist.items.<id>`). */
 function checklistCopy(id: ChecklistId): Pick<ChecklistItem, 'label' | 'hint' | 'where'> {
@@ -165,6 +169,14 @@ export function setupChecklist(opts: {
       ...checklistCopy('taxId'),
       href: '/settings',
       done: !!company.taxId?.trim(),
+    },
+    {
+      id: 'taxStatus',
+      label: i18n.t('checklist.label', { ns: 'vat' }),
+      hint: i18n.t('checklist.hint', { ns: 'vat' }),
+      where: i18n.t('onboarding.checklist.items.profile.where', { ns: 'shell' }),
+      href: '/settings',
+      done: !!company.taxStatus,
     },
     {
       id: 'fiscalYear',

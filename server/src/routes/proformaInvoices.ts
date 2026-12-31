@@ -11,6 +11,7 @@ import { logger } from '../lib/logger';
 import { parseListPaging } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
 import { withStockUnits } from '../services/inventory/stockUnit';
+import { sourcesByItem, withSalesVat, type SourceHeader, type SourceLine } from '../services/vat/salesLineVat';
 import { computePaymentInfo, deriveDisplayStatus, netDepositPaid } from '../services/proformaStatus';
 
 const router = Router();
@@ -106,6 +107,26 @@ function assertRequestedNotAbove(grandTotal: number, requested: number | null | 
   }
 }
 
+/** The document a proforma is made from, checked: the rates of its lines go over to the proforma. */
+async function proformaSource(
+  tx: Prisma.TransactionClient, body: { partyId: string; quotationId?: string | null; salesOrderId?: string | null },
+): Promise<{ lines: SourceLine[]; header: SourceHeader }> {
+  const quotation = body.quotationId ? await tx.quotation.findUnique({ where: { id: body.quotationId }, include: { items: true } }) : null;
+  if (body.quotationId) {
+    if (!quotation) throw new BusinessError('Penawaran asal tidak ditemukan.');
+    if (quotation.status === 'Cancelled' || quotation.status === 'Rejected') {
+      throw new BusinessError(`Penawaran berstatus ${quotation.status}, tidak bisa dibuatkan proforma.`);
+    }
+    if (quotation.partyId !== body.partyId) throw new BusinessError('Customer tidak sama dengan penawaran asal.');
+  }
+  if (!body.salesOrderId) return { lines: quotation?.items ?? [], header: { agreedOn: quotation?.date } };
+  const order = await tx.salesOrder.findUnique({ where: { id: body.salesOrderId }, include: { items: true } });
+  if (!order) throw new BusinessError('Sales Order asal tidak ditemukan.');
+  if (order.status === 'Cancelled') throw new BusinessError('Sales Order sudah dibatalkan.');
+  if (order.partyId !== body.partyId) throw new BusinessError('Customer tidak sama dengan Sales Order asal.');
+  return { lines: order.items, header: { headerPct: order.taxPct, agreedOn: order.date } };
+}
+
 // POST / — buat Draft (bebas, atau tertaut quotationId / salesOrderId yang dikirim client).
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateProformaSchema, req.body, res);
@@ -117,24 +138,12 @@ router.post('/', async (req: AuthRequest, res) => {
     if (isNaN(validUntil.getTime())) throw new BusinessError('Format tanggal berlaku-sampai tidak valid.');
 
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      if (body.quotationId) {
-        const q = await tx.quotation.findUnique({ where: { id: body.quotationId } });
-        if (!q) throw new BusinessError('Penawaran asal tidak ditemukan.');
-        if (q.status === 'Cancelled' || q.status === 'Rejected') {
-          throw new BusinessError(`Penawaran berstatus ${q.status}, tidak bisa dibuatkan proforma.`);
-        }
-        if (q.partyId !== body.partyId) throw new BusinessError('Customer tidak sama dengan penawaran asal.');
-      }
-      if (body.salesOrderId) {
-        const so = await tx.salesOrder.findUnique({ where: { id: body.salesOrderId } });
-        if (!so) throw new BusinessError('Sales Order asal tidak ditemukan.');
-        if (so.status === 'Cancelled') throw new BusinessError('Sales Order sudah dibatalkan.');
-        if (so.partyId !== body.partyId) throw new BusinessError('Customer tidak sama dengan Sales Order asal.');
-      }
+      const source = await proformaSource(tx, body);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fiscalYear = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       const proformaNumber = await generateDocumentNumber(tx, 'PRO', date, fiscalYear.id);
-      const items = resolveItems(await withStockUnits(tx, body.items));
+      const lines = await withStockUnits(tx, body.items);
+      const items = resolveItems(await withSalesVat(tx, { date, partyId: body.partyId }, lines, sourcesByItem(lines, source.lines, source.header)));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
       assertRequestedNotAbove(totals.grandTotal, body.requestedAmount);
 
@@ -179,7 +188,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     const date = new Date(body.date);
     const validUntil = new Date(body.validUntil);
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const existing = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string } });
+      const existing = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!existing) throw new BusinessError('Proforma Invoice tidak ditemukan.');
       if (existing.status !== 'Draft') {
         throw new BusinessError(`Hanya proforma berstatus Draft yang dapat diubah. Status saat ini: ${existing.status}.`);
@@ -187,7 +196,8 @@ router.put('/:id', async (req: AuthRequest, res) => {
       if (body.partyId !== existing.partyId && (existing.quotationId || existing.salesOrderId)) {
         throw new BusinessError('Customer tidak bisa diganti pada proforma yang berasal dari penawaran / Sales Order.');
       }
-      const items = resolveItems(await withStockUnits(tx, body.items));
+      const lines = await withStockUnits(tx, body.items);
+      const items = resolveItems(await withSalesVat(tx, { date, partyId: body.partyId }, lines, sourcesByItem(lines, existing.items, { agreedOn: existing.date })));
       const totals = computeTotals(items, body.potongan ?? 0, body.biayaLain ?? 0);
       assertRequestedNotAbove(totals.grandTotal, body.requestedAmount);
 

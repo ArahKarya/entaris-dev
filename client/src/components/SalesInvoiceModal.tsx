@@ -4,7 +4,7 @@ import api from '@/lib/api';
 import { AlertCircle, FileText, Image as ImageIcon, Paperclip, Plus, Truck, X, AlertTriangle } from 'lucide-react';
 import { useTranslation, Trans } from 'react-i18next';
 import { toast } from 'sonner';
-import { formatRupiah, LOCALE } from '@/lib/format';
+import { formatMonthShort, formatRupiah, LOCALE } from '@/lib/format';
 import { PickerSelect, type PickerOption } from '@/components/sales-a/PickerSelect';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import type { PartyRecord } from '@/hooks/useSelectedPartyOption';
@@ -28,6 +28,8 @@ import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLi
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest, rowsWithoutPrice } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
+import { notesWithVat, pickedVatPct, showsVat, taxInvoiceMonths, vatHint } from '@/components/sales-a/sales-vat';
+import { useSalesVat, useVatSettings } from '@/components/sales-a/useSalesVat';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
 import { termForDueDate } from '@/lib/payment-terms';
@@ -55,7 +57,7 @@ const SalesInvoiceModal: React.FC<{
   onClose: () => void;
   prefillFromDO?: { doId: string; partyId: string } | null;
 }> = ({ isOpen, onClose, prefillFromDO }) => {
-  const { t } = useTranslation(['sales', 'delivery']);
+  const { t } = useTranslation(['sales', 'delivery', 'vat']);
   const [invoiceDate, setInvoiceDate] = useState(() => todayLocal());
   const [dueDate, setDueDate] = useState(() => todayLocal(30));
   const [partyId, setPartyId] = useState('');
@@ -93,7 +95,7 @@ const SalesInvoiceModal: React.FC<{
 
   const partyPicker = usePartyPicker({ type: 'Customer', selectedId: partyId || null, toOption: customerOption });
 
-  const { data: inventoryItems } = useQuery({
+  const { data: inventoryItems, isLoading: itemsLoading } = useQuery({
     queryKey: ['inventory-items-active'],
     queryFn: async () => {
       const res = await api.get('/inventory/items');
@@ -110,7 +112,7 @@ const SalesInvoiceModal: React.FC<{
     },
   });
 
-  const { data: pendingDOs } = useQuery<PendingDO[]>({
+  const { data: notesToBill } = useQuery<PendingDO[]>({
     queryKey: ['delivery-orders-pending', partyId],
     queryFn: async () => {
       if (!partyId) return [];
@@ -122,6 +124,9 @@ const SalesInvoiceModal: React.FC<{
 
   const selectedParty = partyPicker.selectedParty;
   const isWapu = !!selectedParty?.isWapu;
+  const vatSettings = useVatSettings();
+  const vat = useSalesVat(invoiceDate, isWapu);
+  const pendingDOs = useMemo(() => notesToBill && notesWithVat(notesToBill, vatSettings, inventoryItems, isWapu), [notesToBill, vatSettings, inventoryItems, isWapu]);
 
   // Auto-zero tax_pct for all lines when WAPU customer is picked.
   // Pemerintah/BUMN WAPU memungut PPN sendiri ke kas negara — tagihan kita
@@ -226,7 +231,7 @@ const SalesInvoiceModal: React.FC<{
     const inv = inventoryItems?.find((i: any) => i.id === inventoryId);
     const next = [...items];
     if (inv) {
-      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg' };
+      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg', taxPct: pickedVatPct(inv.vatStatus, vat, next[idx].taxPct) };
     } else {
       next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
     }
@@ -243,6 +248,7 @@ const SalesInvoiceModal: React.FC<{
         unit: svc.unit || 'Jasa',
         rate: svc.defaultRate ? Number(svc.defaultRate) : next[idx].rate,
         accountId: svc.accountId || '',
+        taxPct: pickedVatPct(svc.vatStatus, vat, next[idx].taxPct),
       };
     } else {
       next[idx] = { ...next[idx], serviceItemId: '', itemName: '', accountId: '' };
@@ -264,7 +270,7 @@ const SalesInvoiceModal: React.FC<{
     setItems(next);
   };
 
-  const headerFor = (rows: InvoiceItem[]) => headerOfNotes(notesAsBilled(pendingDOs ?? [], rows), isWapu);
+  const headerFor = (rows: InvoiceItem[]) => headerOfNotes(notesAsBilled(pendingDOs ?? [], rows));
   // The orders' discount and charges follow the billed quantities until the user types another amount.
   const changeNoteRows = (rows: InvoiceItem[]) => {
     const { potongan: nextPotongan, biayaLain: nextBiaya } = headerFor(rows);
@@ -289,7 +295,7 @@ const SalesInvoiceModal: React.FC<{
       const base = items.filter(
         (row) => row.deliveryOrderItemId || row.itemName || row.inventoryItemId || row.serviceItemId,
       );
-      changeNoteRows([...base, ...rowsOfNote(doc, isWapu)]);
+      changeNoteRows([...base, ...rowsOfNote(doc)]);
       // Auto-isi No. PO/SO di invoice (bila belum diisi manual): PO pelanggan
       // dari SO; kalau SO tak punya No. PO, pakai No. SO.
       if (!customerRefNo.trim()) {
@@ -301,13 +307,14 @@ const SalesInvoiceModal: React.FC<{
 
   // Auto-pilih DO saat deep-link dari Surat Jalan, begitu daftar pending termuat.
   React.useEffect(() => {
-    if (!autoSelectDOId) return;
+    // The items come first: their VAT status gives the rate of a line without a price source.
+    if (!autoSelectDOId || itemsLoading) return;
     if (pendingDOs?.some((d) => d.id === autoSelectDOId) && !selectedDOIds.includes(autoSelectDOId)) {
       toggleDOSelection(autoSelectDOId);
       setAutoSelectDOId(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSelectDOId, pendingDOs]);
+  }, [autoSelectDOId, pendingDOs, itemsLoading]);
 
   const toggleDOExpanded = (doId: string) => {
     setExpandedDOIds(
@@ -369,11 +376,11 @@ const SalesInvoiceModal: React.FC<{
   );
   const hasOrphanInventory = orphanInventoryLines.length > 0;
 
+  const selectedNotes = (pendingDOs ?? []).filter((d) => selectedDOIds.includes(d.id));
   // The invoice may not be dated before a note it bills (server: DELIVERY_BILLING_DATE_BEFORE_NOTE).
-  const lateNotes = notesDatedAfter(
-    (pendingDOs ?? []).filter((d) => selectedDOIds.includes(d.id)),
-    invoiceDate,
-  );
+  const lateNotes = notesDatedAfter(selectedNotes, invoiceDate);
+  const taxMonths = taxInvoiceMonths(selectedNotes, vatSettings);
+  const showVat = showsVat(vat, items);
 
   const overRest = rowsOverRest(items);
   const unpriced = rowsWithoutPrice(items);
@@ -551,7 +558,7 @@ const SalesInvoiceModal: React.FC<{
                       <th scope="col" className="w-28 min-w-[104px] px-2 py-3 text-left">{t('salesInvoiceModal.columns.unit')}</th>
                       <th scope="col" className="w-36 min-w-[150px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.unitPrice')}</th>
                       <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.discountPct')}</th>
-                      <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>
+                      {showVat && <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.vatPct')}</th>}
                       <th scope="col" className="w-24 min-w-[92px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.pphPct')}</th>
                       <th scope="col" className="w-32 min-w-[120px] px-2 py-3 text-right">{t('salesInvoiceModal.columns.amount')}</th>
                       <th scope="col" className="w-12 px-2 py-3"><span className="sr-only">{t('salesInvoiceModal.columns.actions')}</span></th>
@@ -567,6 +574,8 @@ const SalesInvoiceModal: React.FC<{
                         canRemove={items.length > 1}
                         lineAmount={lineTotal(item)}
                         rateMissing={freeAsked && !!item.itemName && (!(item.rate > 0) || unpriced.includes(idx + 1))}
+                        showVat={showVat}
+                        vatHint={vatHint(item, inventoryItems, serviceItems, vat)}
                         inventoryOptions={inventoryOptions}
                         serviceOptions={serviceOptions}
                         updateItem={updateItem}
@@ -677,6 +686,13 @@ const SalesInvoiceModal: React.FC<{
               <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
                 <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
                 <span>{t('delivery:invoice.zeroPriceRows', { rows: unpriced.join(', ') })}</span>
+              </p>
+            )}
+
+            {taxMonths.length > 0 && (
+              <p role="status" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+                <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{t('vat:sales.twoMonths', { months: taxMonths.map((m) => `${formatMonthShort(m)} ${m.slice(0, 4)}`).join(', ') })}</span>
               </p>
             )}
 

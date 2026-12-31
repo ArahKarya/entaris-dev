@@ -32,6 +32,7 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createPaymentFlowWorld, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { createProductionWorld, seedWorldStock, worldDate } from '../helpers/productionFixture';
 import { createPurchaseFlowWorld, orderPurchase } from '../helpers/purchaseFlowFixture';
+import { setCompanyVat } from '../helpers/purchaseVatFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 import { bookOf, createSalesFlowWorld, receiveStock } from '../helpers/salesFlowFixture';
@@ -288,6 +289,25 @@ d('A date or an account that is not what the request looks like', () => {
     const credited = await c.tx.accountingLedgerEntry.findMany({ where: { accountId: { in: [own.id, other.id] } } });
     expect(credited.map((e) => [e.accountId, e.credit.toFixed(2)])).toEqual([[other.id, '200000.00']]);
     await reports(c.tx, [w.customerA.id]);
+  }), 120_000);
+});
+
+d('VAT an Invoice request leaves out', () => {
+  it('is in the total the approver reads and in what posts; a request whose rate changed since is not posted', withWorld(async (c) => {
+    const w = await createPaymentFlowWorld(c.tx, Y);
+    await setCompanyVat(c.tx, Y, { taxStatus: 'PKP' });
+    const service = await c.tx.serviceItem.create({ data: { code: `IT13A1A-V${Date.now()}`, name: 'IT-13A1a giling', accountId: await systemAccounts.getAccountId('SERVICE_REVENUE'), vatStatus: 'TAXABLE' } });
+    const invoice = () => ask(c, 'si_create', { date: day('02-07'), partyId: w.customerA.id, items: [{ itemName: service.name, itemType: 'service', serviceItemId: service.id, quantity: 1, rate: 1_000_000 }] });
+
+    const asked = await invoice();
+    expect(asked.summary.rincian).toEqual([{ kode: 'subtotal', jumlah: '1000000.00' }, { kode: 'ppn', jumlah: '110000.00' }]);
+    await approved(c, asked.id);
+    expectValue(asked, 1_110_000);
+    expect((await c.tx.salesInvoice.findFirstOrThrow({ where: { partyId: w.customerA.id } })).grandTotal.toFixed(2)).toBe('1110000.00');
+
+    const waiting = await invoice();
+    await c.tx.serviceItem.update({ where: { id: service.id }, data: { vatStatus: 'EXEMPT' } });
+    await refusedAsChanged(c, waiting.id);
   }), 120_000);
 });
 

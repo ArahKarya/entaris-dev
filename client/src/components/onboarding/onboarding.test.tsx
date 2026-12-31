@@ -44,8 +44,7 @@ function setUser(user: Record<string, unknown>) {
   localStorage.setItem('user', JSON.stringify({ id: 'u1', username: 'u', fullName: 'Uji', ...user }));
 }
 
-function wrap(ui: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrap(ui: ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{ui}</MemoryRouter>
@@ -113,13 +112,15 @@ describe('onboarding-state', () => {
       userCount: 1,
     });
     const done = Object.fromEntries(items.map((i) => [i.id, i.done]));
-    expect(done).toEqual({ profile: false, logo: false, taxId: true, fiscalYear: true, team: false });
+    expect(done).toEqual({ profile: false, logo: false, taxId: true, taxStatus: false, fiscalYear: true, team: false });
     expect(setupChecklist({ company: BASE_COMPANY, fiscalYears: [], userCount: undefined }).map((i) => i.id)).not.toContain('team');
   });
 });
 
 describe('OnboardingWizard', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
     stubStorage();
     apiMock.get.mockReset().mockResolvedValue({ data: [] });
     apiMock.post.mockReset().mockResolvedValue({ data: { id: 'c1', onboardedAt: '2026-10-03T10:00:00.000Z' } });
@@ -152,8 +153,82 @@ describe('OnboardingWizard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  const companyOf = (over: object) => { companyRef.current = { ...BASE_COMPANY, ...over }; };
+  const skip = () => fireEvent.click(screen.getByRole('button', { name: 'Lewati penyiapan' }));
+  const status = () => screen.getByRole('combobox', { name: /Status pajak perusahaan/ });
+  const choose = async (name: string) => {
+    fireEvent.keyDown(status(), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name }));
+  };
+
+  it('cannot be skipped without a tax status: it goes to that question, and ends once it is answered', async () => {
+    setUser(ADMIN);
+    const onComplete = vi.fn();
+    wrap(<OnboardingWizard onComplete={onComplete} />);
+    skip();
+    expect(await screen.findByText(/Pilih status pajak perusahaan/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Profil perusahaan' })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(apiMock.post).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    await choose('Non PKP');
+    skip();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(apiMock.put).toHaveBeenCalledWith('/settings/company', expect.objectContaining({ companyName: 'Nama Perusahaan Anda', taxId: '01.234', fiscalYearStartMonth: 4, taxStatus: 'NON_PKP' }));
+    expect(apiMock.post).toHaveBeenCalledWith('/settings/company/onboarding');
+  });
+
+  it('PKP asks for its start and proposes 11%; the rest of the profile needs no name to skip', async () => {
+    setUser(ADMIN);
+    const onComplete = vi.fn();
+    wrap(<OnboardingWizard onComplete={onComplete} />);
+    skip();
+    await screen.findByText(/Pilih status pajak perusahaan/);
+    await choose('PKP (memungut PPN)');
+    expect(screen.getByLabelText(/Tarif PPN/)).toHaveValue('11');
+    skip();
+    expect(await screen.findByText('Isi tanggal mulai PKP.')).toBeInTheDocument();
+    const since = screen.getByLabelText(/PKP sejak tanggal/);
+    fireEvent.change(since, { target: { value: '01/01/2026' } });
+    fireEvent.blur(since);
+    skip();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(apiMock.put).toHaveBeenCalledWith('/settings/company', expect.objectContaining({ taxStatus: 'PKP', pkpSince: '2026-01-01', defaultVatPct: 11 }));
+  });
+
+  it('a status chosen on the way out is in the cached settings at once', async () => {
+    setUser(ADMIN);
+    const client = new QueryClient();
+    client.setQueryData(['company-settings'], { ...BASE_COMPANY, taxStatus: null });
+    apiMock.put.mockResolvedValue({ data: { ...BASE_COMPANY, taxStatus: 'NON_PKP' } });
+    const onComplete = vi.fn();
+    wrap(<OnboardingWizard onComplete={onComplete} />, client);
+    skip();
+    await screen.findByText(/Pilih status pajak perusahaan/);
+    await choose('Non PKP');
+    skip();
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(client.getQueryData(['company-settings'])).toMatchObject({ taxStatus: 'NON_PKP', onboardedAt: '2026-10-03T10:00:00.000Z' });
+  });
+
+  it('stays open with the reason when the server refuses the status', async () => {
+    setUser(ADMIN);
+    apiMock.put.mockRejectedValueOnce({ response: { data: { error: 'Akun PPN belum dipetakan.' } } });
+    const onComplete = vi.fn();
+    wrap(<OnboardingWizard onComplete={onComplete} />);
+    skip();
+    await screen.findByText(/Pilih status pajak perusahaan/);
+    await choose('Non PKP');
+    skip();
+    expect(await screen.findByText('Akun PPN belum dipetakan.')).toBeInTheDocument();
+    expect(apiMock.post).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it('skipping persists to the server and closes', async () => {
     setUser(ADMIN);
+    companyOf({ taxStatus: 'NON_PKP' });
     const onComplete = vi.fn();
     wrap(<OnboardingWizard onComplete={onComplete} />);
     fireEvent.click(screen.getByRole('button', { name: 'Lewati penyiapan' }));
@@ -164,6 +239,7 @@ describe('OnboardingWizard', () => {
 
   it('closes without blocking when the server call fails, and does not suppress locally', async () => {
     setUser(ADMIN);
+    companyOf({ taxStatus: 'NON_PKP' });
     apiMock.post.mockRejectedValueOnce(new Error('offline'));
     const onComplete = vi.fn();
     wrap(<OnboardingWizard onComplete={onComplete} />);
@@ -184,16 +260,18 @@ describe('OnboardingWizard', () => {
     expect(apiMock.put).not.toHaveBeenCalled();
 
     fireEvent.change(name, { target: { value: 'PT Maju' } });
+    await choose('Non PKP');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan & lanjut' }));
     await screen.findByRole('dialog', { name: 'Tahun buku' });
     expect(apiMock.put).toHaveBeenCalledWith(
       '/settings/company',
-      expect.objectContaining({ companyName: 'PT Maju', taxId: '01.234', defaultCurrency: 'IDR', fiscalYearStartMonth: 4 }),
+      expect.objectContaining({ companyName: 'PT Maju', taxStatus: 'NON_PKP', taxId: '01.234', defaultCurrency: 'IDR', fiscalYearStartMonth: 4 }),
     );
   });
 
   it('validates the password locally before calling the server', async () => {
     setUser(ADMIN);
+    companyOf({ taxStatus: 'NON_PKP' });
     wrap(<OnboardingWizard onComplete={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Mulai penyiapan' }));
     fireEvent.change(await screen.findByRole('textbox', { name: /Nama perusahaan/ }), { target: { value: 'PT Maju' } });
@@ -211,6 +289,7 @@ describe('OnboardingWizard', () => {
   describe('typed input (25)', () => {
     const start = async () => {
       setUser(ADMIN);
+      companyOf({ taxStatus: 'NON_PKP' });
       const onComplete = vi.fn();
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       render(<QueryClientProvider client={client}><AppRouter><OnboardingWizard onComplete={onComplete} /></AppRouter></QueryClientProvider>);
@@ -271,7 +350,7 @@ describe('SetupChecklistCard', () => {
     companyRef.current = { ...BASE_COMPANY, onboardedAt: '2026-10-03T00:00:00Z' };
     const { unmount } = wrap(<SetupChecklistCard />);
     const card = await screen.findByRole('region', { name: 'Lengkapi penyiapan' });
-    expect(card).toHaveTextContent('2 dari 5 langkah selesai');
+    expect(card).toHaveTextContent('2 dari 6 langkah selesai');
     expect(screen.getByRole('link', { name: /Unggah logo perusahaan/ })).toHaveAttribute('href', '/settings');
     fireEvent.click(screen.getByRole('button', { name: 'Sembunyikan daftar penyiapan' }));
     expect(screen.queryByRole('region', { name: 'Lengkapi penyiapan' })).not.toBeInTheDocument();
