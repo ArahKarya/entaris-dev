@@ -26,7 +26,7 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
-import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest } from '@/components/sales-a/invoice-delivery-billing';
+import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest, rowsWithoutPrice } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
 import { SourceTotals } from '@/components/sales-a/SourceTotals';
@@ -376,14 +376,15 @@ const SalesInvoiceModal: React.FC<{
   );
 
   const overRest = rowsOverRest(items);
+  const unpriced = rowsWithoutPrice(items);
 
   const questions = useSaveQuestions();
   const dueBeforeInvoice = isBefore(dueDate, invoiceDate);
   const canSubmit = partyId && !dueBeforeInvoice && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
     && !hasOrphanInventory && lateNotes.length === 0 && overRest.length === 0;
 
-  const { confirmFree, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
-  const handleSave = () => confirmFree(items, save);
+  const { confirmFree, markEmpty, asked: freeAsked, dialog: freeItemsDialog } = useFreeItemsConfirm(isOpen);
+  const handleSave = () => (unpriced.length > 0 ? markEmpty() : confirmFree(items, save));
   const save = () =>
     mutation.mutate({
       date: invoiceDate, dueDate, partyId, notes, terms,
@@ -565,7 +566,7 @@ const SalesInvoiceModal: React.FC<{
                         items={items}
                         canRemove={items.length > 1}
                         lineAmount={lineTotal(item)}
-                        rateMissing={freeAsked && !!item.itemName && !(item.rate > 0)}
+                        rateMissing={freeAsked && !!item.itemName && (!(item.rate > 0) || unpriced.includes(idx + 1))}
                         inventoryOptions={inventoryOptions}
                         serviceOptions={serviceOptions}
                         updateItem={updateItem}
@@ -669,6 +670,13 @@ const SalesInvoiceModal: React.FC<{
               <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
                 <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
                 <span>{t('delivery:invoice.overRestRows', { rows: overRest.join(', ') })}</span>
+              </p>
+            )}
+
+            {freeAsked && unpriced.length > 0 && (
+              <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{t('delivery:invoice.zeroPriceRows', { rows: unpriced.join(', ') })}</span>
               </p>
             )}
 

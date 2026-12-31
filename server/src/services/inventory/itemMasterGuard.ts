@@ -5,6 +5,7 @@
 // stock and its value depend on are locked: the account, the unit, and switching the item off.
 
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { addDays, startOfBusinessDay } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import { assertPostableAccount, TAX_ACCOUNT_ROLES, type PostableRule } from '../ledger/accountGuard';
 
@@ -72,6 +73,32 @@ export async function assertItemAccountChange(tx: Tx, itemId: string, newAccount
       ITEM_ACCOUNT_HAS_STOCK,
     );
   }
+  const reversible = await reversibleNote(tx, itemId);
+  if (reversible) {
+    throw new BusinessError(
+      `Akun persediaan item tidak dapat diganti selama Surat Jalan ${reversible} masih bisa diubah atau dibatalkan: nilainya kembali ke akun lama. Ganti setelah bulannya dikunci, atau buat item baru.`,
+      ITEM_ACCOUNT_HAS_STOCK,
+    );
+  }
+}
+
+/**
+ * Number of a Surat Jalan naming the item whose cost journal can still be voided by an edit or a cancel, which
+ * would put the value back on the account the journal credited: nothing of it billed, returned or closed, and
+ * its date open. Goods given away stay so until their month is locked.
+ */
+async function reversibleNote(tx: Tx, itemId: string): Promise<string | null> {
+  const lockDate = (await tx.periodLock.findFirst({ select: { lockDate: true } }))?.lockDate;
+  const openFrom = lockDate ? startOfBusinessDay(addDays(lockDate.toISOString().slice(0, 10), 1)) : null;
+  const note = await tx.deliveryOrder.findFirst({
+    where: {
+      status: 'Submitted', cogsJournalId: { not: null }, invoiceId: null, fiscalYear: { isClosed: false },
+      ...(openFrom && { date: { gte: openFrom } }),
+      items: { some: { inventoryItemId: itemId }, none: { OR: [{ qtyInvoiced: { gt: 0 } }, { qtyReturnedUnbilled: { gt: 0 } }, { qtyClosed: { gt: 0 } }] } },
+    },
+    orderBy: [{ date: 'desc' }, { doNumber: 'desc' }], select: { doNumber: true },
+  });
+  return note?.doNumber ?? null;
 }
 
 /** Stock on hand, negative included, in the item total or in any warehouse. */

@@ -39,6 +39,7 @@
   "invoice": {
     "openQty": "{{qty}} {{unit}} left",
     "overRest": "Quantity is more than what is left on the Delivery Order",
-    "overRestRows": "The quantity of rows {{rows}} must be above 0 and no more than what is left on the Delivery Order."
+    "overRestRows": "The quantity of rows {{rows}} must be above 0 and no more than what is left on the Delivery Order.",
+    "zeroPriceRows": "The price of rows {{rows}} cannot be Rp 0. Enter the price. If the goods are free, cancel the Delivery Order and create a new one with the type Sample, Donation or Replacement goods."
   }
 }

@@ -32,15 +32,40 @@ export interface TypedPrice {
 export const hasTypedPrice = (line: TypedPrice): boolean =>
   [line.price, line.priceDiscount, line.priceTaxPct].some((v) => v !== undefined && v !== null);
 
+/** Prices, discounts and rates of a note line are stored with 2 decimals; every rule reads the stored value. */
+export const storedDecimal = (value: Decimal.Value): Decimal => new Decimal(value).toDecimalPlaces(2);
+
+const zeroPrice = (itemName: string): BusinessError => new BusinessError(
+  `Harga '${itemName}' tidak boleh Rp0. Untuk barang yang diberikan gratis, pilih jenis Surat Jalan Sampel, Sumbangan atau Pengganti.`,
+  DO_ZERO_PRICE,
+);
+
+/** Net price of one unit after the line discount, above 0. */
+const hasNetPrice = (price: Decimal.Value, discountPct: Decimal.Value): boolean =>
+  storedDecimal(price).times(new Decimal(100).minus(storedDecimal(discountPct))).gt(0);
+
 /** Goods given away are a sample, donation or replacement, never a sale at Rp0 (rule 10). */
 export function assertPriceAboveZero(line: { itemName: string; inventoryItemId?: string | null } & TypedPrice): void {
   if (!line.inventoryItemId || line.price === undefined || line.price === null) return;
-  const net = new Decimal(line.price).times(new Decimal(100).minus(line.priceDiscount ?? 0));
-  if (net.gt(0)) return;
-  throw new BusinessError(
-    `Harga '${line.itemName}' tidak boleh Rp0. Untuk barang yang diberikan gratis, pilih jenis Surat Jalan Sampel, Sumbangan atau Pengganti.`,
-    DO_ZERO_PRICE,
-  );
+  if (!hasNetPrice(line.price, line.priceDiscount ?? 0)) throw zeroPrice(line.itemName);
+}
+
+/**
+ * The same rule on the Invoice, for a note without a price: goods of a Surat Jalan are not billed at Rp0. A
+ * line whose Sales Order gave them at Rp0 passes, since old orders are accepted as they are.
+ */
+export async function assertBilledAboveZero(
+  tx: Tx, lines: readonly { itemName: string; inventoryItemId: string | null; deliveryOrderItemId: string | null; amount: number }[],
+): Promise<void> {
+  const free = lines.filter((l) => l.inventoryItemId && l.deliveryOrderItemId && l.amount <= 0);
+  if (free.length === 0) return;
+  const ordered = await tx.deliveryOrderItem.findMany({
+    where: { id: { in: free.map((l) => l.deliveryOrderItemId!) } }, select: { id: true, salesOrderItem: { select: { rate: true, discount: true } } },
+  });
+  const freeOnOrder = new Set(ordered.flatMap(({ id, salesOrderItem: o }) =>
+    (o && !hasNetPrice(o.rate.toString(), o.discount.toString()) ? [id] : [])));
+  const refused = free.find((l) => !freeOnOrder.has(l.deliveryOrderItemId!));
+  if (refused) throw zeroPrice(refused.itemName);
 }
 
 type RuleLine = { inventoryItemId?: string | null; itemName: string } & TypedPrice;

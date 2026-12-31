@@ -14,6 +14,7 @@ import { lockPostingAccounts } from './ledger/postingLocks';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrderBilling';
+import { assertBilledAboveZero } from './deliveryOrderRules';
 import { assertPostableAccount, SALES_LINE_RULE } from './ledger/accountGuard';
 import { lineAmount, salesDocTotals } from './salesDocTotals';
 
@@ -184,13 +185,14 @@ export async function submitSalesInvoiceInTx(
     );
   }
 
-  // AR first, then every delivery note the lines bill in id order, before the invoice number: the order an
-  // invoice cancel takes them in. A cancel or edit of one of the notes, or another invoice of it, holds the
-  // same row, so the rest of each line read below is the committed one.
+  // AR first, also for an Invoice without a note (two Invoices of one month would else take AR and the SI
+  // series in opposite orders), then every delivery note the lines bill in id order, before the invoice
+  // number: the order an invoice cancel takes them in. A cancel or edit of one of the notes, or another
+  // invoice of it, holds the same row, so the rest of each line read below is the committed one.
+  await lockArThenSalesInvoiceInTx(tx, []);
   const billedDoItemIds = resolvedItems.flatMap((it) => (it.deliveryOrderItemId ? [it.deliveryOrderItemId] : []));
   let coverage: DeliveryCoverage = { lines: new Map(), deliveryOrderIds: [] };
   if (billedDoItemIds.length > 0) {
-    await lockArThenSalesInvoiceInTx(tx, []);
     await tx.$queryRaw`
       SELECT id FROM delivery_orders
       WHERE id IN (SELECT delivery_order_id FROM delivery_order_items WHERE id IN (${Prisma.join(billedDoItemIds)}))
@@ -206,6 +208,7 @@ export async function submitSalesInvoiceInTx(
           }]
         : [])),
     });
+    await assertBilledAboveZero(tx, resolvedItems);
   }
   const invoiceLines = resolvedItems.map((it) => {
     const source = it.deliveryOrderItemId ? coverage.lines.get(it.deliveryOrderItemId) : undefined;
@@ -218,7 +221,25 @@ export async function submitSalesInvoiceInTx(
   // refused with SALES_DOC_TOTAL_NEGATIVE (E4-R12).
   const { taxAmount, pphAmount, grandTotal } = salesDocTotals(resolvedItems, body.potongan, body.biayaLain);
   const grandTotalNum = grandTotal.toNumber();
+  const taxAmountNum = taxAmount.toNumber();
+  const taxOutputAccount = taxAmountNum > 0 ? await systemAccounts.getAccount('TAX_OUTPUT') : null;
+  const pphAmountNum = pphAmount.toNumber();
+  const pphAccount = pphAmountNum > 0 ? await tx.account.findFirst({ where: { accountNumber: '1.5.4' } }) : null;
+  if (pphAmountNum > 0 && !pphAccount) {
+    throw new BusinessError('Akun "1.5.4 PPh 23 Penjualan" tidak ditemukan di bagan akun; PPh penjualan tidak bisa dijurnal.');
+  }
   const invoiceNumber = await generateDocumentNumber(tx, 'SI', parsedDate, fiscalYear.id);
+
+  // Before the first row that names an account: its foreign key takes a share lock on the account row.
+  const noteIds = coverage.deliveryOrderIds;
+  const waiting = await tx.deliveryOrder.count({ where: { id: { in: noteIds }, costPostedBy: null } });
+  const costAccountIds = waiting === 0 ? [] : await noteCostAccountIds(tx, 'SALES', await itemsOfNotes(tx, noteIds));
+  await lockPostingAccounts(tx, {
+    accountIds: [
+      arAccount.id, ...resolvedItems.map((l) => l.accountId), ...revenueByAccount.keys(), ...(adjustmentAccountId ? [adjustmentAccountId] : []),
+      ...(taxOutputAccount ? [taxOutputAccount.id] : []), ...(pphAccount ? [pphAccount.id] : []), ...costAccountIds,
+    ],
+  });
 
   const invoice = await tx.salesInvoice.create({
     data: {
@@ -263,9 +284,7 @@ export async function submitSalesInvoiceInTx(
       description: `${acc?.name ?? 'Penjualan'}: ${invoice.invoiceNumber}`,
     });
   }
-  const taxAmountNum = taxAmount.toNumber();
-  if (taxAmountNum > 0) {
-    const taxOutputAccount = await systemAccounts.getAccount('TAX_OUTPUT');
+  if (taxOutputAccount) {
     creditJournalItems.push({
       accountId: taxOutputAccount.id, debit: 0, credit: taxAmountNum,
       description: `PPN Keluaran: ${invoice.invoiceNumber}`,
@@ -275,22 +294,13 @@ export async function submitSalesInvoiceInTx(
   const debitJournalItems: Array<{ accountId: string; debit: number; credit: number; description: string; partyId?: string }> = [
     { accountId: arAccount.id, partyId: body.partyId, debit: grandTotalNum, credit: 0, description: `Piutang: ${invoice.invoiceNumber}` },
   ];
-  const pphAmountNum = pphAmount.toNumber();
-  if (pphAmountNum > 0) {
-    const pphAccount = await tx.account.findFirst({ where: { accountNumber: '1.5.4' } });
-    if (!pphAccount) {
-      throw new BusinessError('Akun "1.5.4 PPh 23 Penjualan" tidak ditemukan di bagan akun; PPh penjualan tidak bisa dijurnal.');
-    }
+  if (pphAccount) {
     debitJournalItems.push({
       accountId: pphAccount.id, debit: pphAmountNum, credit: 0,
       description: `PPh Penjualan: ${invoice.invoiceNumber}`,
     });
   }
 
-  const noteIds = coverage.deliveryOrderIds;
-  const waiting = await tx.deliveryOrder.count({ where: { id: { in: noteIds }, costPostedBy: null } });
-  const costAccountIds = waiting === 0 ? [] : await noteCostAccountIds(tx, 'SALES', await itemsOfNotes(tx, noteIds));
-  await lockPostingAccounts(tx, { accountIds: [...debitJournalItems, ...creditJournalItems].map((l) => l.accountId).concat(costAccountIds) });
   await postWaitingCostsInTx(tx, noteIds, userId);
 
   const jvNumber = `JV-${invoice.invoiceNumber}`;

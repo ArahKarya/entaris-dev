@@ -2,13 +2,15 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
 import { voidJournalInTx } from '../utils/journalCancel';
-import { assertPeriodOpen } from '../utils/periodGuard';
+import { assertPeriodOpen, businessDay } from '../utils/periodGuard';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
 import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks';
 import { reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
+import { noteCostAccountIds } from './deliveryCost';
+import { lockPostingAccounts } from './ledger/postingLocks';
 import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './depositCredit';
 
 type Tx = Prisma.TransactionClient;
@@ -99,14 +101,22 @@ export async function cancelSalesReturnInTx(
   const reversed = await reverseDocumentMovements(
     tx, { referenceType: 'SalesReturn', referenceId: ret.id }, { userId, trueUp: 'replay', sweepAtZero: true },
   );
-  await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Retur ${ret.returnNumber}` });
 
-  // Reverse main + COGS journals.
-  for (const jvNumber of [`JV-${ret.returnNumber}`, `JV-COGS-${ret.returnNumber}`]) {
-    const journal = await tx.journalEntry.findUnique({ where: { entryNumber: jvNumber }, include: { items: true } });
-    if (!journal || journal.status === 'Cancelled') continue;
-    await voidJournalInTx(tx, journal, 'retur', trail);
-  }
+  // Main and COGS journal. The accounts of both and of the true-ups are locked once, in id order.
+  const journals = await tx.journalEntry.findMany({
+    where: { entryNumber: { in: [`JV-${ret.returnNumber}`, `JV-COGS-${ret.returnNumber}`] }, status: { not: 'Cancelled' } },
+    include: { items: true }, orderBy: { entryNumber: 'desc' },
+  });
+  const trueUps = reversed.flatMap((r) => r.sweep ?? []);
+  await lockPostingAccounts(tx, {
+    seriesDay: trueUps[0] && businessDay(trueUps[0].date),
+    accountIds: [
+      ...journals.flatMap((j) => j.items.map((l) => l.accountId)),
+      ...(trueUps.length > 0 ? await noteCostAccountIds(tx, 'SALES', trueUps.map((r) => r.itemId)) : []),
+    ],
+  });
+  await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Retur ${ret.returnNumber}` });
+  for (const journal of journals) await voidJournalInTx(tx, journal, 'retur', trail);
 
   // Restore invoice outstanding by the AR portion that was reduced. A Cancelled invoice keeps 0:
   // cancelling the return is how legacy data (invoice cancelled while a return was active) is fixed.

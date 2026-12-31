@@ -9,12 +9,13 @@ import { MONTH_ONLY_CHECKS } from '../monthEndOnlyChecks';
 import { subledgerBaselineCovers } from '../ledger/arSubledgerCloseChecks';
 
 describe('close check plug-ins', () => {
-  it('registers the subledger checks, then inventory-vs-gl and its notes, then the step-10 registers, after the built-in checks', () => {
+  it('registers the subledger checks, then inventory-vs-gl and its notes, then the step-10 registers and the delivery cost check, after the built-in checks', () => {
     const ids = closeChecks().map((c) => c.id);
     expect(ids.slice(0, 10)).toContain('do-uninvoiced');
     expect(ids.slice(10)).toEqual([
       'ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes',
       'fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register', 'recurring-backlog', 'expense-cutoff',
+      'do-cost-pending',
     ]);
   });
 
@@ -27,10 +28,11 @@ describe('close check plug-ins', () => {
     expect(MONTH_ONLY_CHECKS.map((c) => [c.id, c.severity])).toEqual([['stt-unbilled', 'warn'], ['cash-unreconciled', 'warn'], ['negative-stock', 'warn']]);
   });
 
-  it('makes the four registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {
+  it('makes the four registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings, and the delivery cost blocking', () => {
     const registers = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'reimbursement-payable-register'];
     expect(closeChecks().slice(15).map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
       ...registers.map((id) => [id, 'block', true]), ['recurring-backlog', 'warn', false], ['expense-cutoff', 'warn', false],
+      ['do-cost-pending', 'block', false],
     ]);
     expect(baselineCaptureChecks(registers).map((c) => [c.id, c.baselineCovers])).toEqual(registers.map((id) => [id, subledgerBaselineCovers]));
   });

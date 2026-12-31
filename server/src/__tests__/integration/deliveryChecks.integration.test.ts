@@ -8,11 +8,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
+import healthCheckRouter from '../../routes/healthCheck';
 import { checkNoteAccounts } from '../../routes/health/inventoryChecks';
 import { deliveryBillingSql } from '../../services/audit/salesPaymentAuditSql';
 import { cancelDeliveryOrderInTx } from '../../services/deliveryOrderCancel';
@@ -74,6 +75,9 @@ d('checks of the Surat Jalan', () => {
     expect(result).toMatchObject({ status: 'error', count: 3 });
     expect((result.details as { role: string; problem: string }[]).map((r) => [r.role, r.problem]).sort())
       .toEqual([['COGS', 'group'], ['DONATION_EXPENSE', 'inactive'], ['SAMPLE_EXPENSE', 'missing']]);
+    const page = await callRoute(healthCheckRouter, 'get', '/', { role: 'Admin' });
+    const checks = [page.body.checks, page.body.data?.checks, page.body].find(Array.isArray) as { name: string; status: string; count: number }[];
+    expect(checks.find((c) => c.name === 'Delivery Note Accounts')).toMatchObject({ status: 'error', count: 3 });
   }));
 
   it('a note billed in parts is no finding of the audit; an old note billed for a part still is', () => inWorld(async (tx, w) => {

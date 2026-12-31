@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
-import { generateDocumentNumber } from '../utils/documentNumber';
+import { generateDocumentNumber, lockDocumentSeries } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { logger } from '../lib/logger';
@@ -10,7 +10,7 @@ import { postOutbound } from './inventory/inventoryLedger';
 import { assertStockUnits } from './inventory/stockUnit';
 import { linkTemporaryNotesToDoInTx } from './temporaryDeliveryNote';
 import { resolveSoLinksInTx } from './salesOrderDelivery';
-import { ensureNoteCostInTx, isBillableNote, noteCostRoleAccount, type NoteType } from './deliveryCost';
+import { ensureNoteCostInTx, isBillableNote, lockNoteAccounts, noteCostRoleAccount, type NoteType } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { assertNoteTypeRules, hasTypedPrice, type TypedPrice } from './deliveryOrderRules';
 import { setNotePricesInTx } from './deliveryPrices';
@@ -127,6 +127,12 @@ export async function submitDeliveryOrderInTx(
       billingStatus: billable ? 'Unbilled' : 'NotBillable',
     },
   });
+
+  // Before the first movement, whose offset account share-locks the row (services/ledger/postingLocks.ts).
+  if (stockLines.length > 0) {
+    await lockDocumentSeries(tx, 'SM', parsedDate);
+    await lockNoteAccounts(tx, [], { repost: { type: noteType, itemIds: stockLines.map((l) => l.itemId) } });
+  }
 
   // Per line: an Out through the ledger, then the DO item row linked to it.
   const lineIds: string[] = [];

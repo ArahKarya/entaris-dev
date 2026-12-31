@@ -8,7 +8,7 @@ import { claimCancel } from '../utils/cancelClaim';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { reverseMovement, type ReverseResult } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
-import { lockNoteAccounts, voidNoteCostInTx } from './deliveryCost';
+import { assertCostAccountsKept, lockNoteAccounts, voidNoteCostInTx } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { deliveryDays } from './deliveryDays';
 import { assertNoteUnused } from './deliveryOrderRules';
@@ -47,6 +47,7 @@ export async function cancelDeliveryOrderInTx(
     },
   });
   assertNoteUnused(deliveryOrder);
+  await assertCostAccountsKept(tx, doId);
   // By date: the stored fiscal year can be stale after an older edit moved the note.
   await assertPeriodOpen(tx, { date: deliveryOrder.date }, 'surat jalan');
 

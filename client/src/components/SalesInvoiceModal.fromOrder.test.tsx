@@ -115,16 +115,30 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     const { reopen } = open(false, [{ ...note('a', 60), salesOrder: null, items: [{ ...note('a', 60).items[0]!, salesOrderItem: null }] }] as never);
     await screen.findByText('Beras');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Kembali' }));
     const rate = () => screen.findByRole('textbox', { name: 'Harga satuan baris 1' });
     expect(await rate()).toHaveAttribute('aria-invalid', 'true');
     reopen();
     expect(await rate()).not.toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('59 and 51: asks before a line at Rp 0 is saved, marks the price on the way back, and names the saved Invoice', async () => {
+  it('goods of a Surat Jalan are not saved at Rp 0: the row is named, with the note types for gifts', async () => {
     const delivery = { ...note('a', 60), salesOrder: null };
     open(false, [{ ...delivery, items: [{ ...delivery.items[0]!, salesOrderItem: null }] }] as never);
+    await screen.findByText('Beras');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Harga baris 1 tidak boleh Rp 0.*Sampel, Sumbangan, atau Pengganti barang/);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Harga satuan baris 1' }), { target: { value: '5000' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it('59 and 51: asks before a line its Sales Order gave at Rp 0 is saved, marks the price on the way back, and names the saved Invoice', async () => {
+    const delivery = { ...note('a', 60), salesOrder: null };
+    open(false, [{ ...delivery, items: [{ ...delivery.items[0]!, salesOrderItem: { rate: '0', discount: '0' } }] }] as never);
     await screen.findByText('Beras');
     const rate = screen.getByRole('textbox', { name: 'Harga satuan baris 1' });
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));

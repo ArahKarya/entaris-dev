@@ -95,13 +95,16 @@
  *   order (1a) (Supplier) -> the refund's PAY number -> the offset's JV numbers -> accounts.
  *   Its cancel: deposit (0) -> the refund Payment (0, child) -> claim -> journal void (accounts)
  *   (services/depositSettlement.ts, PR-8.D3a).
- * - Sales return submit: AR -> SI -> items -> numbers -> accounts; the money received on the invoice
+ * - Sales return submit: AR -> SI -> items -> numbers -> the accounts of its journals and of a
+ *   negative-stock settlement, once, before the stock comes in; the money received on the invoice
  *   (allocations, Uang Muka applications) is read after AR -> SI (services/salesReturnPlan.ts, PR-8.R2);
  *   its Customer credit is created (services/depositCredit.ts), not locked.
- * - Sales return cancel: its credit payment (0) -> AR -> SI -> claim -> items -> accounts
+ * - Sales return cancel: its credit payment (0) -> AR -> SI -> claim -> items -> the accounts of both
+ *   journals and of a value true-up, once
  *   (services/salesReturnCancel.ts, PR-8.D4), so a deposit apply of the credit (deposit (0) -> AR)
  *   waits for it instead of deadlocking.
- * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
+ * - Sales invoice submit: AR, also without a note -> delivery notes in id order -> SI number -> the other
+ *   accounts, once. Sales invoice cancel:
  *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
  * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts
  *   (services/arAdjustment.ts). The sales invoice cancel and the sales return submit read the active

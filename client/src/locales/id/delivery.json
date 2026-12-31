@@ -39,6 +39,7 @@
   "invoice": {
     "openQty": "Sisa {{qty}} {{unit}}",
     "overRest": "Qty melebihi sisa Surat Jalan",
-    "overRestRows": "Qty baris {{rows}} harus lebih dari 0 dan tidak melebihi sisa Surat Jalan."
+    "overRestRows": "Qty baris {{rows}} harus lebih dari 0 dan tidak melebihi sisa Surat Jalan.",
+    "zeroPriceRows": "Harga baris {{rows}} tidak boleh Rp 0. Isi harganya. Kalau barangnya gratis, batalkan Surat Jalan lalu buat yang baru dengan jenis Sampel, Sumbangan, atau Pengganti barang."
   }
 }

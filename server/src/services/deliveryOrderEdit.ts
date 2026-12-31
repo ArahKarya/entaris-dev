@@ -1,7 +1,8 @@
 import type { DeliveryOrderItem, Prisma, StockMovement } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
-import { businessYearMonth } from '../utils/businessDate';
+import { businessToday, businessYearMonth, startOfBusinessDay } from '../utils/businessDate';
+import { lockDocumentSeries } from '../utils/documentNumber';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { recomputeDeliveredQtyInTx, resolveSoLinksInTx } from './salesOrderDelivery';
@@ -12,7 +13,7 @@ import { postOutbound, reverseMovement, reviseOutbound, type ReverseResult, type
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { planDeliveryOrderEdit, type DeliveryOrderEditPlan, type EditNewLine, type EditOldLine, type EditPairedLine } from './deliveryOrderEditPlan';
 import { assertStockUnits } from './inventory/stockUnit';
-import { ensureNoteCostInTx, lockNoteAccounts, noteCostAccount, noteCostRoleAccount, voidNoteCostInTx, type NoteType } from './deliveryCost';
+import { assertCostAccountsKept, ensureNoteCostInTx, lockNoteAccounts, noteCostAccount, noteCostRoleAccount, voidNoteCostInTx, type NoteType } from './deliveryCost';
 import { syncDeliveryBillingInTx } from './deliveryBillingSync';
 import { deliveryDays } from './deliveryDays';
 import { replaceNoteLinesInTx } from './deliveryOrderLines';
@@ -98,6 +99,23 @@ function heldQuantity(lines: readonly EditNewLine[], needs: readonly StockNeed[]
 }
 
 /**
+ * The number series and accounts of an edit, once, before its first movement: a movement share-locks its offset
+ * account (services/ledger/postingLocks.ts). Goods handed back may be trued up today, which takes an SM and a JV
+ * number of this month; whether they are is only known after the movements, so both series are held.
+ */
+async function lockEditAccounts(
+  tx: Tx, noteId: string, input: { type: NoteType; day: string; itemIds: readonly string[]; handedBackItemIds: readonly string[] },
+): Promise<void> {
+  const today = businessToday();
+  const days = input.handedBackItemIds.length > 0 ? [input.day, today].sort() : [input.day];
+  for (const day of days) await lockDocumentSeries(tx, 'SM', startOfBusinessDay(day));
+  await lockNoteAccounts(tx, [noteId], {
+    trueUps: input.handedBackItemIds.map((itemId) => ({ itemId, date: startOfBusinessDay(today) })),
+    repost: { type: input.type, itemIds: input.itemIds },
+  });
+}
+
+/**
  * Edit a Submitted DO of which nothing is billed, returned or closed, keeping the cost its goods went out at (E3-R8, owner
  * decision #9): old and new lines are paired per (item, warehouse) (planDeliveryOrderEdit). An
  * unchanged line keeps its movement (only the header changes), a lower quantity hands the
@@ -133,6 +151,7 @@ export async function editDeliveryOrderInTx(
   if (body.noteType && body.noteType !== noteType) {
     throw new BusinessError('Jenis Surat Jalan tidak bisa diubah. Batalkan Surat Jalan ini lalu buat yang baru.', DO_TYPE_LOCKED);
   }
+  await assertCostAccountsKept(tx, doId);
   const costAccount = await noteCostRoleAccount(tx, noteType);
   await assertNoteTypeRules(tx, noteType, body);
   const oldDay = (await deliveryDays(tx, [doId])).get(doId)!;
@@ -199,6 +218,10 @@ export async function editDeliveryOrderInTx(
     const inv = locked.items.get(need.itemId)!;
     if (!inv.isActive) throw new BusinessError(`Item '${inv.name}' tidak aktif.`);
   }
+  await lockEditAccounts(tx, doId, {
+    type: noteType, day: businessDay(txDate), itemIds: stockLines.map((l) => l.itemId),
+    handedBackItemIds: plan.removed.length > 0 || plan.paired.some((p) => p.newQuantity.lt(p.oldQuantity)) ? oldMovements.map((m) => m.itemId) : [],
+  });
   const notes = `Auto dari ${oldDo.doNumber} (edited)`;
   // Value true-ups of the goods handed back; their journals are posted after every SM number of the
   // edit is taken (LOCK ORDER of reversalValueJournal.ts).
@@ -282,9 +305,6 @@ export async function editDeliveryOrderInTx(
   }
   // The true-ups post first, then the note's cost is posted again for what its movements hold now. A note
   // from before step 12 whose cost still waits (cost_posted_by empty) stays waiting.
-  await lockNoteAccounts(tx, [doId], {
-    trueUps: settlements.map((r) => r.sweep), repost: { type: noteType, itemIds: stockLines.map((l) => l.itemId) },
-  });
   await postReversalValueJournals(tx, settlements.map((r) => ({ movement: 'previous' in r ? r.previous : r.movement, sweep: r.sweep })), {
     userId, documentLabel: `Surat Jalan ${oldDo.doNumber} (edit)`,
   });

@@ -38,6 +38,8 @@ export interface InvoiceItem {
   deliveryOrderNumber?: string;
   /** What is left to bill of the Surat Jalan line. */
   openQty?: number;
+  /** Its Sales Order gave the goods at Rp 0. */
+  freeOnOrder?: boolean;
   // Optional batch pick: the server locks COGS to the batch's unit cost instead of WAC.
   sourceMovementId?: string;
 }
@@ -48,7 +50,7 @@ interface InvoiceLineRowProps {
   items: InvoiceItem[];
   canRemove: boolean;
   lineAmount: number;
-  /** The user went back from the "free goods?" question: this price is still empty. */
+  /** A save was tried while this price is empty. */
   rateMissing?: boolean;
   inventoryOptions: PickerOption[];
   serviceOptions: PickerOption[];

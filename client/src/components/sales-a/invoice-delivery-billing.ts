@@ -33,6 +33,8 @@ function pricesOf(note: PendingDO, line: PendingDOItem, isWapu: boolean): Pick<I
   };
 }
 
+const isFree = (row: Pick<InvoiceItem, 'rate' | 'discount'>): boolean => !((Number(row.rate) || 0) * (100 - (Number(row.discount) || 0)) > 0);
+
 /** Invoice rows for everything left to bill of a note. */
 export function rowsOfNote(note: PendingDO, isWapu: boolean): InvoiceItem[] {
   return note.items.filter((line) => openQtyOf(line) > 0).map((line) => ({
@@ -50,6 +52,7 @@ export function rowsOfNote(note: PendingDO, isWapu: boolean): InvoiceItem[] {
     deliveryOrderItemId: line.id,
     deliveryOrderNumber: note.doNumber,
     openQty: openQtyOf(line),
+    ...(line.salesOrderItem && isFree({ rate: Number(line.salesOrderItem.rate), discount: Number(line.salesOrderItem.discount) }) && { freeOnOrder: true }),
   }));
 }
 
@@ -64,4 +67,9 @@ export function notesAsBilled(notes: readonly PendingDO[], rows: readonly Invoic
 /** Row numbers (from 1) that bill nothing, or more than is left of their Surat Jalan line. */
 export function rowsOverRest(rows: readonly InvoiceItem[]): number[] {
   return rows.flatMap((row, index) => (row.deliveryOrderItemId && row.openQty !== undefined && !(row.quantity > 0 && row.quantity <= row.openQty) ? [index + 1] : []));
+}
+
+/** Row numbers (from 1) of goods from a Surat Jalan that would be billed at Rp 0; goods given away have a Surat Jalan type of their own. */
+export function rowsWithoutPrice(rows: readonly InvoiceItem[]): number[] {
+  return rows.flatMap((row, index) => (row.deliveryOrderItemId && row.inventoryItemId && !row.freeOnOrder && isFree(row) ? [index + 1] : []));
 }

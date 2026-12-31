@@ -13,10 +13,11 @@ import { v425Invoice, v425Note } from '../helpers/v425SalesFixture';
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
 import { cancelDeliveryOrderInTx } from '../../services/deliveryOrderCancel';
 import { editDeliveryOrderInTx } from '../../services/deliveryOrderEdit';
-import { DO_IN_USE } from '../../services/deliveryOrderRules';
+import { DO_IN_USE, DO_ZERO_PRICE } from '../../services/deliveryOrderRules';
 import { DO_COST_PENDING, ensureNoteCostInTx } from '../../services/deliveryCost';
 import { openDeliveryQuantities } from '../../services/deliveryBillingSync';
 import { DELIVERY_BILLING_NOT_BILLABLE, DELIVERY_BILLING_OLD_REST, DELIVERY_BILLING_OVER_REST } from '../../services/deliveryOrderBilling';
+import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
@@ -112,6 +113,29 @@ d('partial billing', () => {
     }, w.userId);
     expect(await refusalOf(tx, () => invoiceDelivery(tx, w, `${Y}-03-11`, note, { rate: 0 }))).toMatchObject({ code: DELIVERY_BILLING_NOT_BILLABLE });
     expect(await openDeliveryQuantities(tx, [note.id], `${Y}-03-11`)).toEqual([]);
+  }));
+});
+
+d('goods of a Surat Jalan at Rp0', () => {
+  it('are refused on the Invoice, also by a 100% discount; a line its Sales Order gave at Rp0 passes', () => inWorld(async (tx, w) => {
+    await stock(tx, w, 10, 1000);
+    const note = await deliver(tx, w, `${Y}-03-10`, [{ qty: 5 }]);
+    const bill = (rate: number, discount = 0) => submitSalesInvoiceInTx(tx, {
+      date: `${Y}-03-11`, partyId: w.customer.id,
+      items: [{ itemName: w.item.name, inventoryItemId: w.item.id, deliveryOrderItemId: note.items[0].id, quantity: 5, unit: 'kg', rate, discount }],
+    }, w.userId);
+    for (const [rate, discount] of [[0, 0], [2000, 100]]) {
+      expect(await refusalOf(tx, () => bill(rate, discount))).toMatchObject({ code: DO_ZERO_PRICE, message: expect.stringMatching(/Sampel, Sumbangan atau Pengganti/) });
+    }
+    const order = await tx.salesOrder.create({
+      data: {
+        soNumber: `IT-SO-${Date.now()}`, date: new Date(`${Y}-03-09`), partyId: w.customer.id, subtotal: 0, grandTotal: 0, fiscalYearId: w.fyId, createdBy: w.userId, status: 'Submitted',
+        items: { create: [{ inventoryItemId: w.item.id, itemName: w.item.name, quantity: 5, unit: 'kg', rate: 0, amount: 0 }] },
+      },
+      include: { items: true },
+    });
+    await tx.deliveryOrderItem.update({ where: { id: note.items[0].id }, data: { salesOrderItemId: order.items[0].id } });
+    expect(await bill(0)).toMatchObject({ status: 'Paid' });
   }));
 });
 

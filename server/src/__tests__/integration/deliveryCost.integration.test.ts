@@ -17,6 +17,9 @@ import { cancelDeliveryOrderInTx } from '../../services/deliveryOrderCancel';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { cancelSalesReturnInTx } from '../../services/salesReturnCancel';
 import { DO_NEGATIVE_STOCK_SALES_ONLY, DO_PRICE_NOT_ALLOWED, DO_TYPE_LOCKED, DO_ZERO_PRICE, assertNegativeStockAllowed } from '../../services/deliveryOrderRules';
+import { DO_ITEM_ACCOUNT_CHANGED } from '../../services/deliveryCost';
+import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
+import { assertItemAccountChange, ITEM_ACCOUNT_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
 import { setNotePricesInTx } from '../../services/deliveryPrices';
 import { STOCK_INSUFFICIENT } from '../../services/inventory/stockLocks';
 import { ITEM_CONSIGNED } from '../../services/inventory/consignmentGuard';
@@ -200,5 +203,89 @@ d('cost journal of a Surat Jalan', () => {
     expect(await refusalOf(tx, () => set(0))).toMatchObject({ code: DO_ZERO_PRICE });
     await set(null);
     expect(await stored()).toMatchObject({ price: null, priceDiscount: null, priceTaxPct: null, priceSetBy: null, priceSetAt: null });
+  }));
+
+  it('a price that is stored as Rp0 is refused, on a new note and on a saved one', () => inWorld(async (tx, w) => {
+    await stock(tx, w, 5, 1000);
+    for (const line of [{ price: 0.004 }, { price: 1000, priceDiscount: 99.996 }]) {
+      expect(await refusalOf(tx, () => submitDeliveryOrderInTx(tx, noteBody(w, 5, {}, line), w.userId))).toMatchObject({ code: DO_ZERO_PRICE });
+    }
+    const note = await deliver(tx, w, DAY, [{ qty: 5 }]);
+    const set = (price: number, discountPct: number) => setNotePricesInTx(tx, note.id, [{ deliveryOrderItemId: note.items[0].id, price, discountPct }], w.userId);
+    expect(await refusalOf(tx, () => set(0.004, 0))).toMatchObject({ code: DO_ZERO_PRICE });
+    expect(await refusalOf(tx, () => set(1000, 99.996))).toMatchObject({ code: DO_ZERO_PRICE });
+    await set(0.005, 0);
+    expect(Number((await tx.deliveryOrderItem.findUniqueOrThrow({ where: { id: note.items[0].id } })).price)).toBe(0.01);
+  }));
+
+  it('an edit that sends back price null changes nothing: on a sample, on a Sales Order line, and it clears a typed one', () => inWorld(async (tx, w) => {
+    await stock(tx, w, 100, 1000);
+    const none = { price: null, priceDiscount: null, priceTaxPct: null };
+    const sample = await typed(tx, w, 'SAMPLE', 5);
+    await editDeliveryOrderInTx(tx, sample.id, noteBody(w, 4, {}, none), w.userId);
+    expect((await costOf(tx, sample.id)).sum(w.sample)).toBe(4000);
+
+    const order = await tx.salesOrder.create({
+      data: {
+        soNumber: `IT-SO-${Date.now()}`, date: new Date(DAY), partyId: w.customer.id, subtotal: 20_000, grandTotal: 20_000, fiscalYearId: w.fyId, createdBy: w.userId, status: 'Submitted',
+        items: { create: [{ inventoryItemId: w.item.id, itemName: w.item.name, quantity: 10, unit: 'kg', rate: 2000, amount: 20_000 }] },
+      },
+      include: { items: true },
+    });
+    const ordered = await typed(tx, w, 'SALES', 5);
+    await tx.deliveryOrder.update({ where: { id: ordered.id }, data: { salesOrderId: order.id } });
+    await tx.deliveryOrderItem.updateMany({ where: { deliveryOrderId: ordered.id }, data: { salesOrderItemId: order.items[0].id } });
+    const orderLine = { salesOrderItemId: order.items[0].id };
+    await editDeliveryOrderInTx(tx, ordered.id, noteBody(w, 4, {}, { ...none, ...orderLine }), w.userId);
+    expect(await refusalOf(tx, () => editDeliveryOrderInTx(tx, ordered.id, noteBody(w, 4, {}, { price: 10, ...orderLine }), w.userId))).toMatchObject({ code: DO_PRICE_NOT_ALLOWED });
+
+    const priced = await submitDeliveryOrderInTx(tx, noteBody(w, 5, {}, { price: 1500 }), w.userId);
+    await editDeliveryOrderInTx(tx, priced.id, noteBody(w, 5, {}, none), w.userId);
+    expect(await tx.deliveryOrderItem.findFirstOrThrow({ where: { deliveryOrderId: priced.id } })).toMatchObject({ price: null, priceSetBy: null });
+  }));
+
+  it('an edit never gives a line the price of another line of the same goods', () => inWorld(async (tx, w) => {
+    await stock(tx, w, 1000, 1000);
+    const line = (quantity: number, price?: number) => noteBody(w, quantity, {}, price === undefined ? {} : { price }).items[0];
+    const two = async () => (await submitDeliveryOrderInTx(tx, { ...noteBody(w, 1), items: [line(100, 1000), line(50, 2000)] }, w.userId)).id;
+    const prices = async (id: string) => (await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: id }, orderBy: { quantity: 'asc' } }))
+      .map((l) => [Number(l.quantity), l.price === null ? null : Number(l.price)]);
+    const edited = async (items: object[]) => {
+      const id = await two();
+      await editDeliveryOrderInTx(tx, id, { ...noteBody(w, 1), items } as never, w.userId);
+      return prices(id);
+    };
+    expect(await edited([line(60)])).toEqual([[60, null]]);
+    expect(await edited([line(60, 2000)])).toEqual([[60, 2000]]);
+    expect(await edited([line(50)])).toEqual([[50, 2000]]);
+    expect(await edited([line(100), line(60)])).toEqual([[60, 2000], [100, 1000]]);
+  }));
+
+  it('the inventory account of an item stays while a note can be cancelled or edited, also at stock 0', () => inWorld(async (tx, w) => {
+    const role = await tx.systemAccountMapping.findFirstOrThrow({ where: { role: 'INVENTORY' }, include: { account: true } });
+    const other = await tx.account.create({
+      data: { name: 'IT Persediaan lain', accountNumber: `${role.account.accountNumber}.97`, accountType: 'ASSET', rootType: 'ASSET', parentId: role.account.parentId },
+    });
+    await stock(tx, w, 5, 1000);
+    const sample = await typed(tx, w, 'SAMPLE', 5);
+    expect(await refusalOf(tx, () => assertItemAccountChange(tx, w.item.id, other.id))).toMatchObject({ code: ITEM_ACCOUNT_HAS_STOCK, message: expect.stringContaining(sample.doNumber) });
+    await tx.periodLock.deleteMany({});
+    await tx.periodLock.create({ data: { lockDate: new Date(`${Y}-03-31`) } });
+    await assertItemAccountChange(tx, w.item.id, other.id);
+    await tx.periodLock.deleteMany({});
+    await cancelDeliveryOrderInTx(tx, sample.id, w.userId);
+    await expectBookInLedger(tx, w);
+
+    // Billed whole, the account is free. Once the Invoice is gone, the note no longer goes back to the old one.
+    const note = await deliver(tx, w, DAY, [{ qty: 5 }]);
+    const invoice = await invoiceDelivery(tx, w, LATER, note, { rate: 2000 });
+    await assertItemAccountChange(tx, w.item.id, other.id);
+    await tx.inventoryItem.update({ where: { id: w.item.id }, data: { accountId: other.id } });
+    await cancelSalesInvoiceInTx(tx, invoice.id);
+    expect(await refusalOf(tx, () => cancelDeliveryOrderInTx(tx, note.id, w.userId))).toMatchObject({ code: DO_ITEM_ACCOUNT_CHANGED });
+    expect(await refusalOf(tx, () => editDeliveryOrderInTx(tx, note.id, noteBody(w, 4), w.userId))).toMatchObject({ code: DO_ITEM_ACCOUNT_CHANGED });
+    await tx.inventoryItem.update({ where: { id: w.item.id }, data: { accountId: w.accounts.inventory.id } });
+    await cancelDeliveryOrderInTx(tx, note.id, w.userId);
+    await expectBookInLedger(tx, w);
   }));
 });

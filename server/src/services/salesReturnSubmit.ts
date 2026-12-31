@@ -2,16 +2,18 @@ import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
-import { generateDocumentNumber } from '../utils/documentNumber';
+import { generateDocumentNumber, lockDocumentSeries } from '../utils/documentNumber';
+import { businessDay } from '../utils/periodGuard';
 import { systemAccounts } from './systemAccounts';
-import { salesReturnAccount } from './ledger/systemRoleAccounts';
+import { lockPostingAccounts } from './ledger/postingLocks';
+import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts';
 import { logger } from '../lib/logger';
 import { setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { createDepositCreditInTx } from './depositCredit';
 import { postInbound } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
-import { planSalesReturnInTx, type SubmitSalesReturnInput } from './salesReturnPlan';
+import { planSalesReturnInTx, type SalesReturnPlanLine, type SubmitSalesReturnInput } from './salesReturnPlan';
 
 export { SALES_RETURN_DUPLICATE_LINE, type SubmitSalesReturnInput } from './salesReturnPlan';
 
@@ -36,6 +38,28 @@ async function pphAccountId(tx: Tx): Promise<string> {
     throw new BusinessError('Akun "1.5.4 PPh 23 Penjualan" tidak ditemukan di bagan akun; PPh penjualan tidak bisa dijurnal.');
   }
   return account.id;
+}
+
+/**
+ * Locks once, in id order, every account the return posts to: its two journals and, when goods come back into
+ * stock below 0, the settlement journal of the value ledger. A Surat Jalan posts cost and inventory without AR,
+ * so rows taken in line order here could wait for it in a circle. The number series come before the accounts
+ * (services/inventory/stockLocks.ts): PAY for a Customer credit, SM, and JV for a settlement. Call it before the
+ * first row that names an account (services/ledger/postingLocks.ts).
+ */
+async function lockReturnAccounts(
+  tx: Tx, input: { date: Date; accountIds: readonly string[]; restocked: readonly SalesReturnPlanLine[]; givesCredit: boolean; settles: boolean },
+): Promise<void> {
+  if (input.givesCredit) await lockDocumentSeries(tx, 'PAY', input.date);
+  if (input.restocked.length > 0) await lockDocumentSeries(tx, 'SM', input.date);
+  const inventory = await Promise.all(input.restocked.map((r) => inventoryAccountFor(tx, { accountId: r.itemAccountId })));
+  await lockPostingAccounts(tx, {
+    seriesDay: input.settles ? businessDay(input.date) : undefined,
+    accountIds: [
+      ...input.accountIds, ...inventory.flatMap((id) => id ?? []), ...input.restocked.flatMap((r) => r.costAccountId ?? []),
+      ...(input.settles ? [(await cogsAccountFor(tx)).id] : []),
+    ],
+  });
 }
 
 /**
@@ -88,12 +112,37 @@ export async function submitSalesReturnInTx(
   // Lock the restocked items (and their rows at the return warehouses) before the RN number and
   // the journal's account locks (lock order in services/inventory/stockLocks.ts).
   const restocked = resolved.filter((r) => r.restock && r.inventoryItemId);
-  await lockInventoryRows(tx, {
+  const { items: lockedItems } = await lockInventoryRows(tx, {
     itemIds: restocked.map((r) => r.inventoryItemId!),
     pairs: restocked.flatMap((r) => (r.warehouseId ? [{ itemId: r.inventoryItemId!, warehouseId: r.warehouseId }] : [])),
   });
 
   const returnNumber = await generateDocumentNumber(tx, 'RN', parsedDate, fiscalYear.id);
+  // Main reversal JE (JV-RN-...)
+  const jeItems: Array<{ accountId: string; debit: number; credit: number; description: string; partyId?: string }> = [
+    { accountId: returAccount.id, debit: subtotal.toNumber(), credit: 0, description: `Retur Penjualan: ${returnNumber}` },
+  ];
+  const taxAmountNum = taxAmount.toNumber();
+  if (taxAmountNum > 0) {
+    const taxOutputAccount = await systemAccounts.getAccount('TAX_OUTPUT');
+    jeItems.push({ accountId: taxOutputAccount.id, debit: taxAmountNum, credit: 0, description: `PPN Keluaran (retur): ${returnNumber}` });
+  }
+  if (arReduceNum > 0) {
+    jeItems.push({ accountId: arAccount.id, partyId: invoice.partyId, debit: 0, credit: arReduceNum, description: `Pengurang Piutang (retur): ${returnNumber}` });
+  }
+  if (pphAccount) {
+    jeItems.push({ accountId: pphAccount, debit: 0, credit: pphAmountNum, description: `PPh Penjualan (retur): ${returnNumber}` });
+  }
+  if (creditPortionNum > 0) {
+    jeItems.push({ accountId: customerDepositAccount.id, partyId: invoice.partyId, debit: 0, credit: creditPortionNum, description: `Kredit pelanggan dari retur: ${returnNumber}` });
+  }
+
+  await lockReturnAccounts(tx, {
+    date: parsedDate, restocked, givesCredit: creditPortionNum > 0,
+    accountIds: [...jeItems.map((j) => j.accountId), ...resolved.map((r) => r.accountId)],
+    settles: [...lockedItems.values()].some((item) => item.currentStock.lt(0)),
+  });
+
   const salesReturn = await tx.salesReturn.create({
     data: {
       returnNumber,
@@ -137,25 +186,6 @@ export async function submitSalesReturnInTx(
     include: { customer: true, items: true },
   });
 
-  // Main reversal JE (JV-RN-...)
-  const jeItems: Array<{ accountId: string; debit: number; credit: number; description: string; partyId?: string }> = [
-    { accountId: returAccount.id, debit: subtotal.toNumber(), credit: 0, description: `Retur Penjualan: ${returnNumber}` },
-  ];
-  const taxAmountNum = taxAmount.toNumber();
-  if (taxAmountNum > 0) {
-    const taxOutputAccount = await systemAccounts.getAccount('TAX_OUTPUT');
-    jeItems.push({ accountId: taxOutputAccount.id, debit: taxAmountNum, credit: 0, description: `PPN Keluaran (retur): ${returnNumber}` });
-  }
-  if (arReduceNum > 0) {
-    jeItems.push({ accountId: arAccount.id, partyId: invoice.partyId, debit: 0, credit: arReduceNum, description: `Pengurang Piutang (retur): ${returnNumber}` });
-  }
-  if (pphAccount) {
-    jeItems.push({ accountId: pphAccount, debit: 0, credit: pphAmountNum, description: `PPh Penjualan (retur): ${returnNumber}` });
-  }
-  if (creditPortionNum > 0) {
-    jeItems.push({ accountId: customerDepositAccount.id, partyId: invoice.partyId, debit: 0, credit: creditPortionNum, description: `Kredit pelanggan dari retur: ${returnNumber}` });
-  }
-
   const jvNumber = `JV-${returnNumber}`;
   const journalEntry = await tx.journalEntry.create({
     data: {
@@ -175,9 +205,6 @@ export async function submitSalesReturnInTx(
       referenceType: 'JournalEntry', referenceId: journalEntry.id, description: j.description, fiscalYearId: fiscalYear.id,
     })),
   });
-  // The account balances of this journal are updated after the restock loop below: postInbound
-  // takes SM numbers, and the JV number of a negative-stock settlement (E3-R9), which come before
-  // account row locks (LOCK ORDER of stockLocks.ts, step 3 before step 4).
 
   // Reduce invoice outstanding by the AR portion; a full return leaves the invoice Paid.
   if (arReduceNum > 0) {

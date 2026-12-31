@@ -3,9 +3,10 @@
  * legacy reversals (E3-R3, plan step 6 PR-6.2c).
  *
  * Races (committed fixtures in fiscal year 2105, deleted after; pattern of
- * stockLocksRace.integration.test.ts). Item average and invoice rate are 0, so the invoices post
- * zero journals and no system account balance moves; they still need COGS mapped to a postable
- * account (the CI seed maps it to 5.1), otherwise the races are skipped with a message:
+ * stockLocksRace.integration.test.ts). The goods cost 1.000 and are billed at 2.000 per kg, so every note
+ * and Invoice posts and voids journals; the ledger must equal the book afterwards, and the cleanup puts the
+ * account balances back. They need COGS mapped to a postable account (the CI seed maps it to 5.1), otherwise
+ * the races are skipped with a message. The account locks of a note against a return: deliveryCostRaces:
  * - invoice submit and delivery note cancel at once, either first: never "Cancelled and invoiced";
  * - two invoices billing one delivery note at once: one 201, one 400; 200 and 200 of 300 likewise;
  * - two part invoices cancelled at once, and an invoice cancel against the note's cancel, either first;
@@ -117,6 +118,8 @@ afterAll(async () => {
 const Y = 2105;
 const DAY = new Date(`${Y}-04-10`);
 const DATE = `${Y}-04-12`;
+const COST = 1_000;
+const RATE = 2_000;
 const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 class RollbackSentinel extends Error {
@@ -184,7 +187,7 @@ function postDelivery(s: Setup, lines: { itemId: string; name: string; warehouse
   });
 }
 
-/** Invoice of every line of one delivery note at rate 0 (no amount, no COGS). */
+/** Invoice of every line of one delivery note at RATE. */
 async function postInvoice(s: Setup, deliveryOrderId: string, quantity?: number): Promise<RouteResult> {
   const lines = await prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId } });
   return callRoute(salesRouter, 'post', '/', {
@@ -193,7 +196,7 @@ async function postInvoice(s: Setup, deliveryOrderId: string, quantity?: number)
       partyId: s.customerId,
       items: lines.map((l) => ({
         itemName: l.itemName, itemType: 'product', inventoryItemId: l.inventoryItemId, warehouseId: l.warehouseId,
-        deliveryOrderItemId: l.id, quantity: quantity ?? Number(l.quantity), unit: l.unit, rate: 0,
+        deliveryOrderItemId: l.id, quantity: quantity ?? Number(l.quantity), unit: l.unit, rate: RATE,
       })),
     },
     ...as(s),
@@ -223,8 +226,10 @@ async function cogsUnpostable(): Promise<string | null> {
 /** Committed fixture for one race; `cleanup` deletes everything it and the routes wrote. */
 async function committedSetup() {
   const db = prisma as unknown as Tx;
+  const balances = await prisma.account.findMany({ select: { id: true, balance: true } });
   const s = await setup(db);
   const itemIds: string[] = [];
+  const accountIds: string[] = [];
   const cleanup = async () => {
     state.beforeCommit = null;
     const fiscalYearId = s.fy.id;
@@ -248,6 +253,8 @@ async function committedSetup() {
     await prisma.user.delete({ where: { id: s.actor.userId } });
     // Capabilities go with the role (cascade).
     await prisma.role.delete({ where: { key: s.actor.role } });
+    await prisma.account.deleteMany({ where: { id: { in: accountIds } } });
+    for (const { id, balance } of balances) await prisma.account.updateMany({ where: { id, balance: { not: balance } }, data: { balance } });
     invalidatePermissionCache();
   };
   const newItem = async (name: string) => {
@@ -255,13 +262,23 @@ async function committedSetup() {
     itemIds.push(it.id);
     return it;
   };
-  /** A delivery note of 300 of a fresh item (500 at A, average 0), committed. */
+  /** A delivery note of 300 of a fresh item on its own inventory account (500 at A, average COST), committed. */
   const delivered = async () => {
     const beras = await newItem('beras');
-    await seed(db, s, beras.id, s.whA, 500, 0);
+    const account = await prisma.account.create({ data: { name: `IT-E3SJ ${tag()}`, accountNumber: `IT-E3SJ-${tag()}`, accountType: 'ASSET', rootType: 'ASSET' } });
+    accountIds.push(account.id);
+    await prisma.inventoryItem.update({ where: { id: beras.id }, data: { accountId: account.id } });
+    await seed(db, s, beras.id, s.whA, 500, COST);
     const r = await postDelivery(s, [{ itemId: beras.id, name: beras.name, warehouseId: s.whA, quantity: 300 }]);
     expect(r.status, JSON.stringify(r.body)).toBe(201);
-    return { beras, doId: r.body.id as string };
+    /** The seeded stock has no journal; what moved since is in the ledger as in the book, and in the stored balance. */
+    const expectBookInLedger = async () => {
+      const sum = await prisma.accountingLedgerEntry.aggregate({ where: { accountId: account.id, isCancelled: false }, _sum: { debit: true, credit: true } });
+      const ledger = Number(sum._sum.debit ?? 0) - Number(sum._sum.credit ?? 0);
+      expect(ledger + 500 * COST).toBe(Number((await prisma.inventoryItem.findUniqueOrThrow({ where: { id: beras.id } })).stockValue));
+      expect(Number((await prisma.account.findUniqueOrThrow({ where: { id: account.id } })).balance)).toBe(ledger);
+    };
+    return { beras, doId: r.body.id as string, expectBookInLedger };
   };
   return { s, db, newItem, delivered, cleanup };
 }
@@ -287,7 +304,9 @@ async function race(first: () => Promise<RouteResult>, second: () => Promise<Rou
   const b = second();
   expect(await stillPending(b)).toBe(true);
   hold.release();
-  return Promise.all([a, b]);
+  const results = await Promise.all([a, b]);
+  expect(results.map((r) => r.body?.code)).not.toContain('STOCK_BUSY');
+  return results;
 }
 
 const noteLines = (deliveryOrderId: string) => prisma.deliveryOrderItem.findMany({ where: { deliveryOrderId }, orderBy: { id: 'asc' } });
@@ -301,7 +320,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { beras, doId } = await f.delivered();
+      const { beras, doId, expectBookInLedger } = await f.delivered();
       const [inv, cancel] = await race(() => postInvoice(f.s, doId), () => cancelDelivery(f.s, doId));
       expect(inv.status, JSON.stringify(inv.body)).toBe(201);
       expect(cancel.status, JSON.stringify(cancel.body)).toBe(400);
@@ -309,6 +328,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       const note = await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } });
       expect(note).toMatchObject({ status: 'Submitted', invoiceId: inv.body.id });
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 200, warehouse: 200 });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -319,7 +339,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { beras, doId } = await f.delivered();
+      const { beras, doId, expectBookInLedger } = await f.delivered();
       const [cancel, inv] = await race(() => cancelDelivery(f.s, doId), () => postInvoice(f.s, doId));
       expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
       expect(inv.status, JSON.stringify(inv.body)).toBe(400);
@@ -327,6 +347,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ status: 'Cancelled', invoiceId: null });
       expect(await prisma.salesInvoice.count({ where: { fiscalYearId: f.s.fy.id } })).toBe(0);
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 500, warehouse: 500 });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -337,13 +358,14 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { doId } = await f.delivered();
+      const { doId, expectBookInLedger } = await f.delivered();
       const [a, b] = await race(() => postInvoice(f.s, doId), () => postInvoice(f.s, doId));
       expect(a.status, JSON.stringify(a.body)).toBe(201);
       expect(b.status, JSON.stringify(b.body)).toBe(400);
       expect(b.body.error).toMatch(/^Sisa /);
       expect(await prisma.salesInvoice.count({ where: { fiscalYearId: f.s.fy.id } })).toBe(1);
       expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).invoiceId).toBe(a.body.id);
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -354,12 +376,13 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { doId } = await f.delivered();
+      const { doId, expectBookInLedger } = await f.delivered();
       const [a, b] = await race(() => postInvoice(f.s, doId, 200), () => postInvoice(f.s, doId, 200));
       expect([a.status, b.status], JSON.stringify([a.body, b.body])).toEqual([201, 400]);
       expect(b.body.code).toBe('DELIVERY_BILLING_OVER_REST');
       expect((await noteLines(doId)).map((l) => Number(l.qtyInvoiced))).toEqual([200]);
       expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ billingStatus: 'Partial', invoiceId: a.body.id });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -370,13 +393,14 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { doId } = await f.delivered();
+      const { doId, expectBookInLedger } = await f.delivered();
       const [first, second] = [await postInvoice(f.s, doId, 180), await postInvoice(f.s, doId, 120)];
       expect([first.status, second.status]).toEqual([201, 201]);
       const [a, b] = await race(() => cancelInvoice(f.s, first.body.id), () => cancelInvoice(f.s, second.body.id));
       expect([a.status, b.status], JSON.stringify([a.body, b.body])).toEqual([200, 200]);
       expect((await noteLines(doId)).map((l) => Number(l.qtyInvoiced))).toEqual([0]);
       expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ billingStatus: 'Unbilled', invoiceId: null });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -387,7 +411,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { beras, doId } = await f.delivered();
+      const { beras, doId, expectBookInLedger } = await f.delivered();
       const part = await postInvoice(f.s, doId, 100);
       expect(part.status, JSON.stringify(part.body)).toBe(201);
       // The note refuses at once or after waiting; the invoice cancel passes either way.
@@ -397,6 +421,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       expect([inv.status, note.status], JSON.stringify([inv.body, note.body])).toEqual([200, 200]);
       expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doId } })).toMatchObject({ status: 'Cancelled', invoiceId: null });
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 500, warehouse: 500 });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }
@@ -407,7 +432,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
     if (skip) return ctx.skip(skip);
     const f = await committedSetup();
     try {
-      const { beras, doId } = await f.delivered();
+      const { beras, doId, expectBookInLedger } = await f.delivered();
       const before = await noteLines(doId);
       const edit = () => callRoute(deliveryOrdersRouter, 'put', '/:id', {
         params: { id: doId },
@@ -429,6 +454,7 @@ d('delivery note against invoice, edit and cancel (committed fixtures)', () => {
       expect(edited2.status, JSON.stringify(edited2.body)).toBe(400);
       expect(edited2.body.error).toMatch(/^Surat Jalan sudah masuk Invoice/);
       expect(await stockOf(f.db, beras.id, f.s.whA)).toEqual({ item: 250, warehouse: 250 });
+      await expectBookInLedger();
     } finally {
       await f.cleanup();
     }

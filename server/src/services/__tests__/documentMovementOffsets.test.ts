@@ -4,7 +4,10 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`) }));
+vi.mock('../../utils/documentNumber', () => ({
+  generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`),
+  lockDocumentSeries: vi.fn(async () => undefined),
+}));
 vi.mock('../../utils/accountBalance', () => ({
   updateAccountBalance: vi.fn(async () => undefined),
   recalcPartyOutstanding: vi.fn(async () => undefined),

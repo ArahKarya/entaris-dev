@@ -4,7 +4,7 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { isBillableNote, type NoteType } from './deliveryCost';
 import { deliveryDays } from './deliveryDays';
-import { assertPriceAboveZero, DO_PRICE_NOT_ALLOWED } from './deliveryOrderRules';
+import { assertPriceAboveZero, DO_PRICE_NOT_ALLOWED, storedDecimal } from './deliveryOrderRules';
 import { refreshDeliveryAccrualInTx } from './revenueAccrual';
 import { pendingLane } from './step12Pending';
 import { resolveLineVat } from './vat/lineRate';
@@ -47,9 +47,9 @@ export interface PricedLine extends PriceableLine {
 }
 
 const same = (a: Prisma.Decimal | null, b: Decimal | null): boolean => (a === null || b === null ? a === b : new Decimal(a.toString()).eq(b));
-const orNull = (v: Decimal.Value | null | undefined): Decimal | null => (v === undefined || v === null ? null : new Decimal(v));
+const orNull = (v: Decimal.Value | null | undefined): Decimal | null => (v === undefined || v === null ? null : storedDecimal(v));
 
-/** The prices a line stores; without a price there is no discount and no rate. */
+/** The prices a line stores, rounded as they are stored; without a price there is no discount and no rate. */
 function storedPrice(input: NotePriceInput): { price: Decimal | null; discount: Decimal | null; taxPct: Decimal | null } {
   const price = orNull(input.price);
   if (price === null) return { price: null, discount: null, taxPct: null };
@@ -63,22 +63,28 @@ function storedPrice(input: NotePriceInput): { price: Decimal | null; discount: 
 /**
  * Saves the prices typed on a note without a Sales Order, with who and when, and brings the accrual of the
  * note in line. A line that belongs to a Sales Order takes its price from there and is refused. A value that
- * did not change keeps its first author. Lines left out stay as they are.
+ * did not change keeps its first author. Lines left out stay as they are, and so does a line sent without a
+ * price that has none: null clears a price, it is not one (a caller may send back the lines it read).
  */
-export async function setNotePricesInTx(tx: Tx, noteId: string, lines: readonly NotePriceInput[], actorId: string): Promise<void> {
-  if (lines.length === 0) return;
+export async function setNotePricesInTx(tx: Tx, noteId: string, sent: readonly NotePriceInput[], actorId: string): Promise<void> {
+  if (sent.length === 0) return;
   await tx.$queryRaw`SELECT id FROM delivery_orders WHERE id = ${noteId} FOR UPDATE`;
   const note = await tx.deliveryOrder.findUnique({
     where: { id: noteId },
     select: { status: true, noteType: true, items: { include: { inventoryItem: { select: { vatStatus: true } } } } },
   });
   if (!note) throw new BusinessError('Surat Jalan tidak ditemukan.');
+  const byId = new Map(note.items.map((l) => [l.id, l]));
+  const lines = sent.filter((input) => {
+    const line = byId.get(input.deliveryOrderItemId);
+    return !line || line.price !== null || [input.price, input.discountPct, input.taxPct].some((v) => v !== null && v !== undefined);
+  });
+  if (lines.length === 0) return;
   if (note.status !== 'Submitted') throw new BusinessError('Harga hanya bisa diisi pada Surat Jalan yang sudah diposting.', DO_PRICE_NOT_ALLOWED);
   if (!isBillableNote(note.noteType as NoteType)) throw new BusinessError('Harga hanya diisi pada Surat Jalan penjualan.', DO_PRICE_NOT_ALLOWED);
 
   const day = (await deliveryDays(tx, [noteId])).get(noteId)!;
   const settings = await loadVatSettings(tx);
-  const byId = new Map(note.items.map((l) => [l.id, l]));
   let changed = false;
   for (const input of lines) {
     const line = byId.get(input.deliveryOrderItemId);

@@ -16,6 +16,7 @@ import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { sourceKeys } from './ledger/journalSource';
 import { postJournal } from './ledger/postJournal';
 import { lockPostingAccounts } from './ledger/postingLocks';
+import { loadFormerRoleMoves } from './ledger/partyRules';
 import { cogsAccountFor, postableMappedAccount } from './ledger/systemRoleAccounts';
 import { freeGoodsVat, type FreeGoodsVatLine } from './vat/freeGoodsVat';
 
@@ -51,6 +52,9 @@ export const noteCostJournalBase = (type: NoteType, doNumber: string): string =>
 
 /** Error code (400): the cost of the note is not journalled yet and its year no longer takes it. */
 export const DO_COST_PENDING = 'DO_COST_PENDING';
+
+/** Error code (400): an item of the note got another inventory account after the note posted its cost. */
+export const DO_ITEM_ACCOUNT_CHANGED = 'DO_ITEM_ACCOUNT_CHANGED';
 
 const NOTE_TYPE_NAMES: Record<NoteType, string> = {
   SALES: 'HPP Surat Jalan',
@@ -237,6 +241,35 @@ export async function postWaitingCostsInTx(tx: Tx, noteIds: readonly string[], a
       );
     }
     await ensureNoteCostInTx(tx, note.id, { by: 'BILLING', actorId, day });
+  }
+}
+
+/**
+ * Refuses to take back the cost of a note after one of its items got another inventory account: the void would
+ * put the value on the old account while the goods come back on the new one. The item master refuses that
+ * change while the note can be cancelled (itemMasterGuard.ts), but not while an Invoice bills it. A moved
+ * INVENTORY role is no such change: its residue is swept (services/systemAccountRemap.ts).
+ */
+export async function assertCostAccountsKept(tx: Tx, noteId: string): Promise<void> {
+  const note = await tx.deliveryOrder.findUniqueOrThrow({
+    where: { id: noteId }, select: { doNumber: true, cogsJournal: { select: { items: { select: { accountId: true } } } } },
+  });
+  if (!note.cogsJournal) return;
+  const posted = new Set(note.cogsJournal.items.map((l) => l.accountId));
+  const rows = await tx.stockMovement.findMany({
+    where: { referenceType: 'DeliveryOrder', referenceId: noteId, isCancelled: false, journalEntryId: null, valueDelta: { not: 0 } },
+    select: { item: { select: { name: true, accountId: true } } },
+  });
+  for (const { item } of rows) {
+    const accountId = await inventoryAccountFor(tx, item);
+    if (accountId === null || posted.has(accountId)) continue;
+    const roleMoved = item.accountId === null
+      && (await loadFormerRoleMoves(tx)).some((m) => m.role === 'INVENTORY' && posted.has(m.accountId));
+    if (roleMoved) continue;
+    throw new BusinessError(
+      `Akun persediaan '${item.name}' sudah diganti setelah Surat Jalan ${note.doNumber} dijurnal, jadi Surat Jalan ini tidak bisa diubah atau dibatalkan. Kembalikan akun item itu dulu, atau buat retur.`,
+      DO_ITEM_ACCOUNT_CHANGED,
+    );
   }
 }
 
