@@ -323,4 +323,14 @@ d('screens and approval', () => {
     expect(posted.createdBy).toBe(staff.userId);
     expect((await journalOf(tx, posted.returnNumber)).net[w.sample]).toBe(-5550);
   }));
+
+  it('a return that puts nothing back in stock waits at the VAT it takes back only', () => inWorld(async (tx, w) => {
+    await makePkp(tx, w);
+    await stock(tx, w, 100, 1000);
+    const sj = await note(tx, w, 'SAMPLE', 10);
+    const staff = await createCapUser(tx, [], { perms: { sales_return: 'edit' } });
+    const asked = await callRoute(router, 'post', '/', { ...staff, body: bodyOf(sj, 5, { restock: false }) });
+    expect(asked.status).toBe(202);
+    expect(Number((await tx.approvalRequest.findUniqueOrThrow({ where: { id: asked.body.request.id } })).amount)).toBe(550);
+  }));
 });

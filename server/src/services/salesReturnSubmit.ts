@@ -26,7 +26,10 @@ export async function estimateSalesReturnAmount(
   tx: Prisma.TransactionClient,
   body: SubmitSalesReturnInput,
 ): Promise<number> {
-  if (isDeliveryReturn(body)) return (await planDeliveryReturnInTx(tx, body, { lock: false })).goodsValue.toNumber();
+  if (isDeliveryReturn(body)) {
+    const plan = await planDeliveryReturnInTx(tx, body, { lock: false });
+    return plan.stockValue.plus(plan.taxAmount).toNumber();
+  }
   return (await planSalesReturnInTx(tx, body, { lock: false })).totalReturn.toNumber();
 }
 

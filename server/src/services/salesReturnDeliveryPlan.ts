@@ -58,8 +58,6 @@ export interface DeliveryReturnPlan {
   /** Σ value of the restocked lines. */
   stockValue: Decimal;
   taxAmount: Decimal;
-  /** Σ value of all lines and their PPN: what an approver decides on. */
-  goodsValue: Decimal;
 }
 
 const ZERO = new Decimal(0);
@@ -181,7 +179,6 @@ export async function planDeliveryReturnInTx(tx: Tx, body: DeliveryReturnInput, 
     lines,
     stockValue: sum(lines.flatMap((l) => (l.restock ? [l.value] : []))),
     taxAmount,
-    goodsValue: sum(lines.map((l) => l.value)).plus(taxAmount),
   };
 }
 

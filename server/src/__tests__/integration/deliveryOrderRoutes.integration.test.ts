@@ -75,6 +75,19 @@ d('approval of a Surat Jalan', () => {
     expect((await glBalance(tx, w.donation)).toNumber()).toBe(1_000);
   }));
 
+  it('a sample of a PKP company waits at its cost plus the VAT its journal posts', () => inWorld(async (tx, w) => {
+    await tx.inventoryItem.update({ where: { id: w.item.id }, data: { vatStatus: 'TAXABLE' } });
+    const settings = await tx.companySettings.findFirst({ select: { id: true } });
+    const pkp = { taxStatus: 'PKP' as const, pkpSince: new Date(`${Y}-01-01`), pkpUntil: null, defaultVatPct: 11 };
+    if (settings) await tx.companySettings.update({ where: { id: settings.id }, data: pkp });
+    else await tx.companySettings.create({ data: { name: 'IT', ...pkp } as never });
+    const queued = await post(await createCapUser(tx, []), body(w, 2, { noteType: 'SAMPLE' }));
+    expect([queued.status, Number(queued.body.request.amount)]).toEqual([202, 2_220]);
+    const { userId } = await approver(tx);
+    expect(await decideApproval({ requestId: queued.body.request.id, action: 'approve', actorUserId: userId })).toMatchObject({ ok: true });
+    expect((await glBalance(tx, w.sample)).toNumber()).toBe(2_220);
+  }));
+
   it('a sale by staff posts at once; a consignment return of own goods is refused', () => inWorld(async (tx, w) => {
     const staff = await createCapUser(tx, []);
     expect((await post(staff, body(w, 2))).status).toBe(201);

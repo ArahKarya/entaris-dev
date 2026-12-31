@@ -1,10 +1,13 @@
 // Which new delivery notes wait for approval, and the request and notice they are queued with.
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { needsApproval, queueApproval, approvalsLink } from './approvalGate';
 import { notifyApprovers } from './approvalNotice';
 import { viaAiraNote, type RequestSession } from './approvalOrigin';
 import type { NoteType } from './deliveryCost';
-import { assertNegativeStockAllowed, assertNoteTypeRules, estimateNoteCost, noteNeedsApproval } from './deliveryOrderRules';
+import { assertNegativeStockAllowed, assertNoteTypeRules, noteNeedsApproval } from './deliveryOrderRules';
+import { givenAwayValue } from './givenAwayValue';
+import { businessDayOf } from '../utils/businessDate';
 import type { SubmitDeliveryOrderInput } from './deliveryOrderSubmit';
 import { assertStockUnits } from './inventory/stockUnit';
 import { hasCap } from './permissionService';
@@ -36,6 +39,12 @@ const pendingMessage = (reason: NoteQueueReason): string => (reason === 'NEGATIV
   ? 'Surat jalan menunggu persetujuan manajer (stok minus).'
   : 'Surat Jalan menunggu persetujuan manajer karena barangnya tidak ditagih.');
 
+/** Cost plus the free-goods VAT of a PKP company, on the note's date. */
+async function givenAwayAmount(tx: Prisma.TransactionClient, body: SubmitDeliveryOrderInput): Promise<number> {
+  const { cost, vat } = await givenAwayValue(tx, body.items, businessDayOf(new Date(body.date)));
+  return cost.plus(vat).toNumber();
+}
+
 /** Stores `payload` (the body as sent) as an approval request; the note is made when it is approved. */
 export async function queueDeliveryOrder(
   input: { body: SubmitDeliveryOrderInput; payload: unknown; reason: NoteQueueReason; user: RequestSession },
@@ -48,8 +57,8 @@ export async function queueDeliveryOrder(
     return queueApproval(tx, {
       documentType: 'DeliveryOrder',
       payload: input.payload,
-      // A sales note has no value yet; goods given away are approved on their cost.
-      amount: reason === 'FREE_GOODS' ? await estimateNoteCost(tx, body.items) : 0,
+      // A sales note has no value yet; goods given away are approved on what their journal posts.
+      amount: reason === 'FREE_GOODS' ? await givenAwayAmount(tx, body) : 0,
       requestedBy: user.userId,
       session: user,
       label: label(reason, type),
