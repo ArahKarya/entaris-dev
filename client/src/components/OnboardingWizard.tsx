@@ -75,6 +75,8 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [companyError, setCompanyError] = useState<string>();
+  /** The name was found missing at a save: its error stays only while the name is still empty (screen check L5). */
+  const [nameTried, setNameTried] = useState(false);
   const [passwordError, setPasswordError] = useState<string>();
   const [companyForm, setCompanyForm] = useState<CompanyForm>(() => ({
     companyName: realCompanyName(company.companyName),
@@ -163,7 +165,8 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
 
   const saveCompany = async (): Promise<boolean> => {
     const nameMissing = !companyForm.companyName.trim();
-    setCompanyError(nameMissing ? t('onboarding.company.nameRequired') : undefined);
+    setNameTried(nameMissing);
+    setCompanyError(undefined);
     setTaxTried(true);
     if (nameMissing || !taxStatusAnswered(taxForm)) return false;
     try {
@@ -262,7 +265,8 @@ function WizardDialog({ company, onClose }: { company: OnboardingCompany; onClos
 
         <div ref={bodyRef}>
           {stepId === 'welcome' && <WelcomeStep />}
-          {stepId === 'company' && <CompanyStep form={companyForm} onChange={setCompanyForm} error={companyError}
+          {stepId === 'company' && <CompanyStep form={companyForm} onChange={setCompanyForm}
+            error={nameTried && !companyForm.companyName.trim() ? t('onboarding.company.nameRequired') : companyError}
             tax={{ form: taxForm, onChange: setTaxForm, errors: taxTried ? taxStatusErrors(taxForm, true) : {} }} />}
           {stepId === 'fiscal' && <FiscalStep years={fiscalYears} loading={fiscalLoading} />}
           {stepId === 'security' && <SecurityStep form={passwordForm} onChange={setPasswordForm} error={passwordError} />}

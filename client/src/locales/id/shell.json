@@ -602,6 +602,7 @@
     },
     "welcome": {
       "taskCompany": "Profil perusahaan untuk kop Invoice dan dokumen",
+      "taskTax": "Status pajak perusahaan, PKP atau Non PKP (wajib)",
       "taskFiscal": "Tahun buku yang aktif",
       "taskPassword": "Kata sandi akun admin",
       "intro": "Sebelum tim mulai mencatat transaksi, siapkan beberapa hal dasar ini. Semua bisa diubah lagi nanti di Pengaturan, dan langkah yang dilewati tetap muncul sebagai daftar di Dasbor."

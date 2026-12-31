@@ -258,6 +258,8 @@ describe('OnboardingWizard', () => {
   it('requires a real company name and saves the full profile', async () => {
     setUser(ADMIN);
     wrap(<OnboardingWizard onComplete={vi.fn()} />);
+    // The welcome step names the one required answer too (screen check L5).
+    expect(screen.getByText('Status pajak perusahaan, PKP atau Non PKP (wajib)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mulai penyiapan' }));
     const name = await screen.findByRole('textbox', { name: /Nama perusahaan/ });
     expect(name).toHaveValue(''); // seed placeholder is not prefilled
@@ -267,6 +269,8 @@ describe('OnboardingWizard', () => {
     expect(apiMock.put).not.toHaveBeenCalled();
 
     fireEvent.change(name, { target: { value: 'PT Maju' } });
+    // Screen check L5: the error goes as soon as a name is typed, not at the next save.
+    expect(screen.queryByText('Nama perusahaan wajib diisi.')).toBeNull();
     await choose('Non PKP');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan & lanjut' }));
     await screen.findByRole('dialog', { name: 'Tahun buku' });

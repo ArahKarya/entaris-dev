@@ -1,4 +1,4 @@
-import { Building2, CalendarRange, CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { Building2, CalendarRange, CheckCircle2, KeyRound, Loader2, Receipt, ShieldCheck } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared/field';
@@ -74,6 +74,7 @@ export function WelcomeStep() {
   const { t } = useTranslation('shell');
   const tasks = [
     { icon: Building2, text: t('onboarding.welcome.taskCompany') },
+    { icon: Receipt, text: t('onboarding.welcome.taskTax') },
     { icon: CalendarRange, text: t('onboarding.welcome.taskFiscal') },
     { icon: KeyRound, text: t('onboarding.welcome.taskPassword') },
   ];

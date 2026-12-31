@@ -602,6 +602,7 @@
     },
     "welcome": {
       "taskCompany": "Company profile for invoice letterheads and documents",
+      "taskTax": "The company's tax status, PKP or Non PKP (required)",
       "taskFiscal": "An active fiscal year",
       "taskPassword": "Admin account password",
       "intro": "Before your team starts recording transactions, set up these basics. You can change everything later in Settings, and skipped steps stay on a list on the Dashboard."
