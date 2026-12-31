@@ -294,7 +294,7 @@
     "footerAccount": "Choose an account for every line without an item and for other costs.",
     "footerBilling": "Check the quantity and billing type of the goods receipt lines.",
     "footerLandedNoBasis": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) yet.",
-    "submit": "Save invoice",
+    "submit": "Save Invoice",
     "supplier": "Supplier",
     "supplierPlaceholder": "Select supplier",
     "fromReceipts": "Create from goods receipts (you can select more than 1)",

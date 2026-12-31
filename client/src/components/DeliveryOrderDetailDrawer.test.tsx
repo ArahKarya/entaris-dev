@@ -28,7 +28,7 @@ async function open(more: Record<string, unknown>) {
   );
   await screen.findByText('Beras');
 }
-const buttons = () => ['Buat Invoice', 'Tagih Sisa', 'Ubah', 'Batalkan'].filter((name) => screen.queryByRole('button', { name }));
+const buttons = () => ['Buat Invoice', 'Tagih Sisa', 'Retur', 'Ubah', 'Batalkan'].filter((name) => screen.queryByRole('button', { name }));
 
 beforeEach(() => get.mockReset());
 
@@ -36,7 +36,7 @@ describe('DeliveryOrderDetailDrawer billing', () => {
   it('an unbilled sale can be billed, changed and cancelled', async () => {
     await open({});
     expect(screen.getByText('Belum Diinvoice')).toBeInTheDocument();
-    expect(buttons()).toEqual(['Buat Invoice', 'Ubah', 'Batalkan']);
+    expect(buttons()).toEqual(['Buat Invoice', 'Retur', 'Ubah', 'Batalkan']);
   });
 
   it('a note billed in part names every Invoice and only takes the next one', async () => {
@@ -46,14 +46,19 @@ describe('DeliveryOrderDetailDrawer billing', () => {
     expect(screen.getByText('Ditagih di 2 Invoice')).toBeInTheDocument();
     expect([screen.getByText('SI-1'), screen.getByText('SI-2')]).toHaveLength(2);
     expect(screen.getByText('Ditagih 60')).toBeInTheDocument();
-    expect(buttons()).toEqual(['Tagih Sisa']);
+    expect(buttons()).toEqual(['Tagih Sisa', 'Retur']);
   });
 
-  it('a sample shows its type and cannot be billed', async () => {
+  it('a sample shows its type and cannot be billed, but its goods can come back (screen check L7)', async () => {
     await open({ noteType: 'SAMPLE', billingStatus: 'NotBillable' });
     expect(screen.getByText('Sampel')).toBeInTheDocument();
     expect(screen.getByText('Tidak ditagih')).toBeInTheDocument();
-    expect(buttons()).toEqual(['Ubah', 'Batalkan']);
+    expect(buttons()).toEqual(['Retur', 'Ubah', 'Batalkan']);
+  });
+
+  it('a donation returned whole has nothing left to return', async () => {
+    await open({ noteType: 'DONATION', billingStatus: 'NotBillable', items: [{ ...line, qtyReturnedUnbilled: '100' }] });
+    expect(buttons()).not.toContain('Retur');
   });
 
   it('a sale whose goods went back with its old Invoice can only be cancelled', async () => {

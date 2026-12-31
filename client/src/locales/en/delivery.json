@@ -43,7 +43,7 @@
     "zeroPriceRows": "The price of rows {{rows}} cannot be Rp 0. Enter the price. If the goods are free, cancel the Delivery Order and create a new one with the type Sample, Donation or Replacement goods."
   },
   "prices": {
-    "action": "Enter Prices",
+    "action": "Enter prices",
     "title": "Enter prices of {{number}}",
     "description": "Prices are used for the month-end accrual and to fill the Invoice. Stock and COGS do not change.",
     "price": "Price",
@@ -72,7 +72,7 @@
     "reason": "Reason (at least 10 characters)",
     "problems": {
       "DO_PRICE_MISSING": "No price yet. The month cannot be locked before there is one.",
-      "DO_VAT_MISSING": "The VAT rate is not clear. Enter the item's VAT status, or the rate under Enter Prices."
+      "DO_VAT_MISSING": "The VAT rate is not clear. Enter the item's VAT status, or the rate under Enter prices."
     },
     "kinds": {
       "SHORT": "Less was received",
@@ -85,7 +85,7 @@
     "vatKept": "VAT that stays due: {{vat}}",
     "reopened": "Reopened {{date}}.",
     "close": {
-      "action": "Close Rest",
+      "action": "Close rest",
       "waiting": "Waiting for approval",
       "title": "Close the rest of {{number}}",
       "description": "The rest of {{rest}} will not be billed.",
@@ -109,7 +109,7 @@
       "reopened": "The rest of the Delivery Order is reopened.",
       "failed": "Failed to process the rest of the Delivery Order."
     },
-    "bill": "Bill Rest"
+    "bill": "Bill rest"
   },
   "return": {
     "action": "Return"

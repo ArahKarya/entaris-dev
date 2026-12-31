@@ -577,7 +577,7 @@
       },
       "company": {
         "title": "Profil perusahaan",
-        "description": "Data ini tampil di kop Invoice, surat jalan, dan laporan."
+        "description": "Data ini tampil di kop Invoice, Surat Jalan, dan laporan."
       },
       "fiscal": {
         "title": "Tahun buku",
@@ -611,7 +611,7 @@
       "name": "Nama perusahaan",
       "nameHint": "Nama resmi, mis. PT Maju Bersama.",
       "address": "Alamat",
-      "addressHint": "Dicetak di kop Invoice dan surat jalan.",
+      "addressHint": "Dicetak di kop Invoice dan Surat Jalan.",
       "phone": "Telepon",
       "email": "Email",
       "taxId": "NPWP",

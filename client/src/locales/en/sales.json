@@ -285,7 +285,7 @@
       "incomplete": "Choose a customer and add at least 1 item to continue"
     },
     "saving": "Saving…",
-    "save": "Save invoice",
+    "save": "Save Invoice",
     "saved": "Invoice {{number}} saved.",
     "dueBeforeInvoice": "The due date cannot be before the Invoice date."
   },
@@ -387,7 +387,7 @@
     "printPdf": "Print PDF",
     "editTitle": "Edit delivery order (number and date are kept)",
     "edit": "Edit",
-    "createInvoice": "Create invoice",
+    "createInvoice": "Create Invoice",
     "confirmCancel": {
       "title": "Cancel delivery order",
       "description": "Cancel delivery order {{number}}? Stock will be returned to the source warehouse. This action is recorded in the audit trail.",
@@ -552,7 +552,7 @@
     "rowActions": {
       "label": "Actions for {{number}}",
       "view": "View details",
-      "createInvoice": "Create invoice"
+      "createInvoice": "Create Invoice"
     },
     "searchLabel": "Search delivery orders",
     "searchPlaceholder": "Search delivery order, SO, PO number, customer, vehicle no.",

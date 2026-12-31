@@ -55,4 +55,9 @@ describe('locale files', () => {
     expect(en.get('dashboard')?.get('kpiCards.inventoryValueHint')).not.toMatch(/not invoiced included/);
     expect(id.get('dashboard')?.get('kpiCards.inventoryValueHint')).toMatch(/Surat Jalan tidak lagi termasuk/);
   });
+
+  it('Indonesian writes the document name Surat Jalan with capitals (screen check L7)', () => {
+    const lower = [...id].flatMap(([ns, texts]) => [...texts].filter(([, text]) => /[Ss]urat jalan/.test(text)).map(([key]) => `${ns}:${key}`));
+    expect(lower).toEqual([]);
+  });
 });

@@ -215,7 +215,7 @@
   },
   "pendingDo": {
     "title": "Surat Jalan Belum Ditagih",
-    "deliveryOrders": "Surat jalan",
+    "deliveryOrders": "Surat Jalan",
     "count_one": "{{count}} Surat Jalan",
     "count_other": "{{count}} Surat Jalan",
     "left": "Sisa {{quantity}} {{unit}}",
@@ -393,7 +393,7 @@
   "widgetCatalog": {
     "attentionList": {
       "name": "Perlu Perhatian",
-      "description": "Invoice jatuh tempo, stok kritis, surat jalan tertunda, dan persetujuan menunggu"
+      "description": "Invoice jatuh tempo, stok kritis, Surat Jalan tertunda, dan persetujuan menunggu"
     },
     "revenueChart": {
       "name": "Grafik Pendapatan",

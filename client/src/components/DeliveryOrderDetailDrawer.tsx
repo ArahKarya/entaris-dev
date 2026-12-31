@@ -34,7 +34,7 @@ import { CloseRestDialog } from './delivery/RestDialogs';
 import { DeliveryPricesDialog } from './delivery/DeliveryPricesDialog';
 import { DeliveryRestPanel } from './delivery/DeliveryRestPanel';
 import type { DeliveryRest } from './delivery/deliveryRest';
-import { canBill, canCancelNote, canEditNote, isReleased, isSale, type NoteType } from './deliveryOrderBilling';
+import { canBill, canCancelNote, canEditNote, canReturnNote, isReleased, isSale, type NoteType } from './deliveryOrderBilling';
 import { can, cap } from '@/lib/permissions';
 import { usePendingApproval } from '@/hooks/usePendingApproval';
 
@@ -369,7 +369,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                         {t(restWaits ? 'delivery:rest.close.waiting' : 'delivery:rest.close.action')}
                       </Button>
                     )}
-                    {billable && can('sales_return', 'edit') && (
+                    {canReturnNote(doc) && can('sales_return', 'edit') && (
                       <Button variant="outline" className={footBtn} onClick={() => setDialog('return')}>{t('delivery:return.action')}</Button>
                     )}
                     {billable && can('sales_invoice', 'edit') && (

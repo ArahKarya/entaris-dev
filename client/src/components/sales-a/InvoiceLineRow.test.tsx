@@ -91,7 +91,7 @@ describe('InvoiceDOPicker', () => {
     );
     expect(screen.getByText(/sisa yang belum ditagih/)).toBeInTheDocument();
     expect(screen.getByText(/Sisa 3 pcs/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Pilih surat jalan DO-202612-0001' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pilih Surat Jalan DO-202612-0001' }));
     expect(onToggleSelect).toHaveBeenCalledWith('do-1');
   });
 });

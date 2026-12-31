@@ -567,7 +567,7 @@
           "hint": "Map Current Year Profit and Retained Earnings to active detail accounts in Settings > System Accounts."
         },
         "do-uninvoiced": {
-          "title": "Uninvoiced delivery orders",
+          "title": "Uninvoiced Delivery Orders",
           "hint": "Sales delivery orders up to the end of this period still have a rest that is not invoiced or closed."
         },
         "consignment-fee-unbilled": {

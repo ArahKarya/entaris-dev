@@ -1402,7 +1402,7 @@
     "type": {
       "receive": "Receipt",
       "pay": "Payment",
-      "customerRefund": "Refund to customer",
+      "customerRefund": "Refund to Customer",
       "vendorRefund": "Refund from supplier"
     },
     "title": {
