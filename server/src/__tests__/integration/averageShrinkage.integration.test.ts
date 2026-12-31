@@ -51,6 +51,18 @@ d('averageShrinkage', () => {
     expect(await rates(w, [w.paddy])).toEqual([['5', 'COMPANY', 1]]);
   }));
 
+  it('leaves out a run whose output or by-product has no weight: what is in the sacks is not lost', inWorld(async (w) => {
+    const packed = await w.tx.inventoryItem.create({ data: { code: `KRG-${Date.now()}`, name: 'Beras karung', unit: 'karung', accountId: w.accounts.inventory.id } });
+    // 10.000 kg in, 4.500 kg loose and 100 sacks of 50 kg out, 300 kg by-product: 200 kg lost, not 5.200.
+    for (const md of ['05-01', '06-01', '07-01']) {
+      await run(w, md, 10_000, 4_500, { byProductItemId: w.bran, byProductKg: 300, extraOutput: { itemId: packed.id, quantity: 100 } });
+    }
+    await run(w, '08-01', 1_000, 700, { byProductItemId: packed.id, byProductKg: 5 });
+    expect(await rates(w, [w.paddy, w.unused])).toEqual([['0', 'NONE', 0], ['0', 'NONE', 0]]);
+    await run(w, '09-01', 1_000, 940, { extraOutput: { itemId: packed.id, quantity: 0 } });
+    expect(await rates(w, [w.paddy, w.unused])).toEqual([['6', 'COMPANY', 1], ['6', 'COMPANY', 1]]);
+  }));
+
   it('is none without runs and for an item that is not weighed; a consigned variant has the runs of its base item', inWorld(async (w) => {
     expect(await rates(w, [w.paddy])).toEqual([['0', 'NONE', 0]]);
     for (const md of ['05-01', '06-01', '07-01']) await run(w, md, 1_000, 950);

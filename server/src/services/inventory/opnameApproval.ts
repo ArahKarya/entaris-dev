@@ -11,7 +11,7 @@ import { approvalsLink, queueApproval } from '../approvalGate';
 import { notifyApprovers } from '../approvalNotice';
 import { viaAiraNote, type RequestSession } from '../approvalOrigin';
 import { checkedDraft, postOpnameDraft } from './opnameDraftPost';
-import { closeDraftRequests, OPNAME_REQUEST_TYPE, waitingRequest, type DraftRequestFields } from './opnameRequests';
+import { closeDraftRequests, lockDraftRequests, OPNAME_REQUEST_TYPE, waitingRequest, type DraftRequestFields } from './opnameRequests';
 import { checkOpnameInTx, submitOpnameInTx, type CheckedOpname } from './opnameSubmit';
 
 type Tx = Prisma.TransactionClient;
@@ -53,6 +53,7 @@ export async function queueOpnameInTx(tx: Tx, body: OpnameBody, session: Request
 
 /** Queues version `versi` of an open draft, and closes a request for an earlier version of it. */
 export async function queueOpnameDraftInTx(tx: Tx, draftId: string, versi: number, session: RequestSession): Promise<ApprovalRequest> {
+  await lockDraftRequests(tx, draftId);
   const { draftNumber, body, checked } = await checkedDraft(tx, draftId, versi, session.userId);
   if (await waitingRequest(tx, { draftId, versi })) {
     throw new BusinessError(`Draft opname ${draftNumber} versi ${versi} sudah menunggu persetujuan.`, OPNAME_DRAFT_WAITING, 409);

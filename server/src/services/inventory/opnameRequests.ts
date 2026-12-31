@@ -19,6 +19,17 @@ export async function waitingRequest(tx: Tx, { draftId, versi }: DraftRequestFie
   return waiting.find((r) => versionOf(r) === versi);
 }
 
+/**
+ * Locks what waits for the draft. Whoever posts, queues or discards a draft calls it before the first write
+ * on the draft: an approval holds its request before it takes the draft, so the other order can deadlock.
+ */
+export async function lockDraftRequests(tx: Tx, draftId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT id FROM approval_requests
+     WHERE document_type = ${OPNAME_REQUEST_TYPE} AND status = 'Pending' AND payload->>'draftId' = ${draftId}
+     ORDER BY id FOR UPDATE`;
+}
+
 /** Closes what still waits for the draft: another version was sent, or the draft was posted or discarded, so none of it could be posted. */
 export async function closeDraftRequests(tx: Tx, draftId: string, { userId, note }: { userId: string; note: string }): Promise<void> {
   const waiting = await tx.approvalRequest.findMany({ where: { ...forDraft(draftId), status: 'Pending' } });

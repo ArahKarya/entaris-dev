@@ -12,7 +12,7 @@ import { businessDayOf } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import type { RecheckOpnameDraftSchema } from '../../utils/schemas';
 import { changedLinesView, linesAt, OPNAME_DRAFT_CHANGED, OPNAME_DRAFT_NOT_EDITABLE, refuseChange, replaceLines, userNames } from './opnameDraft';
-import { closeDraftRequests } from './opnameRequests';
+import { closeDraftRequests, lockDraftRequests } from './opnameRequests';
 import {
   changedLines, checkOpnameInTx, OpnameStockChangedError, opnameStockChanged, submitOpnameInTx, type CheckedOpname, type OpnameStockChange,
 } from './opnameSubmit';
@@ -135,6 +135,7 @@ export async function checkedDraft(tx: Tx, id: string, versi: number, userId: st
 
 /** Posts version `versi` of an open draft as a stock count. All or nothing: refused, the draft is as it was. */
 export async function postOpnameDraft(tx: Tx, id: string, versi: number, userId: string) {
+  await lockDraftRequests(tx, id);
   // First write: it locks the draft, so of two postings, or a posting and a change, the second matches no row.
   const { count } = await tx.stockOpnameDraft.updateMany({
     where: { id, version: versi, status: 'Draft' }, data: { status: 'Posted', version: { increment: 1 }, updatedById: userId, lastError: null },

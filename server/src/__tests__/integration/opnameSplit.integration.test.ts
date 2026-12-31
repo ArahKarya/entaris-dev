@@ -13,16 +13,19 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import fiscalYearsRouter from '../../routes/fiscalYears';
 import stockOpnameRouter from '../../routes/stockOpname';
 import draftsRouter from '../../routes/stockOpnameDrafts';
 import limitsRouter from '../../routes/stockOpnameLimits';
 import { decideApproval } from '../../services/approvalDecision';
 import { OPNAME_REASON_REQUIRED } from '../../services/inventory/opnameLimit';
 import { OPNAME_STOCK_CHANGED } from '../../services/inventory/opnameSubmit';
+import { COUNTS_AWAITING_APPROVAL } from '../../services/step12Checks/stockCountChecks';
 import { systemAccounts } from '../../services/systemAccounts';
+import '../../services/closeCheckPlugins';
 import { ensureAdminRole } from '../helpers/adminRole';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
-import { inRollback } from '../helpers/mcpHarness';
+import { airaAdmin, inRollback } from '../helpers/mcpHarness';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { addItem, createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { recordRunMass } from '../helpers/shrinkageFixture';
@@ -180,6 +183,25 @@ d('approval of a stock count (step 12, rule 25)', () => {
     const posted = await w.tx.stockOpname.findUniqueOrThrow({ where: { opnameNumber: decided.docNumber! } });
     expect(posted.createdById).toBe(w.staffId);
     expect(await journal(w, posted.opnameNumber)).toEqual({ inventory: -450_000, hpp: 300_000, loss: 150_000, surplus: 0 });
+  }), TIMEOUT);
+
+  it('a count that waits is named by the year-end close checks; one from a draft only as the draft', inWorld(10_000, 500, async (w) => {
+    await sixPercent(w);
+    const admin = await airaAdmin(w.tx, 'direct');
+    const open = async () => {
+      const { body } = await callRoute(fiscalYearsRouter, 'get', '/:id/close-checklist', { ...admin, params: { id: w.fyId } });
+      const itemsOf = (id: string) => body.checks.find((c: { id: string }) => c.id === id).items;
+      return { waiting: itemsOf(COUNTS_AWAITING_APPROVAL), drafts: itemsOf('drafts-other').filter((i: { kind: string }) => i.kind === 'StockOpnameDraft') };
+    };
+    const queued = await count(w, 9_100, 10_000, { reason: REASON }, staff(w), `${Y}-12-31`);
+    expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+    expect(await open()).toEqual({
+      waiting: [{ key: `ApprovalRequest:${queued.body.request.id}`, kind: 'ApprovalRequest', label: queued.body.request.documentNumber, date: `${Y}-12-31`, amount: '450000.00' }], drafts: [],
+    });
+    expect(await decideApproval({ requestId: queued.body.request.id, action: 'reject', actorUserId: w.userId, note: 'Hitung ulang' })).toMatchObject({ ok: true });
+    const draft = await callRoute(draftsRouter, 'post', '/', { ...staff(w), body: { date: `${Y}-12-31`, warehouseId: w.warehouseA.id, items: [{ itemId: w.item.id, actualStock: 9_500, expectedSystemStock: 10_000 }] } });
+    expect((await callRoute(draftsRouter, 'post', '/:id/post', { ...staff(w), params: { id: draft.body.id }, body: { versi: 1 } })).status).toBe(202);
+    expect(await open()).toMatchObject({ waiting: [], drafts: [{ label: draft.body.draftNumber }] });
   }), TIMEOUT);
 
   it('a stock that moved before the approval refuses it, and the request keeps waiting', inWorld(10_000, 500, async (w) => {

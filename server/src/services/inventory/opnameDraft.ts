@@ -18,7 +18,7 @@ import { BusinessError } from '../../utils/errors';
 import type { CreateOpnameDraftSchema, UpdateOpnameDraftSchema } from '../../utils/schemas';
 import { splitCountDifference } from './countSplit';
 import { countLimits } from './opnameLimit';
-import { closeDraftRequests, latestRequests } from './opnameRequests';
+import { closeDraftRequests, latestRequests, lockDraftRequests } from './opnameRequests';
 import { opnameStockChanged } from './opnameSubmit';
 import { qtyAsOf } from './stockAsOf';
 
@@ -127,22 +127,29 @@ const NO_LINES: LineCounts = { linesAdded: 0, linesChanged: 0, linesRemoved: 0 }
 /** Equal once stored: quantities keep 3 decimals. */
 const sameQuantity = (a: Quantity, b: Quantity) => new Decimal(a.toString()).toDecimalPlaces(3).equals(new Decimal(b.toString()).toDecimalPlaces(3));
 
+const sameCount = (a: StoredLine, b: StoredLine): boolean => sameQuantity(a.actualStock, b.actualStock) && sameQuantity(a.expectedSystemStock, b.expectedSystemStock);
+
 const sameLine = (a: StoredLine | undefined, b: StoredLine | undefined): boolean => a === b || (!!a && !!b
-  && sameQuantity(a.actualStock, b.actualStock) && sameQuantity(a.expectedSystemStock, b.expectedSystemStock)
+  && sameCount(a, b)
   && a.recheckedAt?.getTime() === b.recheckedAt?.getTime() && a.notes === b.notes && a.reason === b.reason);
 
 /**
  * Puts `next` in place of the lines of `itemIds`; the other lines stay, and so does a line that is sent
  * as it already is. What was there is kept in the draft's own history in the same transaction: it may be
  * hours of counting, and an agent changes a draft without approval. An item that had no line is kept
- * without quantities, so bringing back that version takes the line away again.
+ * without quantities, so bringing back that version takes the line away again. A line sent with the count it
+ * has, only with another reason or note, is not counted again: who counted it and its confirmation stay.
  */
 export async function replaceLines(
   tx: Tx, { draftId, draftNumber, versi, userId }: DraftChange, itemIds: readonly string[], next: readonly StoredLine[], maxHistory = OPNAME_DRAFT_MAX_HISTORY,
 ): Promise<LineCounts> {
   const old = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId, itemId: { in: [...itemIds] } } })).map((l) => [l.itemId, l]));
   const kept = (itemId: string, field: 'notes' | 'reason', sent: string | null | undefined) => (sent === undefined ? old.get(itemId)?.[field] ?? null : sent || null);
-  const wanted = new Map(next.map((l) => [l.itemId, { ...l, notes: kept(l.itemId, 'notes', l.notes), reason: kept(l.itemId, 'reason', l.reason) }]));
+  const countOf = (l: StoredLine): Pick<StoredLine, 'recheckedAt' | 'changedById'> => {
+    const line = old.get(l.itemId);
+    return line && l.recheckedAt === undefined && sameCount(line, l) ? { recheckedAt: line.recheckedAt, changedById: line.changedById } : {};
+  };
+  const wanted = new Map(next.map((l) => [l.itemId, { ...l, ...countOf(l), notes: kept(l.itemId, 'notes', l.notes), reason: kept(l.itemId, 'reason', l.reason) }]));
   const touched = [...new Set([...old.keys(), ...wanted.keys()])].filter((id) => !sameLine(old.get(id), wanted.get(id)));
   if (touched.length === 0) return NO_LINES;
   if (await tx.stockOpnameDraftItemHistory.count({ where: { draftId } }) + touched.length > maxHistory) {
@@ -179,11 +186,19 @@ export async function linesAt(tx: Tx, draftId: string, target: number, now: numb
   });
 }
 
-/** Puts every line changed since `target` back as it was then. */
+/**
+ * Puts every line changed since `target` back as it was then. The history has no reasons, and the reason of
+ * now explains the count of now: a line that gets another count back loses it, so posting asks for one.
+ */
 async function restoreLines(tx: Tx, change: DraftChange, target: number): Promise<LineCounts> {
   const past = await linesAt(tx, change.draftId, target, change.versi);
-  const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }) =>
-    (actualStock && expectedSystemStock ? [{ itemId, actualStock, expectedSystemStock, recheckedAt, notes }] : []));
+  const now = new Map((await tx.stockOpnameDraftItem.findMany({ where: { draftId: change.draftId, itemId: { in: past.map((l) => l.itemId) } } })).map((l) => [l.itemId, l]));
+  const lines = past.flatMap(({ itemId, actualStock, expectedSystemStock, recheckedAt, notes }): StoredLine[] => {
+    if (!actualStock || !expectedSystemStock) return [];
+    const line = { itemId, actualStock, expectedSystemStock, recheckedAt, notes };
+    const current = now.get(itemId);
+    return [current && sameCount(current, line) ? line : { ...line, reason: null }];
+  });
   return replaceLines(tx, change, past.map((l) => l.itemId), lines, 2 * OPNAME_DRAFT_MAX_HISTORY);
 }
 
@@ -221,6 +236,7 @@ export async function updateOpnameDraft(tx: Tx, id: string, body: z.infer<typeof
 
 /** Only the status changes: the lines may be hours of counting, and an agent discards without approval. */
 export async function discardOpnameDraft(tx: Tx, id: string, versi: number, userId: string) {
+  await lockDraftRequests(tx, id);
   const { count } = await tx.stockOpnameDraft.updateMany({
     where: { id, version: versi, status: 'Draft' },
     data: { status: 'Discarded', version: { increment: 1 }, updatedById: userId },

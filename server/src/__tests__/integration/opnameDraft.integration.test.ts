@@ -206,6 +206,20 @@ d('a count draft', () => {
     });
   }, TIMEOUT);
 
+  it('a line that gets another count back loses the reason of the count it had, one with the same count keeps it', async () => {
+    await inWorld(async (tx, w) => {
+      const [a] = w.others;
+      const because = (reason: string, l: Line): Line => ({ ...l, reason });
+      const { body: draft } = await save(w, w.warehouseA.id, [because('Karung rusak karena bocor atap', line(w.item.id, 910, 1_000)), because('Belum dicatat', line(a.id, 7))]);
+      const change = { versi: 1, items: [because('Penerimaan belum dicatat', line(w.item.id, 1_080, 1_000)), because('Penerimaan belum dicatat', line(a.id, 7))] };
+      expect((await edit(w, draft.id, change)).status).toBe(200);
+      expect((await edit(w, draft.id, { versi: 2, kembalikanVersi: 1 })).status).toBe(200);
+      const { items } = (await read(draft.id)).body;
+      expect(new Map(items.map((i: { itemId: string; actualStock: number; reason: string | null }) => [i.itemId, [i.actualStock, i.reason]])))
+        .toEqual(new Map([[w.item.id, [910, null]], [a.id, [7, 'Penerimaan belum dicatat']]]));
+    });
+  }, TIMEOUT);
+
   it('stores only lines that really change, and stops at the history limit without losing the count', async () => {
     await inWorld(async (tx, w) => {
       const [a, b] = w.others;

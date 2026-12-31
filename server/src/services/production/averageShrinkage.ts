@@ -48,7 +48,11 @@ export function shrinkageWindowStart(countDay: string): string {
   return new Date(Date.UTC(year - SHRINKAGE_WINDOW_MONTHS / 12, month - 1, Math.min(day, lastOfMonth))).toISOString().slice(0, 10);
 }
 
-/** The runs of the window that weigh in on both sides; one without a yield is left out, as on the production menu. */
+/**
+ * The runs of the window that weigh in on both sides; one without a yield is left out, as on the production
+ * menu. So is one with an output or by-product that has no weight (sacks, pcs): what it made would count as
+ * lost. Inputs without a weight are packaging and do not matter.
+ */
 async function runsBefore(db: Prisma.TransactionClient, countDay: string): Promise<RunMass[]> {
   const runs = await db.productionRun.findMany({
     where: {
@@ -57,7 +61,8 @@ async function runsBefore(db: Prisma.TransactionClient, countDay: string): Promi
     },
     select: { items: { select: { itemId: true, lineType: true, isByProduct: true, quantity: true, item: { select: { unit: true, baseItemId: true } } } } },
   });
-  return runs.map(({ items }) => {
+  const weighed = runs.filter(({ items }) => items.every((l) => l.lineType === 'Input' || !l.quantity.gt(0) || kgPerUnit(l.item.unit) !== null));
+  return weighed.map(({ items }) => {
     const input = items.filter((l) => l.lineType === 'Input');
     const byProduct = items.filter((l) => l.lineType !== 'Input' && (l.isByProduct || l.lineType === 'ByProduct'));
     const main = items.filter((l) => l.lineType !== 'Input' && !byProduct.includes(l));
