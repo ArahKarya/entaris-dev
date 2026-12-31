@@ -9,7 +9,7 @@ import { fiscalYearOn } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import { currentHold } from './airaRestoreHold';
 import { peekCutoverDate } from './ledger/openingBalance';
-import { getPeriodLock } from './periodLock';
+import { getPeriodLock } from './periodLockView';
 
 export type AiraFeatureKey = 'direct_limits' | 'cloud_oauth' | 'opening_tools';
 

@@ -31,7 +31,7 @@ export const docTypeLabel = (t: string): string => (isRequestDocType(t) ? i18n.t
 
 /** Pengajuan yang MENGUBAH dokumen existing (bukan membuat baru) → tampil sebagai perbandingan. */
 export const isEditApprovalType = (t: string) =>
-  t === 'ProductionRunEdit' || t === 'PurchaseInvoiceRevisePrice' || t === 'SalesInvoiceCloseRemainder';
+  t === 'ProductionRunEdit' || t === 'PurchaseInvoiceRevisePrice' || t === 'SalesInvoiceCloseRemainder' || t === 'DeliveryOrderCloseRemainder';
 
 /** Permintaan dari agen AIRA lewat MCP (documentType `ai_tool:<nama>`): dijalankan sebagai pengaju saat disetujui. */
 export const isAiToolApproval = (t: string) => t.startsWith('ai_tool:');

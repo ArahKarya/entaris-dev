@@ -1,5 +1,5 @@
 // Approval gate for edits to existing documents (ProductionRunEdit, PurchaseInvoiceRevisePrice,
-// SalesInvoiceCloseRemainder).
+// SalesInvoiceCloseRemainder, DeliveryOrderCloseRemainder).
 // documentId/documentNumber are set at request time; payload = original body + `_before` snapshot.
 
 import type { Prisma } from '@prisma/client';
@@ -29,9 +29,10 @@ import { requestOriginInTx, viaAiraNote, type RequestSession } from './approvalO
 import { notifyApprovers } from './approvalNotice';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
+import { buildDeliveryRestComparison, prepareDeliveryRestApproval, type DeliveryRestBefore, type RestRequest } from './deliveryRestRequest';
 import { buildCloseRemainderComparison, prepareCloseRemainderApproval, type CloseRemainderBefore } from './arAdjustmentApproval';
 
-export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder'] as const;
+export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder', 'DeliveryOrderCloseRemainder'] as const;
 export type EditDocumentType = (typeof EDIT_DOCUMENT_TYPES)[number];
 
 export function isEditDocumentType(t: unknown): t is EditDocumentType {
@@ -59,7 +60,7 @@ export interface ComparisonSection { key?: string; title: string; rows: Comparis
 export interface ApprovalComparison {
   title: string;
   targetNumber: string | null;
-  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice';
+  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice' | 'DeliveryOrder';
   targetId: string | null;
   amountLabel: string;
   sections: ComparisonSection[];
@@ -387,7 +388,9 @@ export function buildApprovalComparison(
     ? buildProductionEditComparison(before as ProductionBefore, body, lang)
     : request.documentType === 'SalesInvoiceCloseRemainder'
       ? buildCloseRemainderComparison(before as CloseRemainderBefore, body, lang)
-      : buildInvoiceReviseComparison(before as InvoiceBefore, body, lang);
+      : request.documentType === 'DeliveryOrderCloseRemainder'
+        ? buildDeliveryRestComparison(before as DeliveryRestBefore, body, lang)
+        : buildInvoiceReviseComparison(before as InvoiceBefore, body, lang);
   return { ...cmp, targetId: request.documentId, targetNumber: request.documentNumber ?? cmp.targetNumber };
 }
 
@@ -399,6 +402,7 @@ const EDIT_QUEUED_MESSAGES: Record<EditDocumentType, string> = {
   ProductionRunEdit: 'Perubahan data produksi menunggu persetujuan manajer sebelum diproses.',
   PurchaseInvoiceRevisePrice: 'Revisi harga menunggu persetujuan manajer sebelum diproses.',
   SalesInvoiceCloseRemainder: 'Tutup sisa tagihan menunggu persetujuan manajer sebelum diproses.',
+  DeliveryOrderCloseRemainder: 'Sisa Surat Jalan menunggu persetujuan manajer sebelum diproses.',
 };
 
 export const PENDING_EXISTS_MESSAGE = 'Sudah ada pengajuan yang menunggu persetujuan untuk dokumen ini. Tunggu keputusan manajer terlebih dahulu.';
@@ -430,7 +434,9 @@ export async function queueEditApproval(
       ? await prepareProductionEdit(db, targetId, body, userId)
       : documentType === 'SalesInvoiceCloseRemainder'
         ? await prepareCloseRemainderApproval(db, targetId, body)
-        : await prepareInvoiceRevise(db, targetId, body, userId);
+        : documentType === 'DeliveryOrderCloseRemainder'
+          ? await prepareDeliveryRestApproval(db, targetId, body as unknown as RestRequest)
+          : await prepareInvoiceRevise(db, targetId, body, userId);
   } catch (e) {
     if (e instanceof BusinessError) {
       // A missing fiscal year is a 400 with its code, not a missing target.

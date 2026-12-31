@@ -274,12 +274,12 @@ const systemAccountsMapped: CloseCheck = {
   },
 };
 
-/** Submitted delivery notes up to the year end that no invoice bills yet: a warning (revenue may be missing). */
+/** Sales notes up to the year end with goods left to bill: a warning; their revenue is accrued (deliveryAccrualChecks.ts). */
 const deliveryOrdersUninvoiced: CloseCheck = {
   id: 'do-uninvoiced',
   severity: 'warn',
   async run(tx, fy) {
-    const where = { status: 'Submitted' as const, invoiceId: null, date: { lt: fy.lt } };
+    const where = { status: 'Submitted' as const, noteType: 'SALES', billingStatus: { in: ['Unbilled', 'Partial'] }, date: { lt: fy.lt } };
     const [rows, count] = await Promise.all([
       tx.deliveryOrder.findMany({ where, orderBy: { date: 'asc' }, take: LIMIT, select: { id: true, doNumber: true, date: true } }),
       tx.deliveryOrder.count({ where }),

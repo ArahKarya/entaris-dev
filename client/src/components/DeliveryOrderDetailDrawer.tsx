@@ -29,8 +29,13 @@ import PDFDownloadButton from './PDFDownloadButton';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import DeliveryOrderModal from './DeliveryOrderModal';
 import { DeliveryOrderStatusBadge } from './DeliveryOrderStatusBadge';
+import { CloseRestDialog } from './delivery/RestDialogs';
+import { DeliveryPricesDialog } from './delivery/DeliveryPricesDialog';
+import { DeliveryRestPanel } from './delivery/DeliveryRestPanel';
+import type { DeliveryRest } from './delivery/deliveryRest';
 import { canBill, canCancelNote, canEditNote, isReleased, isSale, type NoteType } from './deliveryOrderBilling';
 import { can, cap } from '@/lib/permissions';
+import { usePendingApproval } from '@/hooks/usePendingApproval';
 
 interface Props {
   doId: string | null;
@@ -48,6 +53,8 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   const canEdit = can('delivery_order', 'edit');
   const canViewInvoice = can('sales_invoice', 'view');
   const [editOpen, setEditOpen] = useState(false);
+  const [dialog, setDialog] = useState<'prices' | 'close' | null>(null);
+  const restWaits = usePendingApproval('DeliveryOrderCloseRemainder', doId) !== null;
 
   const { data: doc, isLoading, error, refetch } = useQuery({
     queryKey: ['delivery-order-detail', doId],
@@ -79,6 +86,8 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   const invoices: { id: string; invoiceNumber: string }[] = doc?.invoices?.length ? doc.invoices : invoiceRef ? [invoiceRef] : [];
   const showBilled = items.some((it) => Number(it.qtyInvoiced ?? 0) > 0);
   const canCancel = !!doc && canCancelNote(doc);
+  const rest: DeliveryRest | null = doc?.rest ?? null;
+  const billable = !!doc && canBill(doc);
   const status: string = rawStatus === 'Submitted' && doc?.billingStatus === 'Billed' ? 'Invoiced' : rawStatus;
 
   const buildPdf = async () => {
@@ -130,6 +139,12 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
   const handleLihatInvoice = (invoiceId: string) => {
     // Sales invoices page reads ?invoice=<id> to auto-open the drawer.
     navigate(`/sales?invoice=${invoiceId}`);
+    onClose();
+  };
+
+  const handleRetur = () => {
+    // Retur Penjualan opens its form for the goods of this note (before they are billed).
+    navigate(`/sales-returns?fromDO=${doc.id}`);
     onClose();
   };
 
@@ -276,6 +291,8 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                   </TableRegion>
                 </div>
 
+                {rest && <DeliveryRestPanel noteId={doc.id} rest={rest} items={items} canChange={canEdit && !restWaits} />}
+
                 <div className="px-6 py-4">
                   <h3 className={sectionTitle}>{t('deliveryOrderDetailDrawer.notes')}</h3>
                   <p className="whitespace-pre-wrap text-sm text-foreground">
@@ -349,8 +366,19 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
                         <Pencil aria-hidden /> {t('deliveryOrderDetailDrawer.edit')}
                       </Button>
                     )}
-                    {canBill(doc) && can('sales_invoice', 'edit') && (
-                      <Button className={footBtn} onClick={handleBuatInvoice}>{t('deliveryOrderDetailDrawer.createInvoice')}</Button>
+                    {billable && canEdit && items.some((it) => !it.salesOrderItemId) && (
+                      <Button variant="outline" className={footBtn} onClick={() => setDialog('prices')}>{t('delivery:prices.action')}</Button>
+                    )}
+                    {billable && canEdit && rest && rest.lines.length > 0 && (
+                      <Button variant="outline" className={footBtn} disabled={restWaits} onClick={() => setDialog('close')}>
+                        {t(restWaits ? 'delivery:rest.close.waiting' : 'delivery:rest.close.action')}
+                      </Button>
+                    )}
+                    {billable && can('sales_return', 'edit') && (
+                      <Button variant="outline" className={footBtn} onClick={handleRetur}>{t('delivery:return.action')}</Button>
+                    )}
+                    {billable && can('sales_invoice', 'edit') && (
+                      <Button className={footBtn} onClick={handleBuatInvoice}>{t(doc.billingStatus === 'Partial' ? 'delivery:rest.bill' : 'deliveryOrderDetailDrawer.createInvoice')}</Button>
                     )}
                   </>
                 )}
@@ -377,6 +405,9 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
         onConfirm={() => cancelMutation.mutateAsync()}
       />
 
+      {dialog === 'prices' && doc && <DeliveryPricesDialog noteId={doc.id} doNumber={doc.doNumber} items={items} onClose={() => setDialog(null)} />}
+      {dialog === 'close' && doc && rest && <CloseRestDialog noteId={doc.id} doNumber={doc.doNumber} rest={rest} items={items} onClose={() => setDialog(null)} />}
+
       {editOpen && doc && (
         <DeliveryOrderModal
           onClose={() => setEditOpen(false)}
@@ -401,6 +432,9 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
               description: it.description ?? null,
               salesOrderItemId: it.salesOrderItemId ?? null,
               salesOrderUnit: it.salesOrderItem?.unit ?? null,
+              price: it.price ?? null,
+              priceDiscount: it.priceDiscount ?? null,
+              priceTaxPct: it.priceTaxPct ?? null,
             })),
           }}
         />

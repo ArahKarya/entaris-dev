@@ -24,9 +24,10 @@ describe('close check plug-ins', () => {
     ]);
   });
 
-  it('registers the checks of step 12: only an unposted delivery cost holds the year close', () => {
-    expect(STEP12_CLOSE_CHECKS.map((c) => [c.id, c.severity])).toEqual([['do-cost-pending', 'block'], ['purchase-vat-vs-ledger', 'warn'], ['repairs-unconfirmed', 'warn'], ['counts-awaiting-approval', 'warn']]);
-    expect(STEP12_MONTH_CHECKS.map((c) => [c.id, c.severity])).toEqual([['past-year-open', 'warn']]);
+  it('registers the checks of step 12: only the cost, the price and the accrual of deliveries hold the year close', () => {
+    expect(STEP12_CLOSE_CHECKS.map((c) => [c.id, c.severity])).toEqual([['do-cost-pending', 'block'], ['purchase-vat-vs-ledger', 'warn'], ['repairs-unconfirmed', 'warn'], ['counts-awaiting-approval', 'warn'],
+      ['delivery-accrual', 'block'], ['delivery-price-missing', 'block'], ['delivery-accrual-changed', 'warn'], ['delivery-accrual-on-close', 'warn']]);
+    expect(STEP12_MONTH_CHECKS.map((c) => [c.id, c.severity])).toEqual([['past-year-open', 'warn'], ['delivery-accrual-no-admin', 'warn']]);
     expect(closeChecks()).toEqual(expect.arrayContaining([...STEP12_CLOSE_CHECKS]));
     expect(MONTH_ONLY_CHECKS).toEqual(expect.arrayContaining([...STEP12_MONTH_CHECKS]));
   });
@@ -42,7 +43,7 @@ describe('close check plug-ins', () => {
   // rows by date, or as of the last day. A check that reads by fiscal year or compares today's balances belongs here.
   it('names the checks a month cannot run by its dates alone', () => {
     expect(closeChecks().filter((c) => c.byFiscalYear).map((c) => c.id)).toEqual(['ledger-balanced', 'ale-vs-journal', 'non-journal-ale-duplicate', 'legacy-stt-cancel']);
-    expect(closeChecks().filter((c) => c.runMonth).map((c) => c.id)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger']);
+    expect(closeChecks().filter((c) => c.runMonth).map((c) => c.id)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'delivery-accrual', 'delivery-price-missing', 'delivery-accrual-changed', 'delivery-accrual-on-close']);
     expect(new Set([...closeChecks(), ...MONTH_ONLY_CHECKS].map((c) => c.id)).size).toBe(closeChecks().length + MONTH_ONLY_CHECKS.length);
     expect(MONTH_ONLY_CHECKS.filter((c) => !STEP12_MONTH_CHECKS.includes(c)).map((c) => [c.id, c.severity])).toEqual([['stt-unbilled', 'warn'], ['cash-unreconciled', 'warn'], ['negative-stock', 'warn']]);
   });

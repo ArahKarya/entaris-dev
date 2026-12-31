@@ -18,6 +18,8 @@ import { runAiraMonitor } from '../services/airaMonitor';
 import { purgeCallHistory } from '../mcp/callRetention';
 import { purgeOldEvents } from '../services/aira/eventOutbox';
 import { sendWaitingEvents } from '../services/aira/eventSender';
+import { runRevenueAccrualJob } from '../services/revenueAccrualJob';
+import { notifyPastYearsOpen } from '../services/pastYearNotice';
 
 /**
  * Postgres advisory lock with a stable bigint key per job, so two instances never run
@@ -51,6 +53,22 @@ export async function runAiraSummaryJob(now: Date = new Date()): Promise<number 
       logger.error({ err }, 'AIRA daily summary failed');
       return 0;
     }
+  });
+}
+
+/**
+ * Accrual of delivered goods without an Invoice, and the notice about a past year still open, once for all
+ * instances (lock 012). Each accrual batch is a transaction of its own beside the one that holds the lock.
+ */
+export async function runAccrualJob(): Promise<void> {
+  await withAdvisoryLock(BigInt('123456789012'), async () => {
+    try {
+      const result = await runRevenueAccrualJob(prisma);
+      if (result.posted + result.refused > 0) logger.info(result, 'Delivery accrual run');
+    } catch (err) {
+      logger.error({ err }, 'Delivery accrual run failed');
+    }
+    await notifyPastYearsOpen(prisma).catch((err) => logger.error({ err }, 'Past fiscal year notice failed'));
   });
 }
 
@@ -262,6 +280,11 @@ export function startScheduler(): void {
     cron.schedule('25 * * * *', () => {
       void runRequestExpiry();
     }),
+  );
+
+  // Daily 01:20 Asia/Jakarta, after midnight so a month that ended is accrued the next day.
+  tasks.push(
+    cron.schedule('20 1 * * *', () => { void runAccrualJob(); }, { timezone: 'Asia/Jakarta' }),
   );
 
   // Once at startup to catch anything missed during downtime.

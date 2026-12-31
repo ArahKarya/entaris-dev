@@ -44,6 +44,8 @@ export const NOTIFICATION_MESSAGES: MessageDictionary = {
   "Ubah Data Produksi {0} ({1}) dari {2} menunggu persetujuan Anda.": "The edit of production record {0} ({1}) from {2} is waiting for your approval.",
   "Revisi Harga Invoice Pembelian {0} ({1}) dari {2} menunggu persetujuan Anda.": "The price revision of purchase invoice {0} ({1}) from {2} is waiting for your approval.",
   "Tutup Sisa Invoice Penjualan {0} ({1}) dari {2} menunggu persetujuan Anda.": "Closing the balance of sales invoice {0} ({1}) from {2} is waiting for your approval.",
+  "Tutup Sisa Surat Jalan {0} (tutup sisa) dari {1} menunggu persetujuan Anda.": "Closing the rest of Delivery Order {0} from {1} is waiting for your approval.",
+  "Tutup Sisa Surat Jalan {0} (buka kembali sisa) dari {1} menunggu persetujuan Anda.": "Reopening the rest of Delivery Order {0} from {1} is waiting for your approval.",
   "staf": "staff",
 
   // Lines about an AIRA request

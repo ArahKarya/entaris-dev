@@ -568,7 +568,7 @@
         },
         "do-uninvoiced": {
           "title": "Uninvoiced delivery orders",
-          "hint": "Delivery orders up to this year end have no invoice yet."
+          "hint": "Sales delivery orders up to the end of this period still have a rest that is not invoiced or closed."
         },
         "counts-awaiting-approval": {
           "title": "Stock counts awaiting approval",
@@ -645,6 +645,26 @@
         "past-year-open": {
           "title": "Past fiscal year still open",
           "hint": "Close this fiscal year before its last day. After that day a closed year cannot be reopened, and corrections go to Retained Earnings."
+        },
+        "delivery-accrual": {
+          "title": "Unbilled delivery orders are accrued",
+          "hint": "The revenue of these delivery orders is not accrued yet, or changed afterwards. Lock the month to post the accrual; also check their cost and the next fiscal year."
+        },
+        "delivery-price-missing": {
+          "title": "Unbilled delivery orders have a price and a VAT status",
+          "hint": "Enter the price on the delivery order or the sales order, and the VAT status on the item."
+        },
+        "delivery-accrual-changed": {
+          "title": "Delivery orders changed after their month was locked",
+          "hint": "The price or the rest of these delivery orders changed after their accrual was locked. The accrual of that month stays; the difference falls in the next month."
+        },
+        "delivery-accrual-on-close": {
+          "title": "Delivery orders accrued when the fiscal year closes",
+          "hint": "These delivery orders were recorded in the reopened fiscal year and are not accrued yet. Their accrual is posted automatically when you close this fiscal year."
+        },
+        "delivery-accrual-no-admin": {
+          "title": "The daily accrual needs an active Admin",
+          "hint": "There is no active Admin user, so the daily accrual of delivery orders does not run. Activate an Admin, or lock the month to post the accrual."
         }
       },
       "roles": {
@@ -708,6 +728,17 @@
         "wholeMonth": "This list covers the whole month.",
         "openAfter": "Items dated after {{date}} are not affected by this lock.",
         "lockedUpTo": "Items dated up to {{date}} were already locked."
+      },
+      "accrual": {
+        "title": "This lock records the accrual of unbilled deliveries:",
+        "month_one": "{{month}}: {{count}} Delivery Order, revenue {{net}} and VAT {{vat}}",
+        "month_other": "{{month}}: {{count}} Delivery Orders, revenue {{net}} and VAT {{vat}}",
+        "refused_one": "It cannot be locked yet because of {{count}} thing:",
+        "refused_other": "It cannot be locked yet because of these {{count}} things:",
+        "more_one": "and {{count}} more",
+        "more_other": "and {{count}} more",
+        "open": "Open Delivery Order",
+        "loadFailed": "The accrual of Delivery Orders could not be loaded. The lock is still refused if something is incomplete."
       }
     }
   },

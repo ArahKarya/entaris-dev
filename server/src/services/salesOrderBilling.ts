@@ -6,6 +6,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { addDays, startOfBusinessDay } from '../utils/businessDate';
 import { lineAmount } from './salesDocTotals';
 
 type Db = Pick<Prisma.TransactionClient, 'salesOrder' | 'salesInvoiceItem'>;
@@ -85,9 +86,10 @@ interface Billed {
 /** An order line's price of `quantity` units, 0 without an order line. */
 const valueOf = (quantity: Prisma.Decimal, orderLine: NoteLine['salesOrderItem']): Decimal => noteValueAtOrderPrice([{ quantity, salesOrderItem: orderLine }]);
 
-/** Per order: what active invoices already billed. An invoice of several orders counts for each by the value of its lines. */
-async function billedPerOrder(db: Db, orderIds: readonly string[]): Promise<Map<string, Billed>> {
-  const active = { salesInvoice: { status: { not: 'Cancelled' as const } } };
+/** Per order: what active invoices, those dated up to `upTo` when given, already billed. An invoice of several orders counts for each by the value of its lines. */
+async function billedPerOrder(db: Db, orderIds: readonly string[], upTo?: string): Promise<Map<string, Billed>> {
+  const until = upTo === undefined ? {} : { date: { lt: startOfBusinessDay(addDays(upTo, 1)) } };
+  const active = { salesInvoice: { status: { not: 'Cancelled' as const }, ...until } };
   const own = await db.salesInvoiceItem.findMany({
     where: { ...active, deliveryOrderItem: { deliveryOrder: { salesOrderId: { in: [...orderIds] } } } },
     select: { salesInvoiceId: true }, distinct: ['salesInvoiceId'],
@@ -122,8 +124,8 @@ async function billedPerOrder(db: Db, orderIds: readonly string[]): Promise<Map<
   ]));
 }
 
-/** The Sales Orders of delivery notes to bill, with what is already billed of them. */
-export async function loadOrderBilling(db: Db, orderIds: readonly (string | null)[]): Promise<Map<string, OrderBilling>> {
+/** The Sales Orders of delivery notes to bill, with what is already billed of them (up to the day `upTo`, when given). */
+export async function loadOrderBilling(db: Db, orderIds: readonly (string | null)[], upTo?: string): Promise<Map<string, OrderBilling>> {
   const ids = [...new Set(orderIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return new Map();
   const [orders, billed] = await Promise.all([
@@ -131,7 +133,7 @@ export async function loadOrderBilling(db: Db, orderIds: readonly (string | null
       where: { id: { in: ids } },
       select: { id: true, soNumber: true, customerRefNo: true, subtotal: true, taxPct: true, potongan: true, biayaLain: true, grandTotal: true },
     }),
-    billedPerOrder(db, ids),
+    billedPerOrder(db, ids, upTo),
   ]);
   return new Map(orders.map((o) => {
     const b = billed.get(o.id)!;

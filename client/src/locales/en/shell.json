@@ -251,6 +251,7 @@
       "po_overdue": "Late PO",
       "recurring_failed": "Recurring transaction failed",
       "recurring_moved": "Recurring journal date moved",
+      "past_year_open": "Past fiscal year still open",
       "cash_book_draft": "Cash book draft",
       "wo_overdue": "Late WO",
       "wo_assigned": "WO assigned",

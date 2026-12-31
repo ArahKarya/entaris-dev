@@ -80,7 +80,7 @@ export async function cancelDeliveryOrderInTx(
       userId, trueUp: 'replay', sweepAtZero: true, intermediate: lastLineOfItem.get(sm.itemId) !== reversible.indexOf(line),
     }));
   }
-  await lockNoteAccounts(tx, [doId], { trueUps: reversed.map((r) => r.sweep) });
+  await lockNoteAccounts(tx, [doId], { trueUps: reversed.map((r) => r.sweep), accrualFrom: deliveryDay });
   await postReversalValueJournals(tx, reversed, { userId, documentLabel: `Surat Jalan ${deliveryOrder.doNumber}` });
   await voidNoteCostInTx(tx, doId, trail);
   await syncDeliveryBillingInTx(tx, [doId]);

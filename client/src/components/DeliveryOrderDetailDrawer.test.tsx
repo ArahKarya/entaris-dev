@@ -28,7 +28,7 @@ async function open(more: Record<string, unknown>) {
   );
   await screen.findByText('Beras');
 }
-const buttons = () => ['Buat Invoice', 'Ubah', 'Batalkan'].filter((name) => screen.queryByRole('button', { name }));
+const buttons = () => ['Buat Invoice', 'Tagih Sisa', 'Ubah', 'Batalkan'].filter((name) => screen.queryByRole('button', { name }));
 
 beforeEach(() => get.mockReset());
 
@@ -46,7 +46,7 @@ describe('DeliveryOrderDetailDrawer billing', () => {
     expect(screen.getByText('Ditagih di 2 Invoice')).toBeInTheDocument();
     expect([screen.getByText('SI-1'), screen.getByText('SI-2')]).toHaveLength(2);
     expect(screen.getByText('Ditagih 60')).toBeInTheDocument();
-    expect(buttons()).toEqual(['Buat Invoice']);
+    expect(buttons()).toEqual(['Tagih Sisa']);
   });
 
   it('a sample shows its type and cannot be billed', async () => {

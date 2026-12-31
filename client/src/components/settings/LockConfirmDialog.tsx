@@ -1,7 +1,7 @@
 /**
  * Asks before the period lock moves forward, and shows what is still open in the months it closes (GET
- * /fiscal-years/month-check). It informs only: the lock can be set whatever the check says, also when
- * the check cannot be loaded.
+ * /fiscal-years/month-check). That informs only: the lock can be set whatever it says, also when it cannot be
+ * loaded. Only a Surat Jalan the lock cannot accrue blocks it (LockAccrualPreview).
  */
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,8 @@ import api from '@/lib/api';
 import { showDay } from '@/lib/periodLock';
 import { ConfirmDialog, LoadingState } from '@/components/shared';
 import { CheckRow, type CloseCheckResult } from './CloseCheckRow';
+import { LockAccrualPreview } from './LockAccrualPreview';
+import { refusalsOf, TOLD_BY_PREVIEW, useAccrualPreview } from './lockAccruals';
 import { monthsToLock, untouchedDays } from './monthsToLock';
 
 interface MonthCheck {
@@ -60,7 +62,9 @@ export function LockConfirmDialog({ current, target, onOpenChange, onConfirm }: 
     staleTime: 0,
     retry: false,
   });
-  const open = (query.data ?? []).filter((m) => !m.clean);
+  const accrual = useAccrualPreview(target);
+  const failing = (m: MonthCheck) => m.checks.filter((c) => c.status === 'fail' && !TOLD_BY_PREVIEW.has(c.id));
+  const open = (query.data ?? []).filter((m) => failing(m).length > 0);
   const monthName = (day: string) =>
     new Intl.DateTimeFormat(i18n.language, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
 
@@ -71,8 +75,11 @@ export function LockConfirmDialog({ current, target, onOpenChange, onConfirm }: 
       title={t('fiscal.lock.confirm.title', { date: showDay(target, '') })}
       description={t('fiscal.lock.confirm.description')}
       confirmLabel={t('fiscal.lock.confirm.action')}
+      confirmDisabled={accrual.isLoading || refusalsOf(accrual.data).length > 0}
       onConfirm={onConfirm}
     >
+      {accrual.data && <LockAccrualPreview preview={accrual.data} onNavigate={() => onOpenChange(false)} />}
+      {accrual.isError && <p className="text-sm text-warning-text" role="status">{t('fiscal.lock.accrual.loadFailed')}</p>}
       {query.isLoading ? (
         <LoadingState label={t('fiscal.lock.confirm.loading')} />
       ) : query.isError ? (
@@ -87,7 +94,7 @@ export function LockConfirmDialog({ current, target, onOpenChange, onConfirm }: 
               <h4 className="text-sm font-semibold text-foreground">{monthName(m.startDay)}</h4>
               {target && <UntouchedNote month={m.month} current={current} target={target} />}
               <ul className="space-y-2">
-                {m.checks.filter((c) => c.status === 'fail').map((check) => (
+                {failing(m).map((check) => (
                   <CheckRow key={check.id} check={check} onNavigate={() => onOpenChange(false)} />
                 ))}
               </ul>

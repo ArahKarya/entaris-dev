@@ -94,6 +94,7 @@ const TYPE_META: Record<string, { key: TypeKey; tone: StatusTone; icon: LucideIc
   po_overdue: { key: 'po_overdue', tone: 'danger', icon: Truck },
   recurring_failed: { key: 'recurring_failed', tone: 'danger', icon: FileWarning },
   recurring_moved: { key: 'recurring_moved', tone: 'warning', icon: CalendarClock },
+  past_year_open: { key: 'past_year_open', tone: 'warning', icon: CalendarClock },
   cash_book_draft: { key: 'cash_book_draft', tone: 'info', icon: NotebookPen },
   wo_overdue: { key: 'wo_overdue', tone: 'danger', icon: Wrench },
   wo_assigned: { key: 'wo_assigned', tone: 'info', icon: Wrench },

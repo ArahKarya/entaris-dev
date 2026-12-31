@@ -41,5 +41,77 @@
     "overRest": "Qty melebihi sisa Surat Jalan",
     "overRestRows": "Qty baris {{rows}} harus lebih dari 0 dan tidak melebihi sisa Surat Jalan.",
     "zeroPriceRows": "Harga baris {{rows}} tidak boleh Rp 0. Isi harganya. Kalau barangnya gratis, batalkan Surat Jalan lalu buat yang baru dengan jenis Sampel, Sumbangan, atau Pengganti barang."
+  },
+  "prices": {
+    "action": "Isi Harga",
+    "title": "Isi harga {{number}}",
+    "description": "Harga dipakai untuk akrual akhir bulan dan mengisi Invoice. Stok dan HPP tidak berubah.",
+    "price": "Harga",
+    "discount": "Diskon %",
+    "taxPct": "PPN %",
+    "rows": {
+      "price": "Harga baris {{row}}",
+      "discount": "Diskon baris {{row}}",
+      "taxPct": "PPN baris {{row}}"
+    },
+    "fromOrder": "Harga mengikuti Sales Order.",
+    "taxHint": "PPN kosong mengikuti status PPN barang. Isi 0 untuk baris tanpa PPN.",
+    "formHint": "Harga boleh dikosongkan sekarang, tetapi wajib diisi sebelum bulannya dikunci.",
+    "save": "Simpan harga",
+    "cancel": "Batal",
+    "saved": "Harga Surat Jalan disimpan.",
+    "failed": "Gagal menyimpan harga Surat Jalan."
+  },
+  "rest": {
+    "title": "Sisa belum ditagih",
+    "value": "{{net}} + PPN {{vat}}",
+    "accruals": "Akrual akhir bulan",
+    "closures": "Penutupan sisa",
+    "kind": "Kenapa sisa ini tidak ditagih?",
+    "date": "Tanggal",
+    "reason": "Alasan (minimal 10 karakter)",
+    "problems": {
+      "DO_PRICE_MISSING": "Harga belum diisi. Bulannya tidak bisa dikunci sebelum harga ada.",
+      "DO_VAT_MISSING": "Tarif PPN belum jelas. Isi status PPN barangnya atau tarif di Isi Harga."
+    },
+    "kinds": {
+      "SHORT": "Kurang diterima",
+      "NOT_CHARGED": "Diterima, tidak ditagih"
+    },
+    "kindHints": {
+      "SHORT": "Customer menerima lebih sedikit. PPN sisa tidak terutang lagi.",
+      "NOT_CHARGED": "Customer menerima barangnya, tetapi tidak ditagih. PPN sisa tetap terutang."
+    },
+    "vatKept": "PPN yang tetap terutang: {{vat}}",
+    "reopened": "Dibuka lagi {{date}}.",
+    "close": {
+      "action": "Tutup Sisa",
+      "waiting": "Menunggu persetujuan",
+      "title": "Tutup sisa {{number}}",
+      "description": "Sisa {{rest}} tidak akan ditagih.",
+      "confirm": "Tutup sisa",
+      "revenue": "Pendapatan akrual {{net}} tidak dicatat lagi sejak tanggal ini.",
+      "vatShort": "PPN {{vat}} tidak terutang lagi.",
+      "vatNotCharged": "PPN {{vat}} tetap terutang dan dijurnal: Debit HPP, Kredit PPN Keluaran.",
+      "cost": "HPP barang tidak berubah.",
+      "unpriced": "Harga atau tarif PPN sisa ini belum ada, jadi nilainya belum bisa dihitung. Perusahaan PKP harus mengisinya dulu untuk sisa yang diterima tetapi tidak ditagih."
+    },
+    "reopen": {
+      "action": "Buka lagi",
+      "title": "Buka lagi sisa Surat Jalan",
+      "description": "Sisa {{rest}} yang ditutup {{date}} bisa ditagih lagi. Bulan sebelum tanggal ini tidak berubah.",
+      "confirm": "Buka lagi",
+      "vat": "PPN {{vat}} ditarik kembali: jurnal penutupannya dibatalkan bila sisa ini dibuka di bulan yang sama dan bulan itu masih terbuka, selain itu jurnal kebalikannya dicatat pada tanggal ini."
+    },
+    "toast": {
+      "queued": "Permintaan menunggu persetujuan manajer.",
+      "closed": "Sisa Surat Jalan ditutup.",
+      "reopened": "Sisa Surat Jalan dibuka lagi.",
+      "failed": "Gagal memproses sisa Surat Jalan."
+    },
+    "bill": "Tagih Sisa"
+  },
+  "return": {
+    "action": "Retur"
   }
 }

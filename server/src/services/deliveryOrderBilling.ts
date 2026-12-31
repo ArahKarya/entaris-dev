@@ -162,7 +162,10 @@ export async function assertDeliveryCoverageInTx(
 
 type NoteWithLines = Prisma.DeliveryOrderGetPayload<{ include: { items: { include: { stockMovement: true } } } }>;
 
-function assertBillable(note: NoteWithLines): void {
+/** Refuses a note that is no sale or released, and a rest from before step 12 without a decision. */
+export function assertBillable(
+  note: BillableNote & { doNumber: string; items: readonly Pick<BillableNoteLine, 'quantity' | 'qtyInvoiced' | 'qtyReturnedUnbilled' | 'qtyClosed'>[] },
+): void {
   if (note.billingStatus === 'NotBillable') {
     throw new BusinessError(`Surat Jalan ${note.doNumber} tidak bisa ditagih: bukan penjualan, atau barangnya sudah kembali ke stok.`, DELIVERY_BILLING_NOT_BILLABLE);
   }

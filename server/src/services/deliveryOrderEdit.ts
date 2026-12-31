@@ -104,7 +104,7 @@ function heldQuantity(lines: readonly EditNewLine[], needs: readonly StockNeed[]
  * number of this month; whether they are is only known after the movements, so both series are held.
  */
 async function lockEditAccounts(
-  tx: Tx, noteId: string, input: { type: NoteType; day: string; itemIds: readonly string[]; handedBackItemIds: readonly string[] },
+  tx: Tx, noteId: string, input: { type: NoteType; day: string; oldDay: string; itemIds: readonly string[]; handedBackItemIds: readonly string[] },
 ): Promise<void> {
   const today = businessToday();
   const days = input.handedBackItemIds.length > 0 ? [input.day, today].sort() : [input.day];
@@ -112,6 +112,7 @@ async function lockEditAccounts(
   await lockNoteAccounts(tx, [noteId], {
     trueUps: input.handedBackItemIds.map((itemId) => ({ itemId, date: startOfBusinessDay(today) })),
     repost: { type: input.type, itemIds: input.itemIds },
+    accrualFrom: input.day < input.oldDay ? input.day : input.oldDay,
   });
 }
 
@@ -219,7 +220,7 @@ export async function editDeliveryOrderInTx(
     if (!inv.isActive) throw new BusinessError(`Item '${inv.name}' tidak aktif.`);
   }
   await lockEditAccounts(tx, doId, {
-    type: noteType, day: businessDay(txDate), itemIds: stockLines.map((l) => l.itemId),
+    type: noteType, day: businessDay(txDate), oldDay, itemIds: stockLines.map((l) => l.itemId),
     handedBackItemIds: plan.removed.length > 0 || plan.paired.some((p) => p.newQuantity.lt(p.oldQuantity)) ? oldMovements.map((m) => m.itemId) : [],
   });
   const notes = `Auto dari ${oldDo.doNumber} (edited)`;
