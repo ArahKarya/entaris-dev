@@ -39,6 +39,7 @@ import {
   PR_ENDPOINT,
   formatMoney,
   isAdvanceKind,
+  needsAttachment,
   tripDays,
   type PaymentRequestDetail,
   type PaymentRequestMeta,
@@ -261,7 +262,7 @@ function PaymentRequestFormBody({
     const undated = forSubmit && dateRequired && !paysInvoice ? missingDateRow(lines) : null;
     if (undated !== null) e.expenseDates = t('paymentRequestForm.errors.expenseDate', { n: undated });
     if (isTravel) setTravelErrors(validateTravelValue(travel, forSubmit));
-    if (forSubmit && selectedType?.requiresAttachment && savedAttachments.length + pending.length === 0) {
+    if (forSubmit && selectedType && needsAttachment(selectedType) && savedAttachments.length + pending.length === 0) {
       e.attachments = t('paymentRequestForm.errors.attachmentRequired');
     }
     return e;
@@ -450,7 +451,7 @@ function PaymentRequestFormBody({
                   <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <li className="inline-flex items-center gap-1">
                       <Paperclip className="size-3.5" aria-hidden />
-                      {selectedType.requiresAttachment ? t('paymentRequestForm.info.attachmentRequired') : t('paymentRequestForm.info.attachmentOptional')}
+                      {needsAttachment(selectedType) ? t('paymentRequestForm.info.attachmentRequired') : t('paymentRequestForm.info.attachmentOptional')}
                     </li>
                     {(selectedType.requiresSettlement || isAdvanceKind(selectedType.kind)) && <li>{t('paymentRequestForm.info.requiresSettlement')}</li>}
                   </ul>
@@ -516,7 +517,7 @@ function PaymentRequestFormBody({
                 onPendingChange={setPending}
                 onRemoveSaved={isEdit ? (attId) => removeAttachment.mutate(attId) : undefined}
                 removingId={removeAttachment.isPending ? (removeAttachment.variables ?? null) : null}
-                required={selectedType?.requiresAttachment}
+                required={selectedType ? needsAttachment(selectedType) : false}
                 error={errors.attachments}
               />
             </CardContent>

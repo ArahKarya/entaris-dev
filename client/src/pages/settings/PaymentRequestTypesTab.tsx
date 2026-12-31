@@ -22,7 +22,7 @@ import { ConfirmDialog, EmptyState, Field, LoadError, LoadingState, StatusBadge 
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
-import { isAdvanceKind, type PaymentRequestType, type PrKind } from '@/components/payment-requests/payment-request';
+import { isAdvanceKind, needsAttachment, type PaymentRequestType, type PrKind } from '@/components/payment-requests/payment-request';
 
 interface TypeForm {
   code: string;
@@ -53,9 +53,6 @@ const KINDS: PrKind[] = ['REIMBURSEMENT', 'VENDOR_PAYMENT', 'CASH_ADVANCE', 'TRA
 
 /** A cash advance or business trip is always settled; the server refuses such a type without it (ADVANCE_TYPE_NEEDS_SETTLEMENT). */
 const needsSettlement = (type: Pick<TypeForm, 'kind' | 'requiresSettlement'>): boolean => isAdvanceKind(type.kind) || type.requiresSettlement;
-
-/** A reimbursement always needs a proof; the server asks for it whatever the type says. */
-const needsAttachment = (type: Pick<TypeForm, 'kind' | 'requiresAttachment'>): boolean => type.kind === 'REIMBURSEMENT' || type.requiresAttachment;
 
 export function PaymentRequestTypesTab() {
   const { t } = useTranslation('settings');

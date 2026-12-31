@@ -169,6 +169,8 @@ describe('the page after "Ajukan"', () => {
     type(/Uraian baris 1/, 'Bensin');
     fireEvent.change(screen.getByLabelText('Nominal baris 1'), { target: { value: '50000' } });
     type(/Tanggal belanja baris 1/, '25/09/2026');
+    // A reimbursement is not sent without its proof.
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['nota'], 'nota.pdf', { type: 'application/pdf' })] } });
     fireEvent.click(submitButtons()[0]!);
     await waitFor(() => expect(submitted).toBe(true));
     await act(async () => { release(); await slowDraft; });
@@ -216,6 +218,19 @@ describe('the page after "Ajukan"', () => {
     vi.unstubAllGlobals();
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
+});
+
+describe('the proof of a reimbursement', () => {
+  it('is required also when the switch of its type is off, and nothing is sent without it', async () => {
+    answers[`${LIST}/pr-1`] = () => draft({ type: REIMBURSEMENT, attachments: [] });
+    answers['/payment-request-types'] = () => [VENDOR, { ...REIMBURSEMENT, requiresAttachment: false }];
+    open(`${LIST}/pr-1/edit`);
+    expect(await screen.findByText('Wajib lampiran', {}, { timeout: SLOW })).toBeInTheDocument();
+    expect(screen.queryByText('Lampiran opsional')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ajukan' }));
+    expect((await screen.findAllByText('Jenis pengajuan ini wajib melampirkan bukti.', {}, { timeout: SLOW })).length).toBeGreaterThan(0);
+    expect([put.mock.calls, post.mock.calls]).toEqual([[], []]);
+  }, SLOW);
 });
 
 describe('a refused save (audit 26)', () => {

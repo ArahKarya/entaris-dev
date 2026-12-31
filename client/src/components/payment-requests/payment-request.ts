@@ -107,6 +107,10 @@ export interface PaymentRequestType {
   _count?: { requests: number };
 }
 
+/** A reimbursement always needs a proof; the server asks for it whatever the type says. */
+export const needsAttachment = (type: Pick<PaymentRequestType, 'kind' | 'requiresAttachment'>): boolean =>
+  type.kind === 'REIMBURSEMENT' || type.requiresAttachment;
+
 export interface PaymentRequestRow {
   id: string;
   number: string;
