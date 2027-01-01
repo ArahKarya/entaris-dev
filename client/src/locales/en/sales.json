@@ -228,7 +228,7 @@
     "billTo": "Bill to",
     "customerPlaceholder": "Select or search customer",
     "customerAria": "Select customer",
-    "wapuNotice": "This customer is a VAT collector (WAPU) and pays the VAT to the state directly. All item lines are set to 0% VAT.",
+    "wapuNotice": "This Customer is a VAT collector (WAPU) and pays the VAT to the state directly. Item lines are set to 0% VAT, except a rate written on their Sales Order or Delivery Order.",
     "invoiceDate": "Invoice date",
     "dueDate": "Due date",
     "paymentTerms": "Payment terms",

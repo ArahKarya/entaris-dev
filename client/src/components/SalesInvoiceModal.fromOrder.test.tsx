@@ -109,6 +109,7 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     await waitFor(() => expect(discount()).toHaveValue('600.000'));
     await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('6240000'));
     expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText(/Wajib Pungut/)).toHaveTextContent('kecuali tarif yang tertulis di Sales Order atau Surat Jalannya');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ taxPct: 11 }] });

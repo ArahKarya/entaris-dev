@@ -228,7 +228,7 @@
     "billTo": "Tagihkan Kepada",
     "customerPlaceholder": "Pilih / cari Customer",
     "customerAria": "Pilih Customer",
-    "wapuNotice": "Customer ini Wajib Pungut. PPN dipungut sendiri oleh Customer ke kas negara. Semua baris item akan otomatis PPN 0%.",
+    "wapuNotice": "Customer ini Wajib Pungut. PPN dipungut sendiri oleh Customer ke kas negara. Baris item otomatis PPN 0%, kecuali tarif yang tertulis di Sales Order atau Surat Jalannya.",
     "invoiceDate": "Tanggal Invoice",
     "dueDate": "Jatuh Tempo",
     "paymentTerms": "Termin Pembayaran",
