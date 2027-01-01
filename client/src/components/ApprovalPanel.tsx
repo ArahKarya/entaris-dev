@@ -13,13 +13,14 @@ import { can } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { ApproveConfirmDialog } from './approvals/ApproveConfirmDialog';
 import { AiRequestValue } from './approvals/AiRequestValue';
-import type { AmountState } from './approvals/ai-request-summary';
+import { exactRupiah, type AmountState } from './approvals/ai-request-summary';
 import {
   SETTLE_MS, fmtDate, fmtNum, approvalTypeLabel, approvalLabels, comesBackAfterRevision, isAiToolApproval, isForwardedRequest, pendingDocumentNote,
 } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, mayOnlyReject, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
 import { OwnConfirmNote } from './approvals/OwnConfirmNote';
 import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
+import { NoteCostLine, type NoteCost } from './approvals/NoteCostLine';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadError, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -56,6 +57,8 @@ export interface ApprovalRequest {
   expiresAt?: string | null;
   /** While it waits for that press: an identical request of the same person, which waits too, may be recorded, or ran. */
   sameRequest?: { id: string; status: string; at: string; documentNumber: string | null };
+  /** A Surat Jalan that gives goods away: its type and cost account. */
+  noteCost?: NoteCost;
   decidedAt: string | null;
   createdAt: string;
 }
@@ -384,7 +387,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                         ? req.payload?.confirm || req.payload?.tool || req.documentType
                         : req.amount == null ? '-' : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
                           ? t('panel.amountKgInput', { value: fmtNum(Number(req.amount ?? 0)) })
-                          : `Rp ${fmtNum(Number(req.amount ?? 0))}`}
+                          : exactRupiah(String(req.amount))}
                     </span>
                     {req.approver && (
                       <span className="ml-2 inline-flex items-center gap-1 text-success-text">
@@ -394,6 +397,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   </p>
                   {isAi && <AiRequestValue request={req} />}
                   {aboutRequest(req) && <p className="text-sm break-words text-foreground">{aboutRequest(req)}</p>}
+                  {req.noteCost && <NoteCostLine noteCost={req.noteCost} className="text-sm text-foreground" />}
                   <p className="text-xs text-muted-foreground">
                     {t('panel.requestedBy', { name: req.requester.fullName, role: req.requester.role })} · <span className="num">{fmtDate(req.createdAt)}</span>
                   </p>

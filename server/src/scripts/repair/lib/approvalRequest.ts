@@ -83,7 +83,7 @@ export function requestOfPlan({ plan, approvalHash, skipped, effective }: {
   const total = effective.reduce((sum, { item }) => sum.plus(item.row.amount?.abs() ?? 0), new Prisma.Decimal(0));
   return {
     script: plan.script, action: 'run', planHash: plan.planHash, approvalHash, rowCount: rows.length, totalAmount: total,
-    summary: `${rows.length} baris ditulis${skips.length > 0 ? `, ${skips.length} dilewati` : ''}`, manifest: requestManifest([...rows, ...skips], accountTotals(effective)),
+    summary: `${rows.length} baris akan ditulis${skips.length > 0 ? `, ${skips.length} dilewati` : ''}`, manifest: requestManifest([...rows, ...skips], accountTotals(effective)),
   };
 }
 

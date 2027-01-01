@@ -94,9 +94,9 @@
   "invoiceDOPicker": {
     "fromDO": "Dari Surat Jalan",
     "fromDOHint": "(Surat Jalan sudah dikirim sebelumnya)",
-    "empty": "Tidak ada surat jalan terbuka untuk Customer ini.",
+    "empty": "Tidak ada Surat Jalan terbuka untuk Customer ini.",
     "restHint": "Yang masuk ke Invoice adalah sisa yang belum ditagih. Untuk menagih sebagian, kurangi qty atau hapus barisnya; sisanya menunggu Invoice berikutnya.",
-    "selectAria": "Pilih surat jalan {{number}}",
+    "selectAria": "Pilih Surat Jalan {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} item",
     "collapse": "Tutup",
@@ -234,6 +234,7 @@
     "paymentTerms": "Termin Pembayaran",
     "customerRefNo": "No. Referensi PO / Penawaran (opsional)",
     "customerRefNoHint": "Akan dicetak di Invoice sebagai referensi pembeli. PPN & PPh diatur per baris item.",
+    "customerRefNoHintNoVat": "Akan dicetak di Invoice sebagai referensi pembeli. PPh diatur per baris item.",
     "customerRefNoPlaceholder": "mis. PO-2026-001 atau QO-202604-0012",
     "fromDONotice": "Item ditarik dari Surat Jalan terpilih. Stok dan HPP sudah dicatat di Surat Jalan, jadi Invoice hanya mencatat tagihan. Qty boleh dikurangi untuk menagih sebagian; sisanya tetap terbuka.",
     "noteAfterInvoice": "Tanggal Invoice sebelum tanggal Surat Jalan {{numbers}}. Ubah tanggal Invoice menjadi sama dengan atau sesudah tanggal Surat Jalan.",
@@ -343,15 +344,15 @@
   },
   "deliveryOrderDetailDrawer": {
     "toast": {
-      "cancelled": "Surat jalan dibatalkan. Stok dikembalikan ke gudang."
+      "cancelled": "Surat Jalan dibatalkan. Stok dikembalikan ke gudang."
     },
     "errors": {
-      "cancel": "Gagal membatalkan surat jalan."
+      "cancel": "Gagal membatalkan Surat Jalan."
     },
     "loading": "Memuat…",
     "docType": "Surat Jalan",
-    "loadingDoc": "Memuat surat jalan…",
-    "notFound": "Surat jalan tidak ditemukan.",
+    "loadingDoc": "Memuat Surat Jalan…",
+    "notFound": "Surat Jalan tidak ditemukan.",
     "customer": "Customer",
     "shippingInfo": "Informasi Pengiriman",
     "fields": {
@@ -367,7 +368,7 @@
     "items": {
       "title_one": "Daftar Barang ({{count}} item)",
       "title_other": "Daftar Barang ({{count}} item)",
-      "tableLabel": "Daftar barang surat jalan"
+      "tableLabel": "Daftar barang Surat Jalan"
     },
     "columns": {
       "code": "Kode",
@@ -379,17 +380,17 @@
     "notes": "Catatan",
     "noNotes": "Tidak ada catatan",
     "attachments": "Lampiran (Bukti Timbang / Foto)",
-    "cancelledNotice": "Surat jalan ini sudah dibatalkan. Stok telah dikembalikan ke gudang. Dokumen disimpan untuk jejak audit.",
+    "cancelledNotice": "Surat Jalan ini sudah dibatalkan. Stok telah dikembalikan ke gudang. Dokumen disimpan untuk jejak audit.",
     "cancelTitle": "Hanya peran dengan izin membatalkan dokumen yang bisa membatalkan Surat Jalan",
     "cancel": "Batalkan",
     "generating": "Membuat…",
     "printPdf": "Cetak PDF",
-    "editTitle": "Ubah surat jalan (nomor & tanggal dipertahankan)",
+    "editTitle": "Ubah Surat Jalan (nomor & tanggal dipertahankan)",
     "edit": "Ubah",
     "createInvoice": "Buat Invoice",
     "confirmCancel": {
       "title": "Batalkan Surat Jalan",
-      "description": "Batalkan surat jalan {{number}}? Stok akan dikembalikan ke gudang asal. Tindakan ini tercatat di jejak audit.",
+      "description": "Batalkan Surat Jalan {{number}}? Stok akan dikembalikan ke gudang asal. Tindakan ini tercatat di jejak audit.",
       "confirm": "Ya, Batalkan"
     }
   },
@@ -398,7 +399,7 @@
       "created": "Surat Jalan dibuat dan terhubung dengan Invoice."
     },
     "errors": {
-      "create": "Gagal membuat surat jalan."
+      "create": "Gagal membuat Surat Jalan."
     },
     "validation": {
       "date": "Tanggal pengiriman wajib diisi.",
@@ -442,14 +443,14 @@
     "submit": "Simpan Surat Jalan",
     "toast": {
       "allDelivered": "Semua item SO sudah terkirim penuh. Isi qty bila mau kirim lebih.",
-      "pendingApproval": "Surat jalan diajukan dan menunggu persetujuan manajer (stok minus).",
+      "pendingApproval": "Surat Jalan diajukan dan menunggu persetujuan {{approver}} (stok minus).",
       "updated": "{{number}} diperbarui. Baris yang tidak berubah tetap memakai biaya lama.",
-      "created": "Surat jalan dibuat. Stok dikeluarkan dari gudang."
+      "created": "Surat Jalan dibuat. Stok dikeluarkan dari gudang."
     },
     "errors": {
       "loadSo": "Gagal mengambil detail SO.",
-      "edit": "Gagal mengedit surat jalan.",
-      "save": "Gagal menyimpan surat jalan."
+      "edit": "Gagal mengedit Surat Jalan.",
+      "save": "Gagal menyimpan Surat Jalan."
     },
     "validation": {
       "customer": "Pilih Customer.",
@@ -479,12 +480,12 @@
     },
     "linkNotes": {
       "legend": "Tautkan Surat Jalan Sementara",
-      "help": "Barang berikut sudah dikirim dengan surat jalan sementara. Pilih untuk menautkannya ke surat jalan resmi ini (qty boleh berbeda)."
+      "help": "Barang berikut sudah dikirim dengan Surat Jalan Sementara. Pilih untuk menautkannya ke Surat Jalan resmi ini (qty boleh berbeda)."
     },
     "items": {
       "title": "Daftar Barang",
       "addRow": "Tambah Baris",
-      "tableLabel": "Daftar barang surat jalan"
+      "tableLabel": "Daftar barang Surat Jalan"
     },
     "columns": {
       "itemName": "Nama Barang",
@@ -502,7 +503,7 @@
       "loadingStock": "Memuat stok gudang…",
       "stockHere": "Stok di gudang ini: {{qty}} {{unit}}",
       "orderUnit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Buat Sales Order baru dalam {{stockUnit}}, lalu kirim dari sana.",
-      "orderUnitEdit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Untuk mengubah barang, batalkan surat jalan ini, lalu buat Sales Order baru dalam {{stockUnit}}.",
+      "orderUnitEdit": "Sales Order memakai {{unit}}, stok dicatat dalam {{stockUnit}}. Untuk mengubah barang, batalkan Surat Jalan ini, lalu buat Sales Order baru dalam {{stockUnit}}.",
       "qty": "Qty baris {{row}}",
       "unit": "Satuan baris {{row}}",
       "description": "Keterangan baris {{row}}",
@@ -523,7 +524,7 @@
       "adminOverrideText": "izinkan stok minus (produksi/penerimaan akan menyusul). Audit log akan dicatat.",
       "requestApproval": "Ajukan persetujuan stok minus:",
       "requestApprovalText": "tetap buat Surat Jalan (mis. barang dikirim sambil produksi berjalan). Surat Jalan akan dibuat setelah",
-      "managerApproved": "disetujui manajer",
+      "managerApproved": "disetujui",
       "reasonBypass": "Alasan stok minus",
       "reasonRequest": "Alasan pengajuan stok minus",
       "reasonBypassPlaceholder": "Alasan (min 10 karakter): contoh 'Produksi 50 ton sedang berjalan, akan diinput sore ini'",
@@ -553,24 +554,24 @@
       "view": "Lihat detail",
       "createInvoice": "Buat Invoice"
     },
-    "searchLabel": "Cari surat jalan",
+    "searchLabel": "Cari Surat Jalan",
     "searchPlaceholder": "Cari nomor Surat Jalan, SO, PO, Customer, no. mobil",
-    "tableLabel": "Daftar surat jalan resmi",
-    "itemLabel": "surat jalan",
+    "tableLabel": "Daftar Surat Jalan resmi",
+    "itemLabel": "Surat Jalan",
     "empty": {
-      "title": "Belum ada surat jalan",
-      "description": "Surat jalan resmi memotong stok saat dibuat; Invoice menyusul.",
-      "action": "Buat surat jalan pertama"
+      "title": "Belum ada Surat Jalan",
+      "description": "Surat Jalan resmi memotong stok saat dibuat; Invoice menyusul.",
+      "action": "Buat Surat Jalan pertama"
     }
   },
   "deliveryOrdersPage": {
     "title": "Surat Jalan",
     "descriptionOfficial": "Dokumen pengiriman fisik ke Customer. Stok keluar di sini, Invoice menyusul.",
-    "descriptionSjs": "Surat jalan sementara untuk barang yang dikirim sebelum produksi diinput.",
+    "descriptionSjs": "Surat Jalan Sementara untuk barang yang dikirim sebelum produksi diinput.",
     "createOfficial": "Buat Surat Jalan",
     "createSjsShort": "Buat SJS",
     "createSjs": "Buat Surat Jalan Sementara",
-    "tabsLabel": "Jenis surat jalan",
+    "tabsLabel": "Jenis Surat Jalan",
     "tabOfficial": "Surat Jalan Resmi",
     "tabSjs": "Surat Jalan Sementara",
     "open": "terbuka"
@@ -582,8 +583,8 @@
       "cancelled": "Dibatalkan"
     },
     "toast": {
-      "cancelled": "Surat jalan sementara dibatalkan.",
-      "linked": "Surat jalan sementara ditautkan ke surat jalan resmi."
+      "cancelled": "Surat Jalan Sementara dibatalkan.",
+      "linked": "Surat Jalan Sementara ditautkan ke Surat Jalan resmi."
     },
     "errors": {
       "cancel": "Gagal membatalkan.",
@@ -594,8 +595,8 @@
     },
     "docType": "Surat Jalan Sementara",
     "description": "Dokumen sementara: tanpa stok, tanpa jurnal",
-    "loading": "Memuat surat jalan sementara…",
-    "notFound": "Surat jalan sementara tidak ditemukan.",
+    "loading": "Memuat Surat Jalan Sementara…",
+    "notFound": "Surat Jalan Sementara tidak ditemukan.",
     "customer": "Customer",
     "fields": {
       "date": "Tanggal",
@@ -604,11 +605,11 @@
       "recipient": "Penerima",
       "salesOrder": "Sales Order"
     },
-    "linkedTo": "Sudah ditautkan ke surat jalan resmi <b>{{number}}</b>",
-    "notLinked": "Belum ditautkan. Setelah produksi diinput, buat surat jalan resmi dan pilih surat jalan sementara ini di bagian <b>Tautkan Surat Jalan Sementara</b>.",
+    "linkedTo": "Sudah ditautkan ke Surat Jalan resmi <b>{{number}}</b>",
+    "notLinked": "Belum ditautkan. Setelah produksi diinput, buat Surat Jalan resmi dan pilih Surat Jalan Sementara ini di bagian <b>Tautkan Surat Jalan Sementara</b>.",
     "items": {
       "title": "Barang",
-      "tableLabel": "Daftar barang surat jalan sementara",
+      "tableLabel": "Daftar barang Surat Jalan Sementara",
       "name": "Nama",
       "qty": "Qty",
       "unit": "Sat"
@@ -620,27 +621,27 @@
     "generating": "Membuat...",
     "printPdf": "Cetak PDF",
     "linkDialog": {
-      "title": "Tautkan {{number}} ke surat jalan resmi",
-      "description": "Pilih surat jalan resmi milik <b>{{customer}}</b> yang sudah dibuat. Hanya mengubah status SJS, tidak menyentuh stok atau jurnal.",
-      "field": "Surat jalan resmi",
-      "placeholder": "pilih surat jalan resmi",
-      "empty": "Belum ada surat jalan resmi aktif untuk Customer ini.",
+      "title": "Tautkan {{number}} ke Surat Jalan resmi",
+      "description": "Pilih Surat Jalan resmi milik <b>{{customer}}</b> yang sudah dibuat. Hanya mengubah status SJS, tidak menyentuh stok atau jurnal.",
+      "field": "Surat Jalan resmi",
+      "placeholder": "pilih Surat Jalan resmi",
+      "empty": "Belum ada Surat Jalan resmi aktif untuk Customer ini.",
       "cancel": "Batal",
       "linking": "Menautkan…",
       "submit": "Tautkan"
     },
     "confirmCancel": {
-      "title": "Batalkan surat jalan sementara?",
+      "title": "Batalkan Surat Jalan Sementara?",
       "description": "Dokumen akan ditandai Dibatalkan. Tidak ada stok atau jurnal yang terpengaruh.",
       "confirm": "Batalkan"
     }
   },
   "temporaryDeliveryNoteModal": {
     "toast": {
-      "saved": "Surat jalan sementara {{number}} disimpan."
+      "saved": "Surat Jalan Sementara {{number}} disimpan."
     },
     "errors": {
-      "save": "Gagal menyimpan surat jalan sementara."
+      "save": "Gagal menyimpan Surat Jalan Sementara."
     },
     "validation": {
       "customer": "Customer wajib dipilih.",
@@ -649,7 +650,7 @@
     },
     "titleEdit": "Ubah {{number}}",
     "titleCreate": "Buat Surat Jalan Sementara",
-    "description": "Dokumen sementara: <b>tidak memotong stok, tidak ada jurnal, tidak bisa diinvoice</b>. Tautkan ke surat jalan resmi setelah produksi diinput.",
+    "description": "Dokumen sementara: <b>tidak memotong stok, tidak ada jurnal, tidak bisa diinvoice</b>. Tautkan ke Surat Jalan resmi setelah produksi diinput.",
     "fields": {
       "date": "Tanggal",
       "customer": "Customer",
@@ -678,10 +679,10 @@
   },
   "temporaryDeliveryNotesPage": {
     "reminder": {
-      "open_one": "<b>{{open}}</b> surat jalan sementara masih Terbuka (belum ditautkan ke surat jalan resmi).",
-      "open_other": "<b>{{open}}</b> surat jalan sementara masih Terbuka (belum ditautkan ke surat jalan resmi).",
-      "openLate_one": "<b>{{open}}</b> surat jalan sementara masih Terbuka (belum ditautkan ke surat jalan resmi), <b>{{overdue}}</b> sudah lebih dari {{days}} hari.",
-      "openLate_other": "<b>{{open}}</b> surat jalan sementara masih Terbuka (belum ditautkan ke surat jalan resmi), <b>{{overdue}}</b> sudah lebih dari {{days}} hari."
+      "open_one": "<b>{{open}}</b> Surat Jalan Sementara masih Terbuka (belum ditautkan ke Surat Jalan resmi).",
+      "open_other": "<b>{{open}}</b> Surat Jalan Sementara masih Terbuka (belum ditautkan ke Surat Jalan resmi).",
+      "openLate_one": "<b>{{open}}</b> Surat Jalan Sementara masih Terbuka (belum ditautkan ke Surat Jalan resmi), <b>{{overdue}}</b> sudah lebih dari {{days}} hari.",
+      "openLate_other": "<b>{{open}}</b> Surat Jalan Sementara masih Terbuka (belum ditautkan ke Surat Jalan resmi), <b>{{overdue}}</b> sudah lebih dari {{days}} hari."
     },
     "columns": {
       "number": "Nomor",
@@ -700,15 +701,15 @@
       "label": "Aksi untuk {{number}}",
       "view": "Lihat detail"
     },
-    "intro": "Barang dikirim sebelum produksi diinput. <b>Tidak memotong stok, tanpa jurnal, tidak bisa diinvoice.</b> Tautkan ke surat jalan resmi setelah produksi selesai.",
-    "searchLabel": "Cari surat jalan sementara",
+    "intro": "Barang dikirim sebelum produksi diinput. <b>Tidak memotong stok, tanpa jurnal, tidak bisa diinvoice.</b> Tautkan ke Surat Jalan resmi setelah produksi selesai.",
+    "searchLabel": "Cari Surat Jalan Sementara",
     "searchPlaceholder": "Cari nomor, Customer, no. mobil",
-    "tableLabel": "Daftar surat jalan sementara",
-    "itemLabel": "surat jalan sementara",
+    "tableLabel": "Daftar Surat Jalan Sementara",
+    "itemLabel": "Surat Jalan Sementara",
     "empty": {
-      "title": "Belum ada surat jalan sementara",
+      "title": "Belum ada Surat Jalan Sementara",
       "description": "Gunakan saat barang harus dikirim sebelum produksi diinput.",
-      "action": "Buat surat jalan sementara"
+      "action": "Buat Surat Jalan Sementara"
     }
   },
   "optionSelect": {
@@ -750,7 +751,7 @@
       "items": "Item",
       "total": "Total",
       "status": "Status",
-      "deliveryOrdersTitle": "Jumlah surat jalan",
+      "deliveryOrdersTitle": "Jumlah Surat Jalan",
       "deliveryOrdersAbbr": "SJ",
       "actions": "Aksi"
     },
@@ -857,7 +858,7 @@
       "noLines": "Pilih minimal satu baris dengan qty > 0."
     },
     "toast": {
-      "pendingApproval": "Retur diajukan, menunggu persetujuan manajer.",
+      "pendingApproval": "Retur diajukan, menunggu persetujuan {{approver}}.",
       "created": "Retur penjualan dibuat.",
       "createFailed": "Gagal membuat retur."
     },

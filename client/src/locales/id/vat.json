@@ -81,6 +81,7 @@
       "rateInvalid": "Isi tarif PPN antara 0 dan 100.",
       "sharedInvalid": "Isi angka antara 0 dan 100.",
       "untilBeforeSince": "Tanggal akhir PKP harus sama dengan atau sesudah tanggal mulai.",
+      "untilRequired": "Isi hari terakhir perusahaan masih PKP, atau kosongkan tanggal mulai PKP bila tidak pernah PKP.",
       "accrualFirstDay": "Pilih tanggal 1."
     },
     "confirm": {

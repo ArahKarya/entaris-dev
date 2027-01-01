@@ -304,7 +304,7 @@ d('run, resume and undo from the command line', () => {
     const decided = `${byDefault},\n${byHand},skip\n`;
     const args = await approve(toy, 'f', decided);
     const request = await prisma.repairApproval.findUniqueOrThrow({ where: { id: args[args.indexOf('--approval') + 1] } });
-    expect(request).toMatchObject({ rowCount: 0, summary: '0 baris ditulis, 2 dilewati', memoNumber: 'MEMO-UJI-1', approvedBy: owner.userId });
+    expect(request).toMatchObject({ rowCount: 0, summary: '0 baris akan ditulis, 2 dilewati', memoNumber: 'MEMO-UJI-1', approvedBy: owner.userId });
     const shown = (request.manifest as { rows: { key: string; decision: string }[] }).rows.map((r) => `${r.key} ${r.decision}`).sort();
     expect(shown).toEqual([`${byDefault} skip`, `${byHand} skip`].sort());
 

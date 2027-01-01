@@ -11,9 +11,11 @@ interface TaxStatusFieldsProps {
   errors: TaxStatusErrors;
   required?: boolean;
   disabled?: boolean;
+  /** The form also shows "PKP sejak" and "PKP sampai" for a Non PKP company (Settings); the wizard does not. */
+  showsPkpPeriod?: boolean;
 }
 
-export function TaxStatusFields({ form, onChange, errors, required, disabled }: TaxStatusFieldsProps) {
+export function TaxStatusFields({ form, onChange, errors, required, disabled, showsPkpPeriod = false }: TaxStatusFieldsProps) {
   const { t } = useTranslation('vat');
   const error = (key: keyof TaxStatusForm) => (errors[key] ? t(`company.errors.${errors[key]}`) : undefined);
   return (
@@ -23,7 +25,7 @@ export function TaxStatusFields({ form, onChange, errors, required, disabled }: 
           <Select
             value={form.taxStatus}
             disabled={disabled}
-            onValueChange={(v) => (v === 'PKP' || v === 'NON_PKP') && onChange(withStatus(form, v))}
+            onValueChange={(v) => (v === 'PKP' || v === 'NON_PKP') && onChange(withStatus(form, v, undefined, { keepsPkpPeriod: showsPkpPeriod }))}
           >
             <SelectTrigger {...control}>
               <SelectValue placeholder={t('company.status.placeholder')} />

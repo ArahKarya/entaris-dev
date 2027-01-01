@@ -76,7 +76,7 @@ async function assertDay(tx: Tx, day: string, from: string, tooEarly: (day: stri
   const today = businessToday();
   if (day > today) throw new BusinessError(`Tanggal ${day} melewati hari ini (${today}).`, DO_REST_DATE_RANGE);
   if (day < from) throw new BusinessError(tooEarly(day, from), DO_REST_DATE_RANGE);
-  await assertPeriodOpen(tx, { date: new Date(day) }, 'surat jalan');
+  await assertPeriodOpen(tx, { date: new Date(day) }, 'Surat Jalan');
 }
 
 function linesToClose(note: RestNote, asked: CloseRestInput['lines']): { deliveryOrderItemId: string; quantity: Decimal }[] {

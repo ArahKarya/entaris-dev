@@ -2049,7 +2049,7 @@
       "pickCash": "(select cash/bank)",
       "payables": "Payables (mapped account)",
       "postJournal": "Post journal",
-      "createInvoice": "Create invoice",
+      "createInvoice": "Create Invoice",
       "billDueDate": "Tax due date: {{date}}",
       "amountDiffers": "The amount of {{amount}} differs from the bill of {{billed}} by {{difference}}. The bill will be settled with this amount.",
       "amountDiffersInstalments": "To pay in parts, choose Purchase invoice with the full amount, then record each payment in Cash & bank transactions.",

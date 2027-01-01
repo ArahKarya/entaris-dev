@@ -175,6 +175,8 @@ describe('ApprovalPanel decision buttons', () => {
   it('asks first, with the kind, the party and the amount', async () => {
     stubUser(decider);
     renderPanel([{ ...pending('po-1', 'u-staff'), documentNumber: 'PO-2026-001', amount: 1_250_000.5 }], { partyName: 'CV Sekam Jaya' });
+    // Screen check L1: the card shows the amount as the question does, with 2 decimals.
+    expect(await screen.findByText('Rp 1.250.000,50')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText('CV Sekam Jaya')).toBeInTheDocument();
@@ -246,6 +248,16 @@ describe('ApprovalPanel decision buttons', () => {
     expect(within(dialog).queryByText(/Rp/)).not.toBeInTheDocument();
     expect(within(dialog).getByText('Stok minus')).toBeInTheDocument();
     expect(within(dialog).queryByText(/menunggu approval/)).not.toBeInTheDocument();
+  });
+
+  it('a stock count has no party row, not "party unknown" (screen check L6)', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('so', 'u-staff'), documentType: 'StockOpname', amount: 5_938_754.06 }]);
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Rp 5.938.754,06')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Pihak tidak diketahui')).toBeNull();
+    expect(within(dialog).queryByText('Pihak')).toBeNull();
   });
 
   it('keeps the question open with a refusal, and reads the list again', async () => {

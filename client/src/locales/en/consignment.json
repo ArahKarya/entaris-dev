@@ -27,9 +27,9 @@
   },
   "fee": {
     "label": "Processing fee for a consignment return",
-    "hint": "Choose the delivery order that returned the consigned goods whose processing fee this Invoice bills. Without it the month-end check keeps reporting the fee as not billed.",
+    "hint": "Choose the Delivery Order that returned the consigned goods whose processing fee this Invoice bills. Without it the month-end check keeps reporting the fee as not billed.",
     "none": "Not a processing fee",
-    "search": "Search delivery order number",
+    "search": "Search Delivery Order number",
     "billed": "already on {{numbers}}"
   }
 }

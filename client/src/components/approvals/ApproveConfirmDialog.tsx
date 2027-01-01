@@ -20,7 +20,8 @@ interface Props {
   onApprove: (id: string) => Promise<unknown>;
 }
 
-const TYPES_WITHOUT_PARTY: readonly string[] = ['ProductionRun', 'ProductionRunEdit'];
+/** Documents without a Customer or Supplier: no party row, rather than "party unknown" (screen check L6). */
+const TYPES_WITHOUT_PARTY: readonly string[] = ['ProductionRun', 'ProductionRunEdit', 'StockOpname'];
 
 export function ApproveConfirmDialog({ request, context, contextLoading, onClose, onApprove }: Props) {
   const { t } = useTranslation('approvals');

@@ -426,7 +426,7 @@
       "draftSaved": "Draft {{number}} saved. It does not affect stock, journals, or COGS until it is posted.",
       "editFailed": "Could not edit the production run.",
       "editPending": "Changes sent for approval.",
-      "pendingApproval": "Production data sent for manager approval. It will be processed once approved.",
+      "pendingApproval": "Production data sent for approval. It will be processed once approved.",
       "recorded": "Production run recorded.",
       "resubmitFailed": "Could not resubmit.",
       "resubmitted": "Request updated and resent for approval.",

@@ -8,6 +8,8 @@ import {
   type ApprovalDecision,
 } from '../services/repair/repairApprovalRequests';
 import { requireSuperAdmin } from '../services/superAdminGuard';
+import { withReadableSummary } from '../services/repairApprovalSummary';
+import { requestLanguage } from '../middleware/responseLanguage';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging } from '../utils/listQuery';
 import { validateBody } from '../utils/validate';
@@ -35,7 +37,7 @@ async function decide(req: AuthRequest, res: Response, step: string, decision: (
       await decision(tx, { id, actor });
       return getRepairApproval(tx, id);
     });
-    return res.json(view);
+    return res.json(view && withReadableSummary(view, requestLanguage(req)));
   } catch (error) {
     return handleRouteError(res, error, `POST /audit-logs/repair-runs/approvals/:id/${step}`, 'Gagal menyimpan keputusan perbaikan data.');
   }
@@ -46,7 +48,8 @@ router.get('/', async (req, res) => {
   try {
     const { page, limit, skip } = parseListPaging(req.query, { defaultLimit: 25, maxLimit: 200 });
     const { data, total } = await listRepairApprovals(prisma, { skip, take: limit, open: firstString(req.query.status) === 'open' });
-    return res.json({ data, total, page, limit });
+    const lang = requestLanguage(req);
+    return res.json({ data: data.map((row) => withReadableSummary(row, lang)), total, page, limit });
   } catch (error) {
     return handleRouteError(res, error, 'GET /audit-logs/repair-runs/approvals', 'Gagal mengambil persetujuan perbaikan data.');
   }
@@ -57,7 +60,7 @@ router.get('/:id', async (req, res) => {
   try {
     const view = await getRepairApproval(prisma, String(req.params.id));
     if (!view) throw new BusinessError('Permintaan persetujuan perbaikan data tidak ditemukan.', REPAIR_APPROVAL_NOT_FOUND, 404);
-    return res.json(view);
+    return res.json(withReadableSummary(view, requestLanguage(req)));
   } catch (error) {
     return handleRouteError(res, error, 'GET /audit-logs/repair-runs/approvals/:id', 'Gagal mengambil persetujuan perbaikan data.');
   }

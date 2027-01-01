@@ -20,3 +20,6 @@ export function priceValues(input: NotePrice): { price: number | null; discountP
   const price = numberOrNull(input.price);
   return { price, discountPct: price === null ? null : numberOrNull(input.discount), taxPct: price === null ? null : numberOrNull(input.taxPct) };
 }
+
+/** A rate typed on a line, as a number (0 when empty), for the VAT column rule of sales-vat.ts showsVat. */
+export const typedTaxPct = (input: NotePrice | undefined): { taxPct: number } => ({ taxPct: Number(input?.taxPct) || 0 });

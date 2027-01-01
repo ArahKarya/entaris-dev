@@ -167,7 +167,7 @@
     "postDraft": {
       "confirmApproval": "Yes, send for approval",
       "confirmDirect": "Yes, post",
-      "descriptionApproval": "The draft is sent for manager approval. Stock, journals, and COGS are created only after approval.",
+      "descriptionApproval": "The draft is sent for approval. Stock, journals, and COGS are created only after approval.",
       "descriptionDirect": "Stock, journals, and COGS will be created now as a production run. Make sure the data is correct.",
       "title": "Post {{number}}?"
     },
@@ -215,7 +215,7 @@
       "cancelled": "The movement is already cancelled.",
       "doc": {
         "GoodsReceipt": "goods receipt",
-        "DeliveryOrder": "delivery order",
+        "DeliveryOrder": "Delivery Order",
         "SalesReturn": "sales return",
         "ProductionRun": "production run",
         "StockOpname": "stock count",
@@ -514,7 +514,7 @@
     },
     "empty": {
       "action": "Record movement",
-      "description": "Movements from goods receipts, delivery orders, production, stock counts, and manual entries appear here.",
+      "description": "Movements from goods receipts, Delivery Orders, production, stock counts, and manual entries appear here.",
       "title": "No stock movements yet"
     },
     "filters": {
@@ -765,13 +765,13 @@
       "notPrinted": "not printed yet",
       "number": "Number",
       "printed": "Printed",
-      "printedTitle": "Inter-warehouse delivery note printed",
+      "printedTitle": "Inter-warehouse Delivery Order printed",
       "route": "From → To",
       "status": "Status",
       "vehicle": "Vehicle no."
     },
     "create": "New transfer",
-    "description": "Move stock between warehouses and print an inter-warehouse delivery note (SJG) for the driver. Stock moves when the transfer is saved.",
+    "description": "Move stock between warehouses and print an inter-warehouse Delivery Order (SJG) for the driver. Stock moves when the transfer is saved.",
     "empty": {
       "action": "Create the first transfer",
       "description": "Transfers between warehouses that you create will appear here.",
@@ -859,7 +859,7 @@
       "title": "Cancel stock transfer"
     },
     "cancelledNotice": "This transfer has been cancelled. Stock has been returned to the source warehouse.",
-    "description": "Inter-warehouse delivery note (SJG)",
+    "description": "Inter-warehouse Delivery Order (SJG)",
     "generating": "Generating…",
     "items": {
       "code": "Code",

@@ -299,7 +299,7 @@
       "crm": "CRM",
       "customer_deposits": "Customer deposits",
       "vendor_deposits": "Supplier deposits",
-      "delivery_orders": "Delivery orders",
+      "delivery_orders": "Delivery Orders",
       "files": "Files",
       "fiscal_years": "Fiscal years",
       "fixed_assets": "Fixed assets",
@@ -339,7 +339,7 @@
       "system_accounts": "System accounts",
       "tax": "Taxes",
       "telegram": "Telegram",
-      "temporary_delivery_notes": "Temporary delivery notes",
+      "temporary_delivery_notes": "Temporary Delivery Orders",
       "users": "Users",
       "warehouses": "Warehouses"
     }
@@ -437,5 +437,9 @@
     "title": "Check before saving",
     "confirm": "This is right, save",
     "cancel": "Review again"
+  },
+  "approver": {
+    "role": "the {{role}} role",
+    "any": "an approver"
   }
 }

@@ -25,7 +25,7 @@ describe('words of the server', () => {
   });
 
   it('English messages use the words of the menu', () => {
-    expect(old(entries.map(([, text]) => text), OLD_EN)).toEqual([]);
+    expect(old(entries.map(([, text]) => text), OLD_EN, /\b(surat jalan|delivery notes?)\b/i)).toEqual([]);
   });
 
   it('Excel files use the words of the screens', () => {

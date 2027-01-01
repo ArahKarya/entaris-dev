@@ -575,7 +575,7 @@
   },
   "pendingNotice": {
     "badge": "Menunggu persetujuan",
-    "message": "<strong>Menunggu persetujuan.</strong> {{what}} belum diterapkan dan tidak bisa diajukan lagi sampai manajer memutuskan."
+    "message": "<strong>Menunggu persetujuan.</strong> {{what}} belum diterapkan dan tidak bisa diajukan lagi sampai pengajuannya diputuskan."
   },
   "poSummary": {
     "loading": "Memuat PO…",
@@ -680,5 +680,9 @@
     "none": "Tidak tersimpan",
     "changed": "Hasil hitung sekarang berbeda dari saat diajukan. Persetujuan akan ditolak; minta pengaju mengajukan ulang.",
     "missing": "Pengajuan ini tidak menyimpan pratinjau. Persetujuan akan ditolak; minta pengaju mengajukan ulang."
+  },
+  "noteCost": {
+    "line": "Jenis {{type}}, tidak ditagih. Biayanya ke akun {{account}}.",
+    "noAccount": "Jenis {{type}}, tidak ditagih. Akun biayanya belum dipetakan di Akun Sistem."
   }
 }

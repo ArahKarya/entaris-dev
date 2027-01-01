@@ -1,13 +1,18 @@
 /**
  * Translates API response messages to the caller's language.
  * The client sends `X-Entaris-Lang: id|en`; without it, `Accept-Language` decides. Requests that carry
- * neither header (MCP loopback, scripts) are never translated. Only string `error` / `message` fields
+ * neither header (MCP loopback, scripts) are never translated. Days in a message read as on the screens, in
+ * Indonesian too (i18n/messageDates.ts). Only string `error` / `message` fields
  * (top level, and inside `details`, `errors`, `rowErrors`, `warnings`, `skippedItems`) are touched; data is
  * never changed.
  */
 import type { NextFunction, Request, Response } from 'express';
 import { DEFAULT_LANGUAGE, isLanguage, type Language } from '../utils/language';
 import { translateMessage } from '../i18n/translateMessage';
+import { readableDates } from '../i18n/messageDates';
+
+/** A message in the reader's language, with its days as the screens show them. */
+export const displayMessage = (text: string, lang: Language): string => readableDates(translateMessage(text, lang), lang);
 
 export const LANGUAGE_HEADER = 'x-entaris-lang';
 const NESTED_KEYS = ['details', 'errors', 'rowErrors', 'warnings', 'skippedItems'] as const;
@@ -46,7 +51,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  */
 function translateNested(value: unknown, lang: Language, isMessage: boolean, depth: number): unknown {
   if (depth > 5) return value;
-  if (typeof value === 'string') return isMessage ? translateMessage(value, lang) : value;
+  if (typeof value === 'string') return isMessage ? displayMessage(value, lang) : value;
   if (Array.isArray(value)) return value.map((v) => translateNested(v, lang, isMessage, depth + 1));
   if (!isPlainObject(value)) return value;
   const out: Record<string, unknown> = {};
@@ -59,7 +64,7 @@ function translateNested(value: unknown, lang: Language, isMessage: boolean, dep
 
 /** Returns a translated copy of a response body; the original object is never mutated. */
 export function translateBody(body: unknown, lang: Language): unknown {
-  if (lang === DEFAULT_LANGUAGE || !isPlainObject(body)) return body;
+  if (!isPlainObject(body)) return body;
   let out: Record<string, unknown> | null = null;
   const set = (key: string, next: unknown) => {
     if (next === body[key]) return;
@@ -68,7 +73,7 @@ export function translateBody(body: unknown, lang: Language): unknown {
   };
   for (const key of MESSAGE_KEYS) {
     const v = body[key];
-    if (typeof v === 'string') set(key, translateMessage(v, lang));
+    if (typeof v === 'string') set(key, displayMessage(v, lang));
   }
   for (const key of NESTED_KEYS) {
     const v = body[key];
@@ -79,7 +84,7 @@ export function translateBody(body: unknown, lang: Language): unknown {
 
 export function responseLanguage(req: Request, res: Response, next: NextFunction): void {
   const lang = requestLanguage(req);
-  if (lang && lang !== DEFAULT_LANGUAGE) {
+  if (lang) {
     const json = res.json.bind(res);
     res.json = (body?: unknown) => json(translateBody(body, lang));
   }

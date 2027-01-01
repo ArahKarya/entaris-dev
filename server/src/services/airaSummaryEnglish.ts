@@ -21,7 +21,7 @@ const PHRASES: Readonly<Record<string, string>> = {
   'ditulis pengaju': 'written by the requester', 'diajukan': 'submitted by',
   // What was posted (mcp/postedFacts.ts)
   'Invoice penjualan': 'Sales invoice', 'Invoice pembelian': 'Purchase invoice', 'Penyesuaian piutang': 'Receivable adjustment',
-  'Retur penjualan': 'Sales return', 'Retur pembelian': 'Purchase return', 'Surat Jalan': 'Delivery order', 'Perubahan Surat Jalan': 'Delivery order edit',
+  'Retur penjualan': 'Sales return', 'Retur pembelian': 'Purchase return', 'Surat Jalan': 'Delivery Order', 'Perubahan Surat Jalan': 'Delivery Order edit',
   'Revisi harga Invoice pembelian (selisih)': 'Purchase invoice price revision (difference)', 'Penerimaan barang (STT)': 'Goods receipt',
   'Pembayaran': 'Payment', 'Penerimaan dari Customer': 'Payment from customer', 'Pembayaran ke Supplier': 'Payment to supplier',
   'Uang muka dari Customer': 'Deposit from customer', 'Uang muka ke Supplier': 'Deposit to supplier', 'Refund ke Customer': 'Refund to customer', 'Refund dari Supplier': 'Refund from supplier',

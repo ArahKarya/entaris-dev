@@ -215,7 +215,10 @@ export function deliveryCostTransitionStep(): RepairStep {
     apply: async (tx, item, ctx) => {
       // A later run keeps this year (transitionYear); a skipped row holds it in its own decision.
       const { transition_year: year } = item.row.detail;
-      if (year !== undefined) await recordRepairDecision(tx, ctx, { key: TRANSITION_YEAR_KEY, decision: 'apply', amount: null, detail: { transition_year: year } });
+      // Under the row being applied: TRANSITION-YEAR is no plan row, so it does not count as one the run handled.
+      if (year !== undefined) {
+        await recordRepairDecision(tx, ctx, { key: TRANSITION_YEAR_KEY, decision: 'apply', amount: null, detail: { transition_year: year } }, item.row.key);
+      }
       if (item.row.key === ACCRUAL_KEY) return applyAccrual(tx, item, ctx);
       const [invoiceId] = invoiceIdsOf([item]);
       return invoiceId ? applyInvoice(tx, invoiceId, item, ctx) : applyNote(tx, noteIdsOf([item])[0], item, ctx);

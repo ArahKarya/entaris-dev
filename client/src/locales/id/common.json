@@ -339,7 +339,7 @@
       "system_accounts": "Akun sistem",
       "tax": "Pajak",
       "telegram": "Telegram",
-      "temporary_delivery_notes": "Surat jalan sementara",
+      "temporary_delivery_notes": "Surat Jalan Sementara",
       "users": "Pengguna",
       "warehouses": "Gudang"
     }
@@ -437,5 +437,9 @@
     "title": "Periksa sebelum menyimpan",
     "confirm": "Sudah benar, simpan",
     "cancel": "Periksa lagi"
+  },
+  "approver": {
+    "role": "peran {{role}}",
+    "any": "pemegang hak persetujuan"
   }
 }

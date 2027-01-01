@@ -146,7 +146,7 @@ router.post('/', async (req: AuthRequest, res) => {
         return { request, preview };
       });
       await notifyQueued(request, preview, req.user!);
-      return res.status(202).json({ pendingApproval: true, request, message: 'Retur menunggu persetujuan manajer sebelum diproses.' });
+      return res.status(202).json({ pendingApproval: true, request, message: 'Retur menunggu persetujuan sebelum diproses.' });
     }
     const result = await prisma.$transaction(
       (tx) => submitPurchaseReturnInTx(tx, body, req.user!.userId),

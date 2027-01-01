@@ -44,4 +44,20 @@ describe('locale files', () => {
       }
     });
   }
+
+  it('English says Delivery Order, never Surat Jalan or delivery note (screen check M2)', () => {
+    const mixed = [...en].flatMap(([ns, texts]) => [...texts].filter(([, text]) => /surat jalan|delivery note/i.test(text)).map(([key]) => `${ns}:${key}`));
+    expect(mixed).toEqual([]);
+  });
+
+  it('the inventory KPI says goods leave inventory at the Surat Jalan (rule 13, screen check M5)', () => {
+    expect(id.get('dashboard')?.get('kpiCards.inventoryValueHint')).not.toMatch(/termasuk barang terkirim/);
+    expect(en.get('dashboard')?.get('kpiCards.inventoryValueHint')).not.toMatch(/not invoiced included/);
+    expect(id.get('dashboard')?.get('kpiCards.inventoryValueHint')).toMatch(/Surat Jalan tidak lagi termasuk/);
+  });
+
+  it('Indonesian writes the document name Surat Jalan with capitals (screen check L7)', () => {
+    const lower = [...id].flatMap(([ns, texts]) => [...texts].filter(([, text]) => /[Ss]urat jalan/.test(text)).map(([key]) => `${ns}:${key}`));
+    expect(lower).toEqual([]);
+  });
 });

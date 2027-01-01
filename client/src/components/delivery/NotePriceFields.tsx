@@ -9,10 +9,12 @@ interface NotePriceFieldsProps {
   value: NotePrice;
   onChange: (next: NotePrice) => void;
   disabled?: boolean;
+  /** False on a day the company is Non PKP: the line has no VAT to type. */
+  showVat?: boolean;
 }
 
 /** Price, discount and PPN of one Surat Jalan line; empty is allowed until the month is locked. */
-export function NotePriceFields({ row, value, onChange, disabled }: NotePriceFieldsProps) {
+export function NotePriceFields({ row, value, onChange, disabled, showVat = true }: NotePriceFieldsProps) {
   const { t } = useTranslation('delivery');
   const field = (key: keyof NotePrice, max?: number) => (
     <label className="min-w-0 text-[11px] text-muted-foreground">
@@ -29,5 +31,6 @@ export function NotePriceFields({ row, value, onChange, disabled }: NotePriceFie
       />
     </label>
   );
+  if (!showVat) return <div className="grid grid-cols-[2fr_1fr] gap-2">{field('price')}{field('discount', 100)}</div>;
   return <div className="grid grid-cols-[2fr_1fr_1fr] gap-2">{field('price')}{field('discount', 100)}{field('taxPct', 100)}</div>;
 }

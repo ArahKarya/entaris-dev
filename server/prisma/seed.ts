@@ -6,6 +6,7 @@ import "dotenv/config";
 import { shouldSeedAccruedExpense } from './seedAccruedExpense';
 import { seedAssetDisposalMapping } from './seedAssetDisposal';
 import { seedStep12Accounts } from './seedStep12Accounts';
+import { seedFiscalYears } from './seedFiscalYear';
 import { SEED_REPORT_PATTERN } from './seedReportPattern';
 
 // Kept in sync with prisma/migrations/2026100700000_payment_requests.sql (the
@@ -34,17 +35,9 @@ const prisma = new PrismaClient({ adapter });
 async function main() {
   console.log('Seeding Entaris...');
 
-  // 1. Seed Fiscal Year
-  await prisma.fiscalYear.upsert({
-    where: { name: '2026' },
-    update: {},
-    create: {
-      name: '2026',
-      startDate: new Date('2026-01-01'),
-      endDate: new Date('2026-12-31'),
-    },
-  });
-  console.log('- Created Fiscal Year: 2026');
+  // 1. Seed Fiscal Years: 2026 and the year of today when none holds it
+  const fiscalYears = await seedFiscalYears(prisma);
+  console.log(`- Created Fiscal Year: ${fiscalYears.join(', ')}`);
 
   // 2. Seed Users
   const defaultPassword = await bcrypt.hash('Admin123!', 12);

@@ -36,8 +36,8 @@ function noticeOf(reason: NoteQueueReason, requester: string, details: string) {
 }
 
 const pendingMessage = (reason: NoteQueueReason): string => (reason === 'NEGATIVE_STOCK'
-  ? 'Surat jalan menunggu persetujuan manajer (stok minus).'
-  : 'Surat Jalan menunggu persetujuan manajer karena barangnya tidak ditagih.');
+  ? 'Surat jalan menunggu persetujuan (stok minus).'
+  : 'Surat Jalan menunggu persetujuan karena barangnya tidak ditagih.');
 
 /** Cost plus the free-goods VAT of a PKP company, on the note's date. */
 async function givenAwayAmount(tx: Prisma.TransactionClient, body: SubmitDeliveryOrderInput): Promise<number> {

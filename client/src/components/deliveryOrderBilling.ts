@@ -11,6 +11,7 @@ interface NoteState {
 }
 
 interface NoteLineUse {
+  quantity?: number | string;
   qtyInvoiced?: number | string;
   qtyReturnedUnbilled?: number | string;
   qtyClosed?: number | string;
@@ -37,3 +38,13 @@ export function canCancelNote(note: NoteUse): boolean {
 }
 
 export const canEditNote = (note: NoteUse) => canCancelNote(note) && !isReleased(note);
+
+/**
+ * Retur before billing: every note type may go back (design-cogs, lane L10), not a released sale, and only while a
+ * line has something no Invoice, return or closing took (server: salesReturnDeliveryList.ts RETURNABLE).
+ */
+export function canReturnNote(note: NoteUse): boolean {
+  if (note.status !== 'Submitted' || isReleased(note)) return false;
+  const used = (l: NoteLineUse) => [l.qtyInvoiced, l.qtyReturnedUnbilled, l.qtyClosed].reduce<number>((sum, qty) => sum + Number(qty ?? 0), 0);
+  return (note.items ?? []).some((l) => Number(l.quantity ?? 0) > used(l));
+}

@@ -36,8 +36,12 @@ export function decisionOf({ row, decision, counter }: ApprovedRow): RepairDecis
   };
 }
 
-export function recordRepairDecision(tx: Tx, ctx: AuditContext, { key, decision, amount, detail }: RepairDecisionRecord): Promise<void> {
-  return writeRepairAudit(tx, { ...ctx, rowKey: key }, {
+/**
+ * `rowKey` is the plan row the decision belongs to: its own key, or for a fact a script keeps under a key of its
+ * own (no plan row) the row being applied, so the count of handled rows stays the count of plan rows.
+ */
+export function recordRepairDecision(tx: Tx, ctx: AuditContext, { key, decision, amount, detail }: RepairDecisionRecord, rowKey: string = key): Promise<void> {
+  return writeRepairAudit(tx, { ...ctx, rowKey }, {
     action: REPAIR_DECISION, entityType: REPAIR_DECISION_ENTITY, entityId: key, after: { decision, amount, detail }, part: 'decision',
   });
 }

@@ -28,7 +28,7 @@
     "invoicedVia_other": "Ditagih di {{count}} Invoice"
   },
   "form": {
-    "pendingFreeGoods": "Surat Jalan diajukan dan menunggu persetujuan manajer karena barangnya tidak ditagih.",
+    "pendingFreeGoods": "Surat Jalan diajukan dan menunggu persetujuan {{approver}} karena barangnya tidak ditagih.",
     "noNegativeStock": "Stok minus hanya boleh untuk Surat Jalan penjualan. Tambah stok dulu.",
     "summaryNote": "Surat Jalan ini tidak ditagih. Biaya barangnya dijurnal saat disimpan."
   },
@@ -104,7 +104,7 @@
       "vat": "PPN {{vat}} ditarik kembali: jurnal penutupannya dibatalkan bila sisa ini dibuka di bulan yang sama dan bulan itu masih terbuka, selain itu jurnal kebalikannya dicatat pada tanggal ini."
     },
     "toast": {
-      "queued": "Permintaan menunggu persetujuan manajer.",
+      "queued": "Permintaan menunggu persetujuan {{approver}}.",
       "closed": "Sisa Surat Jalan ditutup.",
       "reopened": "Sisa Surat Jalan dibuka lagi.",
       "failed": "Gagal memproses sisa Surat Jalan."

@@ -19,6 +19,7 @@
   "post": {
     "above": "{{above}} {{unit}} di atas batas wajar",
     "waits": "Hitungan ini dikirim untuk persetujuan. Stok dan jurnal baru berubah setelah disetujui.",
+    "waitsTitle": "Ajukan stok opname ini untuk persetujuan?",
     "submit": "Ya, ajukan",
     "reasonMissing": "Isi alasan selisih di atas batas wajar: {{names}}.",
     "queued": "Stok opname menunggu persetujuan. Stok belum berubah."
@@ -47,7 +48,8 @@
     "loadFailed": "Data opname per gudang gagal dimuat"
   },
   "approval": {
-    "counted": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
+    "counted_one": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
+    "counted_other": "{{warehouse}}: {{count}} baris dihitung, {{differing}} berselisih.",
     "limit": "Batas wajar {{rate}}%: {{limit}} {{unit}}. Di atas batas: {{above}} {{unit}}.",
     "recheck": "Nilai dihitung saat diajukan. Bila stok sistem berubah sejak itu, persetujuan ditolak dan barang dihitung lagi."
   }

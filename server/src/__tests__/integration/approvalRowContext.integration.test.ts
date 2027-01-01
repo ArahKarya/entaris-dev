@@ -106,6 +106,22 @@ d('what an approver reads', () => {
     expect([own?.partyName, own?.documentDate]).toEqual([undefined, undefined]);
   });
 
+  it2('a waiting sample note names its type and the account its cost goes to; a sales note does not (screen check M4)', async (tx) => {
+    const staff = await createCapUser(tx, [], { perms: { approvals: 'edit' } });
+    const boss = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit' } });
+    const make = (noteType: string) => tx.approvalRequest.create({
+      data: { documentType: 'DeliveryOrder', requestedBy: staff.userId, status: 'Pending', amount: 1000, payload: { noteType, date: '2641-02-03', items: [] } },
+    });
+    const [sample, sale] = [await make('SAMPLE'), await make('SALES')];
+    const mapped = await tx.systemAccountMapping.findFirst({ where: { role: 'SAMPLE_EXPENSE' }, orderBy: { sortOrder: 'asc' }, select: { account: { select: { accountNumber: true, name: true } } } });
+    const list = await callRoute(approvals, 'get', '/requests', { ...boss, query: { status: 'Pending' } });
+    const rows = list.body as { id: string; noteCost?: unknown }[];
+    expect(rows.find((r) => r.id === sample.id)?.noteCost).toEqual({ noteType: 'SAMPLE', account: mapped?.account ?? null });
+    expect(rows.find((r) => r.id === sale.id)?.noteCost).toBeUndefined();
+    const one = await callRoute(approvals, 'get', '/requests/:id', { ...boss, params: { id: sample.id } });
+    expect((one.body as { noteCost?: unknown }).noteCost).toEqual({ noteType: 'SAMPLE', account: mapped?.account ?? null });
+  });
+
   it2('an AIRA change of the lines stands beside the present lines (44)', async (tx) => {
     const boss = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit', sales_order: 'view' } });
     const stranger = await createCapUser(tx, READS_ALL, { perms: { approvals: 'edit' } });

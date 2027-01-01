@@ -8,7 +8,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { humanOnlyWhen } from '../middleware/humanOnly';
 import { requestLanguage } from '../middleware/responseLanguage';
-import { translateMessage } from '../i18n/translateMessage';
+import { displayMessage } from '../middleware/responseLanguage';
 import { DEFAULT_LANGUAGE, type Language } from '../utils/language';
 import { validateBody } from '../utils/validate';
 import { SetPeriodLockSchema } from '../utils/schemas';
@@ -35,7 +35,7 @@ const PreviewQuery = z.object({
 /** responseLanguage does not look inside `months`, so the reasons are translated here. */
 const inLanguage = (preview: LockPreview, lang: Language): LockPreview => ({
   ...preview,
-  months: preview.months.map((m) => ({ ...m, refusals: m.refusals.map((r) => ({ ...r, message: translateMessage(r.message, lang) })) })),
+  months: preview.months.map((m) => ({ ...m, refusals: m.refusals.map((r) => ({ ...r, message: displayMessage(r.message, lang) })) })),
 });
 
 // GET /api/period-lock/accruals?lockDate=YYYY-MM-DD — per month that lock date would close: the deliveries

@@ -709,7 +709,7 @@
     },
     "lock": {
       "title": "Kunci Periode",
-      "description": "Tanggal sampai mana pembukuan dikunci. Dokumen bertanggal pada atau sebelum tanggal ini tidak bisa diposting, diubah, atau dibatalkan, kecuali penawaran, SO, PO, proforma, pertanyaan Customer, dan surat jalan sementara.",
+      "description": "Tanggal sampai mana pembukuan dikunci. Dokumen bertanggal pada atau sebelum tanggal ini tidak bisa diposting, diubah, atau dibatalkan, kecuali penawaran, SO, PO, proforma, pertanyaan Customer, dan Surat Jalan Sementara.",
       "loading": "Memuat kunci periode…",
       "loadFailed": "Gagal memuat kunci periode.",
       "retry": "Coba lagi",

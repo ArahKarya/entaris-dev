@@ -207,9 +207,9 @@ describe('assertPeriodsOpen', () => {
       'fiscalYear.findUnique': () => closedFy,
       $queryRaw: lockRows(openFy, closedFy),
     });
-    const e = await caught(assertPeriodsOpen(tx, [{ date: new Date('2026-03-01T00:00:00Z') }, { fiscalYearId: 'fy-0', date: new Date('2025-03-01T00:00:00Z') }], 'surat jalan'));
+    const e = await caught(assertPeriodsOpen(tx, [{ date: new Date('2026-03-01T00:00:00Z') }, { fiscalYearId: 'fy-0', date: new Date('2025-03-01T00:00:00Z') }], 'Surat Jalan'));
     expect(e.code).toBe(PERIOD_CLOSED);
-    expect(e.message).toMatch(/surat jalan di periode ini/);
+    expect(e.message).toMatch(/Surat Jalan di periode ini/);
   });
 });
 

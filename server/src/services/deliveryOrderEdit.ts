@@ -162,8 +162,8 @@ export async function editDeliveryOrderInTx(
   // month so the DO-YYYYMM number and the month's stock reports still match.
   const txDate = new Date(body.date);
   if (isNaN(txDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-  await assertPeriodOpen(tx, { date: oldDo.date }, 'surat jalan');
-  const fiscalYear = await assertPeriodOpen(tx, { date: txDate }, 'surat jalan');
+  await assertPeriodOpen(tx, { date: oldDo.date }, 'Surat Jalan');
+  const fiscalYear = await assertPeriodOpen(tx, { date: txDate }, 'Surat Jalan');
   const oldMonth = businessYearMonth(oldDo.date);
   const newMonth = businessYearMonth(txDate);
   if (oldMonth.year !== newMonth.year || oldMonth.month !== newMonth.month) {
@@ -365,7 +365,7 @@ export async function editDeliveryOrderHeaderInTx(tx: Tx, doId: string, patch: D
   if (existing.status !== 'Submitted') {
     throw new BusinessError('Hanya Surat Jalan yang sudah diposting yang bisa diubah.');
   }
-  await assertPeriodOpen(tx, { date: existing.date }, 'surat jalan');
+  await assertPeriodOpen(tx, { date: existing.date }, 'Surat Jalan');
   // A field left undefined is not written.
   const { count } = await tx.deliveryOrder.updateMany({
     where: { id: doId, status: 'Submitted' },

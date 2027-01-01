@@ -167,7 +167,7 @@
     "postDraft": {
       "confirmApproval": "Ya, Kirim untuk Persetujuan",
       "confirmDirect": "Ya, Posting",
-      "descriptionApproval": "Draft dikirim untuk persetujuan manajer. Stok, jurnal, dan HPP baru terbentuk setelah disetujui.",
+      "descriptionApproval": "Draft dikirim untuk persetujuan. Stok, jurnal, dan HPP baru terbentuk setelah disetujui.",
       "descriptionDirect": "Stok, jurnal, dan HPP akan terbentuk sekarang sebagai proses produksi. Pastikan data sudah benar.",
       "title": "Posting {{number}}?"
     },
@@ -215,7 +215,7 @@
       "cancelled": "Mutasi sudah dibatalkan.",
       "doc": {
         "GoodsReceipt": "STT",
-        "DeliveryOrder": "surat jalan",
+        "DeliveryOrder": "Surat Jalan",
         "SalesReturn": "retur penjualan",
         "ProductionRun": "proses produksi",
         "StockOpname": "stok opname",
@@ -514,7 +514,7 @@
     },
     "empty": {
       "action": "Catat mutasi",
-      "description": "Mutasi dari STT, surat jalan, produksi, opname, dan input manual muncul di sini.",
+      "description": "Mutasi dari STT, Surat Jalan, produksi, opname, dan input manual muncul di sini.",
       "title": "Belum ada mutasi stok"
     },
     "filters": {

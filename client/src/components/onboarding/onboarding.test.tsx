@@ -108,11 +108,18 @@ describe('onboarding-state', () => {
   it('builds the checklist; placeholder name is not a profile, team needs >1 user', () => {
     const items = setupChecklist({
       company: { ...BASE_COMPANY, address: 'Jl. A' },
-      fiscalYears: [{ id: 'f', name: '2026', startDate: '', endDate: '', isClosed: false }],
+      fiscalYears: [{ id: 'f', name: '2026', startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z', isClosed: false }],
       userCount: 1,
+      today: '2026-12-31',
     });
     const done = Object.fromEntries(items.map((i) => [i.id, i.done]));
     expect(done).toEqual({ profile: false, logo: false, taxId: true, taxStatus: false, fiscalYear: true, team: false });
+    // Screen check M7: an open 2026 does not hold 1 January 2027, so the year of today is still to set up.
+    const next = setupChecklist({
+      company: BASE_COMPANY, userCount: 1, today: '2027-01-01',
+      fiscalYears: [{ id: 'f', name: '2026', startDate: '2026-01-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z', isClosed: false }],
+    });
+    expect(next.find((i) => i.id === 'fiscalYear')?.done).toBe(false);
     expect(setupChecklist({ company: BASE_COMPANY, fiscalYears: [], userCount: undefined }).map((i) => i.id)).not.toContain('team');
   });
 });
@@ -251,6 +258,8 @@ describe('OnboardingWizard', () => {
   it('requires a real company name and saves the full profile', async () => {
     setUser(ADMIN);
     wrap(<OnboardingWizard onComplete={vi.fn()} />);
+    // The welcome step names the one required answer too (screen check L5).
+    expect(screen.getByText('Status pajak perusahaan, PKP atau Non PKP (wajib)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mulai penyiapan' }));
     const name = await screen.findByRole('textbox', { name: /Nama perusahaan/ });
     expect(name).toHaveValue(''); // seed placeholder is not prefilled
@@ -260,6 +269,8 @@ describe('OnboardingWizard', () => {
     expect(apiMock.put).not.toHaveBeenCalled();
 
     fireEvent.change(name, { target: { value: 'PT Maju' } });
+    // Screen check L5: the error goes as soon as a name is typed, not at the next save.
+    expect(screen.queryByText('Nama perusahaan wajib diisi.')).toBeNull();
     await choose('Non PKP');
     fireEvent.click(screen.getByRole('button', { name: 'Simpan & lanjut' }));
     await screen.findByRole('dialog', { name: 'Tahun buku' });
@@ -333,7 +344,7 @@ describe('SetupChecklistCard', () => {
   beforeEach(() => {
     stubStorage();
     apiMock.get.mockReset().mockImplementation(async (url: string) =>
-      url === '/users' ? { data: { total: 1 } } : { data: [{ id: 'f', name: '2026', startDate: '', endDate: '', isClosed: false }] },
+      url === '/users' ? { data: { total: 1 } } : { data: [{ id: 'f', name: 'all', startDate: '2000-01-01T00:00:00.000Z', endDate: '2999-12-31T00:00:00.000Z', isClosed: false }] },
     );
   });
 

@@ -18,6 +18,7 @@ import { deliveryOrderSplitScript } from '../../scripts/repair/e11-delivery-orde
 import { inventoryGlAlignScript } from '../../scripts/repair/e11-inventory-gl-align';
 import { deliveryCostTransitionScript } from '../../scripts/repair/e12-delivery-cost-transition';
 import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
+import { listRepairRuns } from '../../services/repair/repairRunHistory';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { closeFixtureYear, insertRow, legacyCogsQueue, legacyJournal } from '../helpers/repairFixture';
 import { assertClosedYearUntouched, assertDryRunWritesNothing, assertRepairIdempotent, assertUndoRestores, runRepairInTx, type Decisions } from '../helpers/repairRun';
@@ -144,6 +145,9 @@ d('e12-delivery-cost-transition', () => {
     expect((await tx.cogsBackfillQueue.findUniqueOrThrow({ where: { id: queueId } })).status).toBe('Settled');
     expect(await accrualFrom(tx)).toBe(`${T}-12-01`);
     expect(posted.rows.find((r) => r.key === `DO-${closedYearWaiting.id}`)).toMatchObject({ originClosed: true, amount: expect.objectContaining({}) });
+    // The run list counts plan rows: the transition year every applied row records is no row of its own (screen check M3).
+    const [run] = (await listRepairRuns(tx, { skip: 0, take: 50 })).data.filter((r) => r.runId === posted.runId);
+    expect(run.applied).toBe(posted.effective.length);
 
     const even = { difference: 0, doUninvoiced: 0, doLeftOut: 0, glMinusBook: 0 };
     expect(await inventoryGap(tx, w, `${N}-01-01`)).toEqual(even);

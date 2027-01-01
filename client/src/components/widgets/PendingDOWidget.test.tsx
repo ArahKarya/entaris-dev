@@ -29,6 +29,6 @@ describe('PendingDOWidget', () => {
   it('says that everything is billed', async () => {
     await i18n.changeLanguage('en');
     show([]);
-    expect(await screen.findByText('All delivery orders are invoiced')).toBeInTheDocument();
+    expect(await screen.findByText('All Delivery Orders are invoiced')).toBeInTheDocument();
   });
 });

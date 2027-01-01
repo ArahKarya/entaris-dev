@@ -60,8 +60,21 @@ describe('Laporan Pelepasan Aset', () => {
     const movement = screen.getByText('Mutasi akun 8.6 Laba Rugi Pelepasan Aset pada periode ini').parentElement!;
     expect(movement).toHaveTextContent(/3\.250\.000/);
     expect(table('Bukan dari pelepasan aset').getByText('250.000')).toBeInTheDocument();
+    // Screen check L2: one style for a negative amount on the whole report, as every report: parentheses.
+    expect(screen.getByText('Selisih').parentElement).toHaveTextContent('Rp 250.000');
     expect(table('Selisih tidak di akun laba rugi pelepasan').getByText('Aset lama')).toBeInTheDocument();
     expect(table('Belum dijurnal').getByText('Meja')).toBeInTheDocument();
+  });
+
+  it('shows a negative amount in parentheses everywhere (screen check L2)', async () => {
+    get.mockImplementation(async (url: string) => (url === '/fixed-assets/disposals'
+      ? { data: { ...REPORT, reconciliation: { ...REPORT.reconciliation, movement: -2_000_000, difference: -5_000_000, otherEntries: [{ ...REPORT.reconciliation.otherEntries[0], amount: -125_000 }] } } }
+      : { data: ['Mesin'] }));
+    open();
+    expect(await screen.findByText('Mesin giling')).toBeInTheDocument();
+    expect(table('Bukan dari pelepasan aset').getByText('(125.000)')).toBeInTheDocument();
+    expect(screen.getByText('Mutasi akun 8.6 Laba Rugi Pelepasan Aset pada periode ini').parentElement).toHaveTextContent('(Rp 2.000.000)');
+    expect(document.body.textContent).not.toMatch(/-Rp|(?<![\w-])-\d/);
   });
 
   it('exports the same period to Excel through the server', async () => {

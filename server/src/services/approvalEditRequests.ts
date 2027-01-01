@@ -400,10 +400,10 @@ export function buildApprovalComparison(
 type Db = Prisma.TransactionClient | typeof import('../lib/prisma').prisma;
 
 const EDIT_QUEUED_MESSAGES: Record<EditDocumentType, string> = {
-  ProductionRunEdit: 'Perubahan data produksi menunggu persetujuan manajer sebelum diproses.',
-  PurchaseInvoiceRevisePrice: 'Revisi harga menunggu persetujuan manajer sebelum diproses.',
-  SalesInvoiceCloseRemainder: 'Tutup sisa tagihan menunggu persetujuan manajer sebelum diproses.',
-  DeliveryOrderCloseRemainder: 'Sisa Surat Jalan menunggu persetujuan manajer sebelum diproses.',
+  ProductionRunEdit: 'Perubahan data produksi menunggu persetujuan sebelum diproses.',
+  PurchaseInvoiceRevisePrice: 'Revisi harga menunggu persetujuan sebelum diproses.',
+  SalesInvoiceCloseRemainder: 'Tutup sisa tagihan menunggu persetujuan sebelum diproses.',
+  DeliveryOrderCloseRemainder: 'Sisa Surat Jalan menunggu persetujuan sebelum diproses.',
 };
 
 export const PENDING_EXISTS_MESSAGE = 'Sudah ada pengajuan yang menunggu persetujuan untuk dokumen ini. Tunggu keputusan manajer terlebih dahulu.';

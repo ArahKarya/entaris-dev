@@ -505,7 +505,12 @@
       "post": "Saldo awal baru diposting",
       "replace": "Mengganti saldo awal tercatat {{recorded}}",
       "replaceKinds": "Mengganti saldo awal tercatat ({{changes}})",
-      "kind": { "AR": "Piutang", "AP": "Hutang", "VDEP": "Uang muka Supplier", "CDEP": "Uang muka Customer" },
+      "kind": {
+        "AR": "Piutang",
+        "AP": "Hutang",
+        "VDEP": "Uang muka Supplier",
+        "CDEP": "Uang muka Customer"
+      },
       "kept": "Sudah bertransaksi: saldo awal tidak diubah",
       "refused": "Saldo awal ditolak untuk akun ini",
       "runningBalance": "sama dengan saldo berjalan",
@@ -572,7 +577,7 @@
       },
       "company": {
         "title": "Profil perusahaan",
-        "description": "Data ini tampil di kop Invoice, surat jalan, dan laporan."
+        "description": "Data ini tampil di kop Invoice, Surat Jalan, dan laporan."
       },
       "fiscal": {
         "title": "Tahun buku",
@@ -597,6 +602,7 @@
     },
     "welcome": {
       "taskCompany": "Profil perusahaan untuk kop Invoice dan dokumen",
+      "taskTax": "Status pajak perusahaan, PKP atau Non PKP (wajib)",
       "taskFiscal": "Tahun buku yang aktif",
       "taskPassword": "Kata sandi akun admin",
       "intro": "Sebelum tim mulai mencatat transaksi, siapkan beberapa hal dasar ini. Semua bisa diubah lagi nanti di Pengaturan, dan langkah yang dilewati tetap muncul sebagai daftar di Dasbor."
@@ -605,7 +611,7 @@
       "name": "Nama perusahaan",
       "nameHint": "Nama resmi, mis. PT Maju Bersama.",
       "address": "Alamat",
-      "addressHint": "Dicetak di kop Invoice dan surat jalan.",
+      "addressHint": "Dicetak di kop Invoice dan Surat Jalan.",
       "phone": "Telepon",
       "email": "Email",
       "taxId": "NPWP",
@@ -616,9 +622,12 @@
     "fiscal": {
       "loading": "Memuat tahun buku…",
       "emptyTitle": "Belum ada tahun buku",
-      "emptyDescription": "Buat tahun buku di Pengaturan › Tahun Buku setelah penyiapan ini selesai.",
       "intro": "Transaksi hanya bisa dicatat di tahun buku yang terbuka. Tahun buku baru dan tutup buku diatur di Pengaturan › Tahun Buku.",
-      "yearName": "Tahun buku {{name}}"
+      "yearName": "Tahun buku {{name}}",
+      "missingToday": "Belum ada tahun buku untuk hari ini, jadi transaksi hari ini belum bisa dicatat. Buat tahun buku {{name}} ({{range}})?",
+      "create": "Buat tahun buku {{name}}",
+      "created": "Tahun buku {{name}} dibuat.",
+      "createFailed": "Gagal membuat tahun buku."
     },
     "security": {
       "intro": "Setelah kata sandi diganti, Anda akan diminta masuk lagi dengan kata sandi baru. Kosongkan semua kolom jika tidak ingin menggantinya sekarang.",

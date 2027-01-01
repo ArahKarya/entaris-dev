@@ -40,3 +40,16 @@ export const statusKey = (a: RepairApproval): ApprovalStatus | 'unconfirmed' => 
 export const APPROVAL_TONE: Record<ApprovalStatus | 'unconfirmed', StatusTone> = {
   Pending: 'warning', unconfirmed: 'warning', Approved: 'info', Used: 'success', Rejected: 'danger', Revoked: 'neutral', Expired: 'neutral',
 };
+
+/** ISO time as stored by an undo or close request (its run's start). */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/**
+ * A code of a repair row (step, cause, decision, setting) as a reader sees it: its label when the screen knows it,
+ * else the code with spaces. Document numbers and other text pass unchanged.
+ */
+export function readableCode(code: string, label: (key: string, fallback: string) => string, time: (iso: string) => string): string {
+  if (ISO_TIME.test(code)) return time(code);
+  if (!/^[A-Za-z][A-Za-z_-]*$/.test(code) || !/[-_]|^[a-z]+$/.test(code)) return code;
+  return label(`approvals.codes.${code}`, code.replace(/[-_]+/g, ' '));
+}

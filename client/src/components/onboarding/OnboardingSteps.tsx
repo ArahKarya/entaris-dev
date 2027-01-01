@@ -1,4 +1,4 @@
-import { Building2, CalendarRange, CheckCircle2, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { Building2, CalendarRange, CheckCircle2, KeyRound, Loader2, Receipt, ShieldCheck } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/shared/field';
@@ -8,7 +8,12 @@ import { cn } from '@/lib/utils';
 import { Trans, useTranslation } from 'react-i18next';
 import { TaxStatusFields } from '@/components/settings/TaxStatusFields';
 import type { TaxStatusErrors, TaxStatusForm } from '@/components/settings/tax-status';
-import { STEPS, type FiscalYearLite } from './onboarding-state';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import api from '@/lib/api';
+import { todayLocal } from '@/lib/date';
+import { Button } from '@/components/ui/button';
+import { STEPS, yearToOffer, type FiscalYearLite } from './onboarding-state';
 
 export interface CompanyForm {
   companyName: string;
@@ -69,6 +74,7 @@ export function WelcomeStep() {
   const { t } = useTranslation('shell');
   const tasks = [
     { icon: Building2, text: t('onboarding.welcome.taskCompany') },
+    { icon: Receipt, text: t('onboarding.welcome.taskTax') },
     { icon: CalendarRange, text: t('onboarding.welcome.taskFiscal') },
     { icon: KeyRound, text: t('onboarding.welcome.taskPassword') },
   ];
@@ -129,7 +135,31 @@ export function CompanyStep({
   );
 }
 
-export function FiscalStep({ years, loading }: { years: FiscalYearLite[] | undefined; loading: boolean }) {
+/** Offers the year of today when no fiscal year holds it: a new installation could record nothing else. */
+function OfferYearOfToday({ years, today }: { years: FiscalYearLite[] | undefined; today: string }) {
+  const { t } = useTranslation('shell');
+  const queryClient = useQueryClient();
+  const offer = yearToOffer(years, today);
+  const create = useMutation({
+    mutationFn: async () => (await api.post('/fiscal-years', offer)).data,
+    onSuccess: () => {
+      toast.success(t('onboarding.fiscal.created', { name: offer?.name }));
+      void queryClient.invalidateQueries({ queryKey: ['fiscal-years'] });
+    },
+    onError: (err: { response?: { data?: { error?: string } } }) => toast.error(err.response?.data?.error || t('onboarding.fiscal.createFailed')),
+  });
+  if (!offer) return null;
+  return (
+    <div className="space-y-3 rounded-lg border border-warning/30 bg-warning-subtle px-4 py-3">
+      <p className="text-sm text-warning-text">{t('onboarding.fiscal.missingToday', { name: offer.name, range: formatDateRange(offer.startDate, offer.endDate) })}</p>
+      <Button size="sm" onClick={() => create.mutate()} loading={create.isPending} disabled={create.isPending}>
+        {t('onboarding.fiscal.create', { name: offer.name })}
+      </Button>
+    </div>
+  );
+}
+
+export function FiscalStep({ years, loading, today = todayLocal() }: { years: FiscalYearLite[] | undefined; loading: boolean; today?: string }) {
   const { t } = useTranslation(['shell', 'common']);
   if (loading) {
     return (
@@ -144,10 +174,8 @@ export function FiscalStep({ years, loading }: { years: FiscalYearLite[] | undef
         <div className="rounded-lg border border-dashed border-border-strong px-4 py-8 text-center">
           <CalendarRange className="mx-auto mb-3 size-8 text-muted-foreground" aria-hidden />
           <p className="text-sm font-medium text-foreground">{t('onboarding.fiscal.emptyTitle')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('onboarding.fiscal.emptyDescription')}
-          </p>
         </div>
+        <OfferYearOfToday years={years ?? []} today={today} />
       </div>
     );
   }
@@ -156,6 +184,7 @@ export function FiscalStep({ years, loading }: { years: FiscalYearLite[] | undef
       <StepIntro icon={CalendarRange}>
         {t('onboarding.fiscal.intro')}
       </StepIntro>
+      <OfferYearOfToday years={years} today={today} />
       <ul className="space-y-2">
         {years.map((fy) => (
           <li key={fy.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">

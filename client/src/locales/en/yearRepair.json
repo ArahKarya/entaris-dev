@@ -118,6 +118,31 @@
     "confirm": "Confirm",
     "close": "Close",
     "saved": "Decision saved.",
-    "saveFailed": "The decision could not be saved."
+    "saveFailed": "The decision could not be saved.",
+    "codes": {
+      "post-note-cost": "Post the cost of the Delivery Order",
+      "restate-invoice-cost": "Move the Invoice cost to the delivery year",
+      "set-accrual-start": "Set the first accrued month",
+      "list": "List only",
+      "assign": "Record in a warehouse",
+      "undo": "Undo repair",
+      "close": "Close repair",
+      "waiting": "Cost never posted",
+      "accepted-rest": "Rest its Invoice did not bill",
+      "no-open-day": "No open day yet",
+      "invoice-own-goods": "The Invoice also took goods out itself",
+      "rest-not-accepted": "Rest of the Delivery Order skipped",
+      "billed-more-than-delivered": "Billed more than delivered",
+      "cost-in-later-year": "Cost posted in a later year than the delivery",
+      "accrual-not-started": "Accrual not started",
+      "accrual-start-differs": "First accrued month differs",
+      "delivery_accrual_from": "First accrued month of Delivery Orders",
+      "ACCRUAL-FROM": "First accrued month of Delivery Orders",
+      "apply": "Apply",
+      "skip": "Skip",
+      "accept": "Accept as is",
+      "leave": "Leave",
+      "split-today": "Split today"
+    }
   }
 }

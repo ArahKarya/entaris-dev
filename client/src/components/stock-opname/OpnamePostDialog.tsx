@@ -28,7 +28,7 @@ export function OpnamePostDialog({ open, onOpenChange, rows, counts, limits, wai
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t('opnamePostDialog.title')}
+      title={waits ? tc('post.waitsTitle') : t('opnamePostDialog.title')}
       description={waits ? tc('post.waits') : t('opnamePostDialog.description')}
       confirmLabel={waits ? tc('post.submit') : t('opnamePostDialog.confirm')}
       cancelLabel={t('opnamePostDialog.cancel')}

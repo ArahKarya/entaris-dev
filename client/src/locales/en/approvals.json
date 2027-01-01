@@ -401,7 +401,7 @@
       "Uang muka": "Deposit",
       "Jurnal": "Journal",
       "Aset tetap": "Fixed asset",
-      "Surat Jalan Sementara": "Temporary delivery note",
+      "Surat Jalan Sementara": "Temporary Delivery Order",
       "Uang jaminan": "Project guarantee",
       "Jaminan tanpa jurnal": "Guarantee without a journal",
       "Akun": "Account",
@@ -489,7 +489,7 @@
       "splits": "Split to other accounts",
       "taxId": "Tax ID",
       "taxPct": "VAT (%)",
-      "temporaryNoteIds": "Temporary delivery notes",
+      "temporaryNoteIds": "Temporary Delivery Orders",
       "terms": "Payment terms",
       "type": "Type",
       "unit": "Unit"
@@ -575,7 +575,7 @@
   },
   "pendingNotice": {
     "badge": "Awaiting approval",
-    "message": "<strong>Awaiting approval.</strong> {{what}} is not applied yet and cannot be submitted again until a manager decides."
+    "message": "<strong>Awaiting approval.</strong> {{what}} is not applied yet and cannot be submitted again until the request is decided."
   },
   "poSummary": {
     "loading": "Loading PO…",
@@ -680,5 +680,9 @@
     "none": "Not stored",
     "changed": "The result now differs from the one submitted. Approval will be refused; ask the requester to submit again.",
     "missing": "This request has no stored preview. Approval will be refused; ask the requester to submit again."
+  },
+  "noteCost": {
+    "line": "Type {{type}}, not billed. Its cost goes to account {{account}}.",
+    "noAccount": "Type {{type}}, not billed. Its cost account is not mapped in System Accounts yet."
   }
 }

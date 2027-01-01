@@ -10,7 +10,7 @@ import { AlertCircle, CheckCircle2, Download, FileText, SearchCheck, Upload } fr
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatDate, formatRupiah, parseDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -263,7 +263,7 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
                         <td className="num px-2 py-1.5 text-muted-foreground">{i + 1}</td>
                         <td className="px-2 py-1.5">{r.name}</td>
                         <td className="px-2 py-1.5">{r.category}</td>
-                        <td className="num px-2 py-1.5">{r.acquisitionDate}</td>
+                        <td className="num px-2 py-1.5">{parseDate(r.acquisitionDate) ? formatDate(r.acquisitionDate) : r.acquisitionDate}</td>
                         <td className="num px-2 py-1.5 text-right">{formatRupiah(r.acquisitionCost, { symbol: false })}</td>
                         <td className="num px-2 py-1.5 text-right">{r.depreciationMethod === 'none' ? '—' : t('fixedAssetImportDialog.monthsShort', { count: r.usefulLifeMonths })}</td>
                         <td className="max-w-32 truncate px-2 py-1.5" title={r.assetAccountLabel}>

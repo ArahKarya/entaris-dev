@@ -179,6 +179,16 @@ describe('Invoice', () => {
     expect(screen.queryByRole('columnheader', { name: 'PPN %' })).not.toBeInTheDocument();
   });
 
+  it('names PPN per line in the reference hint only at a PKP company (screen check M1)', async () => {
+    show(<SalesInvoiceModal isOpen onClose={vi.fn()} />);
+    expect(await screen.findByText(/PPN & PPh diatur per baris item/)).toBeInTheDocument();
+    cleanup();
+    company.value = NON_PKP;
+    show(<SalesInvoiceModal isOpen onClose={vi.fn()} />);
+    expect(await screen.findByText('Akan dicetak di Invoice sebagai referensi pembeli. PPh diatur per baris item.')).toBeInTheDocument();
+    expect(screen.queryByText(/PPN & PPh/)).not.toBeInTheDocument();
+  });
+
   it('fills the rate of a picked product', async () => {
     show(<SalesInvoiceModal isOpen onClose={vi.fn()} />);
     await waitFor(() => expect(get).toHaveBeenCalledWith('/inventory/items', ownItems));

@@ -92,11 +92,11 @@
     "receivePayment": "Receive payment"
   },
   "invoiceDOPicker": {
-    "fromDO": "From delivery order",
-    "fromDOHint": "(the delivery order was shipped earlier)",
-    "empty": "No open delivery orders for this customer.",
+    "fromDO": "From Delivery Order",
+    "fromDOHint": "(the Delivery Order was shipped earlier)",
+    "empty": "No open Delivery Orders for this customer.",
     "restHint": "The Invoice takes what is not billed yet. To bill part of it, lower the quantity or remove the line; the rest waits for the next Invoice.",
-    "selectAria": "Select delivery order {{number}}",
+    "selectAria": "Select Delivery Order {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
     "collapse": "Hide",
@@ -234,9 +234,10 @@
     "paymentTerms": "Payment terms",
     "customerRefNo": "PO / quotation reference no. (optional)",
     "customerRefNoHint": "Printed on the invoice as the buyer reference. VAT and income tax are set per item line.",
+    "customerRefNoHintNoVat": "Printed on the invoice as the buyer reference. Income tax is set per item line.",
     "customerRefNoPlaceholder": "e.g. PO-2026-001 or QO-202604-0012",
     "fromDONotice": "Items are pulled from the selected Delivery Orders. Stock and COGS are already recorded there, so the Invoice only records the bill. Lower a quantity to bill part of it; the rest stays open.",
-    "noteAfterInvoice": "The Invoice date is before the date of delivery order {{numbers}}. Set the Invoice date on or after the delivery order date.",
+    "noteAfterInvoice": "The Invoice date is before the date of Delivery Order {{numbers}}. Set the Invoice date on or after the Delivery Order date.",
     "itemsTitle": "Items / services",
     "addRow": "Add row",
     "itemsTableLabel": "Invoice items and services",
@@ -265,10 +266,10 @@
     "extraChargeValueAria": "Other charges amount",
     "total": "Total",
     "orphan": {
-      "title": "Inventory items must go through a delivery order",
-      "body": "Since 20 May 2026, outgoing stock must go through a delivery order. The invoice is only the bill. These items are still direct sales on this invoice:",
-      "notLinked": ": not linked to a delivery order",
-      "solution": "<strong>Fix:</strong> create a <b>delivery order</b> first under Sales → Delivery Orders, then come back and pick it from the <b>Pending delivery orders</b> list above. Or remove the inventory item lines here and use a service or a free account instead."
+      "title": "Inventory items must go through a Delivery Order",
+      "body": "Since 20 May 2026, outgoing stock must go through a Delivery Order. The invoice is only the bill. These items are still direct sales on this invoice:",
+      "notLinked": ": not linked to a Delivery Order",
+      "solution": "<strong>Fix:</strong> create a <b>Delivery Order</b> first under Sales → Delivery Orders, then come back and pick it from the <b>Pending Delivery Orders</b> list above. Or remove the inventory item lines here and use a service or a free account instead."
     },
     "attachments": {
       "title": "Supporting documents",
@@ -279,12 +280,12 @@
     "cancel": "Cancel",
     "footer": {
       "total": "Total: {{amount}}",
-      "orphan": "Inventory items must go through a delivery order. See the warning above.",
-      "noteAfterInvoice": "The Invoice date is before a delivery order date. See the warning above.",
+      "orphan": "Inventory items must go through a Delivery Order. See the warning above.",
+      "noteAfterInvoice": "The Invoice date is before a Delivery Order date. See the warning above.",
       "incomplete": "Choose a customer and add at least 1 item to continue"
     },
     "saving": "Saving…",
-    "save": "Save invoice",
+    "save": "Save Invoice",
     "saved": "Invoice {{number}} saved.",
     "dueBeforeInvoice": "The due date cannot be before the Invoice date."
   },
@@ -343,15 +344,15 @@
   },
   "deliveryOrderDetailDrawer": {
     "toast": {
-      "cancelled": "Delivery order cancelled. Stock returned to the warehouse."
+      "cancelled": "Delivery Order cancelled. Stock returned to the warehouse."
     },
     "errors": {
-      "cancel": "Could not cancel the delivery order."
+      "cancel": "Could not cancel the Delivery Order."
     },
     "loading": "Loading…",
     "docType": "Delivery Order",
-    "loadingDoc": "Loading delivery order…",
-    "notFound": "Delivery order not found.",
+    "loadingDoc": "Loading Delivery Order…",
+    "notFound": "Delivery Order not found.",
     "customer": "Customer",
     "shippingInfo": "Shipping information",
     "fields": {
@@ -367,7 +368,7 @@
     "items": {
       "title_one": "Items ({{count}} item)",
       "title_other": "Items ({{count}} items)",
-      "tableLabel": "Delivery order items"
+      "tableLabel": "Delivery Order items"
     },
     "columns": {
       "code": "Code",
@@ -379,34 +380,34 @@
     "notes": "Notes",
     "noNotes": "No notes",
     "attachments": "Attachments (weighbridge slip / photo)",
-    "cancelledNotice": "This delivery order has been cancelled. Stock was returned to the warehouse. The document is kept for the audit trail.",
-    "cancelTitle": "Only roles with permission to cancel documents can cancel a delivery order",
+    "cancelledNotice": "This Delivery Order has been cancelled. Stock was returned to the warehouse. The document is kept for the audit trail.",
+    "cancelTitle": "Only roles with permission to cancel documents can cancel a Delivery Order",
     "cancel": "Cancel",
     "generating": "Generating…",
     "printPdf": "Print PDF",
-    "editTitle": "Edit delivery order (number and date are kept)",
+    "editTitle": "Edit Delivery Order (number and date are kept)",
     "edit": "Edit",
-    "createInvoice": "Create invoice",
+    "createInvoice": "Create Invoice",
     "confirmCancel": {
-      "title": "Cancel delivery order",
-      "description": "Cancel delivery order {{number}}? Stock will be returned to the source warehouse. This action is recorded in the audit trail.",
+      "title": "Cancel Delivery Order",
+      "description": "Cancel Delivery Order {{number}}? Stock will be returned to the source warehouse. This action is recorded in the audit trail.",
       "confirm": "Yes, cancel"
     }
   },
   "deliveryOrderFromInvoiceModal": {
     "toast": {
-      "created": "Delivery order created and linked to the invoice."
+      "created": "Delivery Order created and linked to the invoice."
     },
     "errors": {
-      "create": "Could not create the delivery order."
+      "create": "Could not create the Delivery Order."
     },
     "validation": {
       "date": "Delivery date is required.",
       "noLines": "This invoice has no physical item lines to ship."
     },
-    "title": "New delivery order",
+    "title": "New Delivery Order",
     "description": "For invoice <mono>{{number}}</mono> ({{customer}})",
-    "stockNotice": "Stock was already reduced when the invoice was submitted. This delivery order is only the physical shipping document and driver printout; it does not touch stock again.",
+    "stockNotice": "Stock was already reduced when the invoice was submitted. This Delivery Order is only the physical shipping document and driver printout; it does not touch stock again.",
     "fields": {
       "date": "Delivery date",
       "vehicle": "Vehicle no.",
@@ -416,7 +417,7 @@
       "recipient": "Recipient",
       "recipientPlaceholder": "Recipient name",
       "notes": "Notes",
-      "notesPlaceholder": "Delivery notes (optional)"
+      "notesPlaceholder": "Notes on this delivery (optional)"
     },
     "items": {
       "title_one": "Items from invoice ({{count}} item)",
@@ -435,21 +436,21 @@
   },
   "deliveryOrderModal": {
     "titleEdit": "Edit {{number}}",
-    "titleCreate": "New delivery order",
+    "titleCreate": "New Delivery Order",
     "description": "Physical shipping document • stock goes out when saved",
     "cancel": "Cancel",
     "saving": "Saving…",
-    "submit": "Save delivery order",
+    "submit": "Save Delivery Order",
     "toast": {
       "allDelivered": "All SO items are fully delivered. Enter a qty to ship more.",
-      "pendingApproval": "Delivery order submitted and waiting for manager approval (negative stock).",
+      "pendingApproval": "Delivery Order submitted and waiting for approval by {{approver}} (negative stock).",
       "updated": "{{number}} updated. Unchanged lines keep their original cost.",
-      "created": "Delivery order created. Stock issued from the warehouse."
+      "created": "Delivery Order created. Stock issued from the warehouse."
     },
     "errors": {
       "loadSo": "Could not load the SO details.",
-      "edit": "Could not edit the delivery order.",
-      "save": "Could not save the delivery order."
+      "edit": "Could not edit the Delivery Order.",
+      "save": "Could not save the Delivery Order."
     },
     "validation": {
       "customer": "Select a customer.",
@@ -461,7 +462,7 @@
     },
     "fields": {
       "fromSo": "Pull from Sales Order (optional)",
-      "fromSoHint": "Lines are filled from the SO balance. The delivery order will reduce the SO and update its status.",
+      "fromSoHint": "Lines are filled from the SO balance. The Delivery Order will reduce the SO and update its status.",
       "fromSoAria": "Pull from Sales Order",
       "fromSoPlaceholder": "No SO (free delivery)",
       "customerLockedHint": "The Customer follows the source Sales Order and cannot be changed.",
@@ -478,13 +479,13 @@
       "notesPlaceholder": "e.g. left at the security post..."
     },
     "linkNotes": {
-      "legend": "Link temporary delivery notes",
-      "help": "These goods were already shipped with a temporary delivery note. Select them to link to this official delivery order (qty may differ)."
+      "legend": "Link temporary Delivery Orders",
+      "help": "These goods were already shipped with a temporary Delivery Order. Select them to link to this official Delivery Order (qty may differ)."
     },
     "items": {
       "title": "Items",
       "addRow": "Add row",
-      "tableLabel": "Delivery order items"
+      "tableLabel": "Delivery Order items"
     },
     "columns": {
       "itemName": "Item name",
@@ -502,7 +503,7 @@
       "loadingStock": "Loading warehouse stock…",
       "stockHere": "Stock in this warehouse: {{qty}} {{unit}}",
       "orderUnit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. Create a new Sales Order in {{stockUnit}} and deliver from there.",
-      "orderUnitEdit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. To change the goods, cancel this delivery order, then create a new Sales Order in {{stockUnit}}.",
+      "orderUnitEdit": "The Sales Order uses {{unit}}, stock is kept in {{stockUnit}}. To change the goods, cancel this Delivery Order, then create a new Sales Order in {{stockUnit}}.",
       "qty": "Qty row {{row}}",
       "unit": "Unit row {{row}}",
       "description": "Description row {{row}}",
@@ -522,8 +523,8 @@
       "adminOverride": "Admin permission:",
       "adminOverrideText": "allow negative stock (production/receipt will follow). This is recorded in the audit trail.",
       "requestApproval": "Request negative stock approval:",
-      "requestApprovalText": "create the delivery order anyway (e.g. goods ship while production is running). The delivery order is created once",
-      "managerApproved": "approved by a manager",
+      "requestApprovalText": "create the Delivery Order anyway (e.g. goods ship while production is running). The Delivery Order is created once",
+      "managerApproved": "approved",
       "reasonBypass": "Negative stock reason",
       "reasonRequest": "Negative stock request reason",
       "reasonBypassPlaceholder": "Reason (min 10 characters): e.g. 'Production of 50 tons is running, will be entered this afternoon'",
@@ -551,28 +552,28 @@
     "rowActions": {
       "label": "Actions for {{number}}",
       "view": "View details",
-      "createInvoice": "Create invoice"
+      "createInvoice": "Create Invoice"
     },
-    "searchLabel": "Search delivery orders",
-    "searchPlaceholder": "Search delivery order, SO, PO number, customer, vehicle no.",
-    "tableLabel": "Official delivery orders",
-    "itemLabel": "delivery orders",
+    "searchLabel": "Search Delivery Orders",
+    "searchPlaceholder": "Search Delivery Order, SO, PO number, customer, vehicle no.",
+    "tableLabel": "Official Delivery Orders",
+    "itemLabel": "Delivery Orders",
     "empty": {
-      "title": "No delivery orders yet",
-      "description": "Official delivery orders reduce stock when created; the invoice follows.",
-      "action": "Create the first delivery order"
+      "title": "No Delivery Orders yet",
+      "description": "Official Delivery Orders reduce stock when created; the invoice follows.",
+      "action": "Create the first Delivery Order"
     }
   },
   "deliveryOrdersPage": {
     "title": "Delivery Orders",
     "descriptionOfficial": "Physical shipping documents to customers. Stock goes out here; the invoice follows.",
-    "descriptionSjs": "Temporary delivery notes for goods shipped before production is entered.",
-    "createOfficial": "New delivery order",
+    "descriptionSjs": "Temporary Delivery Orders for goods shipped before production is entered.",
+    "createOfficial": "New Delivery Order",
     "createSjsShort": "New temp. note",
-    "createSjs": "New temporary delivery note",
-    "tabsLabel": "Delivery order type",
-    "tabOfficial": "Official delivery orders",
-    "tabSjs": "Temporary delivery notes",
+    "createSjs": "New temporary Delivery Order",
+    "tabsLabel": "Delivery Order type",
+    "tabOfficial": "Official Delivery Orders",
+    "tabSjs": "Temporary Delivery Orders",
     "open": "open"
   },
   "temporaryDeliveryNoteDrawer": {
@@ -582,20 +583,20 @@
       "cancelled": "Cancelled"
     },
     "toast": {
-      "cancelled": "Temporary delivery note cancelled.",
-      "linked": "Temporary delivery note linked to the official delivery order."
+      "cancelled": "Temporary Delivery Order cancelled.",
+      "linked": "Temporary Delivery Order linked to the official Delivery Order."
     },
     "errors": {
       "cancel": "Could not cancel.",
       "link": "Could not link."
     },
     "pdf": {
-      "title": "DELIVERY NOTE"
+      "title": "DELIVERY ORDER"
     },
-    "docType": "Temporary delivery note",
+    "docType": "Temporary Delivery Order",
     "description": "Temporary document: no stock, no journal",
-    "loading": "Loading temporary delivery note…",
-    "notFound": "Temporary delivery note not found.",
+    "loading": "Loading temporary Delivery Order…",
+    "notFound": "Temporary Delivery Order not found.",
     "customer": "Customer",
     "fields": {
       "date": "Date",
@@ -604,11 +605,11 @@
       "recipient": "Recipient",
       "salesOrder": "Sales Order"
     },
-    "linkedTo": "Linked to official delivery order <b>{{number}}</b>",
-    "notLinked": "Not linked yet. Once production is entered, create an official delivery order and select this temporary note under <b>Link temporary delivery notes</b>.",
+    "linkedTo": "Linked to official Delivery Order <b>{{number}}</b>",
+    "notLinked": "Not linked yet. Once production is entered, create an official Delivery Order and select this temporary Delivery Order under <b>Link temporary Delivery Orders</b>.",
     "items": {
       "title": "Items",
-      "tableLabel": "Temporary delivery note items",
+      "tableLabel": "Temporary Delivery Order items",
       "name": "Name",
       "qty": "Qty",
       "unit": "Unit"
@@ -616,31 +617,31 @@
     "notesLabel": "Notes:",
     "cancel": "Cancel",
     "edit": "Edit",
-    "linkToDo": "Link to delivery order",
+    "linkToDo": "Link to Delivery Order",
     "generating": "Generating...",
     "printPdf": "Print PDF",
     "linkDialog": {
-      "title": "Link {{number}} to an official delivery order",
-      "description": "Select an existing official delivery order for <b>{{customer}}</b>. This only changes the temporary note status; it does not touch stock or journals.",
-      "field": "Official delivery order",
-      "placeholder": "select an official delivery order",
-      "empty": "No active official delivery orders for this customer yet.",
+      "title": "Link {{number}} to an official Delivery Order",
+      "description": "Select an existing official Delivery Order for <b>{{customer}}</b>. This only changes the status of the temporary Delivery Order; it does not touch stock or journals.",
+      "field": "Official Delivery Order",
+      "placeholder": "select an official Delivery Order",
+      "empty": "No active official Delivery Orders for this customer yet.",
       "cancel": "Cancel",
       "linking": "Linking…",
       "submit": "Link"
     },
     "confirmCancel": {
-      "title": "Cancel temporary delivery note?",
+      "title": "Cancel temporary Delivery Order?",
       "description": "The document will be marked Cancelled. No stock or journals are affected.",
       "confirm": "Cancel note"
     }
   },
   "temporaryDeliveryNoteModal": {
     "toast": {
-      "saved": "Temporary delivery note {{number}} saved."
+      "saved": "Temporary Delivery Order {{number}} saved."
     },
     "errors": {
-      "save": "Could not save the temporary delivery note."
+      "save": "Could not save the temporary Delivery Order."
     },
     "validation": {
       "customer": "Select a customer.",
@@ -648,8 +649,8 @@
       "qty": "Qty must be greater than 0."
     },
     "titleEdit": "Edit {{number}}",
-    "titleCreate": "New temporary delivery note",
-    "description": "Temporary document: <b>does not reduce stock, has no journal, and cannot be invoiced</b>. Link it to an official delivery order once production is entered.",
+    "titleCreate": "New temporary Delivery Order",
+    "description": "Temporary document: <b>does not reduce stock, has no journal, and cannot be invoiced</b>. Link it to an official Delivery Order once production is entered.",
     "fields": {
       "date": "Date",
       "customer": "Customer",
@@ -678,10 +679,10 @@
   },
   "temporaryDeliveryNotesPage": {
     "reminder": {
-      "open_one": "<b>{{open}}</b> temporary delivery note is still Open (not linked to an official delivery order).",
-      "open_other": "<b>{{open}}</b> temporary delivery notes are still Open (not linked to an official delivery order).",
-      "openLate_one": "<b>{{open}}</b> temporary delivery note is still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days.",
-      "openLate_other": "<b>{{open}}</b> temporary delivery notes are still Open (not linked to an official delivery order), <b>{{overdue}}</b> older than {{days}} days."
+      "open_one": "<b>{{open}}</b> temporary Delivery Order is still Open (not linked to an official Delivery Order).",
+      "open_other": "<b>{{open}}</b> temporary Delivery Orders are still Open (not linked to an official Delivery Order).",
+      "openLate_one": "<b>{{open}}</b> temporary Delivery Order is still Open (not linked to an official Delivery Order), <b>{{overdue}}</b> older than {{days}} days.",
+      "openLate_other": "<b>{{open}}</b> temporary Delivery Orders are still Open (not linked to an official Delivery Order), <b>{{overdue}}</b> older than {{days}} days."
     },
     "columns": {
       "number": "Number",
@@ -700,15 +701,15 @@
       "label": "Actions for {{number}}",
       "view": "View details"
     },
-    "intro": "Goods shipped before production is entered. <b>No stock reduction, no journal, cannot be invoiced.</b> Link to an official delivery order once production is done.",
-    "searchLabel": "Search temporary delivery notes",
+    "intro": "Goods shipped before production is entered. <b>No stock reduction, no journal, cannot be invoiced.</b> Link to an official Delivery Order once production is done.",
+    "searchLabel": "Search temporary Delivery Orders",
     "searchPlaceholder": "Search number, customer, vehicle no.",
-    "tableLabel": "Temporary delivery notes",
-    "itemLabel": "temporary delivery notes",
+    "tableLabel": "Temporary Delivery Orders",
+    "itemLabel": "temporary Delivery Orders",
     "empty": {
-      "title": "No temporary delivery notes yet",
+      "title": "No temporary Delivery Orders yet",
       "description": "Use one when goods must ship before production is entered.",
-      "action": "Create temporary delivery note"
+      "action": "Create temporary Delivery Order"
     }
   },
   "optionSelect": {
@@ -720,7 +721,7 @@
   },
   "salesOrdersPage": {
     "title": "Sales orders",
-    "description": "Sales commitments made before the delivery order and invoice, for an “invoice first, ship later” flow.",
+    "description": "Sales commitments made before the Delivery Order and invoice, for an “invoice first, ship later” flow.",
     "create": "New order",
     "summaryLabel": "Sales order summary for the current filters",
     "stats": {
@@ -750,7 +751,7 @@
       "items": "Items",
       "total": "Total",
       "status": "Status",
-      "deliveryOrdersTitle": "Number of delivery orders",
+      "deliveryOrdersTitle": "Number of Delivery Orders",
       "deliveryOrdersAbbr": "Deliveries",
       "actions": "Actions"
     },
@@ -857,7 +858,7 @@
       "noLines": "Select at least one line with qty > 0."
     },
     "toast": {
-      "pendingApproval": "Return submitted, awaiting manager approval.",
+      "pendingApproval": "Return submitted, waiting for approval by {{approver}}.",
       "created": "Sales return created.",
       "createFailed": "Could not create the return."
     },
@@ -996,10 +997,10 @@
     },
     "cancel": "Cancel",
     "saving": "Saving…",
-    "relatedDeliveryOrders": "Related delivery orders",
+    "relatedDeliveryOrders": "Related Delivery Orders",
     "attachments": "Attachments (customer PO / documents)",
     "generateDo": {
-      "title": "Create delivery order",
+      "title": "Create Delivery Order",
       "creating": "Creating…",
       "warehouse": "Source warehouse",
       "warehousePlaceholder": "Select warehouse",
@@ -1045,8 +1046,8 @@
       "submitFailed": "Could not confirm the order.",
       "cancelled": "Sales order cancelled.",
       "cancelFailed": "Could not cancel.",
-      "doCreated": "Delivery order {{number}} created.",
-      "doFailed": "Could not create the delivery order.",
+      "doCreated": "Delivery Order {{number}} created.",
+      "doFailed": "Could not create the Delivery Order.",
       "pdfReady_one": "PDF + {{count}} attachment ready to download.",
       "pdfReady_other": "PDF + {{count}} attachments ready to download."
     },
@@ -1331,7 +1332,7 @@
         "reasonPlaceholder": "E.g. customer asked for a lower price, switched to a competitor..."
       }
     },
-    "stockGoodsNext": "Stock goods are billed from their delivery order: create a Sales Order first, deliver the goods, then create the invoice from that delivery order."
+    "stockGoodsNext": "Stock goods are billed from their Delivery Order: create a Sales Order first, deliver the goods, then create the invoice from that Delivery Order."
   },
   "quotationModal": {
     "defaults": {
@@ -2019,7 +2020,7 @@
         "confirm": "Delete"
       }
     },
-    "stockGoodsNext": "Stock goods are billed from their delivery order: deliver them through a Sales Order, then create the invoice from that delivery order."
+    "stockGoodsNext": "Stock goods are billed from their Delivery Order: deliver them through a Sales Order, then create the invoice from that Delivery Order."
   },
   "sourceTotals": {
     "quotation": "Quotation {{number}} total",
