@@ -1,6 +1,7 @@
 /** Conditions of the v4.2.5 database that have to hold on release day. Each returns { ok, text }. */
 import { tableExists } from './connection.mjs';
 import { noteAccountProblems } from './noteAccounts.mjs';
+import { zeroNoteGate } from './zeroNotes.mjs';
 
 const ok = (text) => ({ ok: true, text });
 const bad = (text) => ({ ok: false, text });
@@ -64,7 +65,7 @@ async function requestGate(client) {
     : bad(`Pengajuan yang masih menunggu: ${rows.map((r) => `${r.type} (${r.count})`).join(', ')}. Putuskan semuanya dulu.`);
 }
 
-export async function gates(client, { year, offset }) {
+export async function gates(client, { year, offset, ownerItems }) {
   const accounts = await noteAccountProblems(client);
   return [
     ...yearGates(await fiscalYears(client, offset), year),
@@ -72,5 +73,6 @@ export async function gates(client, { year, offset }) {
     await superAdminGate(client),
     await requestGate(client),
     ...(accounts.length === 0 ? [ok('Semua akun untuk Surat Jalan adalah akun rinci yang aktif.')] : accounts.map(bad)),
+    ...(await zeroNoteGate(client, { offset, year, ownerItems })),
   ];
 }

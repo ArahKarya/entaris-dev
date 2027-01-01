@@ -13,7 +13,8 @@
  * - two active invoice lines on one STT line: RAISE naming the STT; invoiced past the quantity: RAISE.
  * - accrual_reversed follows what the journal debited on 2.2.3: an invoice posted before d8cacfc4
  *   reversed invoice quantity x locked cost (refaksi left on 2.2.3), a legacy invoice
- *   (is_legacy_stock_flow, backfilled STT) reversed nothing; a journal matching neither: RAISE.
+ *   (is_legacy_stock_flow, backfilled STT) reversed nothing; a journal matching neither is held in
+ *   purchase_upgrade_holds (accrual_reversed empty, journal untouched) for the accountant.
  * The live submit refuses one invoice linking one STT line on two of its lines (2.2.3 untouched).
  * Also findValueBaselineNotes gives one row per STT movement when two invoices bill its line.
  * Fiscal year 2204.
@@ -203,19 +204,31 @@ d('purchase partial billing migration data (E5-R12)', () => {
     });
   });
 
-  it('raises when the 2.2.3 debit of an invoice matches neither basis, naming the invoice', async () => {
-    let invoiceNumber = '';
-    const error = await failing(async (tx, w) => {
-      const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1000 }] });
-      const pi = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] });
-      await rewriteAccrualDebit(tx, pi.invoiceNumber, 40_000);
-      invoiceNumber = pi.invoiceNumber;
-      await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+  it('holds an invoice whose 2.2.3 debit matches neither basis: billed in full, accrual_reversed left empty, journal untouched', async () => {
+    await inWorld(async (tx, w) => {
+      // Shaped like real data can be: billed 15 and 20 kg short of the STT, and a 2.2.3 debit that fits no basis.
+      const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 1020, lockedUnitCost: 1000 }, { qty: 415, lockedUnitCost: 1000 }] });
+      const pi = await invoiceReceipt(tx, w, {
+        day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 1000, rate: 1000 }, { goodsReceiptItemId: stt.lines[1]!.id, qty: 400, rate: 1000 }],
+      });
+      await rewriteAccrualDebit(tx, pi.invoiceNumber, 1_200_000);
       await asPostedBeforeMigration(tx, w);
-      await tx.$executeRawUnsafe(dataSql());
+      const journal = () => tx.journalItem.findMany({ where: { journalEntry: { entryNumber: `JV-${pi.invoiceNumber}` } }, orderBy: { id: 'asc' } });
+      const before = await journal();
+
+      for (let run = 0; run < 2; run++) {
+        await tx.$executeRawUnsafe(dataSql());
+        const lines = await invoiceLines(tx, stt.lines.map((l) => l.id));
+        expect(lines.map((l) => [l.isFinalBilling, l.receiptQtyCovered, l.accrualReversed]).sort()).toEqual([[true, '1020', null], [true, '415', null]]);
+        const holds = await tx.purchaseUpgradeHold.findMany({ where: { purchaseInvoiceId: pi.id } });
+        expect(holds).toHaveLength(1);
+        expect(holds[0]).toMatchObject({ source: 'purchase_partial_billing', reason: 'accrual-debit-matches-no-basis', decidedAt: null });
+        expect(holds[0]!.facts).toEqual({ posted: 1_200_000, by_stt: 1_435_000, by_invoice: 1_400_000 });
+      }
+      expect(await journal()).toEqual(before);
+      // The STT counts as billed: nothing of it can be billed a second time.
+      expect((await receipts(tx, [stt.id])).get(stt.id)?.billingStatus).toBe('Billed');
     });
-    expect(error.message).toMatch(/2\.2\.3 debit matches neither/);
-    expect(error.message).toContain(invoiceNumber);
   });
 
   it('the submit refuses one invoice with two lines on one STT line and leaves 2.2.3 alone', async () => {

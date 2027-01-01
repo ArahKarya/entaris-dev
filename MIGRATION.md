@@ -68,9 +68,17 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
      Desember 2026 tidak terkunci;
    - ada Super Admin yang aktif;
    - tidak ada pengajuan Invoice Pembelian atau permintaan AIRA yang masih menunggu;
-   - setiap akun yang dipakai Surat Jalan adalah akun rinci yang aktif. Bila HPP masih di akun grup 5, akuntan
-     memetakannya ke akun rinci, misalnya 5.1. `check-accounts.mjs` memeriksa bagian ini saja, dan bisa
-     dijalankan lagi sesudah upgrade.
+   - setiap akun yang dipakai Surat Jalan adalah akun rinci yang aktif. Bila HPP (COGS) masih di akun grup 5,
+     barisnya `GAGAL` dengan perbaikannya: petakan ke akun rinci 5.1 di bawahnya. Skrip menyebut akun yang ditemukan
+     untuk setiap peran. `check-accounts.mjs` memeriksa bagian ini saja, dan bisa dijalankan lagi sesudah upgrade;
+   - setiap barang yang punya Surat Jalan penjualan Rp 0 sudah diputuskan pemilik (versi 5 menolak Surat Jalan
+     penjualan Rp 0). Keputusannya ditulis di berkas kecil, satu baris per barang, lalu diberikan dengan
+     `--consignment-items <berkas>`:
+     ```text
+     <kode barang>;<nama Customer>   barang titipan Customer yang diolah untuknya (maklon); ulangi per Customer
+     <kode barang>;gratis            Surat Jalan lama memang barang gratis; yang baru pakai jenis Sampel, Sumbangan, atau Pengganti
+     ```
+     Berkas yang sama dipakai `e12-consignment-conversion` sesudah upgrade.
 3. **Daftar untuk pemilik dan akuntan**, dicetak skrip yang sama:
    - barang yang total stoknya berbeda dengan jumlah di gudang;
    - Surat Jalan yang belum ditagih, per tahun, dan yang harganya harus diisi;
@@ -85,7 +93,14 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
      salah tanggal dibatalkan dan dibuat ulang; yang ditunda dimasukkan sesudah tahun 2027 ada;
    - "HPP manual sebelum v5": hitungan sistem, HPP yang diketik, selisih, dan akunnya. Untuk diketahui, tidak dijurnal
      ulang;
-   - akun sistem yang harus dipetakan dengan tangan sesudah upgrade.
+   - akun sistem yang harus dipetakan dengan tangan sesudah upgrade, dan akun yang ditemukan untuk tiap peran Surat Jalan;
+   - Invoice Pembelian yang akan **ditahan** upgrade, dengan alasannya: Invoice yang pernah direvisi harganya dan punya
+     biaya tambahan (bagian biaya per baris barang tidak bisa dibaca ulang), dan Invoice yang debit Hutang Belum
+     Ditagih di jurnalnya tidak sama dengan qty STT maupun qty Invoice x harga terkunci. Upgrade **tidak berhenti**
+     karena Invoice ini: kolomnya dibiarkan kosong, jurnalnya tidak diubah, dan Invoice-nya dicatat di
+     `purchase_upgrade_holds`. Sesudah upgrade akuntan memilih lewat `e12-purchase-upgrade-holds` (tahap R5). Sampai itu
+     Invoice-nya tidak bisa direvisi, dibatalkan, atau diretur, bulannya tidak bisa dikunci, dan tahunnya tidak bisa
+     ditutup.
 4. **Batas wajar opname** dihitung dari rata-rata susut produksi, tanpa batas maksimum. Di gladi, buka Stok Opname dan
    serahkan angka per barang ke pemilik. Produksi yang selalu mencatat hasil dalam karung, sak, atau pcs tidak bisa
    dihitung susutnya, jadi batasnya 0 dan setiap selisihnya butuh alasan.
@@ -112,8 +127,10 @@ Semua hanya membaca, kecuali `place-stock-drift.mjs --apply`. Tulisan `<skrip>` 
    - Docker mencoba lagi terus-menerus selama galatnya ada: `docker compose stop app` dulu.
 6. Bandingkan Neraca Saldo, nilai stok, piutang, dan hutang dengan langkah 3. Harus sama persis.
 7. **Sebelum posting pertama**, dan sebelum pengguna masuk:
-   - Pengaturan > Akun Sistem: HPP ke akun rinci, Selisih Persediaan ke 6.38 (bukan akun pembulatan), dan peran baru
-     (Piutang Belum Ditagih, Hutang Reimburse Karyawan, Varians Produksi, Sampel, Sumbangan, Penggantian Barang Rusak,
+   - Pengaturan > Akun Sistem: HPP ke akun rinci 5.1; Selisih Persediaan ke akun yang **sudah dipakai instalasi itu**
+     untuk selisih persediaan, menurut artinya, bukan nomornya (nomornya bisa berbeda antarinstalasi, misalnya 6.38 di satu bagan akun dan 6.37 di bagan lain karena
+     6.38-nya Beban Lainnya), dan bukan akun pembulatan. `check-accounts.mjs` menyebut akun yang ditemukan; lalu peran
+     baru (Piutang Belum Ditagih, Hutang Reimburse Karyawan, Varians Produksi, Sampel, Sumbangan, Penggantian Barang Rusak,
      Kehilangan Persediaan). `check-accounts.mjs` harus `LULUS`;
    - Pengaturan > Perusahaan: PKP atau Non PKP, "PKP sejak", tarif, dan persentase PPN dipakai bersama. **Biarkan awal
      akrual Surat Jalan kosong**: tahap R5 yang mengisinya;
@@ -154,7 +171,7 @@ Urutannya:
 | R1 | Pemeriksaan sumber jurnal, struktur akun, saldo awal, dan akun sistem (`e1-journal-source-backfill`, `e2-coa-structure-check`, `e2-opening-balance-audit`, `e2-system-account-audit`) |
 | R2-R4 | Buku besar terhadap jurnal, tahun buku, lalu saldo tersimpan (`e1-stt-cancel-model`, `e2-orphan-ale-repair`, `e11-ale-stale-void`, `e11-ale-resync`, `e11-fiscal-year-retag`, `e2-stored-balance-recalc`) |
 | Stok | Kosongkan Gudang Selisih: barang yang ditemukan lewat Pindah Gudang, sisanya lewat Stok Opname. Lalu opname tiap gudang dari hitungan kertas, bertanggal 31 Desember 2026 bila tidak ada mutasi sesudahnya |
-| R5 | `e11-cogs-queue-legacy` -> `e11-inventory-value-correction` -> `e11-cancelled-pi-revisions` -> `e11-cogs-queue-legacy` lagi -> `e11-delivery-order-split` -> **`e12-delivery-cost-transition`** -> `e11-inventory-gl-align` |
+| R5 | `e12-purchase-upgrade-holds` -> `e12-consignment-conversion --items <berkas pemilik>` -> `e11-cogs-queue-legacy` -> `e11-inventory-value-correction` -> `e11-cancelled-pi-revisions` -> `e11-cogs-queue-legacy` lagi -> `e11-delivery-order-split` -> **`e12-delivery-cost-transition`** -> `e11-inventory-gl-align` |
 | Harga | Isi harga Surat Jalan tanpa Sales Order. Putuskan Surat Jalan tahun lama yang belum ditagih: tagih, atau tutup dengan alasan |
 | R6-R8 | Saldo pihak, kelebihan bayar, koreksi per temuan, lalu aset: jadwal penyusutan, pastikan aset lama, impor, pelepasan lama |
 | Tutup | Akrual Desember dan laporan pajak Desember, kunci 31 Desember 2026, terima sisa selisih sebagai titik awal (alasan dan memo), lalu tutup 2026 |
@@ -164,7 +181,19 @@ memindahkan HPP Surat Jalan 2026 yang ditagih Januari 2027 ke 31 Desember 2026, 
 menolak jalan selama skrip sebelumnya masih punya baris yang belum diputus, dan Desember 2026 serta Januari 2027 harus
 belum dikunci. Sampai tahap ini selesai, Surat Jalan dari tahun sebelum 2026 yang belum ditagih belum bisa ditagih.
 
-Keputusan bawaan sudah cukup untuk menyelesaikan R5. Daftar yang semua barisnya `skip` (misalnya bawaan
+`e12-purchase-upgrade-holds` tidak punya keputusan bawaan: per Invoice akuntan memilih `spread-current`, `zero`, atau
+`shares:<a>;<b>` (biaya tambahan per baris barang), dan `posted`, `stt`, atau `invoice` (Hutang Belum Ditagih yang
+dibalik). Yang diisi hanya kolomnya; jurnalnya tetap, selisihnya dikoreksi terpisah bila perlu.
+`e12-consignment-conversion` menjadikan barang yang dinamai pemilik barang titipan Customer (varian dari barang
+dasar baru `<kode>-DASAR`) dan Surat Jalan Rp 0-nya pengembalian titipan: tanpa harga, tanpa akrual, tanpa jurnal HPP.
+Surat Jalan Rp 0 ke Customer yang tidak dinamai, yang dijual dengan harga, dan Sales Order yang masih terbuka hanya
+didaftar untuk pemilik.
+
+**Keputusan bawaan tidak cukup untuk menyelesaikan R5 di data sungguhan.** Data lama biasanya punya baris R5 tanpa keputusan bawaan dan Invoice Pembelian yang ditahan; hitung jumlahnya di gladi tiap instalasi. Daftar yang perlu
+orang: `e12-purchase-upgrade-holds` (akuntan, semua baris), `e11-inventory-value-correction` (akuntan: baris `review`
+dengan keputusan kosong), `e11-delivery-order-split` (dilihat, bawaan `skip`), `e12-delivery-cost-transition` (baris
+`review` untuk pemilik), `e11-inventory-gl-align` (baris `review` tanpa keputusan), dan di luar R5 `e11-ale-resync`,
+`e11-overpayment-to-deposit`, dan `e11-fixed-asset-register` (baris `review`). Daftar yang semua barisnya `skip` (misalnya bawaan
 `e11-delivery-order-split` untuk Surat Jalan yang perlu diperiksa) tetap diminta persetujuannya
 (`--request-approval`) dan dijalankan dengan `--apply` seperti daftar lain, dengan memo dan Super Admin: run itu
 mencatat keputusannya, dan skrip sesudahnya menunggu catatan itu. Daftar yang sama untuk kedua kalinya ditolak ("every

@@ -219,4 +219,7 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Gagal membatalkan retur pembelian.": "Failed to cancel the purchase return.",
   "Payload retur pembelian tidak valid: {0}": "Invalid purchase return payload: {0}",
   "Data retur pembelian tidak valid: {0}": "Invalid purchase return data: {0}",
+  // Purchase Invoices held by the upgrade (services/purchaseUpgradeHold.ts).
+  "Invoice Pembelian {0} belum bisa {1}: sejak upgrade ke v5, {2} menunggu keputusan akuntan (skrip perbaikan {3}, dengan memo dan persetujuan Super Admin).": "Purchase Invoice {0} cannot be {1} yet: since the upgrade to v5, {2} waits for the accountant's decision (repair script {3}, with a memo and Super Admin approval).",
+  "Periode belum bisa dikunci: {0} Invoice Pembelian dari upgrade v5 menunggu keputusan akuntan, {1}{2}. Putuskan lewat skrip perbaikan {3} (memo dan persetujuan Super Admin), lalu kunci lagi.": "The period cannot be locked yet: {0} Purchase Invoice(s) from the v5 upgrade wait for the accountant's decision, {1}{2}. Decide them through the repair script {3} (memo and Super Admin approval), then lock again.",
 };

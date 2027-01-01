@@ -582,6 +582,10 @@
           "title": "Stock counts awaiting approval",
           "hint": "Counts dated in this period are not approved yet, so their differences are not posted. Approve or reject them before closing."
         },
+        "purchase-upgrade-hold": {
+          "title": "Purchase Invoices held by the upgrade are decided",
+          "hint": "Older Purchase Invoices the v5 upgrade held because their journal does not match their receipt or price revision. The accountant decides through the repair script e12-purchase-upgrade-holds (memo and Super Admin approval)."
+        },
         "do-cost-pending": {
           "title": "Delivery Order cost is posted",
           "hint": "Older Delivery Orders whose cost is not posted yet. Run the transition journal."

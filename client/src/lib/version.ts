@@ -59,6 +59,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Customer WAPU: Invoice memakai tarif PPN yang tertulis di Sales Order atau Surat Jalannya (mis. 11%), sama dengan akrual dan Laporan Pajak; tanpa tarif tertulis tetap 0%',
       'Tutup sisa Surat Jalan: layar Persetujuan dan ringkasan AIRA sama-sama menampilkan nilai sisa ditambah PPN-nya',
       'Nota reimbursement di bulan tahun buku yang dibuka kembali dibebankan di bulan nota itu, bukan di hari persetujuan',
+      'Upgrade: Invoice Pembelian lama yang jurnalnya tidak cocok dengan STT atau revisi harganya tidak lagi menghentikan upgrade. Invoice itu ditahan sampai akuntan memilih lewat skrip perbaikan dengan memo dan persetujuan Super Admin; sampai itu bulannya tidak bisa dikunci dan tahunnya tidak bisa ditutup',
+      'Upgrade: barang titipan maklon yang dulu memakai barang sendiri dan Surat Jalan Rp 0 bisa dijadikan barang titipan Customer lewat skrip perbaikan yang disetujui; Surat Jalan Rp 0-nya menjadi pengembalian titipan tanpa harga, akrual, atau HPP',
+      'Pemeriksaan sebelum upgrade menyebut Invoice Pembelian yang akan ditahan, Surat Jalan Rp 0 yang harus diputuskan pemilik per barang, dan akun yang ditemukan untuk tiap peran Surat Jalan. Selisih Persediaan dipetakan menurut arti akunnya, bukan nomornya',
     ],
   },
   {

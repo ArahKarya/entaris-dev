@@ -40,6 +40,9 @@ export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
       'WAPU Customer: the Invoice uses the VAT rate written on its Sales Order or Delivery Order (e.g. 11%), the same as the accrual and the tax report; without a written rate it stays 0%',
       'Closing the rest of a Delivery Order: the Approvals screen and the AIRA summary both show the value of the rest plus its VAT',
       'A reimbursement receipt in a month of a reopened fiscal year is expensed in the receipt\'s month, not on the approval day',
+      'Upgrade: older purchase invoices whose journal does not match their goods receipt or price revision no longer stop the upgrade. They are held until the accountant chooses through a repair script with a memo and a Super Admin approval; until then their month cannot be locked and their year not closed',
+      'Upgrade: toll-processing goods kept on an own item and returned on Delivery Orders at Rp 0 can be made the Customer\'s consigned goods through an approved repair script; those Delivery Orders become returns of consigned goods without price, accrual, or cost of goods sold',
+      'The check before the upgrade names the purchase invoices it will hold, the Delivery Orders at Rp 0 the owner must decide per item, and the account found for each Delivery Order role. Inventory Variance is mapped by the meaning of the account, not its number',
     ],
   },
   '4.2.5': {

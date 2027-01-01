@@ -19,7 +19,13 @@ const NEW_ROLES = ['UNBILLED_RECEIVABLE', 'SAMPLE_EXPENSE', 'DONATION_EXPENSE', 
 const NEW_NUMBERS = ['1.2.6', '2.2.8', '5.13', '6.42', '6.43', '6.44'];
 /** The upgrade maps DONATION_EXPENSE to this account when it has this name; it does not make it. */
 const DONATION = { number: '6.18', name: 'Beban Sumbangan Sosial' };
-const SUGGESTED = { COGS: '5.1', INVENTORY_VARIANCE: '6.38', DONATION_EXPENSE: DONATION.number };
+/** COGS goes to the detail account under group 5 that new installations use. */
+const SUGGESTED = { COGS: '5.1', DONATION_EXPENSE: DONATION.number };
+/**
+ * Roles suggested by meaning, not by number: charts differ (a chart may keep its stock differences on 6.37
+ * "Selisih Persediaan" and uses 6.38 for something else). An active detail account whose name says it.
+ */
+const BY_NAME = { INVENTORY_VARIANCE: 'selisih persediaan' };
 
 async function loadMappings(client, roles) {
   const { rows } = await client.query(
@@ -30,7 +36,19 @@ async function loadMappings(client, roles) {
   return rows;
 }
 
+async function suggestionByName(client, role) {
+  const { rows } = await client.query(
+    `SELECT a."accountNumber" AS number, a.name FROM accounts a
+      WHERE a."isActive" AND NOT a."isGroup" AND lower(a.name) LIKE '%' || $1 || '%'
+        AND a.id NOT IN (SELECT account_id FROM system_account_mappings WHERE role = 'ROUNDING_ACCOUNT') ORDER BY a."accountNumber"`, [BY_NAME[role]],
+  );
+  if (rows.length === 1) return `Usulan: petakan ke ${rows[0].number} ${rows[0].name}, akun yang sudah dipakai untuk selisih persediaan. Akuntan yang memastikan.`;
+  if (rows.length > 1) return `Akuntan memilih satu dari: ${rows.map((r) => `${r.number} ${r.name}`).join(', ')}.`;
+  return 'Akuntan membuat akun rinci untuk selisih persediaan (bukan akun pembulatan), lalu memetakannya di Pengaturan > Akun Sistem.';
+}
+
 async function suggestion(client, role) {
+  if (BY_NAME[role]) return suggestionByName(client, role);
   const number = SUGGESTED[role];
   if (!number) return 'Petakan ke akun rinci yang aktif di Pengaturan > Akun Sistem.';
   const { rows } = await client.query('SELECT name, "isGroup" AS "isGroup", "isActive" AS "isActive" FROM accounts WHERE "accountNumber" = $1', [number]);
@@ -74,6 +92,17 @@ export async function noteAccountProblems(client) {
     return [...lines, ...found.map((line) => `${line} ${advice}`)];
   }, Promise.resolve([]));
   return [...perRole, ...(await itemProblems(client))];
+}
+
+/** The account each Surat Jalan role stands on now, so the operator sees which one was found. */
+export async function foundAccounts(client) {
+  const roles = (await migrationApplied(client, ACCOUNTS_MIGRATION)) ? [...OLD_ROLES, ...NEW_ROLES] : OLD_ROLES;
+  const mappings = await loadMappings(client, roles);
+  return roles.map((role) => {
+    const found = mappings.filter((m) => m.role === role);
+    const accounts = found.length === 0 ? 'belum dipetakan' : found.map((a) => `${a.number} ${a.name}${a.isGroup ? ' (akun grup)' : ''}${a.isActive ? '' : ' (nonaktif)'}`).join(', ');
+    return `${LABELS[role]} (${role}): ${accounts}`;
+  });
 }
 
 /** The numbers of the new accounts that this chart uses already; for information. */

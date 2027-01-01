@@ -1,9 +1,12 @@
 /**
  * The upgrade from v4.2.5 on a database of its own, with the real scripts: stock that no warehouse holds stops it,
  * the step before the upgrade places that stock with an approved memo, the books come out unchanged, and the goods
- * are settled afterwards by a transfer and a count. The cases run in order on one database.
+ * are settled afterwards by a transfer and a count. Two purchase Invoices whose journals fit neither their STT nor
+ * their price revision are listed before and held by the upgrade instead of stopping it; Surat Jalan at Rp 0 are a
+ * gate until the owner decides per item. The cases run in order on one database.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -11,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { psql, scratchDatabase, scratchSupport } from '../helpers/scratchDatabase';
 import { booksOf, fillV425, migrateToV425, runOn, SERVER_DIR, V425, type Ran } from '../helpers/v425Database';
+import { fillV425Held, HELD, ZERO } from '../helpers/v425HeldFixture';
 
 const support = scratchSupport('upgradeFromV425');
 const d = support.createDb ? describe : describe.skip;
@@ -39,6 +43,7 @@ d('upgrade from v4.2.5 with stock that no warehouse holds', () => {
     old.create();
     migrateToV425(old.url);
     fillV425(old.url);
+    fillV425Held(old.url);
     before = booksOf(old.url);
   }, TIMEOUT);
 
@@ -49,6 +54,38 @@ d('upgrade from v4.2.5 with stock that no warehouse holds', () => {
     expect(r.output).toContain('HPP (COGS): 5 Beban Pokok Penjualan adalah akun grup');
     expect(r.output).toContain('tidak ada akun 6.18 "Beban Sumbangan Sosial"');
     expect(r.output).toMatch(/berbeda dengan jumlah di gudang: 2/);
+    expect(booksOf(old.url)).toEqual(before);
+  });
+
+  it('lists the purchase Invoices the upgrade will hold, with the reason, before release day', () => {
+    const r = node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026');
+    const section = r.output.split('\n\n').find((s) => s.startsWith('Invoice Pembelian yang ditahan upgrade')) ?? '';
+    expect(section, r.output).toContain('diputuskan akuntan: 2 (upgrade tidak berhenti');
+    expect(section).toContain(`2026-09-18 ${HELD.revised} Supplier Uji: pernah direvisi harganya dan punya biaya tambahan`);
+    expect(section).toContain(`2026-12-03 ${HELD.short} Supplier Uji: debit Hutang Belum Ditagih di jurnalnya Rp 1.200.000,00, bukan qty STT x harga terkunci (Rp 1.020.000,00) dan bukan qty Invoice x harga terkunci (Rp 1.000.000,00)`);
+  });
+
+  it('holds Surat Jalan at Rp 0 as a gate until the owner decides each item, in a file the conversion reads later', () => {
+    const open = node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026');
+    expect(open.output).toContain(`GAGAL  Surat Jalan Rp 0 barang ${ZERO.family[0]} Beras Titipan 50 Kg belum diputuskan pemilik: 200 Surat Jalan, 1 Customer, 8 di Desember 2026, 0 belum ditagih.`);
+    expect(open.output).toContain(`GAGAL  Surat Jalan Rp 0 barang ${ZERO.family[1]} Beras Titipan 10 Kg belum diputuskan pemilik: 100 Surat Jalan, 1 Customer, 4 di Desember 2026`);
+    expect(open.output).toContain(`GAGAL  Surat Jalan Rp 0 barang ${ZERO.other} Dedak belum diputuskan pemilik: 2 Surat Jalan, 1 Customer, 0 di Desember 2026`);
+    const dir = mkdtempSync(join(tmpdir(), 'entaris-owner-'));
+    try {
+      const file = join(dir, 'titipan.txt');
+      writeFileSync(file, `# keputusan pemilik\n${ZERO.family[0]};${ZERO.owner}\n${ZERO.family[1]};${ZERO.owner}\n`);
+      const half = node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026', '--consignment-items', file);
+      expect(half.output).not.toContain(`barang ${ZERO.family[0]}`);
+      expect(half.output).toContain(`GAGAL  Surat Jalan Rp 0 barang ${ZERO.other}`);
+      writeFileSync(file, `${ZERO.family[0]};${ZERO.owner}\n${ZERO.family[1]};${ZERO.owner}\n${ZERO.other};gratis\nTIDAK-ADA;${ZERO.owner}\n`);
+      expect(node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026', '--consignment-items', file).output).toContain('GAGAL  Berkas barang titipan: kode barang "TIDAK-ADA" tidak ada.');
+      writeFileSync(file, `${ZERO.family[0]};${ZERO.owner}\n${ZERO.family[1]};${ZERO.owner}\n${ZERO.other};gratis\n`);
+      const decided = node('prisma/pre-upgrade/check-before-upgrade.mjs', '--year', '2026', '--consignment-items', file);
+      expect(decided.output).toContain('LULUS  Surat Jalan Rp 0 sudah diputuskan pemilik per barang (2 baris titipan Customer).');
+      expect(decided.output).not.toContain('GAGAL  Surat Jalan Rp 0');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     expect(booksOf(old.url)).toEqual(before);
   });
 
@@ -139,6 +176,12 @@ d('upgrade from v4.2.5 with stock that no warehouse holds', () => {
       expect(booksOf(old.url)).toEqual(before);
     }
     expect(one(`SELECT memo_number, script, status, source, row_count FROM repair_approvals`)).toBe(`${MEMO}|place-stock-drift|Pending|upgrade|2`);
+    // Held, not stopped: no shares or reversed accrual made up, the journals as they were.
+    expect(one(`SELECT pi.invoice_number, h.source, h.reason, h.decided_at IS NULL FROM purchase_upgrade_holds h JOIN purchase_invoices pi ON pi.id = h.purchase_invoice_id ORDER BY 1`))
+      .toBe(`${HELD.short}|purchase_partial_billing|accrual-debit-matches-no-basis|t\n${HELD.revised}|purchase_line_accounts|price-revised-landed-cost|t`);
+    expect(one(`SELECT COUNT(*) FROM purchase_invoice_items WHERE purchase_invoice_id = 'uji-pi-rev' AND inventory_item_id IS NOT NULL AND landed_share IS NULL`)).toBe('1');
+    expect(one(`SELECT receipt_qty_covered, accrual_reversed IS NULL, is_final_billing FROM purchase_invoice_items WHERE id = 'uji-pii-kurang'`)).toBe('1020.000|t|t');
+    expect(one(`SELECT billing_status FROM goods_receipts WHERE id = 'uji-gr-kurang'`)).toBe('Billed');
     expect(one(`SELECT c."accountNumber", p."accountNumber" FROM accounts c JOIN accounts p ON p.id = c."parentId" WHERE c."accountNumber" IN ('5.12', '6.41') ORDER BY 1`)).toBe('5.12|5\n6.41|6');
   }, TIMEOUT);
 
@@ -147,6 +190,17 @@ d('upgrade from v4.2.5 with stock that no warehouse holds', () => {
     const failed = check();
     expect(failed.status).toBe(1);
     expect(failed.output).toContain('petakan ke 5.1 Harga Pokok Penjualan');
+    expect(failed.output).toContain('HPP (COGS): 5 Beban Pokok Penjualan (akun grup)');
+    expect(failed.output).toContain('Selisih Persediaan (INVENTORY_VARIANCE): 6.38 Selisih Persediaan');
+    // By meaning, not number: on a chart whose stock differences sit on 6.37, that account is proposed.
+    one(`UPDATE accounts SET "accountNumber" = '6.37' WHERE "accountNumber" = '6.38';
+      UPDATE system_account_mappings SET account_id = (SELECT id FROM accounts WHERE "accountNumber" = '8.8') WHERE role = 'INVENTORY_VARIANCE'`);
+    try {
+      expect(check().output).toContain('Selisih Persediaan (INVENTORY_VARIANCE): 8.8 Pembulatan juga dipakai untuk pembulatan. Usulan: petakan ke 6.37 Selisih Persediaan, akun yang sudah dipakai untuk selisih persediaan.');
+    } finally {
+      one(`UPDATE accounts SET "accountNumber" = '6.38' WHERE "accountNumber" = '6.37';
+        UPDATE system_account_mappings SET account_id = (SELECT id FROM accounts WHERE "accountNumber" = '6.38') WHERE role = 'INVENTORY_VARIANCE'`);
+    }
     one(`UPDATE system_account_mappings SET account_id = (SELECT id FROM accounts WHERE "accountNumber" = '5.1') WHERE role = 'COGS'`);
     const passed = check();
     expect(passed.status, passed.output).toBe(0);

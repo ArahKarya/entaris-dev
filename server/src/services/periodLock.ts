@@ -9,6 +9,7 @@ import { BusinessError } from '../utils/errors';
 import { businessToday } from '../utils/businessDate';
 import { ratchetBaselineInTx } from './closeBaselineRatchet';
 import { assertMonthsAccrued } from './periodLockAccrual';
+import { assertNoUndecidedHoldInLock } from './purchaseUpgradeHold';
 
 /** Error code: the lock date is today or later; only past days can be locked. */
 export const PERIOD_LOCK_NOT_PAST = 'PERIOD_LOCK_NOT_PAST';
@@ -77,6 +78,7 @@ export async function setPeriodLockInTx(tx: Prisma.TransactionClient, input: Set
   }
 
   if (input.lockDate !== null && !movesLockBack(previous, input.lockDate)) {
+    await assertNoUndecidedHoldInLock(tx, previous, input.lockDate);
     await assertMonthsAccrued(tx, previous, input.lockDate);
     await ratchetBaselineInTx(tx, { endDay: input.lockDate, trigger: 'LOCK', userId: input.userId });
   }

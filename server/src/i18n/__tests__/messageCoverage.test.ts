@@ -198,6 +198,16 @@ const IGNORED = new Set<string>([
   // scripts/repair/e11-ale-resync.ts (services/repair/aleResync.ts), CLI only.
   'Ledger rows to resync changed under the lock: {0} of {1} left',
   'The audit row of {0} names no ledger rows to take back',
+  // Held purchase Invoices of the upgrade and the consignment conversion (services/repair/purchaseUpgradeHolds.ts,
+  // services/repair/consignmentConversion.ts), CLI only.
+  'Not a row of the upgrade holds: {0}',
+  '{0}: shares needs {1} amounts with at most 2 decimals, separated by ";"',
+  '{0}: unknown decision "{1}"',
+  '{0}: the hold is decided or gone since the plan',
+  'The audit row of {0} names no hold to restore',
+  'items file line {0}: write "<item code>;<Customer name>" or "<item code>;{1}"',
+  '{0} needs --items <file>: the items the owner names as goods of a Customer',
+  '{0}: cannot be converted any more',
   'Refused: with these decisions the resync would widen the difference of a party or register, decide skip for: {0}',
   // scripts/repair/e11-fiscal-year-retag.ts (services/repair/fiscalYearRetag.ts), CLI only.
   'Journal {0} changed under the lock: {1} journal and {2} of {3} ledger rows left to move',

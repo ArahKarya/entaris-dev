@@ -67,6 +67,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Baris tanpa barang persediaan wajib punya akun beban, biaya dibayar dimuka, atau aset tetap.
 - Harga Invoice yang lebih tinggi dari PO di atas batas toleransi butuh alasan atau persetujuan.
 - Barang dari PO masuk stok dengan harga bersih PO, juga untuk barang yang sudah punya harga rata-rata. Selisih harga atas barang yang sudah terpakai masuk ke akun Selisih Harga Pembelian.
+- Invoice Pembelian lama yang jurnalnya tidak cocok dengan STT atau revisi harganya tidak lagi menghentikan upgrade: ditahan, jurnalnya tidak diubah, lalu akuntan memilih lewat `e12-purchase-upgrade-holds` (memo dan persetujuan Super Admin). Sampai itu Invoice-nya tidak bisa direvisi, dibatalkan, atau diretur, bulannya tidak bisa dikunci, dan tahunnya tidak bisa ditutup.
 
 ### Penjualan
 **Ditambah**:
@@ -98,6 +99,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Draft Opname: petugas menghitung dulu, posting menyusul. Staf Produksi bisa mengisinya.
 - Kartu stok bernilai.
 - Barang titipan Customer (jasa maklon): stok dan rata-ratanya terpisah per Customer, bahan masuk Rp 0, dan hasilnya bernilai biaya produksi.
+- `e12-consignment-conversion`: barang titipan maklon yang dulu memakai barang sendiri, dinamai pemilik per barang dan Customer, menjadi barang titipan Customer itu. Surat Jalan Rp 0-nya menjadi pengembalian titipan: tanpa harga, tanpa akrual, tanpa HPP, tidak ada di daftar belum ditagih, dan tidak menghalangi kunci bulan.
 **Diubah**:
 - Selisih opname dibagi menurut batas wajar, yaitu rata-rata susut produksi 12 bulan. Kekurangan dalam batas masuk HPP, di atasnya masuk Kehilangan Persediaan. Kelebihan dalam batas mengurangi HPP, di atasnya masuk Selisih Persediaan. Di atas batas wajib beralasan.
 - Opname oleh pengguna tanpa hak "Lewati antrian persetujuan" menunggu persetujuan.
@@ -163,12 +165,14 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Catatan upgrade
 **Sebelum memasang**
-- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 106 migrasi baru: 72 lewat Prisma dan 34 SQL lepas. Ikuti "Upgrade dari v4.2.5 ke v5" di `MIGRATION.md`.
+- Buat cadangan database. Coba seluruh migrasi dulu di salinan data produksi. Ada 107 migrasi baru: 73 lewat Prisma dan 34 SQL lepas. Ikuti "Upgrade dari v4.2.5 ke v5" di `MIGRATION.md`.
 - Beberapa migrasi berhenti dengan pesan bila data lama tidak cocok: stok berbeda dari jumlah di gudangnya, alokasi tanpa pembayaran, jurnal yang dicocokkan di lebih dari satu baris rekening koran, atau jurnal berulang yang dobel. Dokumen penjualan bertotal negatif dan aset dengan nilai sisa di atas harga perolehan tidak menghentikan migrasi, tetapi tidak bisa diubah sesudahnya. Bereskan juga sebelum memasang. Jalankan skrip audit `server/dist/scripts/repair/` di salinan data dan bereskan temuannya bersama akuntan. `MIGRATION.md` menjelaskan migrasi jejak audit, alokasi pembayaran, revisi dokumen, buku besar, dan total dokumen penjualan; untuk yang lain, ikuti pesan galat migrasinya.
 - Pengguna database aplikasi harus pemilik tabelnya, karena ada trigger baru.
 - Selesaikan draft dan permintaan persetujuan yang masih terbuka. Permintaan revisi harga Invoice Pembelian harus diajukan ulang.
 - Pasang **sebelum** buku 2026 ditutup, dengan Desember 2026 dan Januari 2027 belum dikunci. Buku 2026 ditutup di versi ini. Bila 2026 sudah ditutup, buka kembali dulu di versi lama.
 - Jalankan `prisma/pre-upgrade/check-before-upgrade.mjs --year 2026`. Stok yang tidak ada di gudang mana pun dicatat di "Gudang Selisih" oleh `place-stock-drift.mjs`, dengan nomor memo dan nama Super Admin.
+- Pemeriksaan itu juga mendaftar Invoice Pembelian yang akan ditahan upgrade beserta alasannya, menyebut akun yang ditemukan untuk tiap peran Surat Jalan (HPP akun grup 5: petakan ke 5.1), dan menolak selama ada barang dengan Surat Jalan Rp 0 yang belum diputuskan pemilik di berkas `--consignment-items` (titipan Customer atau gratis).
+- Selisih Persediaan dipetakan ke akun yang sudah dipakai instalasi itu untuk selisih persediaan, menurut artinya, bukan nomor 6.38.
 
 **Urutan memasang**
 1. Build versi baru. 2. Hentikan aplikasi. 3. `node -r dotenv/config prisma/upgrade-database.mjs` di `server`. 4. Jalankan aplikasi. 5. Buka Pemeriksaan Sistem.

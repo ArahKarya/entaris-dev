@@ -72,7 +72,7 @@ Akun-akun berikut digunakan untuk auto GL posting. Defined in `server/src/consta
 | 5.11 | Selisih Harga Pembelian | Role `PURCHASE_PRICE_VARIANCE`: porsi selisih harga PI/revisi atas barang yang sudah keluar (porsi yang masih di stok masuk Persediaan), `services/purchasePriceVariance.ts` |
 | 5.13 | Varians Produksi | Role `PRODUCTION_VARIANCE`: HPP yang diketik di bawah hitungan sistem |
 | 6.18 / 6.42 / 6.43 | Sumbangan / Sampel dan Promosi / Penggantian Barang Rusak | Role `DONATION_EXPENSE`, `SAMPLE_EXPENSE`, `REPLACEMENT_EXPENSE`: biaya Surat Jalan jenis itu |
-| 6.38 / 6.44 | Selisih Persediaan / Kehilangan Persediaan | Role `INVENTORY_VARIANCE` (opname lebih di atas batas wajar) dan `INVENTORY_LOSS` (opname kurang di atas batas wajar) |
+| 6.38 / 6.44 | Selisih Persediaan / Kehilangan Persediaan | Role `INVENTORY_VARIANCE` (opname lebih di atas batas wajar) dan `INVENTORY_LOSS` (opname kurang di atas batas wajar). Nomor seed instalasi baru; instalasi lama memetakan menurut arti akunnya (bisa 6.37), jangan menurut nomor |
 | 3.1 | Ekuitas Saldo Awal | Opening balance contra account (import/setup) |
 | 3.2 | Laba Ditahan | Retained earnings (year-end closing) |
 | 3.4 | Laba Tahun Berjalan | Computed current year profit |

@@ -55,6 +55,7 @@ import {
   type PlannedRevisionLine,
   type ReviseLineInput,
 } from './purchaseInvoiceRevisionLines';
+import { assertNoUpgradeHold } from './purchaseUpgradeHold';
 
 export { PI_REVISE_LANDED_EXTERNAL, assertNoExternalLanded } from './purchaseLandedCost';
 export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_NO_RECEIPT, assertLandedLinesRevisable, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
@@ -242,6 +243,7 @@ export async function revisePurchaseInvoiceInTx(
   if (reason.length < 10) throw new BusinessError('Alasan revisi harga wajib diisi (minimal 10 karakter).');
 
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
+  await assertNoUpgradeHold(tx, invoice.id, 'revise');
   await assertNoExternalLanded(tx, invoice);
   const plan = planPurchaseInvoiceRevision(invoice.items, input.lines, await loadPurchaseVatContext(tx, invoice.date));
   const revisedAccountLines = new Set(plan.lines.flatMap((p) => (p.revised && p.kind === 'account' ? [p.line.id] : [])));

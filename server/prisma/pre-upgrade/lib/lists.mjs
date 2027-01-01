@@ -1,6 +1,7 @@
 /** Lists of a v4.2.5 database for the owner and the accountant. Read-only; each is { title, lines }. */
 import { driftLine, findDrift } from './drift.mjs';
-import { mappedByHand, takenNumbers } from './noteAccounts.mjs';
+import { heldPurchases } from './heldPurchases.mjs';
+import { foundAccounts, mappedByHand, takenNumbers } from './noteAccounts.mjs';
 
 /** A Submitted note that took goods out of stock, with the day the goods left and their cost. $1 = UTC offset. */
 const NOTES = `
@@ -113,12 +114,18 @@ async function numbers(client) {
   return { title: `Nomor akun baru v5 yang sudah dipakai: ${lines.length} (dibiarkan; upgrade memakai nomor kosong berikutnya)`, lines };
 }
 
+/** Which account each role stands on; a group account for COGS is a GAGAL above, with its fix. */
+async function roleAccounts(client) {
+  const lines = await foundAccounts(client);
+  return { title: 'Akun per peran Surat Jalan yang ditemukan (dipetakan menurut artinya, bukan nomornya)', lines };
+}
+
 async function byHand(client) {
   const lines = await mappedByHand(client);
   return { title: `Akun sistem yang harus dipetakan dengan tangan segera setelah upgrade: ${lines.length}`, lines };
 }
 
-const LISTS = [drift, waitingNotes, billedAfterInYear, billedAfterFromEarlier, zeroPriceOrders, heldOnLastDay, typedHpp, numbers, byHand];
+const LISTS = [drift, waitingNotes, billedAfterInYear, billedAfterFromEarlier, zeroPriceOrders, heldPurchases, heldOnLastDay, typedHpp, roleAccounts, numbers, byHand];
 
 export async function lists(client, scope) {
   return LISTS.reduce(async (before, list) => [...(await before), await list(client, scope)], Promise.resolve([]));

@@ -16,6 +16,7 @@ import { BusinessError } from '../utils/errors';
 import { unbilledRemainder } from './purchaseBilling';
 import { matchOwnReceiptMovements } from './purchaseInvoiceRevisionLines';
 import { returnAccrualValue, returnPayableValue, returnableQty } from './purchaseReturnLines';
+import { assertNoUpgradeHold, assertNoUpgradeHoldOnReceiptLines } from './purchaseUpgradeHold';
 
 type Tx = Prisma.TransactionClient;
 
@@ -149,6 +150,7 @@ export async function loadInvoiceSource(
   const invoice = await lockInvoice(tx, invoiceId, items);
   if (!invoice) throw new BusinessError('Invoice pembelian tidak ditemukan.');
   if (invoice.status === 'Draft' || invoice.status === 'Cancelled') throw sourceStatus('Invoice', invoice.invoiceNumber, invoice.status);
+  await assertNoUpgradeHold(tx, invoice.id, 'return');
   const [own, prior] = await Promise.all([ownMovements(tx, invoice), priorInvoiceReturns(tx, invoice.items.map((it) => it.id))]);
   const lines = items.map((input, n) => {
     const it = invoice.items.find((l) => l.id === input.purchaseInvoiceItemId);
@@ -231,6 +233,7 @@ export async function loadReceiptSource(
   if (stt.isLegacyBackfill) {
     throw new BusinessError(`STT ${stt.sttNumber} dibuat otomatis dari Invoice lama. Buat returnya dari Invoice tersebut.`, PURCHASE_RETURN_LEGACY_RECEIPT);
   }
+  await assertNoUpgradeHoldOnReceiptLines(tx, stt.items.map((l) => l.id));
   const reversed = await accrualReversedOf(tx, stt.items.map((l) => l.id));
   const lines = items.map((input, n) => {
     const gr = stt.items.find((l) => l.id === input.goodsReceiptItemId);

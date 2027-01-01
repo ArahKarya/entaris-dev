@@ -9,10 +9,13 @@
 --
 -- The data part between the purchase-line-accounts-data markers is read by
 -- purchaseLineAccountsMigration.integration.test.ts. Keep it a single DO block and safe to run
--- again: it only fills invoices none of whose item lines has a landed_share yet. A condition it
--- cannot meet stops it with RAISE EXCEPTION (caught on the dump rehearsal, §8 item 6), never a
--- silent skip. purchase_invoice_items.goods_receipt_item_id comes from loose SQL, which runs after
--- this folder: on a fresh database it is not there yet and there is no data either.
+-- again: it only fills invoices none of whose item lines has a landed_share yet. A price-revised
+-- invoice with landed cost (real data can hold one) is not filled: it gets a
+-- row in purchase_upgrade_holds and keeps landed_share NULL, its journals untouched, until the
+-- accountant's approved choice (e12-purchase-upgrade-holds). Any other condition it cannot meet
+-- stops it with RAISE EXCEPTION, never a silent skip. purchase_invoice_items.goods_receipt_item_id
+-- comes from loose SQL, which runs after this folder: on a fresh database it is not there yet and
+-- there is no data either.
 
 ALTER TABLE "purchase_invoice_items" ADD COLUMN "is_landed_cost" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "purchase_invoice_items" ADD COLUMN "landed_share" DECIMAL(15,2);
@@ -20,6 +23,26 @@ ALTER TABLE "purchase_invoices" ADD COLUMN "biaya_lain_account_id" TEXT;
 
 ALTER TABLE "purchase_invoices" ADD CONSTRAINT "purchase_invoices_biaya_lain_account_id_fkey"
   FOREIGN KEY ("biaya_lain_account_id") REFERENCES "accounts"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- Invoices the data part cannot fill are held here for the accountant (e12-purchase-upgrade-holds), instead of
+-- stopping the upgrade. The same statements are in 20261130500000_purchase_partial_billing and
+-- 20270101000000_purchase_upgrade_holds, for a database that ran this folder before they were added.
+CREATE TABLE IF NOT EXISTS "purchase_upgrade_holds" (
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+  "purchase_invoice_id" TEXT NOT NULL,
+  "source" TEXT NOT NULL,
+  "reason" TEXT NOT NULL,
+  "facts" JSONB NOT NULL DEFAULT '{}',
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "decided_at" TIMESTAMP(3),
+  "decision" TEXT,
+  "run_id" TEXT,
+  CONSTRAINT "purchase_upgrade_holds_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "purchase_upgrade_holds_purchase_invoice_id_fkey" FOREIGN KEY ("purchase_invoice_id") REFERENCES "purchase_invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "purchase_upgrade_holds_source_check" CHECK ("source" IN ('purchase_line_accounts', 'purchase_partial_billing')),
+  CONSTRAINT "purchase_upgrade_holds_decided_check" CHECK (("decided_at" IS NULL) = ("decision" IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "purchase_upgrade_holds_purchase_invoice_id_source_key" ON "purchase_upgrade_holds"("purchase_invoice_id", "source");
 
 -- purchase-line-accounts-data:begin
 DO $purchase_line_accounts$
@@ -59,10 +82,12 @@ BEGIN
   -- in place and never spread the pool again, so the shares of a revised invoice with item lines and
   -- a pool (or a line without item, whose amount a revision may have taken to or from 0) cannot be
   -- read back from the amounts now stored. A revision journal carries the invoice in its source_key,
-  -- or in its narration before source keys (reviseJournalNarration). Those invoices stop the
-  -- migration for the accountant to settle, instead of being filled with shares the JV never posted.
-  SELECT string_agg(pi."invoice_number", ', ' ORDER BY pi."invoice_number")
-    INTO bad
+  -- or in its narration before source keys (reviseJournalNarration). Those invoices are held for the
+  -- accountant (purchase_upgrade_holds) and left out here, instead of being filled with shares the JV
+  -- never posted: landed_share stays NULL, is_landed_cost false, no journal is touched.
+  INSERT INTO "purchase_upgrade_holds" ("purchase_invoice_id", "source", "reason", "facts")
+  SELECT i.invoice_id, 'purchase_line_accounts', 'price-revised-landed-cost',
+         jsonb_build_object('pool', i.pool, 'item_total', i.item_total, 'item_lines', i.item_lines)
     FROM "_pla_invoices" i
     JOIN "purchase_invoices" pi ON pi."id" = i.invoice_id
    WHERE i.item_lines > 0
@@ -70,10 +95,12 @@ BEGIN
                                   WHERE n."purchase_invoice_id" = i.invoice_id AND n."inventory_item_id" IS NULL))
      AND EXISTS (SELECT 1 FROM "journal_entries" je
                   WHERE starts_with(je."source_key", 'PURCHASE_REVISION:' || pi."id" || ':')
-                     OR starts_with(je."narration", 'Revisi harga ' || pi."invoice_number" || ' ('));
-  IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'purchase_line_accounts: price-revised invoice(s) with landed cost, their posted landed_share cannot be read back from the revised amounts: %', bad;
-  END IF;
+                     OR starts_with(je."narration", 'Revisi harga ' || pi."invoice_number" || ' ('))
+  ON CONFLICT ("purchase_invoice_id", "source") DO NOTHING;
+  DELETE FROM "_pla_invoices" i
+   USING "purchase_upgrade_holds" h
+   WHERE h."purchase_invoice_id" = i.invoice_id AND h."source" = 'purchase_line_accounts' AND h."decided_at" IS NULL;
+  DELETE FROM "_pla_distributed" d WHERE NOT EXISTS (SELECT 1 FROM "_pla_invoices" i WHERE i.invoice_id = d.invoice_id);
 
   -- (1) The lines without item and STT of those invoices were landed cost.
   UPDATE "purchase_invoice_items" pii

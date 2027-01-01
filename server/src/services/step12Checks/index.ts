@@ -5,6 +5,7 @@ import { consignmentChecks } from './consignmentChecks';
 import { deliveryAccrualChecks } from './deliveryAccrualChecks';
 import { deliveryCostChecks } from './deliveryCostChecks';
 import { paymentRestChecks } from './paymentRestChecks';
+import { purchaseUpgradeHoldChecks } from './purchaseUpgradeHoldChecks';
 import { purchaseVatChecks } from './purchaseVatChecks';
 import { salesVatChecks } from './salesVatChecks';
 import { stockCountChecks } from './stockCountChecks';
@@ -24,6 +25,7 @@ const LANES: readonly LaneChecks[] = [
   consignmentChecks,
   paymentRestChecks,
   taxReportChecks,
+  purchaseUpgradeHoldChecks,
 ];
 
 export const STEP12_CLOSE_CHECKS = LANES.flatMap((l) => l.yearClose);

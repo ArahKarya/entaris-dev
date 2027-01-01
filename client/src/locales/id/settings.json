@@ -582,6 +582,10 @@
           "title": "Stok opname menunggu persetujuan",
           "hint": "Hitungan bertanggal di periode ini belum disetujui, jadi selisihnya belum diposting. Setujui atau tolak sebelum tutup buku."
         },
+        "purchase-upgrade-hold": {
+          "title": "Invoice Pembelian dari upgrade sudah diputuskan",
+          "hint": "Invoice Pembelian lama yang ditahan upgrade v5 karena jurnalnya tidak cocok dengan STT atau revisi harganya. Akuntan memutuskan lewat skrip perbaikan e12-purchase-upgrade-holds (memo dan persetujuan Super Admin)."
+        },
         "do-cost-pending": {
           "title": "HPP Surat Jalan sudah dijurnal",
           "hint": "Surat Jalan lama yang HPP-nya belum dijurnal. Jalankan Jurnal Peralihan."

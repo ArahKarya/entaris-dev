@@ -37,7 +37,11 @@ export async function checkInventoryVarianceAccount(): Promise<CheckResult> {
   const state = await inspectVarianceAccount(prisma);
   const name = 'Inventory Variance Account';
   if (state.status === 'ok') {
-    return { name, status: 'ok', message: 'Akun Selisih Persediaan adalah akun rinci tersendiri', count: 0, fixable: false };
+    // Named by the account found, since installations keep stock differences on different numbers.
+    return {
+      name, status: 'ok', message: 'Akun Selisih Persediaan adalah akun rinci tersendiri', count: 0,
+      details: [{ account: `${state.account.accountNumber} ${state.account.name}` }], fixable: false,
+    };
   }
   return {
     name,

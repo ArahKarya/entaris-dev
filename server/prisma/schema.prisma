@@ -813,6 +813,7 @@ model PurchaseInvoice {
   user                User                       @relation(fields: [createdBy], references: [id])
   items               PurchaseInvoiceItem[]
   revisions           PurchaseInvoiceRevision[]
+  upgradeHolds        PurchaseUpgradeHold[]
   returns             PurchaseReturn[]
   landedAllocations   PurchaseLandedCostAllocation[]
   depositApplications VendorDepositApplication[] @relation("DepositApplied")
@@ -5061,4 +5062,26 @@ model RepairApproval {
 
   @@index([status])
   @@map("repair_approvals")
+}
+
+/// A purchase Invoice the v5 upgrade could not fill (migrations 20261130100000 and 20261130500000): its landed
+/// shares or the 2.2.3 amount its journal reversed cannot be read back. The migration leaves the Invoice and its
+/// journals as they are; e12-purchase-upgrade-holds fills the columns with the accountant's approved choice.
+/// Until then the Invoice cannot be revised, cancelled or returned, and its month cannot be locked or its year closed.
+model PurchaseUpgradeHold {
+  id                String          @id @default(uuid())
+  purchaseInvoiceId String          @map("purchase_invoice_id")
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Restrict)
+  /// purchase_line_accounts or purchase_partial_billing (CHECK).
+  source            String
+  reason            String
+  /// What the migration found, e.g. the 2.2.3 debit of the journal and both amounts it could have been.
+  facts             Json            @default("{}")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  decidedAt         DateTime?       @map("decided_at")
+  decision          String?
+  runId             String?         @map("run_id")
+
+  @@unique([purchaseInvoiceId, source])
+  @@map("purchase_upgrade_holds")
 }

@@ -10,7 +10,8 @@
  *   landed_share 0 on the item lines;
  * - a cancelled invoice and an invoice whose shares are already stored are left as they are;
  * - a price-revised invoice: without landed cost filled with 0; with landed cost (item line or the
- *   landed line revised) RAISE naming it, since the old revise rewrote amounts without a new spread;
+ *   landed line revised) held in purchase_upgrade_holds with landed_share left NULL and its journals
+ *   untouched, since the old revise rewrote amounts without a new spread (the accountant decides);
  * - run twice: the same values;
  * - lines but no goods_receipt_item_id column (loose SQL not applied): RAISE.
  * Also GET /api/coa/flat?rule=purchase_line lists only the accounts PURCHASE_LINE_RULE accepts.
@@ -233,51 +234,52 @@ d('purchase line accounts migration data (E5-R10)', () => {
     });
   });
 
-  it('raises on a price-revised invoice with landed cost, naming it, instead of filling shares the JV never posted', async () => {
-    let caught: unknown;
-    let numbers: string[] = [];
-    try {
-      await prisma.$transaction(async (tx) => {
-        state.tx = tx;
-        const w = await createPurchaseFlowWorld(tx, YEAR);
-        const expense = await createPurchaseLineAccount(tx);
-        // Two STT lines 60.000 / 40.000 + angkut 10.000: the JV posted 6.000 / 4.000.
-        const post = async () => {
-          const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 600 }, { qty: 100, lockedUnitCost: 400 }] });
-          const base = invoicePayload(w, {
-            day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 600 }, { goodsReceiptItemId: stt.lines[1]!.id, qty: 100, rate: 400 }],
-          });
-          // Unflagged before the revisions: the old revise priced a landed line like any other (to 5.11).
-          return asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
-            ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 10_000, isLandedCost: true })],
-          }, w.userId));
-        };
-        // An item line revised (A 60.000 -> 90.000: the current amounts would give A 6.923,08)...
-        const itemRevised = await post();
-        const a = (await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: itemRevised.id, goodsReceiptItemId: { not: null } } }))
-          .find((l) => new Decimal(l.amount.toString()).eq(60_000))!;
-        await revisePurchaseInvoiceInTx(tx, { invoiceId: itemRevised.id, lines: [{ itemId: a.id, newRate: 900 }], reason: 'Harga final dari Supplier naik' }, w.userId);
-        // ...and the landed-cost line revised (angkut 10.000 -> 15.000, the +5.000 went to 5.11).
-        const poolRevised = await post();
-        const angkut = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: poolRevised.id, inventoryItemId: null } });
-        await revisePurchaseInvoiceInTx(tx, { invoiceId: poolRevised.id, lines: [{ itemId: angkut.id, newRate: 15_000 }], reason: 'Ongkos angkut final naik' }, w.userId);
-        numbers = [itemRevised.invoiceNumber, poolRevised.invoiceNumber];
-        // The RAISE aborts the transaction: the ledger is checked before it.
-        await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+  it('holds a price-revised invoice with landed cost for the accountant: no shares filled, journals untouched, once', async () => {
+    await inWorld(async (tx, w) => {
+      const expense = await createPurchaseLineAccount(tx);
+      // Two STT lines 60.000 / 40.000 + angkut 10.000: the JV posted 6.000 / 4.000.
+      const post = async () => {
+        const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 600 }, { qty: 100, lockedUnitCost: 400 }] });
+        const base = invoicePayload(w, {
+          day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 600 }, { goodsReceiptItemId: stt.lines[1]!.id, qty: 100, rate: 400 }],
+        });
+        // Unflagged before the revisions: the old revise priced a landed line like any other (to 5.11).
+        return asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
+          ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 10_000, isLandedCost: true })],
+        }, w.userId));
+      };
+      // An item line revised (A 60.000 -> 90.000: the current amounts would give A 6.923,08)...
+      const itemRevised = await post();
+      const a = (await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: itemRevised.id, goodsReceiptItemId: { not: null } } }))
+        .find((l) => new Decimal(l.amount.toString()).eq(60_000))!;
+      await revisePurchaseInvoiceInTx(tx, { invoiceId: itemRevised.id, lines: [{ itemId: a.id, newRate: 900 }], reason: 'Harga final dari Supplier naik' }, w.userId);
+      // ...and the landed-cost line revised (angkut 10.000 -> 15.000, the +5.000 went to 5.11).
+      const poolRevised = await post();
+      const angkut = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: poolRevised.id, inventoryItemId: null } });
+      await revisePurchaseInvoiceInTx(tx, { invoiceId: poolRevised.id, lines: [{ itemId: angkut.id, newRate: 15_000 }], reason: 'Ongkos angkut final naik' }, w.userId);
+      const held = [itemRevised.id, poolRevised.id];
+      const journals = () => tx.journalItem.findMany({
+        where: { journalEntry: { OR: [{ entryNumber: { startsWith: `JV-${itemRevised.invoiceNumber}` } }, { entryNumber: { startsWith: `JV-${poolRevised.invoiceNumber}` } }] } },
+        select: { id: true, debit: true, credit: true, accountId: true }, orderBy: { id: 'asc' },
+      });
+      const before = await journals();
+      expect(before.length).toBeGreaterThan(0);
+
+      for (let run = 0; run < 2; run++) {
         await tx.$executeRawUnsafe(dataSql());
-        throw new RollbackSentinel();
-      }, { timeout: 60000 });
-    } catch (e) {
-      caught = e;
-    } finally {
-      state.tx = null;
-      systemAccounts.invalidateCache();
-    }
-    expect(caught).not.toBeInstanceOf(RollbackSentinel);
-    const message = String((caught as Error)?.message);
-    expect(message).toMatch(/price-revised invoice\(s\) with landed cost/);
-    expect(numbers).toHaveLength(2);
-    for (const n of numbers) expect(message).toContain(n);
+        for (const id of held) {
+          expect((await linesOf(tx, id)).every((l) => l.landedShare === null && !l.isLandedCost)).toBe(true);
+        }
+        const holds = await tx.purchaseUpgradeHold.findMany({ where: { purchaseInvoiceId: { in: held } }, orderBy: { purchaseInvoiceId: 'asc' } });
+        expect(holds).toHaveLength(2);
+        for (const h of holds) {
+          expect(h).toMatchObject({ source: 'purchase_line_accounts', reason: 'price-revised-landed-cost', decidedAt: null, decision: null });
+          expect(Number((h.facts as { item_lines: number }).item_lines)).toBe(2);
+        }
+      }
+      expect(await journals()).toEqual(before);
+      await assertApClean(tx, [w.supplierA.id]);
+    });
   });
 
   it('raises when invoice lines exist but goods_receipt_item_id does not (loose SQL not applied)', async () => {

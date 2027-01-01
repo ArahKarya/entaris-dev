@@ -50,6 +50,16 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     detection: ['ALE vs Fiscal Year', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
   },
   {
+    // Columns only, no balance: the held Invoices of the upgrade (purchase_upgrade_holds) get the accountant's choice.
+    script: 'e12-purchase-upgrade-holds', runbook: [{ stage: 'R5', order: 1 }], lockSteps: [], detection: ['purchase-upgrade-hold'],
+    decisionKey: 'PI-<purchaseInvoiceId>-LANDED|PI-<purchaseInvoiceId>-ACCRUAL', undo: 'full', undoBlockedBy: [],
+  },
+  {
+    // Columns only: owner-named items become a Customer's consignment item, their Rp 0 notes consignment returns.
+    script: 'e12-consignment-conversion', runbook: [{ stage: 'R5', order: 2 }], lockSteps: [1, 2], detection: ['delivery-price-missing', 'do-cost-pending'],
+    decisionKey: 'ITEM-<inventoryItemId>', undo: 'full', undoBlockedBy: [DELIVERY_COST_TRANSITION_SCRIPT],
+  },
+  {
     // Again after 11.I3 and 11.S4: ITEM- rows wait for the value corrections of 11.I3 and 11.S4, which change the average they settle at.
     script: 'e11-cogs-queue-legacy', runbook: [{ stage: 'R5', order: 3 }, { stage: 'R5', order: 6 }, { stage: 'R6', order: 6 }], lockSteps: [1, 2, 3, 4], detection: ['Legacy COGS Queue', 'Inventory vs GL'],
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.

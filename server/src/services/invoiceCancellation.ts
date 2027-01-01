@@ -28,6 +28,7 @@ import { unlinkTemporaryNotesFromDoInTx } from './temporaryDeliveryNote';
 import { recomputeDeliveredQtyInTx } from './salesOrderDelivery';
 import { assertNoRevisionCreditInTx } from './purchaseRevisionCredit';
 import { assertNoRegisteredAssets } from './assets/assetPurchaseInvoice';
+import { assertNoUpgradeHold } from './purchaseUpgradeHold';
 
 type Tx = Prisma.TransactionClient;
 
@@ -354,6 +355,7 @@ export async function cancelPurchaseInvoiceInTx(
   });
   if (!invoice) throw new BusinessError('Invoice tidak ditemukan.');
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
+  await assertNoUpgradeHold(tx, invoice.id, 'cancel');
   // First write; any rejection below rolls it back.
   await claimCancel(tx.purchaseInvoice, invoice.id, { status: 'Cancelled', outstanding: 0, cancelledAt: new Date() });
   // The claim holds the invoice row (1a), which a return submit locks first too.

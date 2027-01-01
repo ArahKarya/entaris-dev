@@ -7,10 +7,12 @@
  * Exit code: 0 all good, 1 something to fix.
  */
 import { inTransaction, runMain, withClient } from './lib/connection.mjs';
-import { noteAccountProblems } from './lib/noteAccounts.mjs';
+import { foundAccounts, noteAccountProblems } from './lib/noteAccounts.mjs';
 
 runMain(() => withClient(async (client) => {
-  const problems = await inTransaction(client, () => noteAccountProblems(client), { readOnly: true });
+  const [problems, found] = await inTransaction(client, async () => [await noteAccountProblems(client), await foundAccounts(client)], { readOnly: true });
+  console.log('Akun yang ditemukan per peran:');
+  for (const line of found) console.log(`  ${line}`);
   if (problems.length === 0) {
     console.log('LULUS: semua akun untuk Surat Jalan adalah akun rinci yang aktif.');
     return;

@@ -21,8 +21,11 @@
 -- The data part between the purchase-partial-billing-data markers is read by
 -- purchaseBillingMigration.integration.test.ts. Keep it a single DO block and safe to run again: it
 -- only fills invoice lines without receipt_qty_covered and recomputes the STT columns from the
--- lines. A condition it cannot meet stops it with RAISE EXCEPTION (caught on the dump rehearsal,
--- §8 item 8), never a silent skip.
+-- lines. An invoice whose 2.2.3 debit matches neither basis (real data can hold such
+-- found two) gets a row in purchase_upgrade_holds: its lines are filled as final with the STT
+-- quantity, accrual_reversed stays NULL and no journal is touched, until the accountant's approved
+-- choice (e12-purchase-upgrade-holds). Any other condition it cannot meet stops it with RAISE
+-- EXCEPTION, never a silent skip.
 
 CREATE TYPE "GoodsReceiptBillingStatus" AS ENUM ('Unbilled', 'Partial', 'Billed');
 
@@ -55,6 +58,26 @@ BEGIN
   END IF;
 END
 $purchase_partial_billing_ddl$;
+
+-- Invoices the data part cannot fill are held here for the accountant (e12-purchase-upgrade-holds), instead of
+-- stopping the upgrade. The same statements are in 20261130500000_purchase_partial_billing and
+-- 20270101000000_purchase_upgrade_holds, for a database that ran this folder before they were added.
+CREATE TABLE IF NOT EXISTS "purchase_upgrade_holds" (
+  "id" TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+  "purchase_invoice_id" TEXT NOT NULL,
+  "source" TEXT NOT NULL,
+  "reason" TEXT NOT NULL,
+  "facts" JSONB NOT NULL DEFAULT '{}',
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "decided_at" TIMESTAMP(3),
+  "decision" TEXT,
+  "run_id" TEXT,
+  CONSTRAINT "purchase_upgrade_holds_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "purchase_upgrade_holds_purchase_invoice_id_fkey" FOREIGN KEY ("purchase_invoice_id") REFERENCES "purchase_invoices"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "purchase_upgrade_holds_source_check" CHECK ("source" IN ('purchase_line_accounts', 'purchase_partial_billing')),
+  CONSTRAINT "purchase_upgrade_holds_decided_check" CHECK (("decided_at" IS NULL) = ("decision" IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "purchase_upgrade_holds_purchase_invoice_id_source_key" ON "purchase_upgrade_holds"("purchase_invoice_id", "source");
 
 -- purchase-partial-billing-data:begin
 DO $purchase_partial_billing$
@@ -104,8 +127,8 @@ BEGIN
   --   - legacy invoices (is_legacy_stock_flow, their STT made by backfill-stt-from-pi with
   --     is_legacy_backfill): DR Persediaan / CR Hutang Usaha, nothing on 2.2.3, so 0.
   -- Per invoice, the basis whose total equals the 2.2.3 debit of its journal is taken (2.2.3 = the
-  -- accounts mapped to ACCRUED_PAYABLE now or moved off it). An invoice that matches neither stops
-  -- the migration: the accountant settles it.
+  -- accounts mapped to ACCRUED_PAYABLE now or moved off it). An invoice that matches neither is held
+  -- for the accountant: its accrual_reversed stays NULL.
   DROP TABLE IF EXISTS pg_temp.purchase_partial_billing_lines;
   CREATE TEMP TABLE purchase_partial_billing_lines ON COMMIT DROP AS
     SELECT pii."id", pi."id" AS pi_id, pi."invoice_number", gri."quantity" AS stt_qty,
@@ -113,7 +136,7 @@ BEGIN
                 ELSE ROUND(gri."quantity" * gri."locked_unit_cost", 2) END AS by_stt,
            CASE WHEN gr."is_legacy_backfill" OR pi."is_legacy_stock_flow" THEN 0
                 ELSE ROUND(pii."quantity" * gri."locked_unit_cost", 2) END AS by_invoice,
-           NULL::text AS basis
+           NULL::text AS basis, NULL::numeric AS posted
       FROM "purchase_invoice_items" pii
       JOIN "purchase_invoices" pi ON pi."id" = pii."purchase_invoice_id" AND pi."status"::text <> 'Cancelled'
       JOIN "goods_receipt_items" gri ON gri."id" = pii."goods_receipt_item_id"
@@ -121,9 +144,9 @@ BEGIN
      WHERE pii."receipt_qty_covered" IS NULL;
 
   UPDATE purchase_partial_billing_lines l
-     SET basis = c.basis
+     SET basis = c.basis, posted = c.posted
     FROM (
-      SELECT t.pi_id,
+      SELECT t.pi_id, COALESCE(p.amount, 0) AS posted,
              CASE WHEN COALESCE(p.amount, 0) = SUM(t.by_stt) THEN 'stt'
                   WHEN COALESCE(p.amount, 0) = SUM(t.by_invoice) THEN 'invoice' END AS basis
         FROM purchase_partial_billing_lines t
@@ -140,18 +163,18 @@ BEGIN
     ) c
    WHERE c.pi_id = l.pi_id;
 
-  SELECT string_agg(DISTINCT "invoice_number", ', ' ORDER BY "invoice_number")
-    INTO bad
+  INSERT INTO "purchase_upgrade_holds" ("purchase_invoice_id", "source", "reason", "facts")
+  SELECT pi_id, 'purchase_partial_billing', 'accrual-debit-matches-no-basis',
+         jsonb_build_object('posted', MIN(posted), 'by_stt', SUM(by_stt), 'by_invoice', SUM(by_invoice))
     FROM purchase_partial_billing_lines
-   WHERE basis IS NULL;
-  IF bad IS NOT NULL THEN
-    RAISE EXCEPTION 'purchase_partial_billing: purchase invoice(s) whose 2.2.3 debit matches neither STT quantity nor invoice quantity x locked cost: %', bad;
-  END IF;
+   WHERE basis IS NULL
+   GROUP BY pi_id
+  ON CONFLICT ("purchase_invoice_id", "source") DO NOTHING;
 
   UPDATE "purchase_invoice_items" pii
      SET "is_final_billing" = true,
          "receipt_qty_covered" = l.stt_qty,
-         "accrual_reversed" = CASE l.basis WHEN 'stt' THEN l.by_stt ELSE l.by_invoice END
+         "accrual_reversed" = CASE l.basis WHEN 'stt' THEN l.by_stt WHEN 'invoice' THEN l.by_invoice END
     FROM purchase_partial_billing_lines l
    WHERE l."id" = pii."id";
 
