@@ -56,6 +56,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Kolom Status di daftar tetap terlihat di layar laptop, dan isian baris Penawaran, Proforma, dan Inquiry terbaca di HP',
       'Jurnal pembayaran yang baru berbunyi "Penerimaan dari Customer" atau "Pembayaran ke Supplier"',
       'PPh per baris di Penawaran kini ikut ke Sales Order, proforma, dan Invoice dari Surat Jalannya, jadi totalnya tidak lagi berbeda karena PPh. Sales Order lama tidak berubah',
+      'Customer WAPU: Invoice memakai tarif PPN yang tertulis di Sales Order atau Surat Jalannya (mis. 11%), sama dengan akrual dan Laporan Pajak; tanpa tarif tertulis tetap 0%',
+      'Tutup sisa Surat Jalan: layar Persetujuan dan ringkasan AIRA sama-sama menampilkan nilai sisa ditambah PPN-nya',
+      'Nota reimbursement di bulan tahun buku yang dibuka kembali dibebankan di bulan nota itu, bukan di hari persetujuan',
     ],
   },
   {

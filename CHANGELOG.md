@@ -17,6 +17,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - PPN Keluaran terutang sejak Surat Jalan. Barang yang dikirim dan belum ditagih di akhir bulan ikut di laporan pajak bulan itu; selisih dengan PPN Invoice-nya masuk bulan Invoice.
 - Retur penjualan mengurangi PPN di masa tanggal retur, dengan nomor nota retur Customer (boleh kosong).
 - Selama status pajak belum diisi, tarif tetap seperti yang diketik.
+- Customer WAPU: Invoice memakai tarif PPN yang tertulis di Sales Order atau Surat Jalannya (mis. 11%), sama dengan akrual dan Laporan Pajak. Tanpa tarif tertulis tetap 0%.
 - Laporan Pajak: kolom PPN Masukan hanya berisi PPN yang dikreditkan. PPN pembelian yang masuk biaya, termasuk semua PPN pembelian lama, ada di kolom "PPN di biaya". Dokumen di balik angka tiap bulan bisa dibuka.
 
 ### Akuntansi dan tutup buku
@@ -53,6 +54,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 - Pembayaran ke Supplier butuh nomor tagihan, dan nomor yang sama untuk Supplier yang sama ditolak.
 - Kasbon di Buku Kas wajib memilih karyawan.
 - Reimbursement dibukukan sebagai Hutang Reimburse Karyawan saat disetujui, memakai tanggal notanya. Nota wajib dilampirkan.
+- Nota reimbursement bertanggal di bulan tahun buku yang dibuka kembali (pada hari yang dibuka, sebelum batasnya) dibebankan di bulan nota itu, bukan di hari persetujuan. Nota di bulan yang dikunci atau ditutup tetap dibukukan di hari persetujuan.
 
 ### Pembelian
 **Ditambah**:
@@ -135,7 +137,7 @@ Pembukuan, stok, pembayaran, produksi, persetujuan, dan laporan diperketat supay
 
 ### Persetujuan
 **Ditambah**: pengaju bisa menarik pengajuannya. Minta Revisi berlaku untuk semua jenis. Pengajuan perubahan menampilkan nilai lama dan baru. Tab Perlu Cek menampung permintaan AIRA yang hasilnya belum pasti.
-**Diubah**: pengajuan tidak bisa disetujui oleh pengajunya sendiri; super-admin bisa dengan menulis alasan. Aturan persetujuan bawaan hanya bisa diubah Admin.
+**Diubah**: pengajuan tidak bisa disetujui oleh pengajunya sendiri; super-admin bisa dengan menulis alasan. Aturan persetujuan bawaan hanya bisa diubah Admin. Tutup sisa Surat Jalan: layar Persetujuan dan ringkasan AIRA sama-sama menampilkan nilai sisa ditambah PPN-nya.
 
 ### AIRA
 **Ditambah**:

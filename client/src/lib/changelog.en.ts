@@ -37,6 +37,9 @@ export const CHANGELOG_EN: Readonly<Record<string, ChangelogTranslation>> = {
       'The Status column stays in view in lists on laptop screens, and line fields in quotations, proformas, and inquiries are readable on a phone',
       'New payment journals read "Penerimaan dari Customer" (receipt from Customer) or "Pembayaran ke Supplier" (payment to Supplier)',
       'PPh per line on a quotation now carries over to the Sales Order, the proforma, and the Invoice from its Delivery Orders, so the totals no longer differ because of PPh. Existing Sales Orders do not change',
+      'WAPU Customer: the Invoice uses the VAT rate written on its Sales Order or Delivery Order (e.g. 11%), the same as the accrual and the tax report; without a written rate it stays 0%',
+      'Closing the rest of a Delivery Order: the Approvals screen and the AIRA summary both show the value of the rest plus its VAT',
+      'A reimbursement receipt in a month of a reopened fiscal year is expensed in the receipt\'s month, not on the approval day',
     ],
   },
   '4.2.5': {
