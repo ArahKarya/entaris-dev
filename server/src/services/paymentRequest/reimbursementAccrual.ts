@@ -1,6 +1,7 @@
 // Books a reimbursement when it is approved (E8-R9, owner answer 45): one journal per receipt day
 // (expensePeriods.ts planAccrualPeriods), debit expense, credit EMPLOYEE_REIMBURSE_PAYABLE. A receipt
-// from a closed or locked month is dated on the approval day (postingDayFor, moveTo 'today'). Paying the
+// from a closed or locked month is dated on the approval day (postingDayFor, moveTo 'today'); one from a
+// month of a reopened year that its window opens stays in that month (reopenedMonth, owner decision D3). Paying the
 // request then debits the payable, not the expense.
 //
 // The approval is refused without the payable role, a receipt date on every line and a proof attached. Only
@@ -83,7 +84,7 @@ async function scheduleAccrual(tx: Tx, pr: AccrualRequest, lines: readonly Recei
   const accounts = { advanceAccountId: null, cashAccountId: null, reimburseAccountId: payableAccountId };
   const placed: Array<{ posting: Awaited<ReturnType<typeof postingDayFor>>; fiscalYearId: string; lines: ReturnType<typeof toJournalLine>[] }> = [];
   for (const p of planAccrualPeriods(lines)) {
-    const posting = await postingDayFor(tx, p.originDay, { now, moveTo: 'today' });
+    const posting = await postingDayFor(tx, p.originDay, { now, moveTo: 'today', reopenedMonth: true });
     const { id: fiscalYearId } = await getOpenFiscalYear(tx, utcDay(posting.day));
     placed.push({ posting, fiscalYearId, lines: settlementLines(p, accounts, narration).map(toJournalLine) });
   }

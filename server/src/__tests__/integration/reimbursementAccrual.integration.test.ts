@@ -390,6 +390,52 @@ d('locked, closed and missing periods', () => {
     });
   });
 
+  /** The year closed, locked on 31 December and reopened for `from`..31 December until 30 April of the next year (rule 23). */
+  const reopenDecember = async (tx: Tx, w: RegisterWorld, from = `${Y}-12-01`, deadline = `${NEXT}-04-30`) => {
+    await setLock(tx, w, `${Y}-12-31`);
+    await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: false, reopenedFrom: utc(from), reopenedUntilDay: utc(`${Y}-12-31`), reopenDeadline: utc(deadline) } });
+  };
+  const cutoffOfYear = async (tx: Tx, w: RegisterWorld, id: string) => {
+    const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fy.id } });
+    return (await findExpenseCutoff(tx, {
+      id: fy.id, name: fy.name, startDate: fy.startDate, endDate: fy.endDate, startDay: `${Y}-01-01`, endDay: `${Y}-12-31`,
+      gte: startOfBusinessDay(`${Y}-01-01`), lt: startOfBusinessDay(`${NEXT}-01-01`),
+    })).filter((row) => row.requestId === id).map((row) => [row.firstDay, Number(row.amount) / JT]);
+  };
+
+  it('D3: a receipt in the reopened days of a year is expensed in its own month, and the close of that year does not name the claim', async () => {
+    await inWorld(async (tx, w) => {
+      await reopenDecember(tx, w);
+      const r = await pendingReimbursement(tx, w, [[`${Y}-12-28`, 3]]);
+      const { events } = await approve(tx, r, `${NEXT}-01-05`);
+      expect(events.map((e) => [e.kind, e.note])).toEqual([['approved', null]]);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ origin: `${Y}-12-28`, day: `${Y}-12-28`, status: 'Submitted' }]);
+      const [journal] = await tx.journalEntry.findMany({ where: { paymentRequestJournal: { paymentRequestId: r.id } } });
+      expect(journal!.narration).not.toMatch(/periode asal/);
+      expect(await cutoffOfYear(tx, w, r.id)).toEqual([]);
+      await pay(tx, w, r, `${NEXT}-01-05`);
+      await expectBalances(tx, w, `${Y}-12-31`, { expense: 3, payable: -3, cash: 0 });
+      await expectBalances(tx, w, `${NEXT}-01-05`, { expense: 3, payable: 0, cash: -3 });
+    });
+  });
+
+  it('D3: a receipt of the reopened year outside its reopened days, or after the reopen deadline, keeps the approval day', async () => {
+    await inWorld(async (tx, w) => {
+      await reopenDecember(tx, w, `${Y}-12-15`);
+      const r = await pendingReimbursement(tx, w, [[`${Y}-11-20`, 1], [`${Y}-12-10`, 2]]);
+      await approve(tx, r, `${NEXT}-01-05`);
+      // 10 December is in a month the window opens from the 15th: still its own month. November stays shut.
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ origin: `${Y}-11-20`, day: `${NEXT}-01-05` }, { origin: `${Y}-12-10`, day: `${Y}-12-15` }]);
+      expect(await cutoffOfYear(tx, w, r.id)).toEqual([[`${Y}-11-20`, 1]]);
+    });
+    await inWorld(async (tx, w) => {
+      await reopenDecember(tx, w, `${Y}-12-01`, `${NEXT}-01-04`);
+      const r = await pendingReimbursement(tx, w, [[`${Y}-12-28`, 3]]);
+      await approve(tx, r, `${NEXT}-01-05`);
+      expect(await accrualsOf(tx, r.id)).toMatchObject([{ origin: `${Y}-12-28`, day: `${NEXT}-01-05` }]);
+    });
+  });
+
   it('no fiscal year for the expense month: FISCAL_YEAR_MISSING, the request stays with Finance', async () => {
     await inWorld(async (tx, w) => {
       const r = await pendingReimbursement(tx, w, [[`${Y - 1}-12-28`, 3]]);

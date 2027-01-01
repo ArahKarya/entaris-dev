@@ -49,6 +49,12 @@ export interface PostingDayOptions {
    * refused: it blocks the close of that year, so it may not move on to the next one.
    */
   byPerson?: boolean;
+  /**
+   * A person approves it (reimbursements, owner decision D3): in a year reopened for corrections whose window
+   * still runs, the journal stays in the month of its origin day, on that day or the first day of that month
+   * the window opens. A month the window leaves shut, or a window past its deadline, moves as without.
+   */
+  reopenedMonth?: boolean;
 }
 
 /** The day in a reopened year for a journal a person starts. */
@@ -57,6 +63,16 @@ async function correctionDay(tx: Tx, year: FiscalYear, originDay: string, today:
   assertReopenRunning(year, window, today);
   const day = openDayInYear(year, originDay, await readLockDate(tx));
   if (day === null) throw outsideWindowError(year.name, window, originDay, 'jurnal');
+  const moved = day !== originDay;
+  return { day, moved, originDay, reason: moved ? PERIOD_LOCKED : null, crossesOpenYear: false };
+}
+
+/** The day of `originDay`'s own month that the reopened window of `year` opens, when it still runs; else null. */
+async function reopenedMonthDay(tx: Tx, year: FiscalYear, originDay: string, today: string): Promise<PostingDay | null> {
+  const window = reopenWindowOf(year);
+  if (window.deadline !== null && today > window.deadline) return null;
+  const day = openDayInYear(year, originDay, await readLockDate(tx));
+  if (day === null || day.slice(0, 7) !== originDay.slice(0, 7) || day > today) return null;
   const moved = day !== originDay;
   return { day, moved, originDay, reason: moved ? PERIOD_LOCKED : null, crossesOpenYear: false };
 }
@@ -76,6 +92,8 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayO
   // A year reopened for corrections counts as closed: only a person corrects in it.
   const reopened = !!originYear && !originYear.isClosed && originYear.reopenDeadline != null;
   if (reopened && opts.byPerson) return correctionDay(tx, originYear, originDay, today);
+  const inMonth = reopened && opts.reopenedMonth ? await reopenedMonthDay(tx, originYear, originDay, today) : null;
+  if (inMonth) return inMonth;
   const originOpen = !!originYear && !originYear.isClosed && !reopened;
   const afterLock = await firstOpenBusinessDay(tx);
   if (originOpen && (afterLock === null || afterLock <= originDay)) {
