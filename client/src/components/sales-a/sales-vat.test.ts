@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingDO } from './InvoiceDOPicker';
-import { notesWithVat, pickedVatPct, salesVatOn, showsVat, taxInvoiceMonths, vatHint } from './sales-vat';
+import { notesWithVat, pickedVatPct, salesVatOn, showsVat, taxInvoiceMonths, vatHint, wapuLineRates } from './sales-vat';
 
 const PKP = { taxStatus: 'PKP', pkpSince: '2026-07-01', defaultVatPct: '11' } as const;
 const NON_PKP = { taxStatus: 'NON_PKP' } as const;
@@ -52,10 +52,25 @@ describe('notesWithVat', () => {
     const ordered = (inventoryItemId: string, date: string) => line({ inventoryItemId, salesOrderItem: { taxPct: '0', salesOrder: { date } } });
     expect(pct({ salesOrder: { taxPct: 0 }, items: [ordered('taxable', '2026-06-30T00:00:00.000Z'), ordered('exempt', '2026-06-30'), ordered('taxable', '2026-07-01')] })).toEqual([11, 0, 0]);
   });
-  it('charges nothing on goods delivered before PKP, nor to a WAPU Customer', () => {
+  it('charges nothing on goods delivered before PKP', () => {
     expect(pct({ date: '2026-06-30', items: [line({ priceTaxPct: '11' })] })).toEqual([0]);
-    expect(pct({ items: [line({ priceTaxPct: '11' })] }, PKP, true)).toEqual([0]);
     expect(pct({ date: '2026-06-30', items: [line({ priceTaxPct: '11' })] }, null)).toEqual([11]);
+  });
+  it('bills a WAPU Customer at the rate its order or note states, else at 0', () => {
+    const wapu = (note: object) => pct(note, PKP, true);
+    expect(wapu({ items: [line({ priceTaxPct: '11' }), line({}), line({ priceTaxPct: null })] })).toEqual([11, 0, 0]);
+    expect(wapu({ salesOrder: { taxPct: 0 }, items: [line({ salesOrderItem: { taxPct: '11' } }), line({ salesOrderItem: { taxPct: '0' } })] })).toEqual([11, 0]);
+    expect(wapu({ salesOrder: { taxPct: 11 }, items: [line({ salesOrderItem: { taxPct: null } })] })).toEqual([11]);
+    expect(wapu({ salesOrder: { taxPct: 0 }, items: [line({ salesOrderItem: { taxPct: null } })] })).toEqual([0]);
+    expect(wapu({ items: [line({ salesOrderItem: { taxPct: '0', salesOrder: { date: '2026-06-30' } } })] })).toEqual([0]);
+  });
+});
+
+describe('wapuLineRates', () => {
+  it('keeps the rate a billed note line states and zeroes the other lines', () => {
+    const notes = [{ id: 'n', items: [{ id: 'a', billTaxPct: 11 }, { id: 'b', billTaxPct: 0 }] }] as unknown as PendingDO[];
+    const rows = [{ deliveryOrderItemId: 'a', taxPct: 11 }, { deliveryOrderItemId: 'b', taxPct: 11 }, { deliveryOrderItemId: null, taxPct: 11 }, { deliveryOrderItemId: 'gone', taxPct: 5 }];
+    expect(wapuLineRates(rows, notes).map((r) => r.taxPct)).toEqual([11, 0, 0, 0]);
   });
 });
 

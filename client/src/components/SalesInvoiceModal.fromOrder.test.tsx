@@ -104,11 +104,24 @@ describe('SalesInvoiceModal from a Surat Jalan of a Sales Order', () => {
     expect(screen.queryByText(/489\.010/)).not.toBeInTheDocument();
   });
 
-  it('bills a WAPU customer without PPN', async () => {
+  it('bills a WAPU Customer at the 11% its Sales Order states, as the server keeps it', async () => {
     open(true);
     await waitFor(() => expect(discount()).toHaveValue('600.000'));
-    await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('5580000'));
+    await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('6240000'));
     expect(within(screen.getByTestId('source-totals')).queryByRole('status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ taxPct: 11 }] });
+  });
+
+  it('bills a WAPU Customer without PPN when neither the order nor the note states a rate', async () => {
+    const unrated = (id: string, quantity: number) => ({ ...note(id, quantity), salesOrder: { ...salesOrder, taxPct: 0 } });
+    open(true, [unrated('a', 60), unrated('b', 40)]);
+    await waitFor(() => expect(discount()).toHaveValue('600.000'));
+    await waitFor(() => expect(digits(screen.getByText('Bagian yang ditagih di sini').parentElement!)).toBe('5580000'));
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Invoice' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]![1]).toMatchObject({ items: [{ taxPct: 0 }] });
   });
 
   it('59: a form opened again does not mark an empty price before the user could type it', async () => {

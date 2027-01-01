@@ -64,8 +64,8 @@ const collectInvoice: Flow = (d) => pay('si_get', d.partyId, d.id, ['Receive', '
 /** Goods given or handed back are never billed. do_pending and not do_get: only there a line has the price and PPh of its order. An approved so_generate_do does not say whose note it is. */
 const billDelivery: Flow = (d) => (d.noteType !== undefined && d.noteType !== 'SALES' ? [] : [
   ...(str(d.partyId) ? [] : [step('do_get', { id: d.id }, 'Customer Surat Jalan ini: partyId.')]),
-  step('do_pending', { partyId: d.partyId }, `Cari Surat Jalan dengan id ${d.id}. Barisnya: deliveryOrderItemId = items[].id, paling banyak openQty. Dari pesanan: rate, discount, dan pphPct ada di items[].salesOrderItem; taxPct, potongan, dan biayaLain di billingShare.`),
-  step('si_create', { partyId: d.partyId }, 'Menagih seluruh sisanya, atau sebagian bila pengguna menyebut jumlahnya: satu baris per deliveryOrderItemId, dengan rate, discount, pphPct, dan taxPct dari do_pending. pphPct yang tidak dikirim dicatat 0. Tanpa pesanan dan tanpa price di do_pending: harga dari pengguna.'),
+  step('do_pending', { partyId: d.partyId }, `Cari Surat Jalan dengan id ${d.id}. Barisnya: deliveryOrderItemId = items[].id, paling banyak openQty. Dari pesanan: rate, discount, dan pphPct ada di items[].salesOrderItem; potongan dan biayaLain di billingShare.`),
+  step('si_create', { partyId: d.partyId }, 'Menagih seluruh sisanya, atau sebagian bila pengguna menyebut jumlahnya: satu baris per deliveryOrderItemId, dengan rate, discount, dan pphPct dari do_pending. taxPct tidak dikirim: server memakai tarif yang tertulis di baris pesanan, pesanan, atau Surat Jalan (juga untuk Customer WAPU; tanpa tarif tertulis WAPU 0), lalu status PPN barangnya. pphPct yang tidak dikirim dicatat 0. Tanpa pesanan dan tanpa price di do_pending: harga dari pengguna.'),
 ]);
 
 const postCashBook = submit('kas_draft_posting', 'Memposting draft ini, sesudah baris yang perlu ditinjau beres dan pengguna setuju.');

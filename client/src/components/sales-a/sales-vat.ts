@@ -71,7 +71,8 @@ export function vatHint(line: SalesVatLine, items: readonly VatItem[] | undefine
 
 /**
  * The notes with the VAT rate each line is billed at: its order line's, the order's (0 there is no answer), the
- * one typed on the note, else its item's. Nothing is charged on a note of a day the company was not PKP, or to a WAPU Customer.
+ * one typed on the note, else its item's. Nothing is charged on a note of a day the company was not PKP. A WAPU
+ * Customer is billed at the rate its order or note states, else at 0, as the server and the accrual do.
  */
 export function notesWithVat(
   notes: readonly PendingDO[],
@@ -81,7 +82,7 @@ export function notesWithVat(
 ): PendingDO[] {
   return notes.map((note) => {
     const vat = salesVatOn(settings, note.date.slice(0, 10), isWapu);
-    const untaxed = isWapu || vat.regime === 'NON_PKP';
+    const untaxed = vat.regime === 'NON_PKP';
     return {
       ...note,
       items: note.items.map((line) => {
@@ -92,6 +93,18 @@ export function notesWithVat(
         return { ...line, billTaxPct: untaxed ? 0 : agreed() };
       }),
     };
+  });
+}
+
+/**
+ * The lines once the Customer turns out to be WAPU: a line billed from a note keeps the rate that note states
+ * (the notes are already rated for a WAPU Customer), every other line is charged 0.
+ */
+export function wapuLineRates<L extends { deliveryOrderItemId?: string | null; taxPct: number }>(lines: readonly L[], notes: readonly PendingDO[] | undefined): L[] {
+  const stated = new Map((notes ?? []).flatMap((note) => note.items.map((line): [string, number] => [line.id, line.billTaxPct ?? 0])));
+  return lines.map((line) => {
+    const taxPct = (line.deliveryOrderItemId && stated.get(line.deliveryOrderItemId)) || 0;
+    return taxPct === line.taxPct ? line : { ...line, taxPct };
   });
 }
 

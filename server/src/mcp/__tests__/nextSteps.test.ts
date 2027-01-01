@@ -44,6 +44,13 @@ describe('suggestedSteps', () => {
     expect(bill).toMatchObject({ tool: 'si_create', args: { partyId: 'p1' }, untuk: expect.stringContaining('pphPct') });
   });
 
+  it('D1: the Invoice of a note leaves taxPct out, so a line keeps the rate its order or note states, also for a WAPU Customer', () => {
+    const [look, bill] = after('do_create', { status: 201, data: { id: 'd1', partyId: 'p1' } });
+    expect(look.untuk).not.toMatch(/taxPct[^.]*billingShare/);
+    expect(bill.untuk).toContain('taxPct tidak dikirim');
+    expect(bill.untuk).toContain('WAPU');
+  });
+
   it.each(['SAMPLE', 'DONATION', 'REPLACEMENT', 'CONSIGNMENT_RETURN'])('a Surat Jalan of type %s is not billed; a sale is, also in part', (noteType) => {
     expect(after('do_create', { status: 201, data: { id: 'd1', partyId: 'p1', noteType } })).toEqual([]);
     const [look, bill] = after('do_create', { status: 201, data: { id: 'd1', partyId: 'p1', noteType: 'SALES' } });

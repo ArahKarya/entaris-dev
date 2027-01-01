@@ -28,7 +28,7 @@ import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLi
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { notesAsBilled, notesDatedAfter, rowsOfNote, rowsOverRest, rowsWithoutPrice } from '@/components/sales-a/invoice-delivery-billing';
 import { cents, headerOfNotes } from '@/components/sales-a/sales-order-share';
-import { notesWithVat, pickedVatPct, showsVat, taxInvoiceMonths, vatHint } from '@/components/sales-a/sales-vat';
+import { notesWithVat, pickedVatPct, showsVat, taxInvoiceMonths, vatHint, wapuLineRates } from '@/components/sales-a/sales-vat';
 import { useSalesVat, useVatSettings } from '@/components/sales-a/useSalesVat';
 import { ConsignmentReturnField } from '@/components/consignment/ConsignmentReturnField';
 import { useFreeItemsConfirm } from '@/components/sales-a/useFreeItemsConfirm';
@@ -123,13 +123,11 @@ const SalesInvoiceModal: React.FC<{
   const vat = useSalesVat(invoiceDate, isWapu);
   const pendingDOs = useMemo(() => notesToBill && notesWithVat(notesToBill, vatSettings, inventoryItems, isWapu), [notesToBill, vatSettings, inventoryItems, isWapu]);
 
-  // Auto-zero tax_pct for all lines when WAPU customer is picked.
-  // Pemerintah/BUMN WAPU memungut PPN sendiri ke kas negara — tagihan kita
-  // tidak include PPN. (Mis. pelanggan BUMN pemungut PPN.)
+  // A WAPU Customer collects the VAT itself: lines are charged 0, except a line of a note whose Sales Order or
+  // Surat Jalan states a rate, which keeps that rate (the server and the month-end accrual keep it too).
   React.useEffect(() => {
-    if (isWapu) {
-      setItems((prev) => prev.map((it) => (it.taxPct > 0 ? { ...it, taxPct: 0 } : it)));
-    }
+    if (isWapu) setItems((prev) => wapuLineRates(prev, pendingDOs));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the Customer changes; note lines picked later are rated by notesWithVat
   }, [isWapu]);
 
   // Deep-link dari Surat Jalan (/sales?fromDO=…): set pelanggan + mode "dari DO",
