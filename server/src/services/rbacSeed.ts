@@ -70,7 +70,18 @@ export async function runCapBackfill(client: CapBackfillClient, entries: readonl
   return applied;
 }
 
-export async function ensureRbacSeed(): Promise<void> {
+/** The last seed started in this process (boot); settles, never rejects. */
+let seeding: Promise<void> = Promise.resolve();
+
+/** Resolves once the seed started at boot is done, so a caller that runs right after boot sees the roles. */
+export const rbacSeedSettled = (): Promise<void> => seeding;
+
+export function ensureRbacSeed(): Promise<void> {
+  seeding = seedRoles();
+  return seeding;
+}
+
+async function seedRoles(): Promise<void> {
   try {
     for (const def of BUILTIN_ROLES) {
       const existing = await prisma.role.findUnique({ where: { key: def.key } });
@@ -138,8 +149,10 @@ export async function ensureRbacSeed(): Promise<void> {
       }
     }
 
-    invalidatePermissionCache();
   } catch (err) {
     logger.error({ err }, 'ensureRbacSeed gagal (diabaikan saat boot)');
+  } finally {
+    // Also after a partial seed: permissions read before it must not stay cached.
+    invalidatePermissionCache();
   }
 }

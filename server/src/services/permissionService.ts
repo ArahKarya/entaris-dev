@@ -15,9 +15,12 @@ interface EffectiveRole {
 }
 
 let cache: Map<string, EffectiveRole> | null = null;
+/** Counts invalidations: a read that began before one answers its own caller but is not cached. */
+let generation = 0;
 
 export function invalidatePermissionCache(): void {
   cache = null;
+  generation += 1;
 }
 
 /** null bila tidak terbaca. */
@@ -49,8 +52,12 @@ async function load(): Promise<Map<string, EffectiveRole> | null> {
 
 /** Selagi tidak terbaca tidak ada peran yang punya izin; pemeriksaan berikutnya membaca lagi. */
 async function getRoles(): Promise<Map<string, EffectiveRole>> {
-  cache ??= await load();
-  return cache ?? new Map();
+  if (cache) return cache;
+  const startedAt = generation;
+  const loaded = await load();
+  // Roles may have changed while it read (ensureRbacSeed at boot creates them): keep only a read that is still current.
+  if (loaded && startedAt === generation) cache = loaded;
+  return loaded ?? new Map();
 }
 
 async function getRole(roleKey: string): Promise<EffectiveRole | null> {

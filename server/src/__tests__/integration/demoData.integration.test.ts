@@ -41,6 +41,8 @@ d('demo data (exclusive mode)', () => {
       if (ok) break;
       await new Promise((r) => setTimeout(r, 200));
     }
+    // The built-in roles are seeded after listen, in the background; the demo needs them (staff requester).
+    await (await import('../../services/rbacSeed')).rbacSeedSettled();
     const user = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, select: { id: true, role: true } });
     admin = user;
   }, 60_000);
