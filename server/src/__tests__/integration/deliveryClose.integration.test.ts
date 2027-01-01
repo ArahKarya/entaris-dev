@@ -211,6 +211,10 @@ d('routes and approval', () => {
     const requestId = (queued.body as { request: { id: string } }).request.id;
     const shown = await callRoute(approvalsRouter, 'get', '/requests/:id', { ...manager, params: { id: requestId } });
     expect(JSON.stringify(shown.body)).toContain('PPN sisa tidak ditagih');
+    // D2: the screen shows the value of the rest plus its VAT, the figure the AIRA summary shows too.
+    const rows = (shown.body as { comparison: { sections: { rows: { label: string; after: unknown }[] }[] } }).comparison.sections[0]!.rows;
+    expect(Object.fromEntries(rows.map((r) => [r.label, r.after]))).toMatchObject({ 'Nilai sisa': 3_600_000, 'PPN sisa': 396_000, 'Nilai sisa + PPN': 3_996_000 });
+    expect(Number((await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } })).amount)).toBe(3_996_000);
 
     expect(await decideApproval({ requestId, action: 'approve', actorUserId: manager.userId })).toMatchObject({ ok: true });
     expect(await billing(tx, note)).toBe('Closed');

@@ -15,6 +15,8 @@ vi.mock('../../lib/prisma', async () => {
 });
 
 import { CAPABILITY_KEYS, MODULE_KEYS } from '../../constants/modules';
+import { prisma } from '../../lib/prisma';
+import { prepareDeliveryRestApproval } from '../../services/deliveryRestRequest';
 import { mappedAccount } from '../../services/systemAccounts';
 import { recalcPartyOutstanding } from '../../utils/accountBalance';
 import { mapOwn, setToday } from '../helpers/accrualWorld';
@@ -130,23 +132,32 @@ d('what an approver reads about the documents of step 12', () => {
     await assertLedgerInvariant(c.tx, [w.item.id]);
   }), TIMEOUT);
 
-  it('a rest closed as not charged tells its VAT, which is what is posted; reopening it takes that back', withAdmin('standard', async (c) => {
+  it('D2: a rest to close tells its value plus VAT, as the Approvals screen does; only the VAT is posted; reopening takes that back', withAdmin('standard', async (c) => {
     const w = await salesWorld(c.tx);
     const note = ran(await mcp.call(await mcpToken(await airaAdmin(c.tx, 'direct')), 'do_create', noteOf(w, 100, {}, { price: 10_000 })));
     const close = await ask(c, 'do_close_remainder', { id: note.id, kind: 'NOT_CHARGED', reason: REASON, date: day('11-20') });
-    expect(close.summary).toMatchObject({ tanggal: day('11-20'), rujukan: [{ jenis: 'Surat Jalan', nomor: note.doNumber, jumlah: '110000.00' }], baris: [{ qty: '100', satuan: 'kg' }] });
+    expect(close.summary).toMatchObject({
+      tanggal: day('11-20'), total: '1110000.00', rincian: [{ kode: 'subtotal', jumlah: '1000000.00' }, { kode: 'ppn', jumlah: '110000.00' }],
+      rujukan: [{ jenis: 'Surat Jalan', nomor: note.doNumber, jumlah: '1110000.00' }], baris: [{ qty: '100', satuan: 'kg' }],
+    });
+    expect([close.amountState, close.amount?.toFixed(2)]).toEqual(['rupiah', '1110000.00']);
+    const screen = await prepareDeliveryRestApproval(prisma, note.id, { action: 'close', kind: 'NOT_CHARGED', reason: REASON, date: day('11-20') });
+    expect(screen.amount).toBe(1_110_000);
     expect(close.notes).not.toContain(REASON);
     expect(close.summary.teksAgen).toContainEqual({ kolom: 'reason', isi: REASON });
-    await posts(c, close);
+    const journals = await c.tx.journalEntry.findMany({ select: { id: true } });
+    const { body: approved } = await mcp.api(c.approver, 'POST', `/approvals/requests/${close.id}/approve`, {});
+    expect(approved).toMatchObject({ ok: true, status: 'Approved' });
+    const posted = await c.tx.journalItem.findMany({ where: { journalEntry: { status: 'Submitted' }, journalEntryId: { notIn: journals.map((j) => j.id) } } });
+    expect(posted.reduce((s, l) => s.plus(l.debit.toString()), new Decimal(0)).toFixed(2)).toBe('110000.00');
     const { closures } = ran(await mcp.call(c.token, 'do_get', { id: note.id })).rest;
     const reopen = await ask(c, 'do_reopen_remainder', { id: note.id, closureId: closures[0].id, reason: REASON });
     expect(reopen).toMatchObject({ amountState: 'rupiah', summary: { total: '110000.00', rujukan: [{ nomor: note.doNumber }] } });
     expect(reopen.amount?.toFixed(2)).toBe('110000.00');
-    // Short: less was received, so no VAT is due and nothing is posted.
+    // Short: less was received, so no VAT is due and nothing is posted; what is given up is still the value plus VAT.
     const other = ran(await mcp.call(await mcpToken(await airaAdmin(c.tx, 'direct')), 'do_create', noteOf(w, 50, {}, { price: 10_000 })));
     const short = await ask(c, 'do_close_remainder', { id: other.id, kind: 'SHORT', reason: REASON, date: day('11-20') });
-    expect(short).toMatchObject({ amountState: 'tanpa_nilai', amount: null });
-    expect(short.summary.total).toBeUndefined();
+    expect(short).toMatchObject({ amountState: 'rupiah', summary: { total: '555000.00', rincian: [{ kode: 'subtotal', jumlah: '500000.00' }, { kode: 'ppn', jumlah: '55000.00' }] } });
   }), TIMEOUT);
 
   it('an overpayment: refunded, moved to an Invoice that is partly paid, and the decision taken back', withAdmin('standard', async (c) => {

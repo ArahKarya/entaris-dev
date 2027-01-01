@@ -14,13 +14,17 @@ import type { BoundFamily, BoundSummary } from './requestFamilyTable';
 const deliveryRest = (request: (input: CallInput) => RestRequest) => async (input: CallInput): Promise<BoundSummary> => {
   const wanted = request(input);
   const { number, before } = await prepareDeliveryRestApproval(prisma, String(input.args.id), wanted);
-  // Only VAT is posted (deliveryClose.ts): a rest not charged posts it, its reopening takes it back, a short one posts nothing.
-  const vat = new Decimal(before.vat);
+  // A closing tells what it gives up, the value of the rest plus its VAT, as the Approvals screen does (restValue).
+  // A reopening tells the VAT it takes back, the only thing posted (deliveryClose.ts).
+  const total = new Decimal(before.total ?? before.vat);
+  const rincian = before.net !== undefined && before.restVat !== undefined && !new Decimal(before.restVat).isZero()
+    ? [{ kode: 'subtotal' as const, jumlah: money(before.net) }, { kode: 'ppn' as const, jumlah: money(before.restVat) }] : [];
   return {
-    ...(vat.isZero() ? { state: 'tanpa_nilai' } : { state: 'rupiah', total: vat }),
+    ...(total.isZero() ? { state: 'tanpa_nilai' } : { state: 'rupiah', total }),
+    ...(rincian.length ? { rincian } : {}),
     pihak: oneLine(before.customerName),
     ...(wanted.date ? { tanggal: wanted.date } : {}),
-    rujukan: [{ jenis: 'Surat Jalan', nomor: number, ...(Number(before.vat) ? { jumlah: money(before.vat) } : {}) }],
+    rujukan: [{ jenis: 'Surat Jalan', nomor: number, ...(total.isZero() ? {} : { jumlah: money(total) }) }],
     // The name was typed on the note.
     lines: before.lines.map((l) => ({ qty: qtyText(l.quantity), satuan: oneLine(l.unit), teks: oneLine(l.itemName) })),
     fixed: [before.closeKind, before.vat, before.closedDay],

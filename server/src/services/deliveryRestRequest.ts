@@ -10,7 +10,7 @@ import { businessToday } from '../utils/businessDate';
 import type { Language } from '../utils/language';
 import type { ApprovalComparison } from './approvalEditRequests';
 import { closeDeliveryRestInTx, reopenDeliveryRestInTx, REST_CLOSE_KINDS, type RestCloseKind, type RestClosureResult } from './deliveryClose';
-import { planRestClose, planRestReopen, REST_REASON_MIN } from './deliveryRestRules';
+import { planRestClose, planRestReopen, REST_REASON_MIN, restValue } from './deliveryRestRules';
 
 type Tx = Prisma.TransactionClient;
 type Client = typeof import('../lib/prisma').prisma;
@@ -66,6 +66,10 @@ export interface DeliveryRestBefore {
   closeKind: RestCloseKind;
   /** The VAT journal posted now, or the one a reopening takes back. */
   vat: string;
+  /** Of a closing (restValue): the value of the rest, its VAT and both. Missing on requests stored before 5.0.0 D2. */
+  net?: string;
+  restVat?: string;
+  total?: string;
   lines: { itemName: string; unit: string; quantity: string }[];
   /** Of a reopening: the day it was closed. */
   closedDay: string | null;
@@ -81,11 +85,12 @@ interface Prepared {
 
 async function prepareClose(tx: Tx, noteId: string, request: Extract<RestRequest, { action: 'close' }>, day: string): Promise<Prepared> {
   const { note, lines, vat, kind } = await planRestClose(tx, { deliveryOrderId: noteId, kind: request.kind, reason: request.reason, day, lines: request.lines });
-  const amount = lines.reduce((sum, l) => sum.plus(l.netAmount).plus(l.vatAmount), new Decimal(0));
+  const value = restValue(lines);
   return {
-    number: note.doNumber, amount: amount.toNumber(), summary: 'tutup sisa',
+    number: note.doNumber, amount: value.total.toNumber(), summary: 'tutup sisa',
     before: {
       kind: 'DeliveryOrderCloseRemainder', action: 'close', doNumber: note.doNumber, customerName: note.customer.name, closeKind: kind, vat: vat.toFixed(2), closedDay: null,
+      net: value.net.toFixed(2), restVat: value.vat.toFixed(2), total: value.total.toFixed(2),
       lines: lines.map((l) => ({ itemName: l.itemName, unit: l.unit, quantity: l.quantity.toString() })),
     },
     stored: { action: 'close', expectedVat: vat.toFixed(2), lines: lines.map((l) => ({ deliveryOrderItemId: l.deliveryOrderItemId, quantity: l.quantity.toNumber() })) },
@@ -135,6 +140,12 @@ const KIND_NAMES: Record<RestCloseKind, string> = { SHORT: 'Kurang diterima', NO
 /** Stands in for the date of a request that names none. */
 const TODAY_ON_APPROVAL = 'hari ini saat disetujui';
 
+/** The value of the rest, its VAT and both: what the closing gives up (restValue). */
+function valueRows({ net, restVat, total }: DeliveryRestBefore) {
+  const money = (label: string, value: string | undefined) => ({ label, before: Number(value ?? 0), after: Number(value ?? 0), kind: 'currency' as const, changed: false });
+  return [money('Nilai sisa', net), money('PPN sisa', restVat), money('Nilai sisa + PPN', total)];
+}
+
 export function buildDeliveryRestComparison(before: DeliveryRestBefore, body: Record<string, unknown>, lang: Language | null = null): ApprovalComparison {
   const closing = before.action === 'close';
   const word = (text: string): string => (lang === 'en' ? translateLabel(text) : text);
@@ -143,13 +154,14 @@ export function buildDeliveryRestComparison(before: DeliveryRestBefore, body: Re
   return {
     title: closing ? 'Tutup Sisa Surat Jalan' : 'Buka Kembali Sisa Surat Jalan',
     targetNumber: before.doNumber, targetType: 'DeliveryOrder', targetId: null,
-    amountLabel: closing ? 'Nilai sisa yang ditutup' : 'PPN yang dibalik',
+    amountLabel: closing ? 'Nilai sisa + PPN yang ditutup' : 'PPN yang dibalik',
     sections: [
       {
         title: 'Ringkasan',
         rows: [
           { label: 'Customer', before: before.customerName, after: before.customerName, kind: 'text', changed: false },
           text('Jenis penutupan', word(KIND_NAMES[before.closeKind])),
+          ...(closing && before.total !== undefined ? valueRows(before) : []),
           { label: 'PPN sisa tidak ditagih', before: closing ? 0 : vat, after: closing ? vat : 0, kind: 'currency', changed: vat !== 0 },
           ...(before.closedDay ? [{ label: 'Tanggal penutupan', before: null, after: before.closedDay, kind: 'date' as const, changed: false }] : []),
           { label: 'Tanggal', before: null, after: typeof body.date === 'string' ? body.date : word(TODAY_ON_APPROVAL), kind: 'date', changed: false },

@@ -51,6 +51,20 @@ export interface RestClosePlan {
   vat: Decimal;
 }
 
+export interface RestValue {
+  net: Decimal;
+  /** VAT of the rest as the Invoice would charge it, also when none stays due (SHORT). */
+  vat: Decimal;
+  total: Decimal;
+}
+
+/** What a closing gives up: the value of the rest plus its VAT. The approval amount and the AIRA summary both show it. */
+export function restValue(lines: readonly Pick<PricedLine, 'netAmount' | 'vatAmount'>[]): RestValue {
+  const net = lines.reduce((sum, l) => sum.plus(l.netAmount), ZERO);
+  const vat = lines.reduce((sum, l) => sum.plus(l.vatAmount), ZERO);
+  return { net, vat, total: net.plus(vat) };
+}
+
 export interface RestReopenPlan {
   note: RestNote;
   closure: RestClosure;

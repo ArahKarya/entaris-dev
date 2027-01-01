@@ -86,7 +86,7 @@ Mengelolanya: `appr_rule_create`, `appr_rule_update`, `appr_rule_delete` (capabi
 - Produksi: stok bahan keluar dan hasil masuk dengan HPP rata-rata; tanpa jurnal penjualan. Hasil yang dinilai di bawah HPP hitungan memakai aturan `ProductionRunHpp`, menurut selisihnya.
 - Retur penjualan: mutasi stok dengan HPP, dan untuk retur Invoice jurnal piutangnya.
 - Surat Jalan tanpa ditagih atau stok minus: stok keluar dan jurnal HPP atau bebannya.
-- Tutup sisa Surat Jalan: PPN sisa yang tidak ditagih; kurang diterima tidak punya jurnal.
+- Tutup sisa Surat Jalan: PPN sisa yang tidak ditagih; kurang diterima tidak punya jurnal. Nilai pengajuannya (layar Persetujuan dan ringkasan AIRA sama) = nilai sisa + PPN-nya, yang dilepas; buka kembali bernilai PPN yang dibalik.
 - Stok opname: selisihnya masuk atau keluar persediaan, dengan jurnal menurut batas susut wajar.
 - PO, `appr_reject`, `appr_request_revision`, `appr_resubmit`, `appr_request_create`, dan semua tool aturan: tidak ada efek jurnal/stok.
 
